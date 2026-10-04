@@ -10316,6 +10316,8 @@ namespace Inventory.Api.Migrations
 
                     b.HasIndex("FacInvoiceId");
 
+                    b.HasIndex("Number");
+
                     b.HasIndex("ReferenceId");
 
                     b.HasIndex("Status");
@@ -13730,6 +13732,34 @@ namespace Inventory.Api.Migrations
                     b.ToTable("TrsChequeActions");
                 });
 
+            modelBuilder.Entity("Inventory.Api.Data.TrsInvoiceAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("InvoiceId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TrsVoucherId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("TrsVoucherId", "InvoiceId")
+                        .IsUnique();
+
+                    b.ToTable("TrsInvoiceAllocations");
+                });
+
             modelBuilder.Entity("Inventory.Api.Data.TrsRule", b =>
                 {
                     b.Property<int>("Id")
@@ -16031,6 +16061,25 @@ namespace Inventory.Api.Migrations
                     b.Navigation("Cheque");
                 });
 
+            modelBuilder.Entity("Inventory.Api.Data.TrsInvoiceAllocation", b =>
+                {
+                    b.HasOne("Inventory.Api.Data.FacInvoice", "Invoice")
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Inventory.Api.Data.TrsVoucher", "TrsVoucher")
+                        .WithMany("InvoiceAllocations")
+                        .HasForeignKey("TrsVoucherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Invoice");
+
+                    b.Navigation("TrsVoucher");
+                });
+
             modelBuilder.Entity("Inventory.Api.Data.TrsVoucher", b =>
                 {
                     b.HasOne("Inventory.Api.Data.TrsAccount", "FromAccount")
@@ -16327,6 +16376,8 @@ namespace Inventory.Api.Migrations
 
             modelBuilder.Entity("Inventory.Api.Data.TrsVoucher", b =>
                 {
+                    b.Navigation("InvoiceAllocations");
+
                     b.Navigation("Lines");
                 });
 
