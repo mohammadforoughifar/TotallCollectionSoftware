@@ -2165,6 +2165,13 @@ public class InventoryService : IInventoryService
 
     public async Task<Order> CreateOrderAsync(OrderCommand cmd, string? user = null, bool trackShopCash = true)
     {
+        // اسناد افتتاحیه ([OPENING:STOCK] / [OPENING:PARTY] / [OPENING:INSTALLMENT]) پول نقد
+        // جابه‌جا نمی‌کنند؛ حتی اگر با روش پرداخت نقدی ثبت شوند، گردش نقدی/خزانه برایشان ساخته
+        // نمی‌شود. وگرنه سرور برای فاکتور نقدی، حساب صندوق/بانک می‌خواهد و ثبت موجودی اول دوره
+        // با خطای «حساب صندوق/بانک» متوقف می‌شود.
+        if (IsOpeningDocument(cmd.Description))
+            trackShopCash = false;
+
         // A repair/warranty owner may already hold the serializable transaction. Do not
         // commit, roll back or clear its tracked state here; propagate failures to it.
         var current = _db.Database.CurrentTransaction;
@@ -2770,7 +2777,7 @@ public class InventoryService : IInventoryService
                 if (storedBase > goodsOnlyTotal)
                     throw new InvalidOperationException("مبلغ کالا از مبنای محاسبهٔ سود چک کمتر است؛ سود چک را دوباره محاسبه کنید.");
             }
-            if (!txn.ShopCashLedgerEnabled &&
+            if (!txn.ShopCashLedgerEnabled && !IsOpeningDocument(txn.Description) && !IsOpeningDocument(cmd.Description) &&
                 (txn.CashAmount != oldCash.CashAmount || ((oldCash.CashAmount > 0 || txn.CashAmount > 0) &&
                     (txn.CashType != oldCash.CashType || txn.TrsAccountId != oldCash.TrsAccountId ||
                      txn.CashTrackingNumber != oldCash.CashTrackingNumber || cmd.PartyId != oldCash.PartyId ||
@@ -2974,12 +2981,16 @@ public class InventoryService : IInventoryService
                 throw new InvalidOperationException("این خرید منبع سابقه قیمت فروش است و حذف مستقیم آن مجاز نیست.");
             if (await _db.SaleChequeReceipts.AnyAsync(r => r.TransactionId == t.Id))
                 throw new InvalidOperationException("فاکتور دارای تاریخچه وصول چک است و حذف مستقیم آن مجاز نیست.");
-            if (t.Cheques.Any(c => c.IsCleared || c.Status != ChequeStatus.InHand) || t.Installments.Any(i => i.IsPaid) || t.SettledAmount != t.CashAmount)
+            // سند افتتاحیه گردش پرداخت واقعی ندارد (نه چک، نه قسط، نه تسویهٔ نقدی ثبت‌شده)؛
+            // وضعیت تسویهٔ نقدی برای آن معنا ندارد و حذفش را نباید قفل کند.
+            var openingDoc = IsOpeningDocument(t.Description);
+            if (t.Cheques.Any(c => c.IsCleared || c.Status != ChequeStatus.InHand) || t.Installments.Any(i => i.IsPaid) ||
+                (!openingDoc && t.SettledAmount != t.CashAmount))
                 throw new InvalidOperationException("فاکتور دارای گردش پرداخت یا تغییر وضعیت است و حذف مستقیم آن مجاز نیست.");
             var previousCash = await ShopOrderCashLedger.VerifyCurrentAsync(_db, t);
             if (await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == t.Id))
                 throw new InvalidOperationException("فاکتور دارای تاریخچه نقدی است؛ حذف مستقیم آن برای حفظ صورت‌حساب دوره‌های قبل مجاز نیست.");
-            if (!t.ShopCashLedgerEnabled && t.CashAmount > 0 && !allowUntrackedRollback)
+            if (!t.ShopCashLedgerEnabled && t.CashAmount > 0 && !allowUntrackedRollback && !IsOpeningDocument(t.Description))
                 throw new InvalidOperationException("نقد فاکتور قدیمی تطبیق نشده است؛ حذف آن پیش از بررسی سوابق مالی مجاز نیست.");
             var productIds = t.Lines.Select(l => l.ProductId).Distinct().ToList();
             var wh = t.WarehouseId;
@@ -3330,6 +3341,15 @@ public class InventoryService : IInventoryService
         }
     }
 
+    /// <summary>
+    /// آیا این سند، سند «افتتاحیه» است؟ اسناد افتتاحیه ([OPENING:STOCK] / [OPENING:PARTY] /
+    /// [OPENING:INSTALLMENT]) فقط برای ثبت ماندهٔ اول دوره‌اند و پول نقد جابه‌جا نمی‌کنند؛
+    /// بنابراین نه گردش نقدی/خزانه دارند و نه در بررسی «تطبیق نقدی» گرفتار می‌شوند.
+    /// </summary>
+    private static bool IsOpeningDocument(string? description)
+        => !string.IsNullOrWhiteSpace(description)
+           && description.TrimStart().StartsWith("[OPENING:", StringComparison.Ordinal);
+
     private static void ApplyPayment(Db.Transaction txn, OrderCommand cmd, decimal? paymentTotal = null)
     {
         var total = paymentTotal ?? cmd.Lines.Sum(l => OrderLineAmounts.Total(l.Quantity, l.Price, l.DiscountPercent, l.DiscountAmount, l.DiscountIsAmount, l.VatValue ?? 0));
@@ -3347,6 +3367,9 @@ public class InventoryService : IInventoryService
 
         // ---------- ۱) جزء نقدی ----------
         // انتخاب صریح «نقدی» یعنی تمام مبلغ نقد است؛ در بقیهٔ روش‌ها نقد یک جزء اختیاری است.
+        // جزء نقدی مثل قبل محاسبه می‌شود؛ برای سند افتتاحیه فقط «گردش نقدی/خزانه» ساخته
+        // نمی‌شود (trackShopCash=false) و در بررسی تطبیق نقدی هم مستثناست، وگرنه مبلغ
+        // پرداخت از مبلغ سند کمتر می‌شد و سرور نسیه می‌خواست.
         var cash = cmd.PaymentMethod == PaymentMethod.Cash ? total : Math.Max(0, cmd.CashAmount);
         if (cmd.PaymentMethod != PaymentMethod.Cash && cash > 0 && cash >= total && total > 0)
             throw new InvalidOperationException("پیش‌دریافت نقدی نمی‌تواند برابر یا بیشتر از مبلغ فاکتور باشد؛ در این صورت روش پرداخت را «نقدی» انتخاب کنید.");

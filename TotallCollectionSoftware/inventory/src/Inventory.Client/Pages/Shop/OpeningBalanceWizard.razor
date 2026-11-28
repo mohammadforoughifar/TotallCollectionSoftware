@@ -251,13 +251,14 @@
                                         <th>ماهیت مانده</th>
                                         <th class="text-start">مبلغ افتتاحیه</th>
                                         <th>تاریخ ثبت</th>
+                                        <th class="text-center" style="width:104px">عملیات</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @if (recentPartyBalances.Count == 0)
                                     {
                                         <tr>
-                                            <td colspan="5" class="text-center py-5">
+                                            <td colspan="6" class="text-center py-5">
                                                 <div class="op-empty-state">
                                                     <i class="bi bi-inbox fs-1 text-muted opacity-50"></i>
                                                     <div class="fw-bold text-secondary mt-2">هنوز افتتاح حسابی در سوابق ثبت نشده است</div>
@@ -291,6 +292,17 @@
                                                     @item.Amount.Money() <span class="fs-9 fw-normal text-muted">ریال</span>
                                                 </td>
                                                 <td class="num text-secondary fs-8">@(item.Date.HasValue ? item.Date.Value.ToFa() : "—")</td>
+                                                <td class="text-center text-nowrap">
+                                                    @if (item.OrderId > 0)
+                                                    {
+                                                        <button type="button" class="btn btn-sm btn-light" title="ویرایش سند" @onclick="() => OpenDocEditor(item.OrderId)"><i class="bi bi-pencil text-primary"></i></button>
+                                                        <button type="button" class="btn btn-sm btn-light" title="حذف سند" @onclick="() => DeleteDoc(item.OrderId)"><i class="bi bi-trash text-danger"></i></button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="text-muted fs-9">—</span>
+                                                    }
+                                                </td>
                                             </tr>
                                         }
                                     }
@@ -613,13 +625,14 @@
                                         <th class="text-start">مبلغ کل</th>
                                         <th>تعداد اقساط</th>
                                         <th>تاریخ صدور</th>
+                                        <th class="text-center" style="width:104px">عملیات</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @if (recentInstallmentOrders.Count == 0)
                                     {
                                         <tr>
-                                            <td colspan="5" class="text-center py-5">
+                                            <td colspan="6" class="text-center py-5">
                                                 <div class="op-empty-state">
                                                     <i class="bi bi-calendar-x fs-1 text-muted opacity-50"></i>
                                                     <div class="fw-bold text-secondary mt-2">هنوز اقساط اولیه‌ای در این بخش ثبت نشده است</div>
@@ -639,6 +652,10 @@
                                                     <span class="badge bg-secondary-subtle text-secondary rounded-pill num">@o.Installments.Count قسط</span>
                                                 </td>
                                                 <td class="num text-secondary fs-8">@o.Date.ToFa()</td>
+                                                <td class="text-center text-nowrap">
+                                                    <button type="button" class="btn btn-sm btn-light" title="ویرایش سند" @onclick="() => OpenDocEditor(o.Id)"><i class="bi bi-pencil text-primary"></i></button>
+                                                    <button type="button" class="btn btn-sm btn-light" title="حذف سند" @onclick="() => DeleteDoc(o.Id)"><i class="bi bi-trash text-danger"></i></button>
+                                                </td>
                                             </tr>
                                         }
                                     }
@@ -746,13 +763,14 @@
                                         <th class="text-center">تعداد موجودی</th>
                                         <th class="text-start">فی تمام‌شده</th>
                                         <th>تاریخ</th>
+                                        <th class="text-center" style="width:104px">عملیات</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     @if (recentStockLines.Count == 0)
                                     {
                                         <tr>
-                                            <td colspan="5" class="text-center py-5">
+                                            <td colspan="6" class="text-center py-5">
                                                 <div class="op-empty-state">
                                                     <i class="bi bi-boxes fs-1 text-muted opacity-50"></i>
                                                     <div class="fw-bold text-secondary mt-2">هنوز کالای اول دوره‌ای در سوابق ثبت نشده است</div>
@@ -770,6 +788,10 @@
                                                 <td class="text-center fw-bold num text-emerald fs-7">@sl.Quantity.Qty()</td>
                                                 <td class="text-start num text-secondary fs-8">@sl.UnitPrice.MoneyExact() ریال</td>
                                                 <td class="num text-muted fs-8">@sl.Date.ToFa()</td>
+                                                <td class="text-center text-nowrap">
+                                                    <button type="button" class="btn btn-sm btn-light" title="ویرایش سند" @onclick="() => OpenDocEditor(sl.OrderId)"><i class="bi bi-pencil text-primary"></i></button>
+                                                    <button type="button" class="btn btn-sm btn-light" title="حذف سند" @onclick="() => DeleteDoc(sl.OrderId)"><i class="bi bi-trash text-danger"></i></button>
+                                                </td>
                                             </tr>
                                         }
                                     }
@@ -782,6 +804,78 @@
         }
     }
 </div>
+
+<!-- ================== مودال ویرایش سند افتتاحیه ================== -->
+<Modal Visible="showDocEditor" Title="ویرایش سند افتتاحیه" OnClose="CloseDocEditor">
+    <ChildContent>
+        @if (docEditing is not null)
+        {
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">شماره سند</label>
+                    <input class="form-control num" value="#@docEditing.Id" readonly />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">طرف حساب</label>
+                    <input class="form-control" value="@docEditing.PartyName" readonly />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">انبار</label>
+                    <input class="form-control" value="@(docEditing.WarehouseName ?? "—")" readonly />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">تاریخ سند</label>
+                    <input type="date" class="form-control num" @bind="docDate" dir="ltr" />
+                    <div class="fs-9 text-muted mt-1">@docDate.ToFa()</div>
+                </div>
+                <div class="col-md-9">
+                    <label class="form-label">شرح</label>
+                    <input class="form-control" @bind="docDescription" />
+                </div>
+            </div>
+
+            <div class="table-responsive mt-3">
+                <table class="table op-table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>کالا / خدمت</th>
+                            <th class="text-center" style="width:130px">مقدار</th>
+                            <th class="text-start" style="width:180px">بهای واحد (ریال)</th>
+                            <th class="text-start" style="width:150px">جمع</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in docLines)
+                        {
+                            <tr>
+                                <td class="fw-bold text-dark">@line.ProductName</td>
+                                <td>
+                                    <input type="number" step="any" min="0.01" class="form-control form-control-sm num text-center" @bind="line.Quantity" dir="ltr" />
+                                </td>
+                                <td>
+                                    <input class="form-control form-control-sm num text-start" value="@line.PriceText"
+                                           @oninput="@(e => line.PriceText = PurchaseSalePriceInput.Format(e.Value?.ToString()))" dir="ltr" inputmode="numeric" />
+                                </td>
+                                <td class="num text-start fw-bold text-primary">@DocLineTotal(line).Money()</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-2 fs-8 text-muted">
+                <span>جمع سند: <b class="num text-dark">@docLines.Sum(DocLineTotal).Money()</b> ریال</span>
+                <span>ویرایش، موجودی/ماندهٔ ناشی از سند را به‌صورت خودکار اصلاح می‌کند.</span>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-light" @onclick="CloseDocEditor">انصراف</button>
+        <button class="btn btn-primary" @onclick="SaveDocEditAsync" disabled="@savingDoc">
+            @if (savingDoc) { <span class="spinner-border spinner-border-sm me-1"></span> }
+            ذخیرهٔ ویرایش
+        </button>
+    </Footer>
+</Modal>
 
 <!-- ================== مودال شیک و استاندارد ورود کالا و موجودی از اکسل ================== -->
 <Modal Visible="showExcelModal" Title="ورود اکسل کالا و موجودی اول دوره" OnClose="() => showExcelModal = false">
@@ -1544,6 +1638,116 @@
         }
     }
 
+    // ---------- ویرایش و حذف سند افتتاحیه ----------
+    private bool showDocEditor, savingDoc;
+    private Order? docEditing;
+    private DateTime docDate = DateTime.Today;
+    private string docDescription = "";
+    private List<DocLineEdit> docLines = new();
+
+    /// <summary>سطر قابل ویرایش در مودال ویرایش سند.</summary>
+    private class DocLineEdit
+    {
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = "";
+        public decimal Quantity { get; set; }
+        public string PriceText { get; set; } = "";
+    }
+
+    private static decimal DocLineTotal(DocLineEdit line)
+        => PurchaseSalePriceInput.TryParse(line.PriceText, out var price) ? price * line.Quantity : 0m;
+
+    /// <summary>باز کردن مودال ویرایش برای یک سند افتتاحیه (موجودی، مانده طرف حساب یا اقساط).</summary>
+    private async Task OpenDocEditor(int orderId)
+    {
+        if (orderId <= 0) return;
+        try
+        {
+            var order = await OrderSvc.GetAsync(orderId);
+            if (order is null) { Toast.Error("سند یافت نشد؛ ممکن است قبلاً حذف شده باشد."); return; }
+
+            docEditing = order;
+            docDate = order.Date;
+            docDescription = order.Description;
+            docLines = order.Lines.Select(l => new DocLineEdit
+            {
+                ProductId = l.ProductId,
+                ProductName = string.IsNullOrWhiteSpace(l.Unit) ? l.ProductName : $"{l.ProductName} ({l.Unit})",
+                Quantity = l.Quantity,
+                PriceText = l.Price.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture)
+            }).ToList();
+            showDocEditor = true;
+        }
+        catch (Exception ex) { Toast.Error("خطا در خواندن سند: " + ex.Message); }
+    }
+
+    private void CloseDocEditor()
+    {
+        showDocEditor = false;
+        docEditing = null;
+        docLines = new();
+    }
+
+    /// <summary>ذخیرهٔ ویرایش سند افتتاحیه — موجودی/مانده در سرور بازمحاسبه می‌شود.</summary>
+    private async Task SaveDocEditAsync()
+    {
+        if (docEditing is null || savingDoc) return;
+        if (docLines.Count == 0) { Toast.Error("سند سطری ندارد."); return; }
+        if (docLines.Any(l => l.Quantity <= 0)) { Toast.Error("مقدار هر سطر باید بزرگ‌تر از صفر باشد."); return; }
+
+        var lines = new List<OrderLineInput>();
+        foreach (var line in docLines)
+        {
+            if (!PurchaseSalePriceInput.TryParse(line.PriceText, out var price))
+            {
+                Toast.Error("بهای واحد باید عددی غیرمنفی و بدون اعشار، به ریال صحیح باشد.");
+                return;
+            }
+            lines.Add(new OrderLineInput { ProductId = line.ProductId, Quantity = line.Quantity, Price = price });
+        }
+
+        savingDoc = true;
+        try
+        {
+            var cmd = new OrderCommand
+            {
+                Type = docEditing.Type,
+                PartyId = docEditing.PartyId,
+                WarehouseId = docEditing.WarehouseId,
+                Date = docDate,
+                DueDate = docEditing.DueDate,
+                PaymentMethod = docEditing.PaymentMethod,
+                CashAmount = 0,
+                Description = docDescription,
+                Lines = lines
+            };
+
+            await OrderSvc.UpdateAsync(docEditing.Id, cmd);
+            Toast.Success($"سند افتتاحیه #{docEditing.Id} ویرایش شد.");
+            CloseDocEditor();
+            await LoadOpeningHistoryAsync();
+        }
+        catch (Exception ex) { Toast.Error("ویرایش سند انجام نشد: " + ex.Message); }
+        finally { savingDoc = false; }
+    }
+
+    /// <summary>حذف سند افتتاحیه؛ موجودی/ماندهٔ ناشی از آن هم برگشت می‌خورد.</summary>
+    private async Task DeleteDoc(int orderId)
+    {
+        if (orderId <= 0) return;
+        var ok = await JS.InvokeAsync<bool>("confirm",
+            $"سند افتتاحیه #{orderId} حذف شود؟ موجودی/ماندهٔ ناشی از این سند هم برگشت می‌خورد.");
+        if (!ok) return;
+
+        try
+        {
+            await OrderSvc.DeleteAsync(orderId);
+            Toast.Success($"سند افتتاحیه #{orderId} حذف شد و اثر آن برگشت خورد.");
+            await LoadOpeningHistoryAsync();
+        }
+        catch (Exception ex) { Toast.Error("حذف سند انجام نشد: " + ex.Message); }
+    }
+
     private async Task LoadOpeningHistoryAsync()
     {
         var orders = new List<Order>();
@@ -1579,6 +1783,7 @@
             {
                 balances.Add(new PartyBalanceItem
                 {
+                    OrderId = order.Id,
                     PartyId = order.PartyId, PartyName = order.PartyName ?? "",
                     PartyType = order.Type == TransactionType.Sale ? PartyType.Customer : PartyType.Supplier,
                     Amount = order.TotalAmount, IsDebtor = order.Type == TransactionType.Sale,
@@ -1589,6 +1794,7 @@
             {
                 stocks.AddRange(order.Lines.Select(line => new OpeningStockLine
                 {
+                    OrderId = order.Id,
                     WarehouseName = order.WarehouseName ?? "", ProductName = line.ProductName,
                     Quantity = line.Quantity, UnitPrice = line.Price, Date = order.Date
                 }));
@@ -1711,15 +1917,8 @@
             await OrderSvc.CreateAsync(cmd);
             Toast.Success($"افتتاح حساب طرف حساب «{partyBalance.PartyName}» با موفقیت ثبت شد.");
 
-            recentPartyBalances.Insert(0, new PartyBalanceItem
-            {
-                PartyId = partyBalance.PartyId,
-                PartyName = partyBalance.PartyName,
-                PartyType = partyBalance.PartyName.StartsWith("مشتری") ? PartyType.Customer : PartyType.Supplier,
-                Amount = partyBalance.Amount,
-                IsDebtor = partyBalance.IsDebtor,
-                Date = partyBalance.Date ?? DateTime.Today
-            });
+            // سابقه از سرور بازخوانی می‌شود تا شناسهٔ سند برای ویرایش/حذف در دسترس باشد.
+            await LoadOpeningHistoryAsync();
 
             partyBalance = new PartyBalanceItem { Date = DateTime.Today, DueDate = DateTime.Today.AddMonths(1) };
         }
@@ -1907,14 +2106,7 @@
 
             Toast.Success($"موجودی اولیه کالای «{prodName}» به تعداد {stockQuantity} در انبار «{whName}» ثبت شد.");
 
-            recentStockLines.Insert(0, new OpeningStockLine
-            {
-                WarehouseName = whName,
-                ProductName = prodName,
-                Quantity = stockQuantity,
-                UnitPrice = stockUnitPrice,
-                Date = DateTime.Today
-            });
+            await LoadOpeningHistoryAsync();
 
             stockQuantity = 1;
         }
@@ -1930,6 +2122,8 @@
 
     private class PartyBalanceItem
     {
+        /// <summary>شناسهٔ سند ثبت‌شده (برای ویرایش/حذف) — صفر یعنی فقط نمایشی.</summary>
+        public int OrderId { get; set; }
         public int PartyId { get; set; }
         public string PartyName { get; set; } = "";
         public PartyType PartyType { get; set; } = PartyType.Customer;
@@ -1942,6 +2136,8 @@
 
     private class OpeningStockLine
     {
+        /// <summary>شناسهٔ سند خرید افتتاحیه (برای ویرایش/حذف).</summary>
+        public int OrderId { get; set; }
         public string WarehouseName { get; set; } = "";
         public string ProductName { get; set; } = "";
         public decimal Quantity { get; set; }
