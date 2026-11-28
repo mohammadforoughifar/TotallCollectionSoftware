@@ -583,6 +583,7 @@ public partial class AppDbContext : DbContext
     public DbSet<ShopOrderCashEntry> ShopOrderCashEntries => Set<ShopOrderCashEntry>();
     public DbSet<ShopCommissionEntry> ShopCommissionEntries => Set<ShopCommissionEntry>();
     public DbSet<ShopCommissionPeriodLock> ShopCommissionPeriodLocks => Set<ShopCommissionPeriodLock>();
+    public DbSet<ShopCommissionNotifyLog> ShopCommissionNotifyLogs => Set<ShopCommissionNotifyLog>();
     public DbSet<ShopOrderCreditReceipt> ShopOrderCreditReceipts => Set<ShopOrderCreditReceipt>();
     public DbSet<ShopTradeIn> ShopTradeIns => Set<ShopTradeIn>();
     public DbSet<ShopTradeInUse> ShopTradeInUses => Set<ShopTradeInUse>();
@@ -1668,6 +1669,8 @@ public partial class AppDbContext : DbContext
         mb.Entity<ShopCommissionPeriodLock>().Property(x => x.AccruedSnapshot).HasPrecision(18, 2);
         mb.Entity<ShopCommissionPeriodLock>().Property(x => x.PaidSnapshot).HasPrecision(18, 2);
         mb.Entity<ShopCommissionPeriodLock>().HasIndex(x => new { x.CompanyId, x.FromDate });
+        mb.Entity<ShopCommissionNotifyLog>().HasIndex(x => x.PaymentId);
+        mb.Entity<ShopCommissionNotifyLog>().HasIndex(x => new { x.CompanyId, x.CreatedAt });
 
         // تسویه‌های تاریخ‌دار نسیه؛ اصل و لغو هر دو حفظ می‌شوند.
         mb.Entity<ShopOrderCreditReceipt>().Property(x => x.Amount).HasPrecision(18, 2);
@@ -1978,6 +1981,7 @@ public partial class AppDbContext : DbContext
         mb.Entity<ShopOrderCreditReceipt>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopOrderCashEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopCommissionEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ShopCommissionNotifyLog>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopCommissionPeriodLock>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TrsVoucher>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TrsCheque>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);

@@ -729,6 +729,30 @@ public class ShopCommissionClient : IShopCommissionClient
     public Task<CommissionPeriodDto> ReopenPeriodAsync(int id, string reason)
         => _api.PostAsync<CommissionPeriodDto>($"api/shop-commissions/periods/{id}/reopen",
             new CommissionPeriodCommand { Reason = reason });
+
+    public Task<CommissionDashboardDto> GetDashboardAsync(DateTime? from, DateTime? to)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        var suffix = q.Count == 0 ? "" : "?" + string.Join("&", q);
+        return _api.GetAsync<CommissionDashboardDto>($"api/shop-commissions/dashboard{suffix}");
+    }
+
+    public Task<CommissionBankFilePreview> PreviewBankFileAsync(CommissionBankFileCommand command)
+        => _api.PostAsync<CommissionBankFilePreview>("api/shop-commissions/payments/bank-file/preview", command);
+
+    public Task<CommissionNotifyBatchResult> NotifyBatchAsync(List<int> paymentIds)
+        => _api.PostAsync<CommissionNotifyBatchResult>("api/shop-commissions/payments/notify-batch",
+            new CommissionNotifyBatchCommand { PaymentIds = paymentIds });
+
+    public Task<List<CommissionNotifyLogDto>> GetNotifyLogsAsync(DateTime? from, DateTime? to, int take = 50)
+    {
+        var q = new List<string> { $"take={take}" };
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        return _api.GetAsync<List<CommissionNotifyLogDto>>($"api/shop-commissions/notify-logs?{string.Join("&", q)}");
+    }
 }
 
 public class ShopPricingClient : IShopPricingClient

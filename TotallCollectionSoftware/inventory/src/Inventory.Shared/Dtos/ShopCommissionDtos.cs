@@ -429,3 +429,148 @@ public class CommissionNotifyResult
     /// <summary>متن پیام که می‌توان دستی هم فرستاد.</summary>
     public string Text { get; set; } = "";
 }
+
+// ==========================================================
+//  فاز ۴ — داشبورد مدیریتی، فایل واریز بانکی، اعلان دسته‌ای
+// ==========================================================
+
+/// <summary>یک نقطهٔ ماهانهٔ داشبورد (تعهد، پرداخت و ماندهٔ همان ماه).</summary>
+public class CommissionMonthPoint
+{
+    /// <summary>برچسب فارسی ماه، مثلاً «1405/08».</summary>
+    public string Label { get; set; } = "";
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public decimal Accrued { get; set; }
+    public decimal Paid { get; set; }
+    public decimal Net => Accrued - Paid;
+    /// <summary>ماندهٔ تجمعی تا پایان همین ماه.</summary>
+    public decimal RunningBalance { get; set; }
+    public int Invoices { get; set; }
+    public int Payments { get; set; }
+}
+
+/// <summary>یک سطل سنی بدهی پورسانت.</summary>
+public class CommissionAgingBucket
+{
+    public string Title { get; set; } = "";
+    public decimal Amount { get; set; }
+    public int Referrers { get; set; }
+    public string Hint { get; set; } = "";
+}
+
+/// <summary>هشدار/کار لازم داشبورد.</summary>
+public class CommissionAlert
+{
+    /// <summary>info | warn | danger</summary>
+    public string Level { get; set; } = "info";
+    public string Title { get; set; } = "";
+    public string Text { get; set; } = "";
+    public int Count { get; set; }
+    /// <summary>تب یا صفحه‌ای که با کلیک باز می‌شود (ledger | payments | periods | report).</summary>
+    public string Target { get; set; } = "";
+}
+
+/// <summary>داشبورد مدیریتی پورسانت (فاز ۴).</summary>
+public class CommissionDashboardDto
+{
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+
+    public decimal Accrued { get; set; }
+    public decimal Paid { get; set; }
+    public decimal Balance { get; set; }
+    /// <summary>درصد پرداخت‌شده از تعهد کل (۰ تا ۱۰۰).</summary>
+    public decimal PaidRate { get; set; }
+
+    public int ReferrersWithBalance { get; set; }
+    public int ActiveReferrers { get; set; }
+    public int InvoiceCount { get; set; }
+    public int PaymentCount { get; set; }
+    public decimal AveragePerReferrer { get; set; }
+    public decimal LargestBalance { get; set; }
+    public string? LargestBalanceReferrer { get; set; }
+
+    /// <summary>تعداد سطرهای معکوس دوره (نشانهٔ اصلاح/برگشت).</summary>
+    public int ReversalCount { get; set; }
+
+    public int OpenPeriodCount { get; set; }
+    public DateTime? OldestOpenPeriodFrom { get; set; }
+
+    public List<CommissionMonthPoint> Months { get; set; } = new();
+    public List<CommissionAgingBucket> Aging { get; set; } = new();
+    public List<CommissionSummaryRow> TopReferrers { get; set; } = new();
+    public List<CommissionAlert> Alerts { get; set; } = new();
+    public List<CommissionNotifyLogDto> LastNotifications { get; set; } = new();
+}
+
+/// <summary>یک ردیف سابقهٔ اعلان پرداخت.</summary>
+public class CommissionNotifyLogDto
+{
+    public int Id { get; set; }
+    public int PaymentId { get; set; }
+    public int ReferrerId { get; set; }
+    public string? ReferrerName { get; set; }
+    public string? Phone { get; set; }
+    public string? Template { get; set; }
+    public string State { get; set; } = "";
+    public bool Sent { get; set; }
+    public bool IsBatch { get; set; }
+    public string? Message { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+}
+
+/// <summary>درخواست ساخت فایل واریز بانکی.</summary>
+public class CommissionBankFileCommand
+{
+    public DateTime Date { get; set; }
+    /// <summary>xlsx | csv</summary>
+    public string Format { get; set; } = "xlsx";
+    /// <summary>اگر BatchKey داده شود، ردیف‌ها از اسناد همان گروه پرداخت خوانده می‌شود.</summary>
+    public Guid? BatchKey { get; set; }
+    public string? Description { get; set; }
+    public List<CommissionBatchItem> Items { get; set; } = new();
+}
+
+/// <summary>یک ردیف فایل واریز.</summary>
+public class CommissionBankFileRow
+{
+    public int RowNo { get; set; }
+    public int ReferrerId { get; set; }
+    public string ReferrerName { get; set; } = "";
+    public string? Iban { get; set; }
+    public string? CardNumber { get; set; }
+    public string? BankName { get; set; }
+    public decimal Amount { get; set; }
+    /// <summary>شناسهٔ واریز (برای پیگیری بانک).</summary>
+    public string Reference { get; set; } = "";
+    public string? Note { get; set; }
+}
+
+/// <summary>پیش‌نمایش فایل واریز قبل از دانلود (برای نمایش در مودال).</summary>
+public class CommissionBankFilePreview
+{
+    public List<CommissionBankFileRow> Rows { get; set; } = new();
+    public decimal Total { get; set; }
+    public int Count { get; set; }
+    /// <summary>ردیف‌هایی که شبا/کارت ندارند یا نامعتبرند.</summary>
+    public List<string> Problems { get; set; } = new();
+    public bool Ready => Problems.Count == 0 && Count > 0;
+}
+
+/// <summary>درخواست اعلان دسته‌ای برای چند سند پرداخت.</summary>
+public class CommissionNotifyBatchCommand
+{
+    public List<int> PaymentIds { get; set; } = new();
+}
+
+/// <summary>نتیجهٔ اعلان دسته‌ای.</summary>
+public class CommissionNotifyBatchResult
+{
+    public int Attempted { get; set; }
+    public int Sent { get; set; }
+    public int Failed { get; set; }
+    public string Message { get; set; } = "";
+    public List<CommissionNotifyResult> Results { get; set; } = new();
+}

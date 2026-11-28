@@ -1,5 +1,6 @@
 using System.Data;
 using Inventory.Api.Data;
+using Inventory.Api.Services.Export;
 using Inventory.Api.Services.Treasury;
 using Inventory.Shared;
 using Inventory.Shared.Dtos;
@@ -964,53 +965,169 @@ public class ShopCommissionService
         var payment = await _db.ReferrerPayments.FirstOrDefaultAsync(p => p.Id == paymentId)
             ?? throw new InvalidOperationException("سند پرداخت یافت نشد.");
         var referrer = await _db.Referrers.AsNoTracking().FirstOrDefaultAsync(r => r.Id == payment.ReferrerId);
+        var result = await SendNotifyCoreAsync(payment, referrer, isBatch: false, actor);
+        await _db.SaveChangesAsync();
+        return result;
+    }
+
+    /// <summary>
+    /// اعلان دسته‌ای چند سند پرداخت (حداکثر ۱۰۰ سند). هر سند نتیجهٔ جدا دارد؛
+    /// یک شمارهٔ نامعتبر بقیهٔ ارسال‌ها را متوقف نمی‌کند.
+    /// </summary>
+    public async Task<CommissionNotifyBatchResult> NotifyBatchAsync(CommissionNotifyBatchCommand cmd, string? actor)
+    {
+        if (cmd?.PaymentIds is null || cmd.PaymentIds.Count == 0)
+            throw new InvalidOperationException("حداقل یک سند پرداخت را انتخاب کنید.");
+        var ids = cmd.PaymentIds.Distinct().ToList();
+        if (ids.Count > 100) throw new InvalidOperationException("در هر مرحله حداکثر ۱۰۰ سند اعلان می‌شود.");
+
+        var payments = await _db.ReferrerPayments.Where(p => ids.Contains(p.Id)).ToListAsync();
+        if (payments.Count == 0) throw new InvalidOperationException("سند پرداختی برای اعلان یافت نشد.");
+
+        var referrers = await _db.Referrers.AsNoTracking()
+            .Where(r => payments.Select(p => p.ReferrerId).Contains(r.Id))
+            .Select(r => new { r.Id, r.Name, r.Phone, r.CardNumber, r.Iban })
+            .ToListAsync();
+        var map = referrers.ToDictionary(r => r.Id);
+
+        var batch = new CommissionNotifyBatchResult();
+        foreach (var payment in payments.OrderBy(p => p.Number))
+        {
+            map.TryGetValue(payment.ReferrerId, out var r);
+            var referrer = r is null
+                ? null
+                : new Db.Referrer { Id = r.Id, Name = r.Name, Phone = r.Phone, CardNumber = r.CardNumber, Iban = r.Iban };
+            var result = await SendNotifyCoreAsync(payment, referrer, isBatch: true, actor);
+            batch.Results.Add(result);
+            batch.Attempted++;
+            if (result.Sent) batch.Sent++; else batch.Failed++;
+        }
+        await _db.SaveChangesAsync();
+
+        batch.Message = batch.Sent > 0
+            ? $"{batch.Sent} پیام از {batch.Attempted} سند ارسال شد."
+            : "هیچ پیامی ارسال نشد؛ سامانهٔ پیامکی تنظیم نشده یا شمارهٔ معرف‌ها ناقص است.";
+        return batch;
+    }
+
+    /// <summary>سابقهٔ اعلان‌ها برای گزارش ارسال/تحویل.</summary>
+    public async Task<List<CommissionNotifyLogDto>> GetNotifyLogsAsync(DateTime? from, DateTime? to, int take = 50)
+    {
+        var (start, end) = Normalize(from, to);
+        var logs = await _db.ShopCommissionNotifyLogs.AsNoTracking()
+            .Where(l => l.CreatedAt >= start && l.CreatedAt <= end.Date.AddDays(1))
+            .OrderByDescending(l => l.Id)
+            .Take(take is > 0 and <= 500 ? take : 50)
+            .ToListAsync();
+        return logs.Select(l => new CommissionNotifyLogDto
+        {
+            Id = l.Id,
+            PaymentId = l.PaymentId,
+            ReferrerId = l.ReferrerId,
+            ReferrerName = l.ReferrerName,
+            Phone = l.Phone,
+            Template = l.Template,
+            State = l.State,
+            Sent = l.Sent,
+            IsBatch = l.IsBatch,
+            Message = l.Message,
+            CreatedAt = l.CreatedAt,
+            CreatedBy = l.CreatedBy
+        }).ToList();
+    }
+
+    /// <summary>
+    /// هستهٔ اعلان: اگر قالب تأییدشده (Lookup) تنظیم باشد با قالب ارسال می‌شود، وگرنه متن آزاد،
+    /// و در نبود تنظیمات، متن آماده برمی‌گردد. نتیجه در سابقهٔ اعلان‌ها ثبت می‌شود.
+    /// </summary>
+    private async Task<CommissionNotifyResult> SendNotifyCoreAsync(Db.ReferrerPayment payment, Db.Referrer? referrer,
+        bool isBatch, string? actor)
+    {
         var name = referrer?.Name ?? "معرف";
         var text = $"پورسانت شما به مبلغ {payment.Amount:N0} ریال پرداخت شد. سند {payment.Number} — {PersianDate.ToShort(payment.Date)}";
-
         var phone = ReferrerSmsPhone(referrer?.Phone);
-        if (phone is null)
-            return new CommissionNotifyResult
-            {
-                Sent = false,
-                State = "NoPhone",
-                Message = "شمارهٔ همراه معتبر برای این معرف ثبت نشده است؛ متن پیام را دستی بفرستید.",
-                Text = text
-            };
 
-        if (!_sms.IsEnabled || !_sms.IsConfigured)
+        string state;
+        bool sent;
+        string message;
+        string? providerId = null;
+        string? template = null;
+
+        if (phone is null)
         {
-            payment.NotifyState = 2;
-            payment.NotifiedAt = DateTime.Now;
-            payment.NotifiedTo = phone;
-            await _db.SaveChangesAsync();
-            return new CommissionNotifyResult
-            {
-                Sent = false,
-                State = "NotConfigured",
-                Message = "سامانهٔ پیامکی (کاوه‌نگار) فعال یا تنظیم نشده است؛ متن پیام را دستی بفرستید.",
-                Recipient = phone,
-                Text = text
-            };
+            state = "NoPhone";
+            sent = false;
+            message = "شمارهٔ همراه معتبر برای این معرف ثبت نشده است؛ متن پیام را دستی بفرستید.";
+        }
+        else if (_sms.IsLookupConfigured)
+        {
+            // قالب تأییدشده: token = مبلغ (فقط رقم)، token10 = «پورسانت»، token20 = رقم شمارهٔ سند.
+            var templateName = await TemplateNameAsync();
+            var digits = new string(payment.Number.Where(char.IsDigit).ToArray());
+            if (digits.Length == 0) digits = "0";
+            var lookup = await _sms.SendLookupWithToken20Async(phone, ((long)payment.Amount).ToString(),
+                "پورسانت", digits, templateName);
+            state = lookup.State.ToString();
+            sent = lookup.State is KavenegarSmsSendState.Accepted or KavenegarSmsSendState.Delivered;
+            providerId = lookup.MessageId?.ToString();
+            template = templateName;
+            message = sent
+                ? $"پیام قالب «{templateName}» برای {name} به شمارهٔ {phone} ارسال شد."
+                : "ارسال پیامک با قالب ناموفق بود؛ متن پیام را دستی بفرستید.";
+        }
+        else if (_sms.IsEnabled && _sms.IsConfigured)
+        {
+            var plain = await _sms.SendAsync(phone, text);
+            state = plain.State.ToString();
+            sent = plain.State is KavenegarSmsSendState.Accepted or KavenegarSmsSendState.Delivered;
+            providerId = plain.MessageId?.ToString();
+            template = "متن آزاد";
+            message = sent
+                ? $"پیام برای {name} به شمارهٔ {phone} ارسال شد."
+                : "ارسال پیامک ناموفق بود؛ متن پیام را دستی بفرستید.";
+        }
+        else
+        {
+            state = "NotConfigured";
+            sent = false;
+            message = "سامانهٔ پیامکی (کاوه‌نگار) فعال یا تنظیم نشده است؛ متن پیام را دستی بفرستید.";
         }
 
-        var result = await _sms.SendAsync(phone, text);
-        var sent = result.State is KavenegarSmsSendState.Accepted or KavenegarSmsSendState.Delivered;
         payment.NotifyState = sent ? 1 : 2;
         payment.NotifiedAt = DateTime.Now;
-        payment.NotifiedTo = phone;
-        await _db.SaveChangesAsync();
-        _ = actor;
+        if (phone is not null) payment.NotifiedTo = phone;
+
+        _db.ShopCommissionNotifyLogs.Add(new ShopCommissionNotifyLog
+        {
+            CompanyId = _db.ActiveCompanyId,
+            PaymentId = payment.Id,
+            ReferrerId = payment.ReferrerId,
+            ReferrerName = ShopCommissionLedger.Truncate(name, 200),
+            Phone = phone,
+            Template = ShopCommissionLedger.Truncate(template, 100),
+            State = ShopCommissionLedger.Truncate(state, 40) ?? "",
+            Sent = sent,
+            IsBatch = isBatch,
+            Message = ShopCommissionLedger.Truncate(message, 600),
+            ProviderMessageId = ShopCommissionLedger.Truncate(providerId, 60),
+            CreatedAt = DateTime.Now,
+            CreatedBy = actor
+        });
 
         return new CommissionNotifyResult
         {
             Sent = sent,
-            State = result.State.ToString(),
-            Message = sent
-                ? $"پیام برای {name} به شمارهٔ {phone} ارسال شد."
-                : "ارسال پیامک ناموفق بود؛ متن پیام را دستی بفرستید.",
+            State = state,
+            Message = message,
             Recipient = phone,
             Text = text
         };
+    }
+
+    private async Task<string> TemplateNameAsync()
+    {
+        var template = _sms is KavenegarSmsGateway gateway ? gateway.CommissionTemplate : "CommissionPayment";
+        return string.IsNullOrWhiteSpace(template) ? "CommissionPayment" : template.Trim();
     }
 
     private static string? ReferrerSmsPhone(string? raw)
@@ -1020,6 +1137,440 @@ public class ShopCommissionService
         if (digits.StartsWith("98") && digits.Length == 12) digits = "0" + digits[2..];
         if (digits.Length == 10 && digits.StartsWith("9")) digits = "0" + digits;
         return digits.Length == 11 && digits.StartsWith("09") ? digits : null;
+    }
+
+    // ==========================================================
+    //  داشبورد مدیریتی (فاز ۴)
+    // ==========================================================
+
+    /// <summary>
+    /// داشبورد پورسانت: روند ماهانهٔ تعهد/پرداخت، بدهی انباشته، سطل‌های سنی بدهی،
+    /// معرف‌های بزرگ و فهرست کارهای لازم (دورهٔ بسته‌نشده، بدون شماره، بدون شبا، بدهی قدیمی).
+    /// </summary>
+    public async Task<CommissionDashboardDto> GetDashboardAsync(DateTime? from, DateTime? to)
+    {
+        var (start, end) = Normalize(from, to);
+        var (sy, sm, _) = PersianDate.FromGregorian(start);
+        var (ey, em, _) = PersianDate.FromGregorian(end);
+
+        var slice = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.Date >= start && e.Date <= EndOfDay(end))
+            .Select(e => new { e.ReferrerId, e.Kind, e.Amount, e.Date, e.TransactionId, e.PaymentId })
+            .ToListAsync();
+
+        var lifetimeRows = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.Date <= EndOfDay(end))
+            .Select(e => new { e.ReferrerId, e.Kind, e.Amount, e.Date, e.TransactionId, e.PaymentId })
+            .ToListAsync();
+
+        var dto = new CommissionDashboardDto { From = start, To = end };
+
+        foreach (var e in slice)
+        {
+            if (IsDebitSide(e.Kind, e.TransactionId, e.PaymentId)) dto.Accrued += e.Amount;
+            else dto.Paid += -e.Amount;
+            if (e.Kind == CommissionEntryKind.Reversal) dto.ReversalCount++;
+        }
+        dto.Accrued = decimal.Round(dto.Accrued, 2);
+        dto.Paid = decimal.Round(dto.Paid, 2);
+        dto.Balance = decimal.Round(lifetimeRows.Sum(e => e.Amount), 2);
+        dto.PaidRate = dto.Accrued > 0 ? decimal.Round(dto.Paid * 100m / dto.Accrued, 1) : 0m;
+        dto.InvoiceCount = slice.Where(e => e.TransactionId.HasValue && e.Kind == CommissionEntryKind.Accrual)
+            .Select(e => e.TransactionId).Distinct().Count();
+        dto.PaymentCount = slice.Count(e => e.Kind == CommissionEntryKind.Payment);
+
+        // ---------- سری ماهانه (فارسی) ----------
+        var opening = lifetimeRows.Where(e => e.Date < start).Sum(e => e.Amount);
+        var running = opening;
+        var (cy, cm) = (sy, sm);
+        for (var guard = 0; guard < 36; guard++)
+        {
+            var monthStart = PersianDate.ToGregorian(cy, cm, 1);
+            var monthDays = PersianDate.DaysInMonth(cy, cm);
+            var monthEnd = PersianDate.ToGregorian(cy, cm, monthDays);
+            var inMonth = slice.Where(e => e.Date >= monthStart && e.Date <= monthEnd).ToList();
+            var point = new CommissionMonthPoint
+            {
+                Label = $"{cy:0000}/{cm:00}",
+                From = monthStart,
+                To = monthEnd,
+                Accrued = decimal.Round(inMonth.Where(e => IsDebitSide(e.Kind, e.TransactionId, e.PaymentId)).Sum(e => e.Amount), 2),
+                Paid = decimal.Round(-inMonth.Where(e => !IsDebitSide(e.Kind, e.TransactionId, e.PaymentId)).Sum(e => e.Amount), 2),
+                Invoices = inMonth.Where(e => e.Kind == CommissionEntryKind.Accrual && e.TransactionId.HasValue)
+                    .Select(e => e.TransactionId).Distinct().Count(),
+                Payments = inMonth.Count(e => e.Kind == CommissionEntryKind.Payment)
+            };
+            running += point.Accrued - point.Paid;
+            point.RunningBalance = decimal.Round(running, 2);
+            dto.Months.Add(point);
+            if (cy == ey && cm == em) break;
+            (cy, cm) = PersianDate.AddMonths(cy, cm, 1);
+        }
+
+        // ---------- سطل‌های سنی بدهی (بر اساس قدیمی‌ترین پورسانت فعال هر معرف) ----------
+        var balances = lifetimeRows.GroupBy(e => e.ReferrerId)
+            .Select(g => new { ReferrerId = g.Key, Balance = g.Sum(e => e.Amount) })
+            .Where(x => x.Balance > 0).ToList();
+        var oldest = lifetimeRows
+            .Where(e => e.Kind == CommissionEntryKind.Accrual)
+            .GroupBy(e => e.ReferrerId)
+            .Select(g => new { ReferrerId = g.Key, Date = g.Min(e => e.Date) })
+            .ToDictionary(x => x.ReferrerId, x => x.Date);
+
+        var buckets = new (string Title, int Min, int Max, string Hint)[]
+        {
+            ("تا ۳۰ روز", 0, 30, "بدهی جاری"),
+            ("۳۱ تا ۶۰ روز", 31, 60, "در محدودهٔ نرمال"),
+            ("۶۱ تا ۹۰ روز", 61, 90, "نیاز به پیگیری"),
+            ("بیش از ۹۰ روز", 91, int.MaxValue, "بدهی قدیمی — تسویه کنید")
+        };
+        foreach (var b in buckets)
+        {
+            var ids = balances.Where(x =>
+            {
+                var date = oldest.TryGetValue(x.ReferrerId, out var d) ? d : end;
+                var days = (end.Date - date.Date).Days;
+                return days >= b.Min && days <= b.Max;
+            }).ToList();
+            dto.Aging.Add(new CommissionAgingBucket
+            {
+                Title = b.Title,
+                Hint = b.Hint,
+                Amount = decimal.Round(ids.Sum(x => x.Balance), 2),
+                Referrers = ids.Count
+            });
+        }
+
+        // ---------- معرف‌های بزرگ ----------
+        var rows = await GetSummaryRowsAsync(start, end, null);
+        dto.TopReferrers = rows.OrderByDescending(r => r.LifetimeBalance).Take(8).ToList();
+        dto.ReferrersWithBalance = balances.Count;
+        dto.ActiveReferrers = rows.Count(r => r.InvoiceCount > 0 || r.Paid > 0);
+        dto.AveragePerReferrer = balances.Count > 0 ? decimal.Round(balances.Sum(x => x.Balance) / balances.Count, 0) : 0m;
+        var largest = dto.TopReferrers.FirstOrDefault(r => r.LifetimeBalance > 0);
+        if (largest is not null)
+        {
+            dto.LargestBalance = largest.LifetimeBalance;
+            dto.LargestBalanceReferrer = largest.ReferrerName;
+        }
+
+        // ---------- دوره‌های باز ----------
+        var lastClosed = await _db.ShopCommissionPeriodLocks.AsNoTracking()
+            .Where(p => p.IsClosed && p.ReopenedAt == null)
+            .OrderByDescending(p => p.ToDate).Select(p => (DateTime?)p.ToDate).FirstOrDefaultAsync();
+        var earliest = await _db.ShopCommissionEntries.AsNoTracking()
+            .OrderBy(e => e.Date).Select(e => (DateTime?)e.Date).FirstOrDefaultAsync();
+        dto.OldestOpenPeriodFrom = lastClosed.HasValue ? lastClosed.Value.AddDays(1) : earliest;
+        if (earliest.HasValue)
+        {
+            var openFrom = lastClosed.HasValue ? lastClosed.Value.AddDays(1) : earliest.Value;
+            if (openFrom <= end.Date.AddDays(-1))
+            {
+                var (oy, om, _) = PersianDate.FromGregorian(openFrom);
+                var (ty, tm, _) = PersianDate.FromGregorian(end);
+                dto.OpenPeriodCount = Math.Max(1, (ty - oy) * 12 + (tm - om) + 1);
+            }
+        }
+
+        // ---------- هشدارها ----------
+        var overview = await BuildOverviewAsync(start, end, null);
+        if (dto.OpenPeriodCount > 0 && dto.OldestOpenPeriodFrom.HasValue)
+            dto.Alerts.Add(new CommissionAlert
+            {
+                Level = "warn",
+                Title = "دورهٔ بسته‌نشده",
+                Text = $"از {PersianDate.ToShort(dto.OldestOpenPeriodFrom.Value)} به بعد دوره بسته نشده است؛ پایان دوره قابل اتکا نیست.",
+                Count = dto.OpenPeriodCount,
+                Target = "periods"
+            });
+
+        if (overview.StaleAccrualCount > 0)
+            dto.Alerts.Add(new CommissionAlert
+            {
+                Level = "danger",
+                Title = "فاکتور بدون پورسانت قفل‌شده",
+                Text = "پورسانت تعدادی فاکتور با مقدار فعلی همگام نیست؛ «بازسازی دوره» را اجرا کنید.",
+                Count = overview.StaleAccrualCount,
+                Target = "ledger"
+            });
+
+        var referrerInfo = await _db.Referrers.AsNoTracking()
+            .Select(r => new { r.Id, r.Name, r.Phone, r.CardNumber, r.Iban, r.IsActive })
+            .ToListAsync();
+        var infoMap = referrerInfo.ToDictionary(r => r.Id);
+        var noPhone = balances.Where(x => !infoMap.TryGetValue(x.ReferrerId, out var r) || ReferrerSmsPhone(r.Phone) is null)
+            .ToList();
+        if (noPhone.Count > 0)
+            dto.Alerts.Add(new CommissionAlert
+            {
+                Level = "warn",
+                Title = "معرف بدون شمارهٔ همراه",
+                Text = "برای این معرف‌ها اعلان پرداخت فرستاده نمی‌شود.",
+                Count = noPhone.Count,
+                Target = "report"
+            });
+
+        var noIban = balances.Where(x =>
+                !infoMap.TryGetValue(x.ReferrerId, out var r) || (string.IsNullOrWhiteSpace(r.Iban) && string.IsNullOrWhiteSpace(r.CardNumber)))
+            .ToList();
+        if (noIban.Count > 0)
+            dto.Alerts.Add(new CommissionAlert
+            {
+                Level = "info",
+                Title = "معرف بدون شبا/کارت",
+                Text = "برای این معرف‌ها ساخت فایل واریز بانکی ممکن نیست.",
+                Count = noIban.Count,
+                Target = "report"
+            });
+
+        var overpaid = lifetimeRows.GroupBy(e => e.ReferrerId)
+            .Select(g => new { ReferrerId = g.Key, Balance = g.Sum(e => e.Amount) })
+            .Where(x => x.Balance < 0).ToList();
+        if (overpaid.Count > 0)
+            dto.Alerts.Add(new CommissionAlert
+            {
+                Level = "danger",
+                Title = "پرداخت بیش از پورسانت",
+                Text = "ماندهٔ این معرف‌ها منفی است؛ اصلاح/بازگشت پرداخت لازم است.",
+                Count = overpaid.Count,
+                Target = "payments"
+            });
+
+        var oldDebt = dto.Aging.FirstOrDefault(a => a.Title == "بیش از ۹۰ روز");
+        if (oldDebt is { Amount: > 0 })
+            dto.Alerts.Add(new CommissionAlert
+            {
+                Level = "warn",
+                Title = "بدهی بیش از ۹۰ روز",
+                Text = $"{oldDebt.Referrers} معرف با مجموع {oldDebt.Amount:N0} ریال بدهی قدیمی.",
+                Count = oldDebt.Referrers,
+                Target = "report"
+            });
+
+        if (!overview.AccountingVoucherReady)
+            dto.Alerts.Add(new CommissionAlert
+            {
+                Level = "info",
+                Title = "حساب سند خودکار تعیین نشده",
+                Text = "بدون حساب هزینه و بدهی پورسانت، سند تعهد و پرداخت صادر نمی‌شود.",
+                Count = 0,
+                Target = "report"
+            });
+
+        dto.LastNotifications = await GetNotifyLogsAsync(end.AddMonths(-1), end, 8);
+        return dto;
+    }
+
+    /// <summary>جهت سطر: بدهکار (افزایش مانده) یا بستانکار (کاهش مانده).</summary>
+    private static bool IsDebitSide(CommissionEntryKind kind, int? transactionId, int? paymentId) =>
+        kind == CommissionEntryKind.Accrual || kind == CommissionEntryKind.Adjustment ||
+        (kind == CommissionEntryKind.Reversal && paymentId.HasValue);
+
+    // ==========================================================
+    //  فایل واریز بانکی (فاز ۴)
+    // ==========================================================
+
+    /// <summary>پیش‌نمایش ردیف‌های فایل واریز با کنترل شبا/کارت و مبلغ.</summary>
+    public async Task<CommissionBankFilePreview> PreviewBankFileAsync(CommissionBankFileCommand cmd)
+    {
+        if (cmd is null) throw new InvalidOperationException("اطلاعات فایل واریز ارسال نشده است.");
+        var preview = new CommissionBankFilePreview();
+
+        var items = new List<(int ReferrerId, decimal Amount)>();
+        if (cmd.BatchKey is Guid batchKey && batchKey != Guid.Empty)
+        {
+            var payments = await _db.ReferrerPayments.AsNoTracking()
+                .Where(p => p.BatchKey == batchKey && p.Status == CommissionDocStatus.Posted)
+                .OrderBy(p => p.Id).ToListAsync();
+            if (payments.Count == 0)
+                throw new InvalidOperationException("برای این گروه پرداخت، سند فعالی یافت نشد.");
+            items.AddRange(payments.Select(p => (p.ReferrerId, p.Amount)));
+        }
+        else
+        {
+            if (cmd.Items is null || cmd.Items.Count == 0)
+                throw new InvalidOperationException("برای فایل واریز حداقل یک معرف انتخاب کنید.");
+            items.AddRange(cmd.Items.Select(i => (i.ReferrerId, i.Amount)));
+        }
+
+        var ids = items.Select(i => i.ReferrerId).Distinct().ToList();
+        var referrers = await _db.Referrers.AsNoTracking().Where(r => ids.Contains(r.Id))
+            .Select(r => new { r.Id, r.Name, r.Iban, r.CardNumber })
+            .ToDictionaryAsync(r => r.Id);
+
+        var date = cmd.Date == default ? DateTime.Today : cmd.Date.Date;
+        var rowNo = 0;
+        foreach (var item in items)
+        {
+            rowNo++;
+            if (!referrers.TryGetValue(item.ReferrerId, out var r))
+            {
+                preview.Problems.Add($"معرف با شناسهٔ {item.ReferrerId} یافت نشد.");
+                continue;
+            }
+            if (item.Amount <= 0)
+            {
+                preview.Problems.Add($"{r.Name}: مبلغ باید بزرگ‌تر از صفر باشد.");
+                continue;
+            }
+
+            var iban = NormalizeIban(r.Iban);
+            var card = NormalizeCard(r.CardNumber);
+            if (iban is null && card is null)
+            {
+                preview.Problems.Add($"{r.Name}: شبا یا شمارهٔ کارت ثبت نشده است.");
+                continue;
+            }
+            if (iban is not null && !IsValidIban(iban))
+            {
+                preview.Problems.Add($"{r.Name}: شبا نامعتبر است ({iban}).");
+                continue;
+            }
+
+            preview.Rows.Add(new CommissionBankFileRow
+            {
+                RowNo = rowNo,
+                ReferrerId = item.ReferrerId,
+                ReferrerName = r.Name,
+                Iban = iban,
+                CardNumber = card,
+                BankName = iban is null ? null : IbanBankName(iban),
+                Amount = item.Amount,
+                Reference = $"BNK-{date:yyMMdd}-{rowNo:000}",
+                Note = string.IsNullOrWhiteSpace(cmd.Description) ? "پورسانت" : cmd.Description.Trim()
+            });
+        }
+
+        preview.Count = preview.Rows.Count;
+        preview.Total = decimal.Round(preview.Rows.Sum(r => r.Amount), 2);
+        return preview;
+    }
+
+    /// <summary>ساخت فایل واریز (xlsx یا csv) با کنترل کامل ردیف‌ها.</summary>
+    public async Task<(byte[] Bytes, string FileName, string ContentType)> BuildBankFileAsync(CommissionBankFileCommand cmd)
+    {
+        var preview = await PreviewBankFileAsync(cmd);
+        if (preview.Problems.Count > 0)
+            throw new InvalidOperationException("فایل واریز ساخته نشد: " + string.Join(" | ", preview.Problems.Take(4)) +
+                (preview.Problems.Count > 4 ? $" و {preview.Problems.Count - 4} مورد دیگر." : ""));
+
+        var date = cmd.Date == default ? DateTime.Today : cmd.Date.Date;
+        var isCsv = string.Equals(cmd.Format, "csv", StringComparison.OrdinalIgnoreCase);
+        if (isCsv)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append('\uFEFF');
+            sb.AppendLine("ردیف,نام معرف,شبا,شماره کارت,بانک,مبلغ (ریال),شناسه واریز,شرح");
+            foreach (var r in preview.Rows)
+            {
+                sb.AppendLine(string.Join(",", new[]
+                {
+                    r.RowNo.ToString(),
+                    Csv(r.ReferrerName),
+                    Csv(r.Iban ?? ""),
+                    Csv(r.CardNumber ?? ""),
+                    Csv(r.BankName ?? ""),
+                    r.Amount.ToString("0"),
+                    Csv(r.Reference),
+                    Csv(r.Note ?? "")
+                }));
+            }
+            sb.AppendLine($",,,,,{preview.Total:0},,");
+            var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+            return (bytes, $"commission-bank-file-{date:yyyyMMdd}.csv", "text/csv; charset=utf-8");
+        }
+
+        var spec = new ExportSpec
+        {
+            Title = "فایل واریز گروهی پورسانت",
+            Subtitle = "پرداخت به معرف‌ها — پایا / شبا",
+            Module = "مدیریت پورسانت",
+            FileBaseName = $"commission-bank-file-{date:yyyyMMdd}",
+            Landscape = true,
+            Columns =
+            {
+                new("ردیف", ExportValueKind.Int, 36) { Sum = false },
+                new("نام معرف", ExportValueKind.Text) { Wrap = true },
+                new("شبا", ExportValueKind.Text, 150),
+                new("شماره کارت", ExportValueKind.Text, 100),
+                new("بانک", ExportValueKind.Text, 70),
+                new("مبلغ (ریال)", ExportValueKind.Money, 80) { Sum = true },
+                new("شناسه واریز", ExportValueKind.Text, 80),
+                new("شرح", ExportValueKind.Text, 90) { ExcelOnly = true }
+            }
+        };
+        spec.Meta.Add(new ExportMeta("تاریخ پرداخت", PersianDate.ToShort(date)));
+        spec.Meta.Add(new ExportMeta("تعداد ردیف", preview.Count.ToString()));
+        spec.Summary.Add(new ExportMeta("جمع مبلغ", $"{preview.Total:N0}"));
+        spec.Summary.Add(new ExportMeta("معرف‌های یکتا", preview.Rows.Select(r => r.ReferrerId).Distinct().Count().ToString()));
+
+        foreach (var r in preview.Rows)
+        {
+            spec.Rows.Add(new ExportRow(r.RowNo, r.ReferrerName, r.Iban ?? "—", r.CardNumber ?? "—",
+                r.BankName ?? "—", r.Amount, r.Reference, r.Note ?? ""));
+        }
+
+        spec.Notes.Add("شناسهٔ واریز برای تطبیق ردیف‌های صورت‌حساب بانک با اسناد پرداخت سامانه استفاده می‌شود.");
+        spec.Notes.Add("پیش از ارسال به بانک، شبا و مبلغ را با لیست تأییدشدهٔ واحد مالی مقایسه کنید.");
+
+        var bytesXlsx = ExcelWriter.Build(spec);
+        return (bytesXlsx, spec.FileName("xlsx"),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    private static string Csv(string value) =>
+        value.Contains(',') || value.Contains('"')
+            ? "\"" + value.Replace("\"", "\"\"") + "\""
+            : value;
+
+    /// <summary>شبا: IR + ۲۴ رقم؛ حذف فاصله و خط تیره و تبدیل ارقام فارسی.</summary>
+    public static string? NormalizeIban(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var text = Fa.ToEn(raw).ToUpperInvariant().Replace(" ", "").Replace("-", "");
+        if (text.StartsWith("IR")) text = text[2..];
+        if (text.Length != 24 || !text.All(char.IsDigit)) return null;
+        return "IR" + text;
+    }
+
+    /// <summary>شمارهٔ کارت ۱۶ رقمی.</summary>
+    public static string? NormalizeCard(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var digits = new string(Fa.ToEn(raw).Where(char.IsDigit).ToArray());
+        return digits.Length == 16 ? digits : null;
+    }
+
+    /// <summary>کنترل رقم کنترلی شبا (ISO 13616 / mod 97).</summary>
+    public static bool IsValidIban(string iban)
+    {
+        if (iban.Length != 26 || !iban.StartsWith("IR")) return false;
+        var rearranged = iban[4..] + iban[..4];
+        var digits = new System.Text.StringBuilder();
+        foreach (var c in rearranged)
+        {
+            if (char.IsDigit(c)) digits.Append(c);
+            else if (c is >= 'A' and <= 'Z') digits.Append((c - 'A' + 10).ToString());
+            else return false;
+        }
+        var remainder = 0;
+        foreach (var c in digits.ToString()) remainder = (remainder * 10 + (c - '0')) % 97;
+        return remainder == 1;
+    }
+
+    private static string? IbanBankName(string iban)
+    {
+        // کد بانک = سه رقم اول بعد از IR و دو رقم کنترلی (مثلاً IR0629… → 062).
+        var code = iban.Substring(4, 3);
+        return code switch
+        {
+            "017" => "ملت", "019" => "صادرات", "012" => "ملی", "018" => "تجارت",
+            "013" => "رفاه", "011" => "صنعت و معدن", "015" => "سپه", "016" => "کشاورزی",
+            "021" => "پست بانک", "054" => "پارسیان", "057" => "پاسارگاد", "058" => "سامان",
+            "059" => "سرمایه", "061" => "شهر", "062" => "آینده", "063" => "انصار",
+            "069" => "دی", "070" => "رسالت", "078" => "خاورمیانه", "066" => "مهراقتصاد",
+            _ => null
+        };
     }
 
     // ==========================================================

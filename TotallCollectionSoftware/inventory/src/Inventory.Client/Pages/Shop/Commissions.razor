@@ -140,6 +140,7 @@
     <li class="nav-item"><button class="nav-link @(tab == "payments" ? "active" : "")" @onclick="ShowPaymentsTab">اسناد پرداخت</button></li>
     <li class="nav-item"><button class="nav-link @(tab == "report" ? "active" : "")" @onclick='() => tab = "report"'>گزارش معرف‌ها</button></li>
     <li class="nav-item"><button class="nav-link @(tab == "periods" ? "active" : "")" @onclick="ShowPeriodsTab">دوره‌ها و قفل</button></li>
+    <li class="nav-item"><button class="nav-link @(tab == "dashboard" ? "active" : "")" @onclick="ShowDashboardTab">داشبورد مدیریتی</button></li>
 </ul>
 
 <div class="card" style="border-top-right-radius:0">
@@ -246,6 +247,8 @@
                                 <th>سند حسابداری</th>
                                 <th>اعلان معرف</th>
                                 <th class="text-end">عملیات</th>
+                                <th style="width:34px"><input type="checkbox" class="form-check-input" title="انتخاب همه"
+                                    checked="@AllPostedSelected" @onchange="ToggleSelectAll" /></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -290,6 +293,12 @@
                                         }
                                     </td>
                                     <td class="text-end">
+                                        @if (p.BatchKey.HasValue)
+                                        {
+                                            <button class="btn btn-sm btn-light" title="فایل واریز بانکی این گروه پرداخت" @onclick="() => DownloadBatchBankFile(p.BatchKey!.Value)">
+                                                <i class="bi bi-bank text-primary"></i>
+                                            </button>
+                                        }
                                         @if (p.Status == CommissionDocStatus.Posted)
                                         {
                                             <button class="btn btn-sm btn-light" title="ارسال پیامک اطلاع پرداخت به معرف"
@@ -304,13 +313,220 @@
                                             </button>
                                         }
                                     </td>
+                                    <td>
+                                        @if (p.Status == CommissionDocStatus.Posted)
+                                        {
+                                            <input type="checkbox" class="form-check-input" checked="@selectedPayments.Contains(p.Id)"
+                                                   @onchange="e => ToggleSelect(p.Id, e)" />
+                                        }
+                                    </td>
                                 </tr>
                             }
                         </tbody>
                     </table>
                 </div>
-                <div class="d-flex align-items-center gap-2 p-2 border-top">
+                <div class="d-flex align-items-center gap-2 p-2 border-top flex-wrap">
                     <span class="fs-8 text-muted">@Count(payments.Total) سند — جمع ثبت‌شده: @payments.TotalAmount.Money() ریال</span>
+                    @if (CanManage && selectedPayments.Count > 0)
+                    {
+                        <button class="btn btn-sm btn-primary ms-2" @onclick="NotifySelected" disabled="@notifying">
+                            <i class="bi bi-chat-dots"></i> اعلان دسته‌ای (@Count(selectedPayments.Count))
+                        </button>
+                    }
+                    @if (selectedPayments.Count > 0)
+                    {
+                        <button class="btn btn-sm btn-light" @onclick="() => DownloadBankFileForSelected()">
+                            <i class="bi bi-bank"></i> فایل واریز انتخاب‌شده‌ها
+                        </button>
+                    }
+                </div>
+            }
+        }
+        else if (tab == "dashboard")
+        {
+            @if (dash is null)
+            {
+                <div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></div>
+            }
+            else
+            {
+                <div class="p-3">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3">
+                            <div class="card border h-100"><div class="card-body py-2">
+                                <div class="fs-8 text-muted">پورسانت دوره</div>
+                                <div class="h4 mb-0 num text-primary">@dash.Accrued.Money()</div>
+                                <div class="fs-8 text-muted">@Count(dash.InvoiceCount) فاکتور</div>
+                            </div></div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card border h-100"><div class="card-body py-2">
+                                <div class="fs-8 text-muted">پرداخت‌شده</div>
+                                <div class="h4 mb-0 num text-success">@dash.Paid.Money()</div>
+                                <div class="fs-8 text-muted">@Count(dash.PaymentCount) سند پرداخت</div>
+                            </div></div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card border h-100"><div class="card-body py-2">
+                                <div class="fs-8 text-muted">بدهی انباشته (ماندهٔ کل)</div>
+                                <div class="h4 mb-0 num @(dash.Balance > 0 ? "text-danger" : "text-success")">@dash.Balance.Money()</div>
+                                <div class="fs-8 text-muted">@Count(dash.ReferrersWithBalance) معرف بدهکار</div>
+                            </div></div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card border h-100"><div class="card-body py-2">
+                                <div class="fs-8 text-muted">نسبت پرداخت به تعهد</div>
+                                <div class="h4 mb-0 num">@dash.PaidRate.ToString("0.#")٪</div>
+                                <div class="fs-8 text-muted">میانگین بدهی هر معرف: @dash.AveragePerReferrer.Money()</div>
+                            </div></div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-lg-7">
+                            <div class="card h-100"><div class="card-body">
+                                <div class="d-flex align-items-center mb-2">
+                                    <h6 class="mb-0">روند ماهانهٔ تعهد و پرداخت</h6>
+                                    <span class="ms-auto fs-8 text-muted">
+                                        <span class="badge bg-primary-subtle text-primary">تعهد</span>
+                                        <span class="badge bg-success-subtle text-success">پرداخت</span>
+                                    </span>
+                                </div>
+                                @{
+                                    var maxBar = Math.Max(1m, dash.Months.SelectMany(m => new[] { m.Accrued, m.Paid }).DefaultIfEmpty(0m).Max());
+                                    var barCount = Math.Max(1, dash.Months.Count);
+                                }
+                                <div class="d-flex align-items-end gap-1" style="height:170px;overflow:auto">
+                                    @foreach (var m in dash.Months)
+                                    {
+                                        var hA = (int)Math.Round((double)(m.Accrued / maxBar) * 120);
+                                        var hP = (int)Math.Round((double)(m.Paid / maxBar) * 120);
+                                        <div class="flex-fill text-center" title="@($"{m.Label} — تعهد {m.Accrued:N0} / پرداخت {m.Paid:N0} / مانده {m.RunningBalance:N0}")">
+                                            <div class="d-flex align-items-end justify-content-center gap-1" style="height:125px">
+                                                <div style="width:12px;height:@(Math.Max(2, hA))px;background:#6d4bd8;border-radius:3px 3px 0 0"></div>
+                                                <div style="width:12px;height:@(Math.Max(2, hP))px;background:#16a34a;border-radius:3px 3px 0 0"></div>
+                                            </div>
+                                            <div class="fs-8 text-muted" style="font-size:10px">@m.Label</div>
+                                        </div>
+                                    }
+                                </div>
+                                <div class="table-responsive mt-2" style="max-height:170px;overflow:auto">
+                                    <table class="table table-sm mb-0 fs-8">
+                                        <thead><tr><th>ماه</th><th class="text-start">تعهد</th><th class="text-start">پرداخت</th><th class="text-start">مانده تجمعی</th></tr></thead>
+                                        <tbody>
+                                            @foreach (var m in dash.Months)
+                                            {
+                                                <tr>
+                                                    <td class="num">@m.Label</td>
+                                                    <td class="text-start num">@m.Accrued.Money()</td>
+                                                    <td class="text-start num text-success">@m.Paid.Money()</td>
+                                                    <td class="text-start num fw-700">@m.RunningBalance.Money()</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div></div>
+                        </div>
+                        <div class="col-lg-5">
+                            <div class="card mb-3"><div class="card-body py-2">
+                                <h6 class="mb-2">سنی بدهی پورسانت</h6>
+                                @foreach (var a in dash.Aging)
+                                {
+                                    <div class="d-flex align-items-center border-bottom py-2">
+                                        <div>
+                                            <div class="fw-500 fs-8">@a.Title</div>
+                                            <div class="fs-8 text-muted" style="font-size:11px">@a.Hint — @Count(a.Referrers) معرف</div>
+                                        </div>
+                                        <div class="ms-auto num fw-700 @(a.Amount > 0 ? "text-danger" : "text-muted")">@a.Amount.Money()</div>
+                                    </div>
+                                }
+                            </div></div>
+                            <div class="card"><div class="card-body py-2">
+                                <h6 class="mb-2">کارهای لازم</h6>
+                                @if (dash.Alerts.Count == 0)
+                                {
+                                    <div class="text-success fs-8"><i class="bi bi-check2-circle"></i> همه‌چیز مرتب است.</div>
+                                }
+                                else
+                                {
+                                    @foreach (var al in dash.Alerts)
+                                    {
+                                        <div class="d-flex align-items-start gap-2 border-bottom py-2">
+                                            <span class="badge @AlertClass(al.Level)">@al.Count</span>
+                                            <div>
+                                                <div class="fw-500 fs-8">@al.Title</div>
+                                                <div class="fs-8 text-muted" style="font-size:11px">@al.Text</div>
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(al.Target))
+                                            {
+                                                <button class="btn btn-sm btn-light ms-auto" title="رفتن به بخش مربوط" @onclick="() => GoTab(al.Target)">
+                                                    <i class="bi bi-arrow-left"></i>
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+                                }
+                            </div></div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mt-1">
+                        <div class="col-lg-7">
+                            <div class="card"><div class="card-body py-2">
+                                <h6 class="mb-2">معرف‌های بزرگ (بیشترین مانده)</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm mb-0 fs-8">
+                                        <thead><tr><th>معرف</th><th class="text-center">فاکتور</th><th class="text-start">پورسانت</th><th class="text-start">پرداخت</th><th class="text-start">ماندهٔ کل</th></tr></thead>
+                                        <tbody>
+                                            @foreach (var r in dash.TopReferrers)
+                                            {
+                                                <tr>
+                                                    <td class="fw-500">@r.ReferrerName</td>
+                                                    <td class="text-center num">@Count(r.InvoiceCount)</td>
+                                                    <td class="text-start num">@r.Accrued.Money()</td>
+                                                    <td class="text-start num text-success">@r.Paid.Money()</td>
+                                                    <td class="text-start num fw-700">@r.LifetimeBalance.Money()</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div></div>
+                        </div>
+                        <div class="col-lg-5">
+                            <div class="card"><div class="card-body py-2">
+                                <h6 class="mb-2">آخرین اعلان‌ها</h6>
+                                @if (dash.LastNotifications.Count == 0)
+                                {
+                                    <div class="fs-8 text-muted">تا حالا اعلانی ثبت نشده است.</div>
+                                }
+                                else
+                                {
+                                    <div class="table-responsive" style="max-height:230px;overflow:auto">
+                                        <table class="table table-sm mb-0 fs-8">
+                                            <thead><tr><th>معرف</th><th>شماره</th><th>وضعیت</th><th>زمان</th></tr></thead>
+                                            <tbody>
+                                                @foreach (var l in dash.LastNotifications)
+                                                {
+                                                    <tr>
+                                                        <td>@l.ReferrerName</td>
+                                                        <td class="num fs-8">@(l.Phone ?? "—")</td>
+                                                        <td>
+                                                            <span class="badge @(l.Sent ? "bg-success-subtle text-success" : "bg-warning-subtle text-warning")" title="@l.State">
+                                                                @(l.Sent ? "ارسال شد" : "ناموفق")
+                                                            </span>
+                                                        </td>
+                                                        <td class="num fs-8">@l.CreatedAt.ToFa()</td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                }
+                            </div></div>
+                        </div>
+                    </div>
                 </div>
             }
         }
@@ -646,6 +862,9 @@
     </ChildContent>
     <Footer>
         <button class="btn btn-light" @onclick="() => showBatch = false">انصراف</button>
+        <button class="btn btn-light me-auto" @onclick="() => DownloadBatchDraftBankFile()" title="ساخت فایل واریز از ردیف‌های انتخاب‌شده (بدون ثبت)">
+            <i class="bi bi-bank text-primary"></i> فایل واریز
+        </button>
         <button class="btn btn-primary" @onclick="SaveBatch" disabled="@batchSaving">
             @if (batchSaving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
             ثبت پرداخت گروهی
@@ -807,6 +1026,10 @@
 
     // ---------- بازسازی ----------
     private bool showResync, resyncWithVoucher;
+
+    // ---------- فاز ۴: داشبورد، فایل واریز، اعلان دسته‌ای ----------
+    private CommissionDashboardDto? dash;
+    private readonly HashSet<int> selectedPayments = new();
     private string resyncNote = "";
 
     protected override async Task OnInitializedAsync()
@@ -1230,6 +1453,139 @@
             var result = await CommissionSvc.NotifyPaymentAsync(payment.Id);
             if (result.Sent) Toast.Success(result.Message);
             else Toast.Info(result.Message);
+            await LoadPayments();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { notifying = false; }
+    }
+
+    // ---------- داشبورد ----------
+
+    private async Task ShowDashboardTab()
+    {
+        tab = "dashboard";
+        loading = true;
+        try { dash = await CommissionSvc.GetDashboardAsync(from, to); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private void GoTab(string target)
+    {
+        if (string.IsNullOrWhiteSpace(target)) return;
+        if (target == "periods") { _ = ShowPeriodsTab(); return; }
+        if (target == "payments") { _ = ShowPaymentsTab(); return; }
+        tab = target == "report" ? "report" : "ledger";
+        page = 1;
+        _ = LoadAll();
+    }
+
+    private static string AlertClass(string level) => level switch
+    {
+        "danger" => "bg-danger-subtle text-danger",
+        "warn" => "bg-warning-subtle text-warning",
+        _ => "bg-info-subtle text-info"
+    };
+
+    // ---------- فایل واریز بانکی ----------
+
+    private CommissionBankFileCommand BatchCommand(IEnumerable<CommissionBatchItem> items) => new()
+    {
+        Date = batchDate ?? DateTime.Today,
+        Format = "xlsx",
+        Description = string.IsNullOrWhiteSpace(batchDescription) ? "پورسانت" : batchDescription.Trim(),
+        Items = items.ToList()
+    };
+
+    private async Task DownloadBatchDraftBankFile()
+    {
+        var items = batchRows.Where(x => x.Selected)
+            .Select(x => new CommissionBatchItem { ReferrerId = x.ReferrerId, Amount = Fa.ParseDecimal(x.Amount) })
+            .ToList();
+        if (items.Count == 0) { batchNote = "برای فایل واریز حداقل یک معرف انتخاب کنید."; return; }
+        await DownloadBankFile(BatchCommand(items));
+    }
+
+    private async Task DownloadBankFileForSelected()
+    {
+        var items = payments.Items.Where(p => selectedPayments.Contains(p.Id))
+            .Select(p => new CommissionBatchItem { ReferrerId = p.ReferrerId, Amount = p.Amount })
+            .ToList();
+        if (items.Count == 0) { Toast.Error("سندی انتخاب نشده است."); return; }
+        await DownloadBankFile(BatchCommand(items));
+    }
+
+    private Task DownloadBatchBankFile(Guid batchKey) => DownloadBankFile(new CommissionBankFileCommand
+    {
+        Date = DateTime.Today,
+        Format = "xlsx",
+        BatchKey = batchKey
+    });
+
+    private async Task DownloadBankFile(CommissionBankFileCommand cmd)
+    {
+        busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/shop-commissions/payments/bank-file", cmd);
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync();
+                string msg = "خطا در ساخت فایل واریز";
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("message", out var m)) msg = m.GetString() ?? msg;
+                }
+                catch { }
+                Toast.Error(msg);
+                return;
+            }
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var name = response.Content.Headers.ContentDisposition?.FileNameStar?.Trim('"')
+                       ?? $"commission-bank-file-{DateTime.Today:yyyyMMdd}.xlsx";
+            await JS.InvokeVoidAsync("downloadBlob", name,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+            Toast.Success("فایل واریز ساخته شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    // ---------- اعلان دسته‌ای ----------
+
+    private bool AllPostedSelected
+    {
+        get
+        {
+            var posted = payments.Items.Where(p => p.Status == CommissionDocStatus.Posted).ToList();
+            return posted.Count > 0 && posted.All(p => selectedPayments.Contains(p.Id));
+        }
+    }
+
+    private void ToggleSelect(int id, ChangeEventArgs e)
+    {
+        if (e.Value is bool b && b) selectedPayments.Add(id); else selectedPayments.Remove(id);
+    }
+
+    private void ToggleSelectAll(ChangeEventArgs e)
+    {
+        if (e.Value is bool b && b)
+            foreach (var p in payments.Items.Where(p => p.Status == CommissionDocStatus.Posted)) selectedPayments.Add(p.Id);
+        else selectedPayments.Clear();
+    }
+
+    private async Task NotifySelected()
+    {
+        if (selectedPayments.Count == 0) return;
+        notifying = true;
+        try
+        {
+            var result = await CommissionSvc.NotifyBatchAsync(selectedPayments.ToList());
+            if (result.Sent > 0) Toast.Success(result.Message);
+            else Toast.Info(result.Message);
+            selectedPayments.Clear();
             await LoadPayments();
         }
         catch (Exception ex) { Toast.Error(ex.Message); }

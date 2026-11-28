@@ -390,6 +390,76 @@ public class ShopCommissionController : ApiControllerBase
             spec.FileName(isExcel ? "xlsx" : "pdf"));
     }
 
+    // ---------------- فاز ۴: داشبورد، فایل واریز، اعلان دسته‌ای ----------------
+
+    /// <summary>داشبورد مدیریتی پورسانت: روند ماهانه، بدهی انباشته، سنی بدهی و هشدارها.</summary>
+    [HttpGet("dashboard")]
+    public async Task<ActionResult<CommissionDashboardDto>> Dashboard([FromQuery] DateTime? from,
+        [FromQuery] DateTime? to)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        var today = DateTime.Today;
+        var start = from?.Date ?? new DateTime(today.Year, today.Month, 1).AddMonths(-5);
+        return Ok(await _service.GetDashboardAsync(start, to?.Date ?? today));
+    }
+
+    /// <summary>پیش‌نمایش ردیف‌های فایل واریز بانکی (کنترل شبا/کارت و مبلغ).</summary>
+    [HttpPost("payments/bank-file/preview")]
+    public async Task<ActionResult<CommissionBankFilePreview>> BankFilePreview([FromBody] CommissionBankFileCommand cmd)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        try
+        {
+            return Ok(await _service.PreviewBankFileAsync(cmd));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>فایل واریز گروهی (xlsx یا csv) — از مودال پرداخت گروهی یا از یک گروه پرداخت ثبت‌شده.</summary>
+    [HttpPost("payments/bank-file")]
+    public async Task<IActionResult> BankFile([FromBody] CommissionBankFileCommand cmd)
+    {
+        if (!await AllowedAsync(false))
+            return StatusCode(403, new { message = "مجوز «مشاهدهٔ پورسانت» لازم است." });
+        try
+        {
+            var (bytes, fileName, contentType) = await _service.BuildBankFileAsync(cmd);
+            return File(bytes, contentType, fileName);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>اعلان دسته‌ای چند سند پرداخت با قالب تأییدشده.</summary>
+    [HttpPost("payments/notify-batch")]
+    public async Task<ActionResult<CommissionNotifyBatchResult>> NotifyBatch([FromBody] CommissionNotifyBatchCommand cmd)
+    {
+        if (!await AllowedAsync(true)) return Deny(true);
+        try
+        {
+            return Ok(await _service.NotifyBatchAsync(cmd, CurrentActor));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>سابقهٔ اعلان‌ها (گزارش ارسال/تحویل).</summary>
+    [HttpGet("notify-logs")]
+    public async Task<ActionResult<List<CommissionNotifyLogDto>>> NotifyLogs([FromQuery] DateTime? from,
+        [FromQuery] DateTime? to, [FromQuery] int take = 50)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        var today = DateTime.Today;
+        return Ok(await _service.GetNotifyLogsAsync(from ?? today.AddMonths(-1), to ?? today, take));
+    }
+
     // ---------------- خروجی اکسل و چاپ ----------------
 
     [HttpGet("export")]

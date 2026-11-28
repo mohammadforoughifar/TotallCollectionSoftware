@@ -281,6 +281,12 @@ public interface IShopCommissionClient
     Task<List<CommissionPeriodDto>> GetPeriodsAsync();
     Task<CommissionPeriodDto> ClosePeriodAsync(DateTime from, DateTime to, string? note);
     Task<CommissionPeriodDto> ReopenPeriodAsync(int id, string reason);
+
+    // فاز ۴ — داشبورد، فایل واریز و اعلان دسته‌ای
+    Task<CommissionDashboardDto> GetDashboardAsync(DateTime? from, DateTime? to);
+    Task<CommissionBankFilePreview> PreviewBankFileAsync(CommissionBankFileCommand command);
+    Task<CommissionNotifyBatchResult> NotifyBatchAsync(List<int> paymentIds);
+    Task<List<CommissionNotifyLogDto>> GetNotifyLogsAsync(DateTime? from, DateTime? to, int take = 50);
 }
 
 /// <summary>Shop-scoped policy, dated batch preview and audit history.</summary>
