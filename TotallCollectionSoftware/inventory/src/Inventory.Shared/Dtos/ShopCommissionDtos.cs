@@ -77,6 +77,13 @@ public class CommissionEntryDto
     public string? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    /// <summary>سند حسابداری تعهد این سطر (فاز ۳).</summary>
+    public int? AccVoucherId { get; set; }
+    public string? AccVoucherNumber { get; set; }
+    /// <summary>سند معکوس تعهد (وقتی سطر معکوس می‌شود).</summary>
+    public int? ReversalAccVoucherId { get; set; }
+    public string? ReversalAccVoucherNumber { get; set; }
+
     /// <summary>این سطر خودش معکوس شده است.</summary>
     public DateTime? ReversalDate { get; set; }
     public string? ReversalReason { get; set; }
@@ -183,6 +190,15 @@ public class CommissionPaymentDto
     public string? ReversalReason { get; set; }
     public string? ReversedBy { get; set; }
     public int? ReversalTrsVoucherId { get; set; }
+    /// <summary>سند حسابداری معکوس پرداخت.</summary>
+    public int? ReversalAccVoucherId { get; set; }
+
+    /// <summary>گروه پرداخت (ثبت گروهی چند معرف).</summary>
+    public Guid? BatchKey { get; set; }
+    /// <summary>وضعیت اعلان به معرف: null = ارسال نشده، 1 = ارسال شد، 2 = ناموفق/تنظیم‌نشده.</summary>
+    public int? NotifyState { get; set; }
+    public DateTime? NotifiedAt { get; set; }
+    public string? NotifiedTo { get; set; }
 
     public string? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -293,4 +309,123 @@ public class CommissionAccountingAccountsDto
     public List<CommissionAccountPick> Accounts { get; set; } = new();
     public int? ExpenseAccountId { get; set; }
     public int? PayableAccountId { get; set; }
+}
+
+/// <summary>یک سطر کارت حساب معرف.</summary>
+public class CommissionStatementLine
+{
+    public DateTime Date { get; set; }
+    public string KindTitle { get; set; } = "";
+    public CommissionEntryKind Kind { get; set; }
+    public string? Reference { get; set; }
+    public string? Description { get; set; }
+    /// <summary>بدهکار به معرف (پورسانت).</summary>
+    public decimal Debit { get; set; }
+    /// <summary>بستانکار / پرداخت به معرف.</summary>
+    public decimal Credit { get; set; }
+    public decimal Running { get; set; }
+    public string? AccVoucherNumber { get; set; }
+    public string? PaymentNumber { get; set; }
+}
+
+/// <summary>کارت حساب (صورت‌حساب) یک معرف در یک بازه — قابل چاپ و اکسل.</summary>
+public class CommissionStatementDto
+{
+    public int ReferrerId { get; set; }
+    public string ReferrerName { get; set; } = "";
+    public string? Phone { get; set; }
+    public string? CardNumber { get; set; }
+    public string? Iban { get; set; }
+    public decimal GoodsPercent { get; set; }
+    public decimal ServicePercent { get; set; }
+
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+
+    /// <summary>ماندهٔ ابتدای بازه (از ابتدا تا روز قبل از «از تاریخ»).</summary>
+    public decimal OpeningBalance { get; set; }
+    public decimal DebitTotal { get; set; }
+    public decimal CreditTotal { get; set; }
+    /// <summary>ماندهٔ پایان بازه.</summary>
+    public decimal ClosingBalance { get; set; }
+    /// <summary>ماندهٔ تجمعی تا امروز (شامل اسناد بعد از بازه هم نیست؛ تا پایان بازه است).</summary>
+    public decimal LifetimeBalance { get; set; }
+
+    public List<CommissionStatementLine> Lines { get; set; } = new();
+}
+
+/// <summary>یک ردیف پرداخت گروهی.</summary>
+public class CommissionBatchItem
+{
+    public int ReferrerId { get; set; }
+    public decimal Amount { get; set; }
+}
+
+/// <summary>درخواست پرداخت گروهی: چند معرف در یک مرحله، همه از یک صندوق/بانک.</summary>
+public class CommissionBatchPaymentCommand
+{
+    public DateTime Date { get; set; }
+    public int TrsAccountId { get; set; }
+    public string? TrackingNumber { get; set; }
+    public string? Description { get; set; }
+    public Guid? OperationId { get; set; }
+    public List<CommissionBatchItem> Items { get; set; } = new();
+}
+
+/// <summary>نتیجهٔ پرداخت گروهی (اتمی: یا همه ثبت می‌شوند یا هیچ‌کدام).</summary>
+public class CommissionBatchResult
+{
+    public Guid BatchKey { get; set; }
+    public int Count { get; set; }
+    public decimal Total { get; set; }
+    public List<CommissionPaymentDto> Payments { get; set; } = new();
+    public List<string> Skipped { get; set; } = new();
+}
+
+/// <summary>دورهٔ بسته‌شدهٔ پورسانت.</summary>
+public class CommissionPeriodDto
+{
+    public int Id { get; set; }
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public bool IsClosed { get; set; }
+    public string? Note { get; set; }
+    public DateTime ClosedAt { get; set; }
+    public string? ClosedBy { get; set; }
+    public int EntryCount { get; set; }
+    public decimal AccruedSnapshot { get; set; }
+    public decimal PaidSnapshot { get; set; }
+    public DateTime? ReopenedAt { get; set; }
+    public string? ReopenedBy { get; set; }
+    public string? ReopenReason { get; set; }
+    public string StatusTitle => ReopenedAt.HasValue ? "بازشده" : IsClosed ? "بسته" : "باز";
+}
+
+/// <summary>درخواست بستن/بازکردن دورهٔ پورسانت.</summary>
+public class CommissionPeriodCommand
+{
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public string? Note { get; set; }
+    public string? Reason { get; set; }
+}
+
+/// <summary>درخواست بازسازی دفتر پورسانت.</summary>
+public class CommissionResyncCommand
+{
+    public DateTime? From { get; set; }
+    public DateTime? To { get; set; }
+    /// <summary>برای فاکتورهای بازسازی‌شده، سند تعهد حسابداری هم صادر شود.</summary>
+    public bool WithVoucher { get; set; }
+}
+
+/// <summary>نتیجهٔ اعلان پرداخت به معرف.</summary>
+public class CommissionNotifyResult
+{
+    public bool Sent { get; set; }
+    public string State { get; set; } = "";
+    public string Message { get; set; } = "";
+    public string? Recipient { get; set; }
+    /// <summary>متن پیام که می‌توان دستی هم فرستاد.</summary>
+    public string Text { get; set; } = "";
 }

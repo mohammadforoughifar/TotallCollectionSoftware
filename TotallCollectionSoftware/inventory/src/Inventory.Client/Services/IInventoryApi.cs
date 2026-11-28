@@ -270,9 +270,17 @@ public interface IShopCommissionClient
     Task<List<CommissionAccountOption>> GetAccountsAsync();
     Task<CommissionPaymentResultDto> AddPaymentAsync(CommissionPaymentCommand command);
     Task<CommissionPaymentDto> ReversePaymentAsync(int id, string reason);
-    Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to);
+    Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to, bool withVoucher = false);
     Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync();
     Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId);
+
+    // فاز ۳ — پرداخت گروهی، کارت حساب، دوره‌ها و اعلان
+    Task<CommissionBatchResult> AddBatchAsync(CommissionBatchPaymentCommand command);
+    Task<CommissionStatementDto> GetStatementAsync(int referrerId, DateTime? from, DateTime? to);
+    Task<CommissionNotifyResult> NotifyPaymentAsync(int paymentId);
+    Task<List<CommissionPeriodDto>> GetPeriodsAsync();
+    Task<CommissionPeriodDto> ClosePeriodAsync(DateTime from, DateTime to, string? note);
+    Task<CommissionPeriodDto> ReopenPeriodAsync(int id, string reason);
 }
 
 /// <summary>Shop-scoped policy, dated batch preview and audit history.</summary>

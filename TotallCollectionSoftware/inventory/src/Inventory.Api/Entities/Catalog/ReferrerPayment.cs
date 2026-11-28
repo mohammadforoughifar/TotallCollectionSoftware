@@ -51,6 +51,14 @@ public class ReferrerPayment : ICompanyOwned
     [MaxLength(120)] public string? ReversedBy { get; set; }
     [MaxLength(300)] public string? ReversalReason { get; set; }
 
+    /// <summary>کلید گروه پرداخت (ثبت گروهی چند معرف در یک مرحله).</summary>
+    public Guid? BatchKey { get; set; }
+
+    /// <summary>وضعیت اعلان به معرف: null = ارسال نشده، 1 = ارسال شد، 2 = ناموفق/تنظیم‌نشده.</summary>
+    public int? NotifyState { get; set; }
+    public DateTime? NotifiedAt { get; set; }
+    [MaxLength(20)] public string? NotifiedTo { get; set; }
+
     [MaxLength(120)] public string? CreatedBy { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;

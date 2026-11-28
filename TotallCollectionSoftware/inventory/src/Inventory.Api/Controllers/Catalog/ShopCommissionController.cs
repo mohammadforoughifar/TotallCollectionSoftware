@@ -209,17 +209,185 @@ public class ShopCommissionController : ApiControllerBase
     }
 
     [HttpPost("resync")]
-    public async Task<ActionResult<CommissionResyncResult>> Resync([FromBody] CommissionFilter? filter)
+    public async Task<ActionResult<CommissionResyncResult>> Resync([FromBody] CommissionResyncCommand? command)
     {
         if (!await AllowedAsync(true)) return Deny(true);
         try
         {
-            return Ok(await _service.ResyncAsync(filter?.From, filter?.To, CurrentActor));
+            return Ok(await _service.ResyncAsync(command ?? new CommissionResyncCommand(), CurrentActor));
         }
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    /// <summary>پرداخت گروهی: چند معرف در یک مرحله، همه از یک صندوق/بانک — اتمی.</summary>
+    [HttpPost("payments/batch")]
+    public async Task<ActionResult<CommissionBatchResult>> AddBatch([FromBody] CommissionBatchPaymentCommand cmd)
+    {
+        if (!await AllowedAsync(true)) return Deny(true);
+        try
+        {
+            return Ok(await _service.AddBatchAsync(cmd, CurrentActor));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateException)
+        {
+            return Conflict(new { message = "این پرداخت هم‌زمان ثبت شده است؛ فهرست را دوباره بارگذاری کنید." });
+        }
+    }
+
+    /// <summary>اعلان پرداخت به معرف (پیامک). اگر پیامک تنظیم نشده باشد متن پیام برمی‌گردد.</summary>
+    [HttpPost("payments/{id:int}/notify")]
+    public async Task<ActionResult<CommissionNotifyResult>> NotifyPayment(int id)
+    {
+        if (!await AllowedAsync(true)) return Deny(true);
+        try
+        {
+            return Ok(await _service.NotifyPaymentAsync(id, CurrentActor));
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("یافت نشد"))
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    // ---------------- دوره‌ها (قفل پورسانت) ----------------
+
+    [HttpGet("periods")]
+    public async Task<ActionResult<List<CommissionPeriodDto>>> Periods()
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        return Ok(await _service.GetPeriodsAsync());
+    }
+
+    [HttpPost("periods/close")]
+    public async Task<ActionResult<CommissionPeriodDto>> ClosePeriod([FromBody] CommissionPeriodCommand cmd)
+    {
+        if (!await AllowedAsync(true)) return Deny(true);
+        try
+        {
+            return Ok(await _service.ClosePeriodAsync(cmd, CurrentActor));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("periods/{id:int}/reopen")]
+    public async Task<ActionResult<CommissionPeriodDto>> ReopenPeriod(int id, [FromBody] CommissionPeriodCommand cmd)
+    {
+        if (!await AllowedAsync(true)) return Deny(true);
+        try
+        {
+            return Ok(await _service.ReopenPeriodAsync(id, cmd, CurrentActor));
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("یافت نشد"))
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    // ---------------- کارت حساب معرف ----------------
+
+    [HttpGet("referrers/{id:int}/statement")]
+    public async Task<ActionResult<CommissionStatementDto>> Statement(int id, [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        try
+        {
+            return Ok(await _service.GetStatementAsync(id, from, to));
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("یافت نشد"))
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>صورت‌حساب معرف به صورت اکسل یا PDF (قابل چاپ).</summary>
+    [HttpGet("referrers/{id:int}/statement/export")]
+    public async Task<IActionResult> StatementExport(int id, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] string format = "xlsx")
+    {
+        if (!await AllowedAsync(false))
+            return StatusCode(403, new { message = "مجوز «مشاهدهٔ پورسانت» لازم است." });
+        CommissionStatementDto st;
+        try
+        {
+            st = await _service.GetStatementAsync(id, from, to);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("یافت نشد"))
+        {
+            return NotFound(new { message = ex.Message });
+        }
+
+        var spec = new ExportSpec
+        {
+            Title = $"کارت حساب معرف — {st.ReferrerName}",
+            Subtitle = "صورت‌حساب پورسانت",
+            Module = "مدیریت پورسانت",
+            FileBaseName = $"commission-statement-{id}",
+            Landscape = true,
+            Columns =
+            {
+                new("تاریخ", ExportValueKind.Date, 58),
+                new("شرح", ExportValueKind.Text) { Wrap = true },
+                new("نوع", ExportValueKind.Text, 80) { ExcelOnly = true },
+                new("شماره سند", ExportValueKind.Text, 62) { ExcelOnly = true },
+                new("بدهکار (پورسانت)", ExportValueKind.Money, 76) { Sum = true },
+                new("بستانکار (پرداخت)", ExportValueKind.Money, 76) { Sum = true },
+                new("مانده", ExportValueKind.Money, 70)
+            }
+        };
+
+        spec.Meta.Add(new ExportMeta("معرف", st.ReferrerName));
+        spec.Meta.Add(new ExportMeta("از تاریخ", st.From.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)));
+        spec.Meta.Add(new ExportMeta("تا تاریخ", st.To.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)));
+        spec.Meta.Add(new ExportMeta("کارت / شبا", st.CardNumber ?? st.Iban ?? "—"));
+        spec.Summary.Add(new ExportMeta("ماندهٔ ابتدای بازه", $"{st.OpeningBalance:N0}"));
+        spec.Summary.Add(new ExportMeta("جمع بدهکار", $"{st.DebitTotal:N0}"));
+        spec.Summary.Add(new ExportMeta("جمع بستانکار", $"{st.CreditTotal:N0}"));
+        spec.Summary.Add(new ExportMeta("ماندهٔ پایان بازه", $"{st.ClosingBalance:N0}"));
+
+        foreach (var line in st.Lines)
+        {
+            spec.Rows.Add(new ExportRow(
+                line.Date,
+                line.Description ?? line.KindTitle,
+                line.KindTitle,
+                line.Reference ?? "—",
+                line.Debit,
+                line.Credit,
+                line.Running));
+        }
+
+        spec.Notes.Add($"ماندهٔ تجمعی معرف تا پایان این بازه: {st.LifetimeBalance:N0} ریال.");
+        spec.Notes.Add("سطرهای پرداخت، سند خزانه و سند حسابداری تسویهٔ بدهی پورسانت دارند و در گزارش سامانه قابل پیگیری‌اند.");
+
+        var isExcel = format.Equals("xlsx", StringComparison.OrdinalIgnoreCase);
+        if (isExcel) foreach (var column in spec.Columns) column.Width = 0;
+        var bytes = isExcel ? ExcelWriter.Build(spec) : PdfWriter.Build(spec);
+        return File(bytes,
+            isExcel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf",
+            spec.FileName(isExcel ? "xlsx" : "pdf"));
     }
 
     // ---------------- خروجی اکسل و چاپ ----------------

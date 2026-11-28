@@ -693,9 +693,9 @@ public class ShopCommissionClient : IShopCommissionClient
         => _api.PostAsync<CommissionPaymentDto>($"api/shop-commissions/payments/{id}/reverse",
             new CommissionReverseCommand { Reason = reason });
 
-    public Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to)
+    public Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to, bool withVoucher = false)
         => _api.PostAsync<CommissionResyncResult>("api/shop-commissions/resync",
-            new CommissionFilter { From = from, To = to });
+            new CommissionResyncCommand { From = from, To = to, WithVoucher = withVoucher });
 
     public Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync()
         => _api.GetAsync<CommissionAccountingAccountsDto>("api/shop-commissions/accounting-accounts");
@@ -703,6 +703,32 @@ public class ShopCommissionClient : IShopCommissionClient
     public async Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId)
         => await _api.PutAsync<object>("api/shop-commissions/accounting-accounts",
             new { expenseAccountId, payableAccountId });
+
+    public Task<CommissionBatchResult> AddBatchAsync(CommissionBatchPaymentCommand command)
+        => _api.PostAsync<CommissionBatchResult>("api/shop-commissions/payments/batch", command);
+
+    public Task<CommissionStatementDto> GetStatementAsync(int referrerId, DateTime? from, DateTime? to)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        var suffix = q.Count == 0 ? "" : "?" + string.Join("&", q);
+        return _api.GetAsync<CommissionStatementDto>($"api/shop-commissions/referrers/{referrerId}/statement{suffix}");
+    }
+
+    public Task<CommissionNotifyResult> NotifyPaymentAsync(int paymentId)
+        => _api.PostAsync<CommissionNotifyResult>($"api/shop-commissions/payments/{paymentId}/notify", new { });
+
+    public Task<List<CommissionPeriodDto>> GetPeriodsAsync()
+        => _api.GetAsync<List<CommissionPeriodDto>>("api/shop-commissions/periods");
+
+    public Task<CommissionPeriodDto> ClosePeriodAsync(DateTime from, DateTime to, string? note)
+        => _api.PostAsync<CommissionPeriodDto>("api/shop-commissions/periods/close",
+            new CommissionPeriodCommand { From = from, To = to, Note = note });
+
+    public Task<CommissionPeriodDto> ReopenPeriodAsync(int id, string reason)
+        => _api.PostAsync<CommissionPeriodDto>($"api/shop-commissions/periods/{id}/reopen",
+            new CommissionPeriodCommand { Reason = reason });
 }
 
 public class ShopPricingClient : IShopPricingClient

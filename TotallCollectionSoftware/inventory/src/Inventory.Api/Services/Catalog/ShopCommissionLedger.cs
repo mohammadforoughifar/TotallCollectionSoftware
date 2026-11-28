@@ -43,7 +43,8 @@ public static class ShopCommissionLedger
         {
             if (active.Count == 0) return false;
             foreach (var entry in active)
-                Reverse(entry, order.Date.Date, referrerId <= 0 ? "حذف معرف از فاکتور" : "پورسانت این فاکتور صفر شد", user, db);
+                await ReverseAccrualAsync(db, entry, order.Date.Date,
+                    referrerId <= 0 ? "حذف معرف از فاکتور" : "پورسانت این فاکتور صفر شد", user);
             await db.SaveChangesAsync();
             return true;
         }
@@ -61,8 +62,12 @@ public static class ShopCommissionLedger
         }
 
         foreach (var entry in active)
-            Reverse(entry, order.Date.Date, "بازسازی پورسانت پس از ویرایش فاکتور", user, db);
+            await ReverseAccrualAsync(db, entry, order.Date.Date, "بازسازی پورسانت پس از ویرایش فاکتور", user);
         if (active.Count > 0) await db.SaveChangesAsync(); // آزادسازی قید سطر فعال
+
+        // سند تعهد: بدهکار هزینهٔ پورسانت — بستانکار بدهی پورسانت (اگر حساب‌ها تعریف شده باشند).
+        var (accrualVoucherId, accrualNote) = await ShopCommissionVouchers.AccrueAsync(db, order.Date.Date, amount,
+            order.Number, $"پورسانت فاکتور {order.Number}", user);
 
         db.ShopCommissionEntries.Add(new ShopCommissionEntry
         {
@@ -82,12 +87,28 @@ public static class ShopCommissionLedger
             Description = order.CommissionAmount.HasValue
                 ? $"پورسانت فاکتور {order.Number}"
                 : $"پورسانت برآوردی فاکتور {order.Number}",
+            AccVoucherId = accrualVoucherId,
             OperationId = Guid.NewGuid(),
             CreatedAt = DateTime.Now,
             CreatedBy = user
         });
         await db.SaveChangesAsync();
+        _ = accrualNote; // سند تعهد اختیاری است؛ نبودِ حساب فقط در توضیح سند دیده می‌شود.
         return true;
+    }
+
+    /// <summary>
+    /// معکوس‌کردن یک سطر پورسانت همراه با سند حسابداری تعهدش.
+    /// اگر سند تعهد صادر شده باشد، سند معکوس آن هم ساخته می‌شود تا بدهی پورسانت در ترازنامه برگردد.
+    /// </summary>
+    private static async Task ReverseAccrualAsync(AppDbContext db, ShopCommissionEntry entry, DateTime date,
+        string reason, string? user)
+    {
+        if (entry.ReversalDate.HasValue) return;
+        if (entry.AccVoucherId is > 0)
+            entry.ReversalAccVoucherId = await ShopCommissionVouchers.ReverseAsync(db, entry.AccVoucherId.Value,
+                ShopCommissionLedger.Truncate($"ابطال پورسانت فاکتور {entry.TransactionNumber} — {reason}", 300) ?? reason, user);
+        Reverse(entry, date, reason, user, db);
     }
 
     /// <summary>معکوس‌کردن پورسانت یک فاکتور (حذف فاکتور یا خارج شدن آن از دایرهٔ پورسانت).</summary>
@@ -97,7 +118,7 @@ public static class ShopCommissionLedger
             .Where(e => e.TransactionId == transactionId && e.ReversalDate == null && e.Kind == CommissionEntryKind.Accrual)
             .ToListAsync();
         if (active.Count == 0) return false;
-        foreach (var entry in active) Reverse(entry, entry.Date, reason, user, db);
+        foreach (var entry in active) await ReverseAccrualAsync(db, entry, entry.Date, reason, user);
         await db.SaveChangesAsync();
         return true;
     }

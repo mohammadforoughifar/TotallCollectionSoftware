@@ -582,6 +582,7 @@ public partial class AppDbContext : DbContext
     // ---------- ماژول خزانه‌داری ----------
     public DbSet<ShopOrderCashEntry> ShopOrderCashEntries => Set<ShopOrderCashEntry>();
     public DbSet<ShopCommissionEntry> ShopCommissionEntries => Set<ShopCommissionEntry>();
+    public DbSet<ShopCommissionPeriodLock> ShopCommissionPeriodLocks => Set<ShopCommissionPeriodLock>();
     public DbSet<ShopOrderCreditReceipt> ShopOrderCreditReceipts => Set<ShopOrderCreditReceipt>();
     public DbSet<ShopTradeIn> ShopTradeIns => Set<ShopTradeIn>();
     public DbSet<ShopTradeInUse> ShopTradeInUses => Set<ShopTradeInUse>();
@@ -1663,6 +1664,10 @@ public partial class AppDbContext : DbContext
         mb.Entity<ReferrerPayment>().Property(x => x.Amount).HasPrecision(18, 2);
         mb.Entity<ReferrerPayment>().HasIndex(x => x.OperationId).IsUnique().HasFilter("[OperationId] IS NOT NULL");
         mb.Entity<ReferrerPayment>().HasIndex(x => new { x.CompanyId, x.ReferrerId, x.Date });
+        mb.Entity<ReferrerPayment>().HasIndex(x => x.BatchKey);
+        mb.Entity<ShopCommissionPeriodLock>().Property(x => x.AccruedSnapshot).HasPrecision(18, 2);
+        mb.Entity<ShopCommissionPeriodLock>().Property(x => x.PaidSnapshot).HasPrecision(18, 2);
+        mb.Entity<ShopCommissionPeriodLock>().HasIndex(x => new { x.CompanyId, x.FromDate });
 
         // تسویه‌های تاریخ‌دار نسیه؛ اصل و لغو هر دو حفظ می‌شوند.
         mb.Entity<ShopOrderCreditReceipt>().Property(x => x.Amount).HasPrecision(18, 2);
@@ -1973,6 +1978,7 @@ public partial class AppDbContext : DbContext
         mb.Entity<ShopOrderCreditReceipt>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopOrderCashEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopCommissionEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ShopCommissionPeriodLock>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TrsVoucher>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TrsCheque>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         // Child sets are queried directly by balances, settlement and reports too.

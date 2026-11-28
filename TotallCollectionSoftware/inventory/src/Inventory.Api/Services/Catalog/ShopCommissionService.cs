@@ -22,12 +22,111 @@ public class ShopCommissionService
 {
     private readonly AppDbContext _db;
     private readonly IInventoryService _inventory;
+    private readonly IKavenegarSmsGateway _sms;
 
-    public ShopCommissionService(AppDbContext db, IInventoryService inventory)
+    public ShopCommissionService(AppDbContext db, IInventoryService inventory, IKavenegarSmsGateway sms)
     {
         _db = db;
         _inventory = inventory;
+        _sms = sms;
     }
+
+    // ==========================================================
+    //  قفل دورهٔ پورسانت
+    // ==========================================================
+
+    /// <summary>
+    /// تاریخ مورد نظر نباید داخل دورهٔ بسته‌شده باشد؛ وگرنه گزارش پایان دوره عقب‌گرد می‌کند.
+    /// </summary>
+    private async Task EnsurePeriodOpenAsync(DateTime date)
+    {
+        var day = date.Date;
+        var closed = await _db.ShopCommissionPeriodLocks.AsNoTracking()
+            .Where(p => p.IsClosed && p.ReopenedAt == null && p.FromDate <= day && p.ToDate >= day)
+            .Select(p => new { p.FromDate, p.ToDate })
+            .FirstOrDefaultAsync();
+        if (closed is null) return;
+        throw new InvalidOperationException(
+            $"بازهٔ {closed.FromDate:yyyy/MM/dd} تا {closed.ToDate:yyyy/MM/dd} بسته شده است؛ ثبت یا تغییر سند پورسانت در این بازه مجاز نیست." +
+            " برای اصلاح، ابتدا دوره را (با دلیل) باز کنید.");
+    }
+
+    public async Task<List<CommissionPeriodDto>> GetPeriodsAsync()
+    {
+        var rows = await _db.ShopCommissionPeriodLocks.AsNoTracking()
+            .OrderByDescending(p => p.FromDate).Take(60).ToListAsync();
+        return rows.Select(ToPeriodDto).ToList();
+    }
+
+    public async Task<CommissionPeriodDto> ClosePeriodAsync(CommissionPeriodCommand cmd, string? actor)
+    {
+        if (cmd is null) throw new InvalidOperationException("بازهٔ مورد نظر را انتخاب کنید.");
+        var (from, to) = Normalize(cmd.From == default ? null : cmd.From, cmd.To == default ? null : cmd.To);
+        if ((to - from).TotalDays > 400)
+            throw new InvalidOperationException("بازهٔ بستن دوره بیش از یک سال است؛ بازهٔ کوتاه‌تری انتخاب کنید.");
+
+        var overlap = await _db.ShopCommissionPeriodLocks.AsNoTracking()
+            .AnyAsync(p => p.IsClosed && p.ReopenedAt == null && p.FromDate <= to && p.ToDate >= from);
+        if (overlap) throw new InvalidOperationException("این بازه (یا بخشی از آن) قبلاً بسته شده است.");
+
+        var entries = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.Date >= from && e.Date <= EndOfDay(to))
+            .Select(e => new { e.Kind, e.Amount, e.TransactionId, e.PaymentId }).ToListAsync();
+
+        var lockRow = new ShopCommissionPeriodLock
+        {
+            CompanyId = _db.ActiveCompanyId,
+            FromDate = from,
+            ToDate = to,
+            IsClosed = true,
+            Note = ShopCommissionLedger.Truncate(cmd.Note, 300),
+            ClosedAt = DateTime.Now,
+            ClosedBy = actor,
+            EntryCount = entries.Count,
+            AccruedSnapshot = decimal.Round(entries
+                .Where(e => e.Kind == CommissionEntryKind.Accrual ||
+                            (e.Kind == CommissionEntryKind.Reversal && e.TransactionId.HasValue))
+                .Sum(e => e.Amount), 2),
+            PaidSnapshot = decimal.Round(-entries
+                .Where(e => e.Kind == CommissionEntryKind.Payment ||
+                            (e.Kind == CommissionEntryKind.Reversal && e.PaymentId.HasValue))
+                .Sum(e => e.Amount), 2)
+        };
+        _db.ShopCommissionPeriodLocks.Add(lockRow);
+        await _db.SaveChangesAsync();
+        return ToPeriodDto(lockRow);
+    }
+
+    public async Task<CommissionPeriodDto> ReopenPeriodAsync(int id, CommissionPeriodCommand cmd, string? actor)
+    {
+        var reason = (cmd?.Reason ?? "").Trim();
+        if (reason.Length < 3) throw new InvalidOperationException("دلیل بازکردن دوره را بنویسید (حداقل سه حرف).");
+        var row = await _db.ShopCommissionPeriodLocks.FirstOrDefaultAsync(p => p.Id == id)
+            ?? throw new InvalidOperationException("دورهٔ بسته یافت نشد.");
+        if (row.ReopenedAt.HasValue) throw new InvalidOperationException("این دوره قبلاً باز شده است.");
+        row.ReopenedAt = DateTime.Now;
+        row.ReopenedBy = actor;
+        row.ReopenReason = ShopCommissionLedger.Truncate(reason, 300);
+        await _db.SaveChangesAsync();
+        return ToPeriodDto(row);
+    }
+
+    private static CommissionPeriodDto ToPeriodDto(ShopCommissionPeriodLock p) => new()
+    {
+        Id = p.Id,
+        From = p.FromDate,
+        To = p.ToDate,
+        IsClosed = p.IsClosed,
+        Note = p.Note,
+        ClosedAt = p.ClosedAt,
+        ClosedBy = p.ClosedBy,
+        EntryCount = p.EntryCount,
+        AccruedSnapshot = p.AccruedSnapshot,
+        PaidSnapshot = p.PaidSnapshot,
+        ReopenedAt = p.ReopenedAt,
+        ReopenedBy = p.ReopenedBy,
+        ReopenReason = p.ReopenReason
+    };
 
     // ==========================================================
     //  خواندن دفتر
@@ -73,10 +172,30 @@ public class ShopCommissionService
         var names = await _db.Referrers.AsNoTracking().Where(r => refIds.Contains(r.Id))
             .Select(r => new { r.Id, r.Name }).ToDictionaryAsync(r => r.Id, r => r.Name);
 
+        // شمارهٔ سندهای حسابداری تعهد/معکوس برای نمایش روی سطرهای دفتر
+        var vIds = rows.Where(e => e.AccVoucherId.HasValue).Select(e => e.AccVoucherId!.Value)
+            .Concat(rows.Where(e => e.ReversalAccVoucherId.HasValue).Select(e => e.ReversalAccVoucherId!.Value))
+            .Distinct().ToList();
+        var vNumbers = vIds.Count == 0
+            ? new Dictionary<int, int>()
+            : await _db.AccVouchers.AsNoTracking().Where(v => vIds.Contains(v.Id))
+                .Select(v => new { v.Id, v.Number }).ToDictionaryAsync(v => v.Id, v => v.Number);
+
+        var items = rows.Select(e => ToDto(e, names)).ToList();
+        foreach (var dto in items)
+        {
+            var source = rows.FirstOrDefault(e => e.Id == dto.Id);
+            if (source is null) continue;
+            if (source.AccVoucherId is > 0 && vNumbers.TryGetValue(source.AccVoucherId.Value, out var vn))
+                dto.AccVoucherNumber = $"حسابداری {vn}";
+            if (source.ReversalAccVoucherId is > 0 && vNumbers.TryGetValue(source.ReversalAccVoucherId.Value, out var rvn))
+                dto.ReversalAccVoucherNumber = $"حسابداری {rvn}";
+        }
+
         return new CommissionLedgerPage
         {
             Total = total,
-            Items = rows.Select(e => ToDto(e, names)).ToList(),
+            Items = items,
             Summary = await BuildOverviewAsync(from, to, filter.ReferrerId),
             Rows = await GetSummaryRowsAsync(from, to, filter.ReferrerId)
         };
@@ -104,6 +223,8 @@ public class ShopCommissionService
         Description = e.Description,
         CreatedBy = e.CreatedBy,
         CreatedAt = e.CreatedAt,
+        AccVoucherId = e.AccVoucherId,
+        ReversalAccVoucherId = e.ReversalAccVoucherId,
         ReversalDate = e.ReversalDate,
         ReversalReason = e.ReversalReason
     };
@@ -356,6 +477,11 @@ public class ShopCommissionService
         ReversalReason = p.ReversalReason,
         ReversedBy = p.ReversedBy,
         ReversalTrsVoucherId = p.ReversalTrsVoucherId,
+        ReversalAccVoucherId = p.ReversalAccVoucherId,
+        BatchKey = p.BatchKey,
+        NotifyState = p.NotifyState,
+        NotifiedAt = p.NotifiedAt,
+        NotifiedTo = p.NotifiedTo,
         CreatedBy = p.CreatedBy,
         CreatedAt = p.CreatedAt
     };
@@ -405,11 +531,6 @@ public class ShopCommissionService
         var date = cmd.Date == default ? DateTime.Today : cmd.Date.Date;
         var referrer = await _db.Referrers.AsNoTracking().FirstOrDefaultAsync(r => r.Id == cmd.ReferrerId)
             ?? throw new InvalidOperationException("معرف یافت نشد.");
-        if (!referrer.IsActive) throw new InvalidOperationException("این معرف غیرفعال است؛ پرداخت پورسانت برای او مجاز نیست.");
-
-        var account = await _db.TrsAccounts.FirstOrDefaultAsync(a => a.Id == cmd.TrsAccountId)
-            ?? throw new InvalidOperationException("صندوق/بانک پرداخت‌کننده یافت نشد.");
-        if (!account.IsActive) throw new InvalidOperationException("صندوق/بانک انتخاب‌شده غیرفعال است.");
 
         // ضد ثبت تکراری (دوبار کلیک یا ارسال مجدد)
         if (cmd.OperationId is Guid operationId && operationId != Guid.Empty)
@@ -419,127 +540,23 @@ public class ShopCommissionService
             if (existing is not null)
                 return new CommissionPaymentResultDto
                 {
-                    Payment = ToPaymentDto(existing, new() { [referrer.Id] = referrer.Name },
-                        new() { [account.Id] = account.Name }, new()),
+                    Payment = ToPaymentDto(existing, new() { [referrer.Id] = referrer.Name }, new(), new()),
                     Balance = await ShopCommissionLedger.BalanceAsync(_db, referrer.Id),
                     VoucherSkipped = existing.AccVoucherId is null
                 };
         }
 
+        await EnsurePeriodOpenAsync(date);
+
         await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
-            var balance = await ShopCommissionLedger.BalanceAsync(_db, referrer.Id);
-            if (cmd.Amount > balance)
-                throw new InvalidOperationException(
-                    $"مبلغ پرداخت ({cmd.Amount:N0} ریال) از ماندهٔ پورسانت این معرف ({balance:N0} ریال) بیشتر است؛ " +
-                    "ابتدا پورسانت فاکتورها را بازسازی یا مبلغ را اصلاح کنید.");
-
-            var accountBalance = await TreasuryBalanceCalculator.GetAmountAsync(_db, account.Id);
-            if (accountBalance.HasValue && accountBalance.Value < cmd.Amount)
-                throw new InvalidOperationException(
-                    $"ماندهٔ «{account.Name}» ({accountBalance.Value:N0} ریال) برای این پرداخت کافی نیست.");
-
-            var now = DateTime.Now;
-
-            // ---------- ۱) سند پرداخت خزانه ----------
-            var lastNumber = await _db.TrsVouchers.Where(v => v.Kind == TreasuryKind.Payment)
-                .Select(v => (int?)v.Number).MaxAsync() ?? 0;
-            var method = account.Kind switch
-            {
-                TreasuryAccountKind.Cash => PayMethod.Cash,
-                TreasuryAccountKind.Pos => PayMethod.Card,
-                _ => PayMethod.Transfer
-            };
-            var voucher = new TrsVoucher
-            {
-                CompanyId = account.CompanyId ?? _db.ActiveCompanyId,
-                Number = lastNumber + 1,
-                Kind = TreasuryKind.Payment,
-                Date = date,
-                Description = ShopCommissionLedger.Truncate($"پرداخت پورسانت — {referrer.Name}", 600),
-                RefNumber = ShopCommissionLedger.Truncate(cmd.TrackingNumber, 60),
-                Status = TreasuryStatus.Confirmed,
-                TotalAmount = cmd.Amount,
-                CashAmount = cmd.Amount,
-                CreatedBy = actor,
-                CreatedAt = now,
-                ConfirmedBy = actor,
-                ConfirmedAt = now,
-                Lines =
-                {
-                    new TrsVoucherLine
-                    {
-                        RowNo = 1,
-                        Method = method,
-                        TrsAccountId = account.Id,
-                        Amount = cmd.Amount,
-                        RefNumber = ShopCommissionLedger.Truncate(cmd.TrackingNumber, 60),
-                        Description = ShopCommissionLedger.Truncate($"پورسانت {referrer.Name}", 500)
-                    }
-                }
-            };
-            _db.TrsVouchers.Add(voucher);
-            await _db.SaveChangesAsync();
-
-            // ---------- ۲) سند حسابداری خودکار ----------
-            var (accVoucherId, voucherNote) = await CreatePaymentAccVoucherAsync(date, cmd.Amount, account,
-                $"پرداخت پورسانت — {referrer.Name}", cmd.TrackingNumber, actor);
-
-            // ---------- ۳) سند پرداخت ----------
-            var count = await _db.ReferrerPayments.CountAsync();
-            string number;
-            do { number = $"PY-{++count:0000}"; }
-            while (await _db.ReferrerPayments.AnyAsync(p => p.Number == number));
-
-            var payment = new Db.ReferrerPayment
-            {
-                CompanyId = _db.ActiveCompanyId,
-                ReferrerId = referrer.Id,
-                Number = number,
-                Amount = cmd.Amount,
-                Date = date,
-                Description = ShopCommissionLedger.Truncate(cmd.Description, 300),
-                TrsAccountId = account.Id,
-                TrsVoucherId = voucher.Id,
-                AccVoucherId = accVoucherId,
-                TrackingNumber = ShopCommissionLedger.Truncate(cmd.TrackingNumber, 60),
-                Status = CommissionDocStatus.Posted,
-                OperationId = cmd.OperationId is Guid op && op != Guid.Empty ? op : Guid.NewGuid(),
-                CreatedBy = actor,
-                CreatedAt = now
-            };
-            _db.ReferrerPayments.Add(payment);
-            await _db.SaveChangesAsync();
-
-            // ---------- ۴) سطر دفتر پورسانت (منفی = کاهش مانده) ----------
-            _db.ShopCommissionEntries.Add(new ShopCommissionEntry
-            {
-                CompanyId = payment.CompanyId,
-                ReferrerId = referrer.Id,
-                Kind = CommissionEntryKind.Payment,
-                Amount = -cmd.Amount,
-                Date = date,
-                PaymentId = payment.Id,
-                PaymentNumber = payment.Number,
-                Description = ShopCommissionLedger.Truncate(
-                    string.IsNullOrWhiteSpace(cmd.Description) ? $"پرداخت پورسانت — {account.Name}" : cmd.Description, 400),
-                OperationId = Guid.NewGuid(),
-                CreatedAt = now,
-                CreatedBy = actor
-            });
-            await _db.SaveChangesAsync();
+            var account = await _db.TrsAccounts.FirstOrDefaultAsync(a => a.Id == cmd.TrsAccountId)
+                ?? throw new InvalidOperationException("صندوق/بانک پرداخت‌کننده یافت نشد.");
+            var details = await CreatePaymentCoreAsync(referrer, account, cmd.Amount, date, cmd.TrackingNumber,
+                cmd.Description, cmd.OperationId, batchKey: null, actor);
             await trx.CommitAsync();
-
-            return new CommissionPaymentResultDto
-            {
-                Payment = ToPaymentDto(payment, new() { [referrer.Id] = referrer.Name },
-                    new() { [account.Id] = account.Name },
-                    accVoucherId.HasValue ? new() { [accVoucherId.Value] = 0 } : new()),
-                Balance = decimal.Round(balance - cmd.Amount, 2),
-                VoucherSkipped = accVoucherId is null,
-                VoucherNote = voucherNote
-            };
+            return details;
         }
         catch
         {
@@ -549,11 +566,206 @@ public class ShopCommissionService
         }
     }
 
+    /// <summary>
+    /// هستهٔ ثبت پرداخت (مشترک بین پرداخت تک‌نفره و گروهی): کنترل مانده، سند خزانه،
+    /// سند حسابداری تسویهٔ بدهی، سند پرداخت و سطر منفی دفتر.
+    /// باید داخل تراکنش Serializable صدا زده شود.
+    /// </summary>
+    private async Task<CommissionPaymentResultDto> CreatePaymentCoreAsync(Db.Referrer referrer, Db.TrsAccount account,
+        decimal amount, DateTime date, string? trackingNumber, string? description, Guid? operationId,
+        Guid? batchKey, string? actor)
+    {
+        if (!referrer.IsActive)
+            throw new InvalidOperationException($"معرف «{referrer.Name}» غیرفعال است؛ پرداخت پورسانت برای او مجاز نیست.");
+        if (!account.IsActive)
+            throw new InvalidOperationException("صندوق/بانک انتخاب‌شده غیرفعال است.");
+
+        var balance = await ShopCommissionLedger.BalanceAsync(_db, referrer.Id);
+        if (amount > balance)
+            throw new InvalidOperationException(
+                $"مبلغ پرداخت ({amount:N0} ریال) از ماندهٔ پورسانت «{referrer.Name}» ({balance:N0} ریال) بیشتر است؛ " +
+                "ابتدا پورسانت فاکتورها را بازسازی یا مبلغ را اصلاح کنید.");
+
+        var accountBalance = await TreasuryBalanceCalculator.GetAmountAsync(_db, account.Id);
+        if (accountBalance.HasValue && accountBalance.Value < amount)
+            throw new InvalidOperationException(
+                $"ماندهٔ «{account.Name}» ({accountBalance.Value:N0} ریال) برای این پرداخت کافی نیست.");
+
+        var now = DateTime.Now;
+
+        // ---------- ۱) سند پرداخت خزانه ----------
+        var lastNumber = await _db.TrsVouchers.Where(v => v.Kind == TreasuryKind.Payment)
+            .Select(v => (int?)v.Number).MaxAsync() ?? 0;
+        var method = account.Kind switch
+        {
+            TreasuryAccountKind.Cash => PayMethod.Cash,
+            TreasuryAccountKind.Pos => PayMethod.Card,
+            _ => PayMethod.Transfer
+        };
+        var voucher = new TrsVoucher
+        {
+            CompanyId = account.CompanyId ?? _db.ActiveCompanyId,
+            Number = lastNumber + 1,
+            Kind = TreasuryKind.Payment,
+            Date = date,
+            Description = ShopCommissionLedger.Truncate($"پرداخت پورسانت — {referrer.Name}", 600),
+            RefNumber = ShopCommissionLedger.Truncate(trackingNumber, 60),
+            Status = TreasuryStatus.Confirmed,
+            TotalAmount = amount,
+            CashAmount = amount,
+            CreatedBy = actor,
+            CreatedAt = now,
+            ConfirmedBy = actor,
+            ConfirmedAt = now,
+            Lines =
+            {
+                new TrsVoucherLine
+                {
+                    RowNo = 1,
+                    Method = method,
+                    TrsAccountId = account.Id,
+                    Amount = amount,
+                    RefNumber = ShopCommissionLedger.Truncate(trackingNumber, 60),
+                    Description = ShopCommissionLedger.Truncate($"پورسانت {referrer.Name}", 500)
+                }
+            }
+        };
+        _db.TrsVouchers.Add(voucher);
+        await _db.SaveChangesAsync();
+
+        // ---------- ۲) سند پرداخت ----------
+        var count = await _db.ReferrerPayments.CountAsync();
+        string number;
+        do { number = $"PY-{++count:0000}"; }
+        while (await _db.ReferrerPayments.AnyAsync(p => p.Number == number));
+
+        var payment = new Db.ReferrerPayment
+        {
+            CompanyId = _db.ActiveCompanyId,
+            ReferrerId = referrer.Id,
+            Number = number,
+            Amount = amount,
+            Date = date,
+            Description = ShopCommissionLedger.Truncate(description, 300),
+            TrsAccountId = account.Id,
+            TrsVoucherId = voucher.Id,
+            TrackingNumber = ShopCommissionLedger.Truncate(trackingNumber, 60),
+            Status = CommissionDocStatus.Posted,
+            OperationId = operationId is Guid op && op != Guid.Empty ? op : Guid.NewGuid(),
+            BatchKey = batchKey,
+            CreatedBy = actor,
+            CreatedAt = now
+        };
+        _db.ReferrerPayments.Add(payment);
+        await _db.SaveChangesAsync();
+
+        // ---------- ۳) سند حسابداری تسویهٔ بدهی پورسانت ----------
+        var (accVoucherId, voucherNote) = await ShopCommissionVouchers.PayAsync(_db, date, amount, account.Id,
+            payment.Number, $"پرداخت پورسانت {referrer.Name} — سند {payment.Number}", actor);
+        payment.AccVoucherId = accVoucherId;
+        await _db.SaveChangesAsync();
+
+        // ---------- ۴) سطر دفتر پورسانت (منفی = کاهش مانده) ----------
+        _db.ShopCommissionEntries.Add(new ShopCommissionEntry
+        {
+            CompanyId = payment.CompanyId,
+            ReferrerId = referrer.Id,
+            Kind = CommissionEntryKind.Payment,
+            Amount = -amount,
+            Date = date,
+            PaymentId = payment.Id,
+            PaymentNumber = payment.Number,
+            Description = ShopCommissionLedger.Truncate(
+                string.IsNullOrWhiteSpace(description) ? $"پرداخت پورسانت — {account.Name}" : description, 400),
+            OperationId = Guid.NewGuid(),
+            CreatedAt = now,
+            CreatedBy = actor
+        });
+        await _db.SaveChangesAsync();
+
+        var voucherNumbers = new Dictionary<int, int>();
+        if (accVoucherId is > 0)
+        {
+            var vn = await _db.AccVouchers.AsNoTracking().Where(v => v.Id == accVoucherId.Value)
+                .Select(v => v.Number).FirstOrDefaultAsync();
+            if (vn > 0) voucherNumbers[accVoucherId.Value] = vn;
+        }
+
+        return new CommissionPaymentResultDto
+        {
+            Payment = ToPaymentDto(payment, new() { [referrer.Id] = referrer.Name },
+                new() { [account.Id] = account.Name }, voucherNumbers),
+            Balance = decimal.Round(balance - amount, 2),
+            VoucherSkipped = accVoucherId is null,
+            VoucherNote = voucherNote
+        };
+    }
+
+    /// <summary>
+    /// پرداخت گروهی: چند معرف در یک مرحله از یک صندوق/بانک.
+    /// اتمی است — اگر یکی رد شود (مثلاً ماندهٔ صندوق کافی نباشد) هیچ سندی ثبت نمی‌شود.
+    /// </summary>
+    public async Task<CommissionBatchResult> AddBatchAsync(CommissionBatchPaymentCommand cmd, string? actor)
+    {
+        if (cmd is null) throw new InvalidOperationException("اطلاعات پرداخت گروهی ارسال نشده است.");
+        if (cmd.Items is null || cmd.Items.Count == 0)
+            throw new InvalidOperationException("حداقل یک معرف برای پرداخت انتخاب کنید.");
+        if (cmd.Items.Count > 100) throw new InvalidOperationException("در هر مرحله حداکثر ۱۰۰ معرف قابل پرداخت است.");
+        if (cmd.TrsAccountId <= 0) throw new InvalidOperationException("صندوق یا بانک پرداخت‌کننده را انتخاب کنید.");
+        if (cmd.Items.Any(i => i.Amount <= 0))
+            throw new InvalidOperationException("مبلغ همهٔ ردیف‌ها باید بزرگ‌تر از صفر باشد.");
+        if (cmd.Items.GroupBy(i => i.ReferrerId).Any(g => g.Count() > 1))
+            throw new InvalidOperationException("هر معرف در یک پرداخت گروهی فقط یک‌بار می‌آید.");
+
+        var date = cmd.Date == default ? DateTime.Today : cmd.Date.Date;
+        await EnsurePeriodOpenAsync(date);
+
+        var batchKey = cmd.OperationId is Guid op && op != Guid.Empty ? op : Guid.NewGuid();
+        var existing = await _db.ReferrerPayments.AsNoTracking().Where(p => p.BatchKey == batchKey)
+            .ToListAsync();
+        if (existing.Count > 0)
+            throw new InvalidOperationException("این پرداخت گروهی قبلاً ثبت شده است؛ فهرست را دوباره بارگذاری کنید.");
+
+        await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var account = await _db.TrsAccounts.FirstOrDefaultAsync(a => a.Id == cmd.TrsAccountId)
+                ?? throw new InvalidOperationException("صندوق/بانک پرداخت‌کننده یافت نشد.");
+            var ids = cmd.Items.Select(i => i.ReferrerId).ToList();
+            var referrers = await _db.Referrers.Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id);
+
+            var result = new CommissionBatchResult { BatchKey = batchKey };
+            foreach (var item in cmd.Items)
+            {
+                if (!referrers.TryGetValue(item.ReferrerId, out var referrer))
+                {
+                    throw new InvalidOperationException($"معرف با شناسهٔ {item.ReferrerId} یافت نشد.");
+                }
+                var details = await CreatePaymentCoreAsync(referrer, account, item.Amount, date,
+                    cmd.TrackingNumber, cmd.Description, null, batchKey, actor);
+                result.Payments.Add(details.Payment);
+                result.Total += item.Amount;
+            }
+            await trx.CommitAsync();
+            result.Count = result.Payments.Count;
+            return result;
+        }
+        catch
+        {
+            try { if (_db.Database.CurrentTransaction is not null) await trx.RollbackAsync(); } catch { }
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+
     /// <summary>ابطال پرداخت: سطر معکوس در دفتر + سند دریافت جبرانی خزانه + سند حسابداری معکوس.</summary>
     public async Task<CommissionPaymentDto> ReversePaymentAsync(int id, CommissionReverseCommand cmd, string? actor)
     {
         var reason = (cmd?.Reason ?? "").Trim();
         if (reason.Length < 3) throw new InvalidOperationException("دلیل ابطال سند را بنویسید (حداقل سه حرف).");
+
+        await EnsurePeriodOpenAsync(DateTime.Today);
 
         await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
@@ -619,8 +831,9 @@ public class ShopCommissionService
                     await _db.SaveChangesAsync();
                     payment.ReversalTrsVoucherId = voucher.Id;
 
-                    var reversalAccId = await CreateReversalAccVoucherAsync(payment, account, reason, actor);
-                    payment.ReversalAccVoucherId = reversalAccId;
+                    if (payment.AccVoucherId is > 0)
+                        payment.ReversalAccVoucherId = await ShopCommissionVouchers.ReverseAsync(_db,
+                            payment.AccVoucherId.Value, ShopCommissionLedger.Truncate($"ابطال پرداخت پورسانت {payment.Number} — {reason}", 300) ?? reason, actor);
                 }
             }
 
@@ -638,10 +851,16 @@ public class ShopCommissionService
                 ? await _db.TrsAccounts.AsNoTracking().Where(a => a.Id == payment.TrsAccountId.Value)
                     .Select(a => new { a.Id, a.Name }).ToListAsync()
                 : new();
+            var vIds = new[] { payment.AccVoucherId, payment.ReversalAccVoucherId }
+                .Where(x => x is > 0).Select(x => x!.Value).ToList();
+            var vNums = vIds.Count == 0
+                ? new Dictionary<int, int>()
+                : await _db.AccVouchers.AsNoTracking().Where(v => vIds.Contains(v.Id))
+                    .Select(v => new { v.Id, v.Number }).ToDictionaryAsync(v => v.Id, v => v.Number);
             return ToPaymentDto(payment,
                 names.ToDictionary(x => x.Id, x => x.Name),
                 accountName.ToDictionary(x => x.Id, x => x.Name),
-                new());
+                vNums);
         }
         catch
         {
@@ -652,117 +871,155 @@ public class ShopCommissionService
     }
 
     // ==========================================================
-    //  سند حسابداری خودکار
+    //  کارت حساب معرف
     // ==========================================================
 
-    /// <summary>بدهکار: حساب بدهی/هزینهٔ پورسانت — بستانکار: حساب صندوق/بانک.</summary>
-    private async Task<(int? VoucherId, string? Note)> CreatePaymentAccVoucherAsync(DateTime date, decimal amount,
-        Db.TrsAccount account, string title, string? refNumber, string? actor)
+    /// <summary>صورت‌حساب (کارت حساب) یک معرف: ماندهٔ ابتدای بازه، ریز سطرها و ماندهٔ پایان.</summary>
+    public async Task<CommissionStatementDto> GetStatementAsync(int referrerId, DateTime? from, DateTime? to)
     {
-        var settings = await _db.AppSettings.AsNoTracking().FirstOrDefaultAsync();
-        var debitAccountId = settings?.CommissionPayableAccountId ?? settings?.CommissionExpenseAccountId;
-        if (debitAccountId is not > 0)
-            return (null, "سند حسابداری صادر نشد: حساب «بدهی/هزینهٔ پورسانت» در تنظیمات تعریف نشده است.");
-        if (account.AccountId is not > 0)
-            return (null, $"سند حسابداری صادر نشد: حساب حسابداری برای «{account.Name}» تعیین نشده است.");
+        if (referrerId <= 0) throw new InvalidOperationException("معرف را انتخاب کنید.");
+        var (start, end) = Normalize(from, to);
+        var referrer = await _db.Referrers.AsNoTracking().FirstOrDefaultAsync(r => r.Id == referrerId)
+            ?? throw new InvalidOperationException("معرف یافت نشد.");
 
-        var fiscalYear = await _db.AccFiscalYears.FirstOrDefaultAsync(f => f.IsCurrent)
-                         ?? await _db.AccFiscalYears.OrderByDescending(f => f.StartDate).FirstOrDefaultAsync();
-        if (fiscalYear is null) return (null, "سند حسابداری صادر نشد: هیچ سال مالی تعریف نشده است.");
-        if (fiscalYear.IsClosed) return (null, "سند حسابداری صادر نشد: سال مالی جاری بسته شده است.");
+        var rows = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.ReferrerId == referrerId && e.Date <= EndOfDay(end))
+            .OrderBy(e => e.Date).ThenBy(e => e.Id).ToListAsync();
 
-        var maxNumber = await _db.AccVouchers.Where(v => v.FiscalYearId == fiscalYear.Id)
-            .Select(v => (int?)v.Number).MaxAsync() ?? 0;
+        var opening = rows.Where(e => e.Date < start).Sum(e => e.Amount);
+        var scoped = rows.Where(e => e.Date >= start).ToList();
 
-        var voucher = new AccVoucher
+        var voucherIds = scoped.Where(e => e.AccVoucherId.HasValue).Select(e => e.AccVoucherId!.Value).Distinct().ToList();
+        var voucherNumbers = voucherIds.Count == 0
+            ? new Dictionary<int, int>()
+            : await _db.AccVouchers.AsNoTracking().Where(v => voucherIds.Contains(v.Id))
+                .Select(v => new { v.Id, v.Number }).ToDictionaryAsync(v => v.Id, v => v.Number);
+
+        var dto = new CommissionStatementDto
         {
-            FiscalYearId = fiscalYear.Id,
-            Number = maxNumber + 1,
-            Date = date,
-            Description = ShopCommissionLedger.Truncate($"سند خودکار — {title}", 600),
-            Status = VoucherStatus.Confirmed,
-            Source = VoucherSource.Manual,
-            SourceTitle = ShopCommissionLedger.Truncate(title, 200),
-            RefNumber = ShopCommissionLedger.Truncate(refNumber, 60),
-            CreatedBy = actor,
-            CreatedAt = DateTime.Now,
-            ConfirmedBy = actor,
-            ConfirmedAt = DateTime.Now,
-            TotalDebit = amount,
-            TotalCredit = amount,
-            Lines =
+            ReferrerId = referrer.Id,
+            ReferrerName = referrer.Name,
+            Phone = referrer.Phone,
+            CardNumber = referrer.CardNumber,
+            Iban = referrer.Iban,
+            GoodsPercent = referrer.GoodsCommissionPercent,
+            ServicePercent = referrer.ServiceCommissionPercent,
+            From = start,
+            To = end,
+            OpeningBalance = decimal.Round(opening, 2)
+        };
+
+        var running = opening;
+        foreach (var e in scoped)
+        {
+            // ستون‌ها مثل کارت حساب حسابداری: افزایش مانده در «بدهکار» و کاهش در «بستانکار»؛
+            // معکوس پرداخت، بدهکار می‌شود (پول برگشته) و معکوس پورسانت، بدهکار منفی.
+            var debitSide = e.Kind == CommissionEntryKind.Accrual ||
+                            e.Kind == CommissionEntryKind.Adjustment ||
+                            (e.Kind == CommissionEntryKind.Reversal && e.PaymentId.HasValue);
+            var debit = debitSide ? e.Amount : 0m;
+            var credit = debitSide ? 0m : -e.Amount;
+            running += e.Amount;
+            dto.DebitTotal += debit;
+            dto.CreditTotal += credit;
+            dto.Lines.Add(new CommissionStatementLine
             {
-                new AccVoucherLine
+                Date = e.Date,
+                Kind = e.Kind,
+                KindTitle = e.Kind switch
                 {
-                    RowNo = 1,
-                    AccountId = debitAccountId.Value,
-                    Debit = amount,
-                    Credit = 0m,
-                    Description = ShopCommissionLedger.Truncate(title, 600),
-                    RefNumber = ShopCommissionLedger.Truncate(refNumber, 60)
+                    CommissionEntryKind.Accrual => "پورسانت فاکتور",
+                    CommissionEntryKind.Payment => "پرداخت به معرف",
+                    CommissionEntryKind.Adjustment => "اصلاح مانده",
+                    _ => e.PaymentId.HasValue ? "معکوس پرداخت" : "معکوس پورسانت"
                 },
-                new AccVoucherLine
-                {
-                    RowNo = 2,
-                    AccountId = account.AccountId.Value,
-                    Debit = 0m,
-                    Credit = amount,
-                    Description = ShopCommissionLedger.Truncate(title, 600),
-                    RefNumber = ShopCommissionLedger.Truncate(refNumber, 60)
-                }
-            }
-        };
-        _db.AccVouchers.Add(voucher);
-        await _db.SaveChangesAsync();
-        return (voucher.Id, null);
-    }
-
-    private async Task<int?> CreateReversalAccVoucherAsync(Db.ReferrerPayment payment, Db.TrsAccount account,
-        string reason, string? actor)
-    {
-        if (payment.AccVoucherId is not > 0) return null;
-        var original = await _db.AccVouchers.Include(v => v.Lines)
-            .FirstOrDefaultAsync(v => v.Id == payment.AccVoucherId.Value);
-        if (original is null) return null;
-        var fiscalYear = await _db.AccFiscalYears.FirstOrDefaultAsync(f => f.IsCurrent);
-        if (fiscalYear is null || fiscalYear.IsClosed) return null;
-
-        var maxNumber = await _db.AccVouchers.Where(v => v.FiscalYearId == fiscalYear.Id)
-            .Select(v => (int?)v.Number).MaxAsync() ?? 0;
-
-        var voucher = new AccVoucher
-        {
-            FiscalYearId = fiscalYear.Id,
-            Number = maxNumber + 1,
-            Date = DateTime.Today,
-            Description = ShopCommissionLedger.Truncate($"سند خودکار — ابطال پرداخت پورسانت {payment.Number}", 600),
-            Status = VoucherStatus.Confirmed,
-            Source = VoucherSource.Manual,
-            SourceTitle = ShopCommissionLedger.Truncate($"ابطال پرداخت پورسانت {payment.Number}", 200),
-            RefNumber = payment.Number,
-            CreatedBy = actor,
-            CreatedAt = DateTime.Now,
-            ConfirmedBy = actor,
-            ConfirmedAt = DateTime.Now
-        };
-        var row = 1;
-        foreach (var line in original.Lines)
-        {
-            voucher.Lines.Add(new AccVoucherLine
-            {
-                RowNo = row++,
-                AccountId = line.AccountId,
-                Debit = line.Credit,
-                Credit = line.Debit,
-                Description = ShopCommissionLedger.Truncate($"ابطال — {reason}", 600),
-                RefNumber = payment.Number
+                Reference = e.TransactionNumber ?? e.PaymentNumber,
+                Description = e.Description,
+                Debit = debit,
+                Credit = credit,
+                Running = decimal.Round(running, 2),
+                PaymentNumber = e.PaymentNumber,
+                AccVoucherNumber = e.AccVoucherId.HasValue && voucherNumbers.TryGetValue(e.AccVoucherId.Value, out var vn)
+                    ? $"#{vn}" : null
             });
         }
-        voucher.TotalDebit = voucher.Lines.Sum(l => l.Debit);
-        voucher.TotalCredit = voucher.Lines.Sum(l => l.Credit);
-        _db.AccVouchers.Add(voucher);
+
+        dto.DebitTotal = decimal.Round(dto.DebitTotal, 2);
+        dto.CreditTotal = decimal.Round(dto.CreditTotal, 2);
+        dto.ClosingBalance = decimal.Round(opening + dto.DebitTotal - dto.CreditTotal, 2);
+        dto.LifetimeBalance = decimal.Round(rows.Sum(e => e.Amount), 2);
+        return dto;
+    }
+
+    // ==========================================================
+    //  اعلان پرداخت به معرف
+    // ==========================================================
+
+    /// <summary>
+    /// ارسال پیامک اطلاع پرداخت به معرف. اگر سامانهٔ پیامکی تنظیم نشده باشد، متن پیام
+    /// برگردانده می‌شود تا واحد مالی آن را دستی بفرستد؛ ثبت پرداخت هرگز به این وابسته نیست.
+    /// </summary>
+    public async Task<CommissionNotifyResult> NotifyPaymentAsync(int paymentId, string? actor)
+    {
+        var payment = await _db.ReferrerPayments.FirstOrDefaultAsync(p => p.Id == paymentId)
+            ?? throw new InvalidOperationException("سند پرداخت یافت نشد.");
+        var referrer = await _db.Referrers.AsNoTracking().FirstOrDefaultAsync(r => r.Id == payment.ReferrerId);
+        var name = referrer?.Name ?? "معرف";
+        var text = $"پورسانت شما به مبلغ {payment.Amount:N0} ریال پرداخت شد. سند {payment.Number} — {PersianDate.ToShort(payment.Date)}";
+
+        var phone = ReferrerSmsPhone(referrer?.Phone);
+        if (phone is null)
+            return new CommissionNotifyResult
+            {
+                Sent = false,
+                State = "NoPhone",
+                Message = "شمارهٔ همراه معتبر برای این معرف ثبت نشده است؛ متن پیام را دستی بفرستید.",
+                Text = text
+            };
+
+        if (!_sms.IsEnabled || !_sms.IsConfigured)
+        {
+            payment.NotifyState = 2;
+            payment.NotifiedAt = DateTime.Now;
+            payment.NotifiedTo = phone;
+            await _db.SaveChangesAsync();
+            return new CommissionNotifyResult
+            {
+                Sent = false,
+                State = "NotConfigured",
+                Message = "سامانهٔ پیامکی (کاوه‌نگار) فعال یا تنظیم نشده است؛ متن پیام را دستی بفرستید.",
+                Recipient = phone,
+                Text = text
+            };
+        }
+
+        var result = await _sms.SendAsync(phone, text);
+        var sent = result.State is KavenegarSmsSendState.Accepted or KavenegarSmsSendState.Delivered;
+        payment.NotifyState = sent ? 1 : 2;
+        payment.NotifiedAt = DateTime.Now;
+        payment.NotifiedTo = phone;
         await _db.SaveChangesAsync();
-        return voucher.Id;
+        _ = actor;
+
+        return new CommissionNotifyResult
+        {
+            Sent = sent,
+            State = result.State.ToString(),
+            Message = sent
+                ? $"پیام برای {name} به شمارهٔ {phone} ارسال شد."
+                : "ارسال پیامک ناموفق بود؛ متن پیام را دستی بفرستید.",
+            Recipient = phone,
+            Text = text
+        };
+    }
+
+    private static string? ReferrerSmsPhone(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        if (digits.StartsWith("98") && digits.Length == 12) digits = "0" + digits[2..];
+        if (digits.Length == 10 && digits.StartsWith("9")) digits = "0" + digits;
+        return digits.Length == 11 && digits.StartsWith("09") ? digits : null;
     }
 
     // ==========================================================
@@ -773,9 +1030,11 @@ public class ShopCommissionService
     /// بازسازی دفتر پورسانت برای فاکتورهای فروش یک بازه — برای فاکتورهای پیش از فعال شدن
     /// این قابلیت و پس از برگشت کالا/چک که سود فاکتور را تغییر می‌دهد.
     /// </summary>
-    public async Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to, string? actor)
+    public async Task<CommissionResyncResult> ResyncAsync(CommissionResyncCommand command, string? actor)
     {
-        var (start, end) = Normalize(from, to);
+        var (start, end) = Normalize(command?.From, command?.To);
+        await EnsurePeriodOpenAsync(start);
+        await EnsurePeriodOpenAsync(end);
         var result = new CommissionResyncResult { From = start, To = end };
 
         var saleIds = await _db.Transactions.AsNoTracking()
@@ -798,6 +1057,27 @@ public class ShopCommissionService
             if (order is null) continue;
 
             var changed = await ShopCommissionLedger.SyncAccrualAsync(_db, order, actor);
+
+            // در صورت درخواست، برای فاکتورهای بازسازی‌شده سند تعهد هم صادر می‌شود
+            // (فاکتورهایی که پیش از فعال شدن سند خودکار ثبت شده‌اند).
+            if (command?.WithVoucher == true)
+            {
+                var entry = await _db.ShopCommissionEntries
+                    .Where(e => e.TransactionId == saleId && e.Kind == CommissionEntryKind.Accrual && e.ReversalDate == null)
+                    .FirstOrDefaultAsync();
+                if (entry is not null && entry.AccVoucherId is null)
+                {
+                    var (voucherId, _) = await ShopCommissionVouchers.AccrueAsync(_db, entry.Date, entry.Amount,
+                        entry.TransactionNumber ?? $"TX-{saleId}",
+                        $"پورسانت فاکتور {entry.TransactionNumber ?? saleId.ToString()}", actor);
+                    if (voucherId.HasValue)
+                    {
+                        entry.AccVoucherId = voucherId;
+                        await _db.SaveChangesAsync();
+                    }
+                }
+            }
+
             _db.ChangeTracker.Clear();
 
             result.SaleCount++;

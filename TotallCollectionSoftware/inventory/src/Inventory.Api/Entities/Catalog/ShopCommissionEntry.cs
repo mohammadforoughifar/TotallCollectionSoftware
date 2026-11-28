@@ -64,6 +64,14 @@ public class ShopCommissionEntry : ICompanyOwned
     /// <summary>کلید یکتای عملیات (ایمنی ثبت تکراری).</summary>
     public Guid OperationId { get; set; }
 
+    // ---------- سند حسابداری تعهد ----------
+
+    /// <summary>سند حسابداری تعهد این پورسانت (هزینه / بدهی پورسانت) — اگر حساب‌ها تنظیم شده باشند.</summary>
+    public int? AccVoucherId { get; set; }
+
+    /// <summary>سند معکوس تعهد هنگام ابطال پورسانت.</summary>
+    public int? ReversalAccVoucherId { get; set; }
+
     // ---------- ابطال/معکوس ----------
 
     /// <summary>سطر اصلی که این سطر معکوس آن است.</summary>
