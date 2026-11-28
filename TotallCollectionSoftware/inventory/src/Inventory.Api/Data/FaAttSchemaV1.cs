@@ -17,9 +17,9 @@ public static class FaAttSchemaV1
         try
         {
             if (db.Database.GetDbConnection() is SqliteConnection sqlConn)
-                await EnsureSqliteAsync(sqlConn.ConnectionString);
+                await EnsureSqliteAsync(db.Database.GetConnectionString() ?? sqlConn.ConnectionString);
             else if (db.Database.GetDbConnection() is SqlConnection sqlServerConn)
-                await EnsureSqlServerAsync(sqlServerConn.ConnectionString);
+                await EnsureSqlServerAsync(db.Database.GetConnectionString() ?? sqlServerConn.ConnectionString);
         }
         catch (Exception ex)
         {

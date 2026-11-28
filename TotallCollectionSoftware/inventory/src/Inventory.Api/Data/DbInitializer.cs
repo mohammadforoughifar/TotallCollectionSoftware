@@ -893,7 +893,7 @@ AND COL_LENGTH(N'dbo.SystemUsers', N'Phone') IS NULL
         {
             if (db.Database.GetDbConnection() is not Microsoft.Data.Sqlite.SqliteConnection sqlConn)
                 return;
-            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(sqlConn.ConnectionString);
+            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(db.Database.GetConnectionString() ?? sqlConn.ConnectionString);
             raw.Open();
             using (var check = raw.CreateCommand())
             {
@@ -1473,7 +1473,7 @@ END", "ساخت جدول AuditLogs");
             if (db.Database.GetDbConnection() is not Microsoft.Data.Sqlite.SqliteConnection sqlConn)
                 return;
 
-            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(sqlConn.ConnectionString);
+            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(db.Database.GetConnectionString() ?? sqlConn.ConnectionString);
             raw.Open();
 
             int TableCount(string sql)
