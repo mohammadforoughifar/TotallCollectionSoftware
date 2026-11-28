@@ -257,6 +257,24 @@ public interface IGoodsIssueService
     Task<List<LookupItem>> GetWarehouseOptionsAsync();
 }
 
+/// <summary>مدیریت پورسانت معرف‌های فروشگاه (واحد مالی).</summary>
+public interface IShopCommissionClient
+{
+    Task<CommissionLedgerPage> GetLedgerAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        string? search, int page = 1, int pageSize = 50);
+    Task<CommissionPaymentPage> GetPaymentsAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        int page = 1, int pageSize = 50);
+    Task<CommissionOverviewDto> GetOverviewAsync(DateTime? from, DateTime? to, int? referrerId);
+    Task<List<CommissionSummaryRow>> GetSummaryAsync(DateTime? from, DateTime? to, int? referrerId);
+    Task<List<CommissionSummaryRow>> GetReferrerBalancesAsync();
+    Task<List<CommissionAccountOption>> GetAccountsAsync();
+    Task<CommissionPaymentResultDto> AddPaymentAsync(CommissionPaymentCommand command);
+    Task<CommissionPaymentDto> ReversePaymentAsync(int id, string reason);
+    Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to);
+    Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync();
+    Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId);
+}
+
 /// <summary>Shop-scoped policy, dated batch preview and audit history.</summary>
 public interface IShopPricingClient
 {

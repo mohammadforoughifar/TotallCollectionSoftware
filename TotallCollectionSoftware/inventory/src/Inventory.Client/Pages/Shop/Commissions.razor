@@ -1,0 +1,743 @@
+@page "/shop/commissions"
+@using Inventory.Shared
+@using Inventory.Shared.Dtos
+@inject IShopCommissionClient CommissionSvc
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject IJSRuntime JS
+@inject HttpClient Http
+
+<PageTitle>مدیریت پورسانت</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>مدیریت پورسانت</h1>
+        <p class="lead">دفتر قطعی پورسانت معرف‌های فروشگاه، ثبت پرداخت از صندوق/بانک و گزارش دوره‌ای</p>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+        @if (CanManage)
+        {
+            <button class="btn btn-primary" @onclick="OpenPay">
+                <i class="bi bi-cash-stack"></i> ثبت پرداخت
+            </button>
+            <button class="btn btn-light" title="بازسازی پورسانت فاکتورهای این بازه" @onclick="OpenResync" disabled="@busy">
+                <i class="bi bi-arrow-repeat"></i> بازسازی دوره
+            </button>
+            <button class="btn btn-light" title="حساب‌های سند حسابداری خودکار" @onclick="OpenAccounts">
+                <i class="bi bi-sliders"></i>
+            </button>
+        }
+        <button class="btn btn-light" title="خروجی اکسل با فیلترهای جاری" @onclick='() => Export("xlsx")' disabled="@exporting">
+            @if (exporting) { <span class="spinner-border spinner-border-sm"></span> } else { <i class="bi bi-file-earmark-excel text-success"></i> }
+        </button>
+        <button class="btn btn-light" title="چاپ رسمی گزارش" @onclick='() => Export("pdf")' disabled="@exporting">
+            <i class="bi bi-printer text-primary"></i>
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+<div class="card">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label fs-8">از تاریخ</label>
+                <DatePicker @bind-Value="from" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fs-8">تا تاریخ</label>
+                <DatePicker @bind-Value="to" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fs-8">معرف</label>
+                <select class="form-select" @bind="referrerId">
+                    <option value="0">همهٔ معرف‌ها</option>
+                    @foreach (var r in referrers)
+                    {
+                        <option value="@r.ReferrerId">@r.ReferrerName</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fs-8">وضعیت</label>
+                <select class="form-select" @bind="status">
+                    <option value="all">همه</option>
+                    <option value="posted">فقط ثبت‌شده</option>
+                    <option value="reversed">فقط معکوس/ابطال‌شده</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fs-8">جستجو</label>
+                <div class="input-group">
+                    <input class="form-control" placeholder="شماره فاکتور یا سند…" @bind="search" @onkeydown="OnSearchKey" />
+                    <button class="btn btn-primary" @onclick="LoadAll"><i class="bi bi-search"></i></button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-2 mt-1">
+    <div class="col-md">
+        <div class="card"><div class="card-body py-2">
+            <div class="fs-8 text-muted">پورسانت دوره</div>
+            <div class="num fw-800 fs-5">@Money(overview?.Accrued ?? 0)</div>
+        </div></div>
+    </div>
+    <div class="col-md">
+        <div class="card"><div class="card-body py-2">
+            <div class="fs-8 text-muted">پرداخت‌شده در دوره</div>
+            <div class="num fw-800 fs-5 text-primary">@Money(overview?.Paid ?? 0)</div>
+        </div></div>
+    </div>
+    <div class="col-md">
+        <div class="card"><div class="card-body py-2">
+            <div class="fs-8 text-muted">ماندهٔ این دوره</div>
+            <div class="num fw-800 fs-5 @((overview?.Balance ?? 0) >= 0 ? "text-success" : "text-danger")">@Money(overview?.Balance ?? 0)</div>
+        </div></div>
+    </div>
+    <div class="col-md">
+        <div class="card"><div class="card-body py-2">
+            <div class="fs-8 text-muted">ماندهٔ تجمعی تا امروز</div>
+            <div class="num fw-800 fs-5">@Money(overview?.LifetimeBalance ?? 0)</div>
+        </div></div>
+    </div>
+    <div class="col-md">
+        <div class="card"><div class="card-body py-2">
+            <div class="fs-8 text-muted">فاکتور پورسانت‌دار / اسناد پرداخت</div>
+            <div class="num fw-800 fs-5">@Count(overview?.InvoiceCount ?? 0) / @Count(overview?.PaymentCount ?? 0)</div>
+        </div></div>
+    </div>
+</div>
+
+@if (overview is not null && overview.MissingAccrualCount > 0)
+{
+    <div class="alert alert-warning mt-2 d-flex align-items-center" role="alert">
+        <i class="bi bi-exclamation-triangle ms-1"></i>
+        <span>@Count(overview.MissingAccrualCount) فاکتور فروش دارای معرف در این بازه هنوز پورسانتشان قفل نشده است.
+            @if (CanManage) { <button class="btn btn-sm btn-light ms-2" @onclick="OpenResync" disabled="@busy">بازسازی همین بازه</button> }</span>
+    </div>
+}
+@if (overview is not null && !overview.AccountingVoucherReady)
+{
+    <div class="alert alert-info mt-2 d-flex align-items-center" role="alert">
+        <i class="bi bi-info-circle ms-1"></i>
+        <span>حساب «بدهی/هزینهٔ پورسانت» تعریف نشده است؛ پرداخت‌ها فقط سند خزانه می‌گیرند.
+            @if (CanManage) { <button class="btn btn-sm btn-light ms-2" @onclick="OpenAccounts">تعیین حساب‌ها</button> }</span>
+    </div>
+}
+
+<ul class="nav nav-tabs mt-3">
+    <li class="nav-item"><button class="nav-link @(tab == "ledger" ? "active" : "")" @onclick='() => tab = "ledger"'>دفتر پورسانت</button></li>
+    <li class="nav-item"><button class="nav-link @(tab == "payments" ? "active" : "")" @onclick="ShowPaymentsTab">اسناد پرداخت</button></li>
+    <li class="nav-item"><button class="nav-link @(tab == "report" ? "active" : "")" @onclick='() => tab = "report"'>گزارش معرف‌ها</button></li>
+</ul>
+
+<div class="card" style="border-top-right-radius:0">
+    <div class="card-body p-0">
+        @if (loading)
+        {
+            <div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></div>
+        }
+        else if (tab == "ledger")
+        {
+            @if (ledger.Items.Count == 0)
+            {
+                <div class="empty-state"><i class="bi bi-journal-text"></i><h5>سندی در این بازه نیست</h5></div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>تاریخ</th>
+                                <th>معرف</th>
+                                <th>نوع</th>
+                                <th>مستند</th>
+                                <th class="text-start">مبنا</th>
+                                <th class="text-start">درصد</th>
+                                <th class="text-start">مبلغ (ریال)</th>
+                                <th>توضیح</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var e in ledger.Items)
+                            {
+                                <tr class="@(e.ReversalDate is null ? "" : "opacity-50")">
+                                    <td class="num">@e.Date.ToFa()</td>
+                                    <td class="fw-500">@e.ReferrerName</td>
+                                    <td>
+                                        <span class="badge @KindClass(e.Kind)">@e.KindTitle</span>
+                                        @if (e.ReversalDate.HasValue)
+                                        {
+                                            <span class="badge bg-light text-danger">معکوس‌شده</span>
+                                        }
+                                    </td>
+                                    <td class="num fs-8">
+                                        @if (e.TransactionId.HasValue) { <span>فاکتور @e.TransactionNumber</span> }
+                                        else if (e.PaymentNumber is not null) { <span>سند @e.PaymentNumber</span> }
+                                        else { <span>—</span> }
+                                    </td>
+                                    <td class="text-start num fs-8">@(e.BaseAmount == 0 ? "—" : e.BaseAmount.Money())</td>
+                                    <td class="text-start num fs-8">
+                                        @if (e.GoodsPercent > 0) { <span>کالا @e.GoodsPercent.ToString("0.##")٪</span> }
+                                        @if (e.ServicePercent > 0) { <span class="ms-1">خدمت @e.ServicePercent.ToString("0.##")٪</span> }
+                                        @if (e.GoodsPercent == 0 && e.ServicePercent == 0) { <span>—</span> }
+                                    </td>
+                                    <td class="text-start num fw-700 @(e.Amount < 0 ? "text-danger" : "text-success")">@e.Amount.Money()</td>
+                                    <td class="fs-8 text-muted">@(string.IsNullOrWhiteSpace(e.Description) ? "—" : e.Description)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="d-flex align-items-center gap-2 p-2 border-top">
+                    <span class="fs-8 text-muted">@Count(ledger.Total) سطر</span>
+                    <div class="ms-auto">
+                        <Pager Page="page" PageCount="PageCount" OnPageChanged="ChangePage" />
+                    </div>
+                </div>
+            }
+        }
+        else if (tab == "payments")
+        {
+            @if (payments.Items.Count == 0)
+            {
+                <div class="empty-state"><i class="bi bi-receipt"></i><h5>سند پرداختی در این بازه نیست</h5></div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>شماره سند</th>
+                                <th>تاریخ</th>
+                                <th>معرف</th>
+                                <th>صندوق/بانک</th>
+                                <th class="text-start">مبلغ (ریال)</th>
+                                <th>وضعیت</th>
+                                <th>سند خزانه</th>
+                                <th>سند حسابداری</th>
+                                <th class="text-end">عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in payments.Items)
+                            {
+                                <tr class="@(p.Status == CommissionDocStatus.Reversed ? "opacity-50" : "")">
+                                    <td class="doc-number fw-700 text-primary">@p.Number</td>
+                                    <td class="num">@p.Date.ToFa()</td>
+                                    <td class="fw-500">@p.ReferrerName</td>
+                                    <td class="fs-8">@(p.TrsAccountName ?? "—")</td>
+                                    <td class="text-start num fw-700">@p.Amount.Money()</td>
+                                    <td>
+                                        @if (p.Status == CommissionDocStatus.Posted)
+                                        {
+                                            <span class="badge bg-success-subtle text-success">@p.StatusTitle</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-danger-subtle text-danger" title="@p.ReversalReason">@p.StatusTitle</span>
+                                        }
+                                    </td>
+                                    <td class="fs-8 num">@(p.TrsVoucherId.HasValue ? $"#{p.TrsVoucherId}" : "—")</td>
+                                    <td class="fs-8">@(string.IsNullOrWhiteSpace(p.AccVoucherNumber) ? "—" : p.AccVoucherNumber)</td>
+                                    <td class="text-end">
+                                        @if (p.Status == CommissionDocStatus.Posted && CanManage)
+                                        {
+                                            <button class="btn btn-sm btn-light text-danger" title="ابطال سند" @onclick="() => OpenReverse(p)">
+                                                <i class="bi bi-x-circle"></i>
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="d-flex align-items-center gap-2 p-2 border-top">
+                    <span class="fs-8 text-muted">@Count(payments.Total) سند — جمع ثبت‌شده: @payments.TotalAmount.Money() ریال</span>
+                </div>
+            }
+        }
+        else
+        {
+            @if (ledger.Rows.Count == 0)
+            {
+                <div class="empty-state"><i class="bi bi-people"></i><h5>در این بازه پورسانتی ثبت نشده است</h5></div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>معرف</th>
+                                <th class="text-center">فاکتور</th>
+                                <th class="text-start">مبلغ فروش</th>
+                                <th class="text-start">پورسانت کالا</th>
+                                <th class="text-start">پورسانت خدمت</th>
+                                <th class="text-start">جمع پورسانت</th>
+                                <th class="text-start">پرداخت‌شده</th>
+                                <th class="text-start">ماندهٔ کل</th>
+                                <th class="text-end">عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in ledger.Rows)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="fw-500">@r.ReferrerName</div>
+                                        <div class="fs-8 text-muted num">@(r.CardNumber ?? r.Iban ?? "—")</div>
+                                    </td>
+                                    <td class="text-center num">@Count(r.InvoiceCount)</td>
+                                    <td class="text-start num">@r.SalesAmount.Money()</td>
+                                    <td class="text-start num">@r.GoodsCommission.Money()</td>
+                                    <td class="text-start num">@r.ServiceCommission.Money()</td>
+                                    <td class="text-start num fw-700">@r.Accrued.Money()</td>
+                                    <td class="text-start num text-muted">@r.Paid.Money()</td>
+                                    <td class="text-start num fw-800 @(r.LifetimeBalance > 0 ? "text-success" : r.LifetimeBalance < 0 ? "text-danger" : "")">@r.LifetimeBalance.Money()</td>
+                                    <td class="text-end">
+                                        <button class="btn btn-sm btn-light" title="دفتر همین معرف" @onclick="() => Drill(r)"><i class="bi bi-list-ul"></i></button>
+                                        @if (CanManage && r.LifetimeBalance > 0)
+                                        {
+                                            <button class="btn btn-sm btn-light text-success" title="پرداخت به این معرف" @onclick="() => OpenPayFor(r)"><i class="bi bi-cash-stack"></i></button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+<Modal Visible="showPay" Title="ثبت پرداخت پورسانت" OnClose="ClosePay">
+    <ChildContent>
+        <div class="row g-3">
+            <div class="col-md-7">
+                <label class="form-label">معرف <span class="text-danger">*</span></label>
+                <select class="form-select" @bind="payReferrerId">
+                    <option value="0">— انتخاب معرف —</option>
+                    @foreach (var r in referrers.Where(x => x.IsActive || x.ReferrerId == payReferrerId))
+                    {
+                        <option value="@r.ReferrerId">@r.ReferrerName — مانده: @r.LifetimeBalance.Money() ریال</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label">تاریخ پرداخت</label>
+                <DatePicker @bind-Value="payDate" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">مبلغ پرداخت (ریال) <span class="text-danger">*</span></label>
+                <input class="form-control num" value="@payAmount" @oninput="OnAmountInput" inputmode="decimal" dir="ltr" />
+                @if (payBalance >= 0)
+                {
+                    <div class="fs-8 mt-1 @(payAmountValue > payBalance ? "text-danger" : "text-muted")">
+                        ماندهٔ قابل پرداخت: <span class="num">@payBalance.Money()</span> ریال
+                        @if (payAmountValue > payBalance) { <span> — مبلغ بیش از مانده است.</span> }
+                    </div>
+                }
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">صندوق / بانک <span class="text-danger">*</span></label>
+                <select class="form-select" @bind="payAccountId">
+                    <option value="0">— انتخاب —</option>
+                    @foreach (var a in accounts)
+                    {
+                        <option value="@a.Id">@a.Name (@a.KindTitle) — مانده: @a.Balance.Money()</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">شماره پیگیری / فیش</label>
+                <input class="form-control num" dir="ltr" @bind="payTracking" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">توضیح</label>
+                <input class="form-control" @bind="payDescription" />
+            </div>
+        </div>
+        @if (!string.IsNullOrEmpty(payNote))
+        {
+            <div class="alert alert-warning mt-3 mb-0 fs-8" role="alert">@payNote</div>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-light" @onclick="ClosePay">انصراف (Esc)</button>
+        <button class="btn btn-primary" @onclick="SavePay" disabled="@paySaving">
+            @if (paySaving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+            ثبت سند پرداخت
+        </button>
+    </Footer>
+</Modal>
+
+<Modal Visible="reverseOf is not null" Title="@($"ابطال سند پرداخت {reverseOf?.Number}")" OnClose="() => reverseOf = null">
+    <ChildContent>
+        <div class="alert alert-warning fs-8" role="alert">
+            ابطال، سطر معکوس در دفتر پورسانت و سند دریافت جبرانی در صندوق/بانک می‌سازد؛ سند اصلی در گزارش‌ها می‌ماند.
+        </div>
+        <label class="form-label">دلیل ابطال <span class="text-danger">*</span></label>
+        <input class="form-control" @bind="reverseReason" placeholder="مثلاً: واریز تکراری / رقم اشتباه" />
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-light" @onclick="() => reverseOf = null">انصراف</button>
+        <button class="btn btn-danger" @onclick="ConfirmReverse" disabled="@reverseBusy">ابطال سند</button>
+    </Footer>
+</Modal>
+
+<Modal Visible="showAccounts" Title="حساب‌های سند خودکار پورسانت" OnClose="() => showAccounts = false">
+    <ChildContent>
+        <div class="row g-3">
+            <div class="col-12">
+                <label class="form-label">حساب بدهی پورسانت (یا هزینهٔ پورسانت)</label>
+                <select class="form-select" @bind="accounting.ExpenseAccountId">
+                    <option value="0">— تعریف‌نشده —</option>
+                    @foreach (var a in accounting.Accounts)
+                    {
+                        <option value="@a.Id">@a.Code — @a.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12">
+                <label class="form-label">حساب بدهی پورسانت فروش (اگر پورسانت قبلاً شناسایی شده)</label>
+                <select class="form-select" @bind="accounting.PayableAccountId">
+                    <option value="0">— تعریف‌نشده —</option>
+                    @foreach (var a in accounting.Accounts)
+                    {
+                        <option value="@a.Id">@a.Code — @a.Name</option>
+                    }
+                </select>
+                <div class="fs-8 text-muted mt-1">در سند پرداخت، طرف بدهکار از این دو حساب انتخاب می‌شود و طرف بستانکار، حساب صندوق/بانک است.</div>
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-light" @onclick="() => showAccounts = false">انصراف</button>
+        <button class="btn btn-primary" @onclick="SaveAccounts" disabled="@busy">ذخیره</button>
+    </Footer>
+</Modal>
+
+@code {
+    private CommissionLedgerPage ledger = new();
+    private CommissionPaymentPage payments = new();
+    private CommissionOverviewDto? overview;
+    private List<CommissionSummaryRow> referrers = new();
+    private List<CommissionAccountOption> accounts = new();
+    private CommissionAccountingAccountsDto accounting = new();
+
+    private DateTime? from;
+    private DateTime? to;
+    private int referrerId;
+    private string status = "all";
+    private string search = "";
+    private string tab = "ledger";
+    private int page = 1;
+    private const int PageSize = 50;
+
+    private bool loading = true, busy, exporting;
+    private string? error;
+
+    private bool CanManage => Auth.Has("Shop.Commission.Manage");
+
+    private int PageCount => Math.Max(1, (int)Math.Ceiling(ledger.Total / (double)PageSize));
+
+    // ---------- پرداخت ----------
+    private bool showPay, paySaving;
+    private int payReferrerId, payAccountId;
+    private string payAmount = "", payTracking = "", payDescription = "", payNote = "";
+    private DateTime? payDate;
+    private Guid payOperationId;
+
+    private decimal payAmountValue => Fa.ParseDecimal(payAmount);
+    private decimal payBalance => referrers.FirstOrDefault(r => r.ReferrerId == payReferrerId)?.LifetimeBalance ?? -1;
+
+    // ---------- ابطال ----------
+    private CommissionPaymentDto? reverseOf;
+    private string reverseReason = "";
+    private bool reverseBusy;
+
+    // ---------- حساب‌ها ----------
+    private bool showAccounts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle("مدیریت پورسانت");
+        var today = DateTime.Today;
+        var (jy, jm, _) = PersianDate.FromGregorian(today);
+        from = PersianDate.ToGregorian(jy, jm, 1);
+        to = today;
+        await LoadAll();
+    }
+
+    private async Task LoadAll()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var refId = referrerId > 0 ? referrerId : (int?)null;
+            ledger = await CommissionSvc.GetLedgerAsync(from, to, refId, status, search, page, PageSize);
+            overview = ledger.Summary;
+            referrers = await CommissionSvc.GetReferrerBalancesAsync();
+            if (tab == "payments") await LoadPayments();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadPayments()
+    {
+        var refId = referrerId > 0 ? referrerId : (int?)null;
+        payments = await CommissionSvc.GetPaymentsAsync(from, to, refId, status, 1, 200);
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await LoadAll();
+    }
+
+    private async Task ShowPaymentsTab()
+    {
+        tab = "payments";
+        loading = true;
+        try { await LoadPayments(); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private async Task ChangePage(int p)
+    {
+        page = p;
+        loading = true;
+        try
+        {
+            var refId = referrerId > 0 ? referrerId : (int?)null;
+            ledger = await CommissionSvc.GetLedgerAsync(from, to, refId, status, search, page, PageSize);
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private void Drill(CommissionSummaryRow row)
+    {
+        referrerId = row.ReferrerId;
+        tab = "ledger";
+        page = 1;
+        _ = LoadAll();
+    }
+
+    /// <summary>کمک‌کننده‌های قالب‌بندی — Razor عبارت <c>@x.Money()</c> را روی زنجیره‌های شرطی به‌درستی
+    /// تفسیر نمی‌کند و متن خام چاپ می‌شد؛ این‌ها همیشه یک رشته برمی‌گردانند.</summary>
+    private static string Money(decimal value) => value.Money();
+    private static string Count(int value) => value.Num();
+
+    private static string KindClass(CommissionEntryKind kind) => kind switch
+    {
+        CommissionEntryKind.Accrual => "bg-primary-subtle text-primary",
+        CommissionEntryKind.Payment => "bg-success-subtle text-success",
+        CommissionEntryKind.Adjustment => "bg-warning-subtle text-warning",
+        _ => "bg-light text-muted"
+    };
+
+    // ---------- فرم پرداخت ----------
+
+    private async Task OpenPay()
+    {
+        payReferrerId = 0;
+        payAccountId = 0;
+        payAmount = "";
+        payTracking = "";
+        payDescription = "";
+        payNote = "";
+        payDate = DateTime.Today;
+        payOperationId = Guid.NewGuid();
+        showPay = true;
+        try
+        {
+            accounts = await CommissionSvc.GetAccountsAsync();
+            if (accounts.Count == 1) payAccountId = accounts[0].Id;
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private Task OpenPayFor(CommissionSummaryRow row)
+    {
+        _ = OpenPay().ContinueWith(_ =>
+        {
+            payReferrerId = row.ReferrerId;
+            payAmount = row.LifetimeBalance.ToString("#,##0");
+            InvokeAsync(StateHasChanged);
+        });
+        return Task.CompletedTask;
+    }
+
+    private void OnAmountInput(ChangeEventArgs e)
+    {
+        var raw = Fa.ToEn(e.Value?.ToString() ?? "").Replace(",", "");
+        var digits = new string(raw.Where(c => char.IsDigit(c) || c == '.').ToArray());
+        payAmount = decimal.TryParse(digits, out var value) && value > 0
+            ? value.ToString("#,##0.##")
+            : digits.Length == 0 ? "" : digits;
+    }
+
+    private void ClosePay() => showPay = false;
+
+    private async Task SavePay()
+    {
+        if (payReferrerId <= 0) { Toast.Error("معرف را انتخاب کنید."); return; }
+        if (payAccountId <= 0) { Toast.Error("صندوق یا بانک پرداخت‌کننده را انتخاب کنید."); return; }
+        var amount = Fa.ParseDecimal(payAmount);
+        if (amount <= 0) { Toast.Error("مبلغ پرداخت را وارد کنید."); return; }
+        if (payBalance >= 0 && amount > payBalance)
+        {
+            payNote = $"مبلغ پرداخت از ماندهٔ پورسانت این معرف ({payBalance.Money()} ریال) بیشتر است.";
+            return;
+        }
+
+        paySaving = true;
+        payNote = "";
+        try
+        {
+            var result = await CommissionSvc.AddPaymentAsync(new CommissionPaymentCommand
+            {
+                ReferrerId = payReferrerId,
+                Amount = amount,
+                Date = payDate ?? DateTime.Today,
+                TrsAccountId = payAccountId,
+                TrackingNumber = string.IsNullOrWhiteSpace(payTracking) ? null : payTracking.Trim(),
+                Description = string.IsNullOrWhiteSpace(payDescription) ? null : payDescription.Trim(),
+                OperationId = payOperationId
+            });
+            Toast.Success($"سند {result.Payment.Number} ثبت شد — ماندهٔ جدید: {result.Balance.Money()} ریال");
+            if (result.VoucherSkipped && !string.IsNullOrWhiteSpace(result.VoucherNote))
+                Toast.Info(result.VoucherNote);
+            showPay = false;
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            payNote = ex.Message;
+        }
+        finally { paySaving = false; }
+    }
+
+    // ---------- ابطال ----------
+
+    private void OpenReverse(CommissionPaymentDto payment)
+    {
+        reverseOf = payment;
+        reverseReason = "";
+    }
+
+    private async Task ConfirmReverse()
+    {
+        if (reverseOf is null) return;
+        if (reverseReason.Trim().Length < 3) { Toast.Error("دلیل ابطال را بنویسید."); return; }
+        reverseBusy = true;
+        try
+        {
+            await CommissionSvc.ReversePaymentAsync(reverseOf.Id, reverseReason.Trim());
+            Toast.Success("سند پرداخت ابطال شد و سطر معکوس ثبت گردید.");
+            reverseOf = null;
+            await LoadAll();
+            if (tab == "payments") await LoadPayments();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { reverseBusy = false; }
+    }
+
+    // ---------- بازسازی ----------
+
+    private async Task OpenResync()
+    {
+        var ok = await JS.InvokeAsync<bool>("confirm",
+            $"پورسانت فاکتورهای بازهٔ {from?.ToFa()} تا {to?.ToFa()} با مقادیر فعلی همگام شود؟ سطرهای قبلی معکوس و سطر تازه ثبت می‌شود.");
+        if (!ok) return;
+        busy = true;
+        try
+        {
+            var result = await CommissionSvc.ResyncAsync(from, to);
+            Toast.Success($"بازسازی انجام شد — بررسی {Count(result.SaleCount)} فاکتور، {Count(result.Created)} سطر تازه، {Count(result.Updated)} به‌روزرسانی، {Count(result.Removed)} حذف پورسانت.");
+            await LoadAll();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    // ---------- حساب‌های سند ----------
+
+    private async Task OpenAccounts()
+    {
+        try
+        {
+            accounting = await CommissionSvc.GetAccountingAccountsAsync();
+            accounting.ExpenseAccountId ??= 0;
+            accounting.PayableAccountId ??= 0;
+            showAccounts = true;
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private async Task SaveAccounts()
+    {
+        busy = true;
+        try
+        {
+            await CommissionSvc.SaveAccountingAccountsAsync(
+                accounting.ExpenseAccountId is > 0 ? accounting.ExpenseAccountId : null,
+                accounting.PayableAccountId is > 0 ? accounting.PayableAccountId : null);
+            Toast.Success("حساب‌های سند پورسانت ذخیره شد.");
+            showAccounts = false;
+            await LoadAll();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    // ---------- خروجی ----------
+
+    private async Task Export(string format)
+    {
+        exporting = true;
+        try
+        {
+            var url = $"api/shop-commissions/export?format={format}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}";
+            if (referrerId > 0) url += $"&referrerId={referrerId}";
+            if (status != "all") url += $"&status={status}";
+            var response = await Http.GetAsync(url);
+            if (!response.IsSuccessStatusCode)
+            {
+                Toast.Error("خطا در تهیه خروجی");
+                return;
+            }
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var name = response.Content.Headers.ContentDisposition?.FileNameStar
+                       ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
+                       ?? $"shop-commissions.{format}";
+            var mime = format == "pdf"
+                ? "application/pdf"
+                : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            await JS.InvokeVoidAsync("downloadBlob", name, mime, Convert.ToBase64String(bytes));
+        }
+        catch { Toast.Error("خطا در تهیه خروجی"); }
+        finally { exporting = false; }
+    }
+}

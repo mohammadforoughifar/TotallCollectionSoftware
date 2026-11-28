@@ -647,6 +647,64 @@ public class GoodsIssueService : IGoodsIssueService
         => _api.GetAsync<List<LookupItem>>("api/goods-issues/warehouse-options");
 }
 
+public class ShopCommissionClient : IShopCommissionClient
+{
+    private readonly IApiClient _api;
+    public ShopCommissionClient(IApiClient api) => _api = api;
+
+    private static string Range(DateTime? from, DateTime? to, int? referrerId, string? status, int page, int pageSize)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        if (referrerId is > 0) q.Add($"referrerId={referrerId}");
+        if (!string.IsNullOrWhiteSpace(status) && status != "all") q.Add($"status={status}");
+        q.Add($"page={page}");
+        q.Add($"pageSize={pageSize}");
+        return string.Join("&", q);
+    }
+
+    public Task<CommissionLedgerPage> GetLedgerAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        string? search, int page = 1, int pageSize = 50)
+        => _api.GetAsync<CommissionLedgerPage>(
+            $"api/shop-commissions/ledger?{Range(from, to, referrerId, status, page, pageSize)}" +
+            (string.IsNullOrWhiteSpace(search) ? "" : $"&search={Uri.EscapeDataString(search.Trim())}"));
+
+    public Task<CommissionPaymentPage> GetPaymentsAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        int page = 1, int pageSize = 50)
+        => _api.GetAsync<CommissionPaymentPage>($"api/shop-commissions/payments?{Range(from, to, referrerId, status, page, pageSize)}");
+
+    public Task<CommissionOverviewDto> GetOverviewAsync(DateTime? from, DateTime? to, int? referrerId)
+        => _api.GetAsync<CommissionOverviewDto>($"api/shop-commissions/overview?{Range(from, to, referrerId, null, 1, 50)}");
+
+    public Task<List<CommissionSummaryRow>> GetSummaryAsync(DateTime? from, DateTime? to, int? referrerId)
+        => _api.GetAsync<List<CommissionSummaryRow>>($"api/shop-commissions/summary?{Range(from, to, referrerId, null, 1, 50)}");
+
+    public Task<List<CommissionSummaryRow>> GetReferrerBalancesAsync()
+        => _api.GetAsync<List<CommissionSummaryRow>>("api/shop-commissions/referrer-balances");
+
+    public Task<List<CommissionAccountOption>> GetAccountsAsync()
+        => _api.GetAsync<List<CommissionAccountOption>>("api/shop-commissions/accounts");
+
+    public Task<CommissionPaymentResultDto> AddPaymentAsync(CommissionPaymentCommand command)
+        => _api.PostAsync<CommissionPaymentResultDto>("api/shop-commissions/payments", command);
+
+    public Task<CommissionPaymentDto> ReversePaymentAsync(int id, string reason)
+        => _api.PostAsync<CommissionPaymentDto>($"api/shop-commissions/payments/{id}/reverse",
+            new CommissionReverseCommand { Reason = reason });
+
+    public Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to)
+        => _api.PostAsync<CommissionResyncResult>("api/shop-commissions/resync",
+            new CommissionFilter { From = from, To = to });
+
+    public Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync()
+        => _api.GetAsync<CommissionAccountingAccountsDto>("api/shop-commissions/accounting-accounts");
+
+    public async Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId)
+        => await _api.PutAsync<object>("api/shop-commissions/accounting-accounts",
+            new { expenseAccountId, payableAccountId });
+}
+
 public class ShopPricingClient : IShopPricingClient
 {
     private readonly IApiClient _api;

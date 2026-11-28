@@ -73,4 +73,14 @@ public class AppSetting
     /// <summary>جداکننده اجزای کد کالا (خالی = بدون جداکننده مانند 01020001، یا - یا /)</summary>
     [MaxLength(10)]
     public string? CodeDelimiter { get; set; } = "";
+
+    // ---------- مدیریت پورسانت معرف‌های فروشگاه ----------
+    /// <summary>
+    /// حساب «هزینهٔ پورسانت فروش» برای سند حسابداری خودکار پرداخت پورسانت.
+    /// تا وقتی این دو حساب تنظیم نشده باشند، فقط سند خزانه (گردش صندوق/بانک) صادر می‌شود.
+    /// </summary>
+    public int? CommissionExpenseAccountId { get; set; }
+
+    /// <summary>حساب «بدهی پورسانت فروش» (بستانکار هنگام پرداخت).</summary>
+    public int? CommissionPayableAccountId { get; set; }
 }

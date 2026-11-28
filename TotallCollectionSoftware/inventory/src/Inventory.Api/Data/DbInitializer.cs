@@ -62,6 +62,7 @@ public static class DbInitializer
                     await ShopWarrantyChargingSchemaV1.EnsureAsync(db);
                     await ShopExpenseChequeSchemaV1.EnsureAsync(db);
                     await ShopReferrerCommissionSchemaV1.EnsureAsync(db);
+                    await ShopCommissionSchemaV1.EnsureAsync(db);
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
@@ -155,6 +156,7 @@ public static class DbInitializer
                     await ShopWarrantyChargingSchemaV1.EnsureAsync(db);
                     await ShopExpenseChequeSchemaV1.EnsureAsync(db);
                     await ShopReferrerCommissionSchemaV1.EnsureAsync(db);
+                    await ShopCommissionSchemaV1.EnsureAsync(db);
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);

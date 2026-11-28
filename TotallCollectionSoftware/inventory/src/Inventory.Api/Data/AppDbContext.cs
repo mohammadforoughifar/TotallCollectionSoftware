@@ -581,6 +581,7 @@ public partial class AppDbContext : DbContext
 
     // ---------- ماژول خزانه‌داری ----------
     public DbSet<ShopOrderCashEntry> ShopOrderCashEntries => Set<ShopOrderCashEntry>();
+    public DbSet<ShopCommissionEntry> ShopCommissionEntries => Set<ShopCommissionEntry>();
     public DbSet<ShopOrderCreditReceipt> ShopOrderCreditReceipts => Set<ShopOrderCreditReceipt>();
     public DbSet<ShopTradeIn> ShopTradeIns => Set<ShopTradeIn>();
     public DbSet<ShopTradeInUse> ShopTradeInUses => Set<ShopTradeInUse>();
@@ -1650,6 +1651,19 @@ public partial class AppDbContext : DbContext
         mb.Entity<ShopOrderCashEntry>().HasOne(x => x.TrsAccount).WithMany().HasForeignKey(x => x.TrsAccountId).OnDelete(DeleteBehavior.Restrict);
         mb.Entity<ShopOrderCashEntry>().HasOne(x => x.MatchedTrsVoucher).WithMany().HasForeignKey(x => x.MatchedTrsVoucherId).OnDelete(DeleteBehavior.Restrict);
 
+        // ---------- دفتر پورسانت معرف‌های فروشگاه ----------
+        foreach (var prop in new[] { "Amount", "BaseAmount", "GoodsCommission", "ServiceCommission" })
+            mb.Entity<ShopCommissionEntry>().Property(prop).HasPrecision(18, 2);
+        foreach (var prop in new[] { "GoodsPercent", "ServicePercent" })
+            mb.Entity<ShopCommissionEntry>().Property(prop).HasPrecision(9, 6);
+        mb.Entity<ShopCommissionEntry>().HasIndex(x => new { x.CompanyId, x.ReferrerId, x.Date });
+        mb.Entity<ShopCommissionEntry>().HasIndex(x => x.TransactionId);
+        mb.Entity<ShopCommissionEntry>().HasIndex(x => x.PaymentId);
+        mb.Entity<ShopCommissionEntry>().HasIndex(x => x.OperationId).IsUnique();
+        mb.Entity<ReferrerPayment>().Property(x => x.Amount).HasPrecision(18, 2);
+        mb.Entity<ReferrerPayment>().HasIndex(x => x.OperationId).IsUnique().HasFilter("[OperationId] IS NOT NULL");
+        mb.Entity<ReferrerPayment>().HasIndex(x => new { x.CompanyId, x.ReferrerId, x.Date });
+
         // تسویه‌های تاریخ‌دار نسیه؛ اصل و لغو هر دو حفظ می‌شوند.
         mb.Entity<ShopOrderCreditReceipt>().Property(x => x.Amount).HasPrecision(18, 2);
         mb.Entity<ShopOrderCreditReceipt>().HasIndex(x => x.OperationId).IsUnique();
@@ -1958,6 +1972,7 @@ public partial class AppDbContext : DbContext
         mb.Entity<ExpenseCategory>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopOrderCreditReceipt>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopOrderCashEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ShopCommissionEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TrsVoucher>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TrsCheque>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         // Child sets are queried directly by balances, settlement and reports too.

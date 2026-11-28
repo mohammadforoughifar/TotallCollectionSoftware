@@ -2408,6 +2408,9 @@ public class InventoryService : IInventoryService
             if (trackShopCash && txn.Type == TransactionType.Purchase)
                 await ShopPricingService.RecordPurchasePricesAsync(_db, txn, cmd, user);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();
+            // قفل پورسانت در لحظهٔ ثبت: نرخ و سود همین سند، دیگر با تغییر بهای تمام‌شده جابه‌جا نمی‌شود.
+            if (txn.Type == TransactionType.Sale)
+                await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);
             if (ownsTransaction) await ownedTransaction!.CommitAsync();
             return savedOrder;
         }
@@ -2956,6 +2959,9 @@ public class InventoryService : IInventoryService
             if (txn.ShopCashLedgerEnabled)
                 await ShopOrderCashLedger.SyncAfterEditAsync(_db, txn, previousCash, user);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();
+            // ویرایش فاکتور: سطر پورسانت قبلی معکوس و سطر تازه با مقادیر جدید قفل می‌شود.
+            if (txn.Type == TransactionType.Sale)
+                await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);
             await trx.CommitAsync();
             return savedOrder;
         }
@@ -3002,6 +3008,8 @@ public class InventoryService : IInventoryService
             var wh = t.WarehouseId;
 
             await ShopOrderCashLedger.ReverseForDeleteAsync(_db, t, previousCash, user);
+            // حذف سند فروش: پورسانت قفل‌شده‌اش با سطر معکوس بایگانی می‌شود (ماندهٔ معرف برمی‌گردد).
+            await ShopCommissionLedger.ReverseForOrderAsync(_db, t.Id, "حذف فاکتور فروش", user);
             _db.Transactions.Remove(t);
             await _db.SaveChangesAsync();  // ابتدا حذف اعمال می‌شود تا از بازمحاسبه خارج شود
 

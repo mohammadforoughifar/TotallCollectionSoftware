@@ -570,6 +570,13 @@
                                         <i class="bi bi-person-badge"></i><span>معرف‌ها</span>
                                     </NavLink>
                                 }
+                                @* مدیریت پورسانت: واحد مالی — دفتر قطعی پورسانت، پرداخت از صندوق/بانک و گزارش *@
+                                @if (ShopAccess.CanSee(Auth, "Commission"))
+                                {
+                                    <NavLink class="nav-link" href="shop/commissions" @onclick="NotifyClose">
+                                        <i class="bi bi-cash-coin"></i><span>مدیریت پورسانت</span>
+                                    </NavLink>
+                                }
                                 @if (ShopAccess.CanSee(Auth, "Banks"))
                                 {
                                     <NavLink class="nav-link" href="trs/accounts" @onclick="NotifyClose">
@@ -1026,7 +1033,7 @@
     // منبع واحد: Inventory.Shared/ShopSections.cs — همان فهرستی که مجوزها و نگهبان مسیر
     // از آن ساخته می‌شوند. با این کار «تنظیمات ← نقش‌ها» و منو هرگز از هم جدا نمی‌شوند.
     private bool ShowOpsBaseSub => ShopAccess.CanSeeAny(Auth, "Products", "Categories", "Units", "Warehouses",
-                                                        "Parties", "Referrers", "Banks", "Pricing");
+                                                        "Parties", "Referrers", "Banks", "Pricing", "Commission");
     private bool ShowOpsDashSub => Auth.Has("Dashboards.Financial") || ShopAccess.CanSee(Auth, "Dashboard");
     // «گزارش تجمیع سفارش‌ها» هم داخل همین زیرمنو است؛ پس دارندهٔ فقط SalesVisit.Approve/Export
     // هم باید زیرمنو را ببیند، وگرنه آیتمش بی‌مسیر می‌ماند.
