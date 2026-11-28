@@ -108,6 +108,13 @@ public class ProductService : IProductService
     public Task DeleteAsync(int id)
         => _api.DeleteAsync($"api/products/{id}");
 
+    public Task<ProductImageUploadResult> UploadImageAsync(Stream fileStream, string fileName, int productId = 0, string? contentType = null)
+        => _api.PostFileAsync<ProductImageUploadResult>(
+            $"api/products/image?productId={productId}", fileStream, fileName, "file", contentType);
+
+    public Task DeleteImageAsync(int productId)
+        => _api.DeleteAsync($"api/products/{productId}/image");
+
     public Task<ExcelImportResult> ImportExcelAsync(Stream fileStream, string fileName, int warehouseId,
         ProductImportKind kind = ProductImportKind.Goods)
         => _api.PostFileAsync<ExcelImportResult>(

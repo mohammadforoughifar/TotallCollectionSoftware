@@ -354,6 +354,44 @@ public static class DbInitializer
                 // FaHrPersonnel / HrMainHolidays / FaPayMinWages + کپی یک‌بارهٔ داده‌های قبلی
                 await ForoughAryaHrSeparationSchemaV1.EnsureAsync(db);
 
+                // ---------- منابع انسانی اصلی: پنج فاز ماژول Hrm ----------
+                // هر فاز جدول‌های خودش را می‌سازد (EnsureAsync) و داده پایه/نمونه را می‌بذرد.
+                // بذرها idempotent هستند؛ ترتیب مهم است: حقوق قبل از ارزیابی عملکرد.
+                await HrBaseSchemaV1.EnsureAsync(db);
+                await HrBaseSeeder.SeedAsync(db);
+                await HrPersonnelSchemaV1.EnsureAsync(db);
+                await HrPersonnelSeeder.SeedAsync(db);
+                await HrAttendanceSchemaV1.EnsureAsync(db);
+                await HrAttendanceSeeder.SeedAsync(db);
+                await HrPayrollSchemaV1.EnsureAsync(db);
+                await HrPayrollSeeder.SeedAsync(db);
+                await HrPerformanceSchemaV1.EnsureAsync(db);
+                await HrPerformanceSeeder.SeedAsync(db);
+                await HrTrainingSchemaV1.EnsureAsync(db);
+                await HrTrainingSeeder.SeedAsync(db);
+                await HrWelfareSchemaV1.EnsureAsync(db);
+                await HrWelfareSeeder.SeedAsync(db);
+                await HrLaborSchemaV1.EnsureAsync(db);
+                await HrLaborSeeder.SeedAsync(db);
+                await HrReportHubSchemaV1.EnsureAsync(db);   // فاز ۹ (Hrm_RPT_*) — نام از اسکیمای قدیمی گزارش‌ساز جدا شد
+                await HrReportSeeder.SeedAsync(db);
+                await HrSelfServiceSchemaV1.EnsureAsync(db);
+                await HrSelfServiceSeeder.SeedAsync(db);
+                await HrMigrationSchemaV1.EnsureAsync(db);
+                await HrMigrationSeeder.SeedAsync(db);
+                await HrTalentAiSchemaV1.EnsureAsync(db);
+                await HrTalentAiSeeder.SeedAsync(db);
+                await HrRecruitmentSchemaV2.EnsureAsync(db);
+                await HrRecruitmentSeeder.SeedAsync(db);
+                await HrSuccessionSchemaV1.EnsureAsync(db);
+                await HrSuccessionSeeder.SeedAsync(db);
+                await HrAnalyticsSchemaV1.EnsureAsync(db);
+                await HrAnalyticsSeeder.SeedAsync(db);
+
+                // فاز ۱۶ — استودیوی داشبورد بصری (Hrm_DBV_*)
+                await HrDashboardVisualSchemaV1.EnsureAsync(db);
+                await HrDashboardVisualSeeder.SeedAsync(db);
+
                 // ---------- ماژول فروشگاهی چندشرکتی (اجرای دوم) ----------
                 // اجرای اول بلافاصله بعد از ساخت/مهاجرت دیتابیس انجام شد. این اجرای دوم
                 // جدول‌هایی را پوشش می‌دهد که در همین راه‌اندازی تازه ساخته می‌شوند

@@ -267,7 +267,18 @@ public class InvProduct
     // ---------- تب ۵: توضیحات ----------
     public string? Description { get; set; }
     public string? Note { get; set; }
+
+    /// <summary>آدرس تصویر کالا (نسبی مثل /uploads/products/… یا آدرس کامل).</summary>
     public string? ImageUrl { get; set; }
+
+    /// <summary>آیا کالا عکس اختصاصی دارد؟ (false = تصویر پیش‌فرض نمایش داده می‌شود)</summary>
+    public bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl);
+
+    /// <summary>آدرس قابل نمایش تصویر: عکس کالا، و اگر نبود تصویر پیش‌فرض سیستم.</summary>
+    public string ImageUrlResolved => Warehousing.ProductImageDefaults.Resolve(ImageUrl);
+
+    /// <summary>آیا همین تصویرِ پیش‌فرض در حال نمایش است؟</summary>
+    public bool UsesDefaultImage => !HasImage;
 
     // ---------- محاسباتی ----------
     public DateTime CreatedAt { get; set; }

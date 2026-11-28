@@ -3,6 +3,7 @@ using Inventory.Api.Services.Core;
 using Inventory.Shared.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Api.Controllers;
 
@@ -55,6 +56,54 @@ public class ProductsController : ApiControllerBase
 
     private async Task<bool> CanManagePricingAsync(IEffectivePermissions permissions) =>
         await permissions.IsLegacyAdminAsync(User) || (await permissions.GetAsync(User)).Contains("Shop.Pricing.Manage");
+
+    /// <summary>
+    /// بارگذاری تصویر کالا در «تعریف کالای جدید» سامانهٔ فروشگاهی.
+    /// فقط فایل واقعی تصویر پذیرفته می‌شود (بررسی امضای بایتی، نه فقط پسوند).
+    /// پاسخ: <see cref="ProductImageUploadResult"/> که مقدار <c>url</c> آن باید در فیلد
+    /// <c>imageUrl</c> کالا ذخیره شود.
+    /// </summary>
+    [HttpPost("image")]
+    [DisableRequestSizeLimit]
+    public async Task<IActionResult> UploadImage([FromForm] IFormFile? file, [FromQuery] int productId = 0,
+        [FromServices] Inventory.Api.Services.Warehousing.ProductImageService images = null!)
+    {
+        var (error, result) = await images.SaveAsync(file, productId);
+        if (error is not null) return BadRequest(new { message = error });
+
+        return Ok(new ProductImageUploadResult
+        {
+            Url = result!.Url,
+            FileName = result.FileName,
+            Size = result.Size,
+            ContentType = result.ContentType,
+            Format = result.Format,
+            IsDefault = false
+        });
+    }
+
+    /// <summary>حذف تصویر کالا (بازگشت به تصویر پیش‌فرض) — فایل از دیسک هم پاک می‌شود.</summary>
+    [HttpDelete("{id:int}/image")]
+    public async Task<IActionResult> DeleteImage(int id,
+        [FromServices] Data.AppDbContext db = null!,
+        [FromServices] Inventory.Api.Services.Warehousing.ProductImageService images = null!)
+    {
+        var product = await db.Products.FirstOrDefaultAsync(p => p.Id == id);
+        if (product is null) return NotFound(new { message = "کالا یافت نشد." });
+
+        var old = product.ImageUrl;
+        product.ImageUrl = null;
+        await db.SaveChangesAsync();
+        images.DeleteIfOwned(old);
+
+        return Ok(new
+        {
+            ok = true,
+            imageUrl = (string?)null,
+            imageUrlResolved = Inventory.Shared.Warehousing.ProductImageDefaults.Url,
+            message = "تصویر کالا حذف شد؛ تصویر پیش‌فرض نمایش داده می‌شود."
+        });
+    }
 
     /// <summary>حذف کالا.</summary>
     [HttpDelete("{id:int}")]

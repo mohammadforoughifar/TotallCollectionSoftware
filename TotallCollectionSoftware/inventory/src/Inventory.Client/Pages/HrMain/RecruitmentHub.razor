@@ -1,0 +1,2419 @@
+@namespace Inventory.Client.Pages
+@page "/hr-main/recruitment"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>کارگزینی و جذب استعداد — فاز ۱۳</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به کارگزینی و جذب برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="rec-hero mb-4">
+    <div class="rec-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="rec-hero-title"><i class="bi bi-person-plus-fill"></i> کارگزینی و جذب استعداد</div>
+            <div class="rec-hero-sub">
+                درخواست نیرو → آگهی → کاندید → مصاحبه و آزمون → پیشنهاد → استخدام · جدول‌های <code>Hrm_REC_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <span class="rec-pill"><i class="bi bi-inboxes"></i> @(summary?.Applications.Pipeline ?? 0) در قیف</span>
+            <button class="btn rec-ghost" @onclick="Load" disabled="@loading">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+            @if (canWrite)
+            {
+                <button class="btn rec-ghost" @onclick="OpenNewRequisition"><i class="bi bi-file-earmark-plus"></i> درخواست نیرو</button>
+                <button class="btn rec-ghost" @onclick="OpenNewVacancy"><i class="bi bi-megaphone"></i> آگهی</button>
+                <button class="btn rec-ghost" @onclick="OpenNewCandidate"><i class="bi bi-person-plus"></i> کاندید</button>
+            }
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border"></span>
+        <div class="mt-2 small">در حال خواندن داده‌های کارگزینی…</div>
+    </div>
+}
+
+@if (!loading && summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-2">
+            <div class="rec-kpi rec-k1">
+                <div class="rec-kpi-l">درخواست نیرو</div>
+                <div class="rec-kpi-v">@summary.Requisitions.Approved</div>
+                <div class="rec-kpi-f">تأییدشده از @summary.Requisitions.Total · @summary.Requisitions.Pending در انتظار</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="rec-kpi rec-k2">
+                <div class="rec-kpi-l">آگهی فعال</div>
+                <div class="rec-kpi-v">@summary.Vacancies.Open</div>
+                <div class="rec-kpi-f">@summary.Vacancies.HeadCount نفر ظرفیت باز</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="rec-kpi rec-k3">
+                <div class="rec-kpi-l">کاندید</div>
+                <div class="rec-kpi-v">@summary.Candidates.Total</div>
+                <div class="rec-kpi-f">@summary.Candidates.Active فعال · @summary.Candidates.Hired استخدام‌شده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="rec-kpi rec-k4">
+                <div class="rec-kpi-l">میانگین امتیاز</div>
+                <div class="rec-kpi-v">@summary.Applications.AvgScore</div>
+                <div class="rec-kpi-f">از @summary.Applications.Total درخواست شغلی</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="rec-kpi rec-k5">
+                <div class="rec-kpi-l">نرخ پذیرش پیشنهاد</div>
+                <div class="rec-kpi-v">@summary.Offers.AcceptanceRate%</div>
+                <div class="rec-kpi-f">@summary.Offers.Accepted از @summary.Offers.Sent ارسال‌شده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="rec-kpi rec-k6">
+                <div class="rec-kpi-l">میانگین پر شدن جایگاه</div>
+                <div class="rec-kpi-v">@summary.Metrics.TimeToFill روز</div>
+                <div class="rec-kpi-f">هزینهٔ هر استخدام @Money(summary.Metrics.CostPerHire)</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav rec-tabs mb-3">
+        <li class="nav-item"><button class='@TabBtn("funnel")' @onclick="TabFunnel"><i class="bi bi-filter-square"></i> قیف جذب</button></li>
+        <li class="nav-item"><button class='@TabBtn("req")' @onclick="TabReq"><i class="bi bi-file-earmark-text"></i> درخواست نیرو</button></li>
+        <li class="nav-item"><button class='@TabBtn("vac")' @onclick="TabVac"><i class="bi bi-megaphone"></i> آگهی‌ها</button></li>
+        <li class="nav-item"><button class='@TabBtn("cand")' @onclick="TabCand"><i class="bi bi-people"></i> کاندیدها</button></li>
+        <li class="nav-item"><button class='@TabBtn("app")' @onclick="TabApp"><i class="bi bi-kanban"></i> درخواست‌های شغلی</button></li>
+        <li class="nav-item"><button class='@TabBtn("ivw")' @onclick="TabIvw"><i class="bi bi-clipboard-check"></i> مصاحبه و آزمون</button></li>
+        <li class="nav-item"><button class='@TabBtn("off")' @onclick="TabOff"><i class="bi bi-envelope-paper"></i> پیشنهادها</button></li>
+        <li class="nav-item"><button class='@TabBtn("hire")' @onclick="TabHire"><i class="bi bi-person-check"></i> استخدام‌ها</button></li>
+        <li class="nav-item"><button class='@TabBtn("chan")' @onclick="TabChan"><i class="bi bi-broadcast"></i> کانال‌ها</button></li>
+    </ul>
+
+    @if (tab == "funnel")
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-xl-8">
+                <div class="rec-panel">
+                    <div class="rec-panel-head">
+                        <span><i class="bi bi-filter-square"></i> قیف جذب</span>
+                        <span class="small text-muted">@(funnel?.Total ?? 0) درخواست · @(funnel?.Hired ?? 0) استخدام · @(funnel?.Rejected ?? 0) رد</span>
+                    </div>
+                    <div class="p-3">
+                        @foreach (var s in funnel?.Stages ?? new())
+                        {
+                            <div class="rec-stage">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span><b>@s.Order.</b> @s.Stage</span>
+                                    <span class="text-muted">@s.Reached نفر · @s.Percent%</span>
+                                </div>
+                                <div class="rec-bar"><div class="rec-bar-in" style="@FillWidth(s.Percent)"></div></div>
+                                <div class="rec-code mt-1">در این مرحله: @s.Current</div>
+                            </div>
+                        }
+                        <div class="small text-muted mt-3">
+                            <i class="bi bi-info-circle"></i>
+                            درصدها نسبت به کل درخواست‌های شغلی است؛ کاندیدهای ردشده در شمارش مراحل بعدی نمی‌آیند.
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-xl-4">
+                <div class="rec-panel h-100">
+                    <div class="rec-panel-head"><span><i class="bi bi-speedometer2"></i> سنجه‌ها</span></div>
+                    <div class="p-3 d-flex flex-column gap-2">
+                        <div class="rec-metric"><span>پوشش نفرات مصوب</span><b>@summary.Metrics.Coverage%</b></div>
+                        <div class="rec-metric"><span>هزینهٔ کانال‌ها</span><b>@Money(summary.Metrics.ChannelCost)</b></div>
+                        <div class="rec-metric"><span>هزینهٔ هر استخدام</span><b>@Money(summary.Metrics.CostPerHire)</b></div>
+                        <div class="rec-metric"><span>میانگین روز پر شدن جایگاه</span><b>@summary.Metrics.TimeToFill</b></div>
+                        <div class="rec-metric"><span>پیشنهاد در انتظار پاسخ</span><b>@summary.Offers.Pending</b></div>
+                        <div class="rec-metric"><span>شروع همکاری در جریان</span><b>@summary.Hires.Onboarding</b></div>
+                        <div class="rec-metric"><span>جمع حقوق پیشنهادهای پذیرفته</span><b>@Money(summary.Offers.Amount)</b></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "req")
+    {
+        <div class="rec-panel">
+            <div class="rec-panel-head">
+                <span><i class="bi bi-file-earmark-text"></i> درخواست‌های نیرو</span>
+                <span class="d-flex gap-2 align-items-center">
+                    <span class="small text-muted">@reqs.Count درخواست · @reqsHead نفر مصوب</span>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewRequisition"><i class="bi bi-plus-lg"></i> درخواست</button>
+                    }
+                </span>
+            </div>
+            <table class="table rec-table mb-0">
+                <thead>
+                    <tr>
+                        <th>کد</th><th>عنوان</th><th>واحد</th><th>نفر</th><th>اولویت</th><th>تاریخ نیاز</th>
+                        <th>سقف حقوق</th><th>گردش تأیید</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in reqs)
+                    {
+                        <tr>
+                            <td class="rec-code ltr fw-bold">@r.Code</td>
+                            <td>
+                                <div>@r.Title</div>
+                                <div class="rec-code">@r.RequesterName · @(r.PositionTitle ?? "—")</div>
+                            </td>
+                            <td class="small text-muted">@(r.OrgUnit ?? "—")</td>
+                            <td class="text-center fw-bold">@r.HeadCount</td>
+                            <td><span class="rec-badge @PriorityClass(r.Priority)">@r.Priority</span></td>
+                            <td class="ltr small">@r.NeededBy</td>
+                            <td class="text-end">@Money(r.MonthlyBudget)</td>
+                            <td>
+                                @foreach (var s in r.Steps)
+                                {
+                                    <span class="rec-step">@s</span>
+                                }
+                                <div class="rec-code mt-1">@r.Approvals.Count مرحله ثبت‌شده · @r.Vacancies آگهی</div>
+                            </td>
+                            <td><span class="rec-badge @StatusClass(r.Status)">@r.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end rec-actions">
+                                    @if (r.Status is "در انتظار تأیید" or "پیش‌نویس")
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-success" title="تأیید" @onclick='() => DecideReq(r, "تأیید")' disabled="@busy"><i class="bi bi-check2"></i></button>
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="رد" @onclick='() => DecideReq(r, "رد")' disabled="@busy"><i class="bi bi-x-lg"></i></button>
+                                    }
+                                    <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenRequisition(r)"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteReq(r.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "vac")
+    {
+        <div class="row g-3">
+            @foreach (var v in vacs)
+            {
+                <div class="col-12 col-md-6 col-xl-4">
+                    <div class="rec-card">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="rec-card-title">@v.Title</div>
+                                <div class="rec-card-meta"><span class="ltr">@v.Code</span> · @(v.Channel ?? "—")</div>
+                            </div>
+                            <div class="d-flex align-items-center gap-1">
+                                <span class="rec-badge @StatusClass(v.Status)">@v.Status</span>
+                                @if (canWrite)
+                                {
+                                    <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenVacancy(v)"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteVacancy(v.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                    }
+                                }
+                            </div>
+                        </div>
+                        <div class="rec-chiprow">
+                            <span class="rec-chip"><i class="bi bi-people"></i> @v.HeadCount نفر</span>
+                            <span class="rec-chip"><i class="bi bi-mortarboard"></i> @v.MinEducation</span>
+                            <span class="rec-chip"><i class="bi bi-clock-history"></i> @v.MinExperienceYears سال سابقه</span>
+                        </div>
+                        <div class="small text-muted mt-2 ltr">@v.PublishDate → @(string.IsNullOrEmpty(v.CloseDate) ? "باز" : v.CloseDate)</div>
+                        <div class="rec-cap">
+                            <div class="d-flex justify-content-between small text-muted mb-1">
+                                <span>@v.Hired استخدام از @v.HeadCount</span>
+                                <span>@v.FillPercent%</span>
+                            </div>
+                            <div class="rec-bar"><div class="rec-bar-in" style="@FillWidth(v.FillPercent)"></div></div>
+                        </div>
+                        <div class="d-flex justify-content-between mt-2 small">
+                            <span class="text-muted">@v.Applications درخواست · @v.InPipeline در قیف</span>
+                            <span class="fw-bold">@Money(v.SalaryFrom) – @Money(v.SalaryTo)</span>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @if (tab == "cand")
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <input class="form-control form-control-sm rec-search" placeholder="جست‌وجوی نام، کد یا همراه…"
+                   @bind="candQuery" @bind:event="oninput" />
+            <button class="btn btn-sm rec-ghost-dark" @onclick="LoadCandidates"><i class="bi bi-search"></i> جست‌وجو</button>
+            @if (canWrite)
+            {
+                <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewCandidate"><i class="bi bi-plus-lg"></i> کاندید جدید</button>
+            }
+            <span class="ms-auto small text-muted">@cands.Count کاندید · @candsActive فعال</span>
+        </div>
+        <div class="rec-panel">
+            <table class="table rec-table mb-0">
+                <thead>
+                    <tr>
+                        <th>کد</th><th>نام</th><th>تحصیلات</th><th>سابقه</th><th>کانال</th>
+                        <th>حقوق درخواستی</th><th>بهترین مرحله</th><th>امتیاز</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in cands)
+                    {
+                        <tr class="rec-clickable" @onclick="() => OpenCandidate(c.Id)">
+                            <td class="rec-code ltr fw-bold">@c.Code</td>
+                            <td>
+                                <div class="fw-bold">@c.FullName</div>
+                                <div class="rec-code ltr">@(c.Mobile ?? "—")</div>
+                            </td>
+                            <td class="small">@c.Education<div class="rec-code">@(c.Major ?? "—")</div></td>
+                            <td class="text-center">@c.YearsExperience سال</td>
+                            <td class="small text-muted">@(c.Channel ?? "—")</td>
+                            <td class="text-end">@Money(c.ExpectedSalary)</td>
+                            <td>
+                                @if (c.BestStage != null)
+                                {
+                                    <span class="rec-badge @StatusClass(c.BestStage)">@c.BestStage</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">—</span>
+                                }
+                            </td>
+                            <td class="text-center fw-bold">@c.BestScore</td>
+                            <td><span class="rec-badge @StatusClass(c.Status)">@c.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end rec-actions" @onclick:stopPropagation="true">
+                                    <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenCandidateEdit(c)"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteCandidate(c.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "app")
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <input class="form-control form-control-sm rec-search" placeholder="جست‌وجوی نام کاندید یا آگهی…"
+                   @bind="appQuery" @bind:event="oninput" />
+            <button class="btn btn-sm rec-ghost-dark" @onclick="LoadApplications"><i class="bi bi-search"></i> جست‌وجو</button>
+            @if (canWrite)
+            {
+                <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewApplication"><i class="bi bi-plus-lg"></i> درخواست شغلی</button>
+            }
+            <span class="ms-auto small text-muted">@apps.Count درخواست · @appsAvg میانگین امتیاز</span>
+        </div>
+        <div class="rec-panel">
+            <table class="table rec-table mb-0">
+                <thead>
+                    <tr>
+                        <th>کاندید</th><th>آگهی</th><th>تاریخ</th><th>مرحله</th><th>پیشرفت</th>
+                        <th>امتیاز</th><th>مصاحبه/آزمون</th><th>پیشنهاد</th>@(canWrite ? "<th></th>" : "")
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in apps)
+                    {
+                        <tr>
+                            <td>
+                                <div class="fw-bold">@a.CandidateName</div>
+                                <div class="rec-code ltr">@a.Code</div>
+                            </td>
+                            <td>
+                                <div>@a.Title</div>
+                                <div class="rec-code ltr">@a.VacancyCode</div>
+                            </td>
+                            <td class="ltr small">@a.AppliedDate</td>
+                            <td><span class="rec-badge @StatusClass(a.Stage)">@a.Stage</span></td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="rec-mini"><span class="rec-mini-in" style="@FillWidth(a.StagePercent)"></span></span>
+                                    <span class="small fw-bold">@a.StagePercent%</span>
+                                </div>
+                            </td>
+                            <td class="text-center fw-bold">@a.Score</td>
+                            <td class="small text-muted">@a.Interviews مصاحبه · @a.Assessments آزمون</td>
+                            <td class="small">@(a.OfferStatus ?? "—")</td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end rec-actions">
+                                    @if (!a.Closed)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-success" title="مرحلهٔ بعد" @onclick="() => NextStage(a)" disabled="@busy">
+                                            <i class="bi bi-arrow-up-right-circle"></i>
+                                        </button>
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="رد کاندید" @onclick="() => RejectApp(a)" disabled="@busy">
+                                            <i class="bi bi-slash-circle"></i>
+                                        </button>
+                                    }
+                                    <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenApplication(a)"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteApplication(a.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "ivw")
+    {
+        <div class="row g-3">
+            <div class="col-12 col-xl-7">
+                <div class="rec-panel">
+                    <div class="rec-panel-head">
+                        <span><i class="bi bi-clipboard-check"></i> مصاحبه‌ها</span>
+                        <span class="d-flex gap-2 align-items-center">
+                            <span class="small text-muted">@interviews.Count مصاحبه</span>
+                            @if (canWrite)
+                            {
+                                <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewInterview"><i class="bi bi-plus-lg"></i> مصاحبه</button>
+                            }
+                        </span>
+                    </div>
+                    <table class="table rec-table rec-table-sm mb-0">
+                        <thead><tr><th>کاندید</th><th>دور/نوع</th><th>زمان</th><th>نمره</th><th>نتیجه</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                        <tbody>
+                            @foreach (var i in interviews)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="fw-bold">@i.CandidateName</div>
+                                        <div class="rec-code">@i.Title</div>
+                                    </td>
+                                    <td class="small">دور @i.Round · @i.Kind</td>
+                                    <td class="small"><span class="ltr">@i.ScheduledDate</span> <span class="rec-code">@(i.ScheduledTime ?? "")</span><div class="rec-code">@i.Mode · @i.InterviewerName</div></td>
+                                    <td class="text-center"><b>@i.Score</b> / @i.MaxScore<div class="rec-code">@i.Percent%</div></td>
+                                    <td><span class="rec-badge @StatusClass(i.Result)">@i.Result</span></td>
+                                    @if (canWrite)
+                                    {
+                                        <td class="text-end rec-actions">
+                                            <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenInterview(i)"><i class="bi bi-pencil"></i></button>
+                                            @if (canDelete)
+                                            {
+                                                <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteInterview(i.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="col-12 col-xl-5">
+                <div class="rec-panel">
+                    <div class="rec-panel-head">
+                        <span><i class="bi bi-journal-check"></i> آزمون و ارزیابی</span>
+                        <span class="d-flex gap-2 align-items-center">
+                            <span class="small text-muted">@assessments.Count آزمون</span>
+                            @if (canWrite)
+                            {
+                                <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewAssessment"><i class="bi bi-plus-lg"></i> آزمون</button>
+                            }
+                        </span>
+                    </div>
+                    <table class="table rec-table rec-table-sm mb-0">
+                        <thead><tr><th>کاندید</th><th>آزمون</th><th>نمره</th><th>نتیجه</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                        <tbody>
+                            @foreach (var a in assessments)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="fw-bold">@a.CandidateName</div>
+                                        <div class="rec-code ltr">@a.CandidateCode</div>
+                                    </td>
+                                    <td class="small">@a.Kind<div class="rec-code ltr">@a.Code · @a.TestDate</div></td>
+                                    <td class="text-center"><b>@a.Score</b> / @a.MaxScore<div class="rec-code">قبولی @a.PassScore</div></td>
+                                    <td><span class="rec-badge @StatusClass(a.Result)">@a.Result</span></td>
+                                    @if (canWrite)
+                                    {
+                                        <td class="text-end rec-actions">
+                                            <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenAssessment(a)"><i class="bi bi-pencil"></i></button>
+                                            @if (canDelete)
+                                            {
+                                                <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteAssessment(a.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "off")
+    {
+        <div class="rec-panel">
+            <div class="rec-panel-head">
+                <span><i class="bi bi-envelope-paper"></i> پیشنهادهای شغلی</span>
+                <span class="d-flex gap-2 align-items-center">
+                    <span class="small text-muted">@offers.Count پیشنهاد · پذیرش @offersAccepted · مجموع @Money(offersAmount)</span>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewOffer"><i class="bi bi-plus-lg"></i> پیشنهاد</button>
+                    }
+                </span>
+            </div>
+            <table class="table rec-table mb-0">
+                <thead>
+                    <tr>
+                        <th>شماره</th><th>کاندید</th><th>شغل</th><th>حقوق</th><th>مزایا</th><th>شروع</th>
+                        <th>مهلت</th><th>اختلاف با انتظار</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var o in offers)
+                    {
+                        <tr>
+                            <td class="rec-code ltr fw-bold">@o.OfferNo<div class="rec-code">@o.OfferDate</div></td>
+                            <td>
+                                <div class="fw-bold">@o.CandidateName</div>
+                                <div class="rec-code ltr">@o.Code</div>
+                            </td>
+                            <td class="small">@o.PositionTitle</td>
+                            <td class="text-end">@Money(o.GrossSalary)</td>
+                            <td class="text-end">@Money(o.Benefits)</td>
+                            <td class="ltr small">@o.StartDate</td>
+                            <td class="ltr small">@o.ExpiryDate @if (o.Expired) { <span class="rec-badge rec-bad">منقضی</span> }</td>
+                            <td class="text-center small">@o.GapPercent%</td>
+                            <td><span class="rec-badge @StatusClass(o.Status)">@o.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end rec-actions">
+                                    @if (o.Status == "پیش‌نویس")
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-primary" title="ارسال" @onclick='() => DecideOffer(o, "ارسال")' disabled="@busy"><i class="bi bi-send"></i></button>
+                                    }
+                                    @if (o.Status == "ارسال‌شده")
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-success" title="پذیرش" @onclick='() => DecideOffer(o, "پذیرش")' disabled="@busy"><i class="bi bi-check2"></i></button>
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="رد" @onclick='() => DecideOffer(o, "رد")' disabled="@busy"><i class="bi bi-x-lg"></i></button>
+                                    }
+                                    <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenOffer(o)"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteOffer(o.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "hire")
+    {
+        <div class="rec-panel">
+            <div class="rec-panel-head">
+                <span><i class="bi bi-person-check"></i> استخدام و شروع همکاری</span>
+                <span class="d-flex gap-2 align-items-center">
+                    <span class="small text-muted">@hires.Count استخدام · @hiresOnboarding در جریان</span>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewHire"><i class="bi bi-plus-lg"></i> استخدام</button>
+                    }
+                </span>
+            </div>
+            <table class="table rec-table mb-0">
+                <thead>
+                    <tr>
+                        <th>کاندید</th><th>کد پرسنلی</th><th>شغل</th><th>قرارداد</th><th>تاریخ استخدام</th>
+                        <th>مدت پر شدن</th><th>شروع همکاری</th><th>پروندهٔ پرسنلی</th>@(canWrite ? "<th></th>" : "")
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var h in hires)
+                    {
+                        <tr>
+                            <td>
+                                <div class="fw-bold">@h.CandidateName</div>
+                                <div class="rec-code ltr">@h.CandidateCode</div>
+                            </td>
+                            <td class="rec-code ltr fw-bold">@h.PersonnelCode</td>
+                            <td class="small">@h.Title<div class="rec-code ltr">@h.RequisitionCode</div></td>
+                            <td class="small">@h.ContractType</td>
+                            <td class="ltr small">@h.HireDate</td>
+                            <td class="text-center">@(h.TimeToFill?.ToString() ?? "—") روز</td>
+                            <td><span class="rec-badge @StatusClass(h.OnboardingStatus)">@h.OnboardingStatus</span></td>
+                            <td class="small">
+                                @if (h.PersonId != null)
+                                {
+                                    <span class="rec-badge rec-ok">متصل</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end rec-actions">
+                                    <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenHire(h)"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="برگشت استخدام" @onclick="() => DeleteHire(h.Id)" disabled="@busy"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "chan")
+    {
+        <div class="rec-panel">
+            <div class="rec-panel-head">
+                <span><i class="bi bi-broadcast"></i> کانال‌های جذب</span>
+                <span class="d-flex gap-2 align-items-center">
+                    <span class="small text-muted">@channels.Count کانال · مجموع هزینه @Money(channelsCost)</span>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm rec-ghost-dark" @onclick="OpenNewChannel"><i class="bi bi-plus-lg"></i> کانال</button>
+                    }
+                </span>
+            </div>
+            <table class="table rec-table mb-0">
+                <thead>
+                    <tr><th>کد</th><th>عنوان</th><th>نوع</th><th>هزینه</th><th>کاندید</th><th>آگهی</th><th>استخدام</th><th>هزینهٔ هر استخدام</th><th>فعال</th>@(canWrite ? "<th></th>" : "")</tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in channels)
+                    {
+                        <tr>
+                            <td class="rec-code ltr fw-bold">@c.Code</td>
+                            <td>@c.Title<div class="rec-code">@(c.Note ?? "")</div></td>
+                            <td class="small text-muted">@c.Kind</td>
+                            <td class="text-end">@Money(c.Cost)</td>
+                            <td class="text-center">@c.Candidates</td>
+                            <td class="text-center">@c.Vacancies</td>
+                            <td class="text-center fw-bold">@c.Hires</td>
+                            <td class="text-end">@Money(c.CostPerHire)</td>
+                            <td>@(c.IsActive ? "بله" : "—")</td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end rec-actions">
+                                    <button class="btn btn-sm rec-icon-btn" title="ویرایش" @onclick="() => OpenChannel(c)"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm rec-icon-btn text-danger" title="حذف" @onclick="() => DeleteChannel(c.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (roadmap != null)
+    {
+        <div class="rec-road mt-4">
+            <div class="rec-road-head">
+                <div>
+                    <div class="rec-road-title"><i class="bi bi-signpost-split"></i> وضعیت پروژهٔ منابع انسانی</div>
+                    <div class="rec-road-sub">@roadmap.Totals.Phases فاز تکمیل‌شده · @roadmap.Totals.Tables جدول</div>
+                </div>
+                <div class="rec-road-pct">@roadmap.Totals.ProgressPercent%</div>
+            </div>
+            <div class="rec-bar mt-2"><div class="rec-bar-in" style="@FillWidth(roadmap.Totals.ProgressPercent)"></div></div>
+        </div>
+    }
+}
+
+@if (candidateCase != null)
+{
+    <div class="rec-drawer-bg" @onclick="CloseCandidate"></div>
+    <div class="rec-drawer">
+        <div class="rec-drawer-head">
+            <div>
+                <div class="fw-bold">@candidateCase.Candidate.FirstName @candidateCase.Candidate.LastName</div>
+                <div class="rec-code ltr">@candidateCase.Candidate.Code · @(candidateCase.Candidate.Mobile ?? "—")</div>
+            </div>
+            <button class="btn btn-sm rec-ghost" @onclick="CloseCandidate"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="rec-drawer-body">
+            <div class="row g-2 mb-3">
+                <div class="col-4"><div class="rec-mini-k"><div class="rec-mini-v">@candidateCase.Summary.Applications</div><div class="rec-mini-l">درخواست شغلی</div></div></div>
+                <div class="col-4"><div class="rec-mini-k"><div class="rec-mini-v">@candidateCase.Summary.Interviews</div><div class="rec-mini-l">مصاحبه</div></div></div>
+                <div class="col-4"><div class="rec-mini-k"><div class="rec-mini-v">@candidateCase.Summary.Assessments</div><div class="rec-mini-l">آزمون</div></div></div>
+                <div class="col-4"><div class="rec-mini-k"><div class="rec-mini-v">@candidateCase.Summary.Offers</div><div class="rec-mini-l">پیشنهاد</div></div></div>
+                <div class="col-4"><div class="rec-mini-k"><div class="rec-mini-v">@candidateCase.Summary.Hires</div><div class="rec-mini-l">استخدام</div></div></div>
+                <div class="col-4"><div class="rec-mini-k"><div class="rec-mini-v">@candidateCase.Summary.BlendedScore</div><div class="rec-mini-l">امتیاز ترکیبی</div></div></div>
+            </div>
+            <div class="small text-muted mb-2">
+                @candidateCase.Candidate.Education · @(candidateCase.Candidate.University ?? "—") ·
+                @candidateCase.Candidate.YearsExperience سال سابقه · حقوق درخواستی @Money(candidateCase.Candidate.ExpectedSalary)
+            </div>
+
+            <div class="rec-sec-title">درخواست‌های شغلی</div>
+            <table class="table rec-table rec-table-sm mb-3">
+                <tbody>
+                    @foreach (var a in candidateCase.Applications)
+                    {
+                        <tr>
+                            <td>@(a.VacancyTitle ?? "—")<div class="rec-code ltr">@(a.VacancyCode ?? "")</div></td>
+                            <td class="text-end">
+                                <span class="rec-badge @StatusClass(a.Stage)">@a.Stage</span>
+                                <div class="rec-code mt-1">@a.StagePercent% · امتیاز @a.Score</div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <div class="rec-sec-title">مصاحبه‌ها</div>
+            <table class="table rec-table rec-table-sm mb-3">
+                <tbody>
+                    @foreach (var i in candidateCase.Interviews)
+                    {
+                        <tr>
+                            <td>دور @i.Round · @i.Kind <span class="rec-code ltr">@i.ScheduledDate</span></td>
+                            <td class="text-end">@i.Score / @i.MaxScore · <span class="rec-badge @StatusClass(i.Result)">@i.Result</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <div class="rec-sec-title">پیشنهادها</div>
+            <table class="table rec-table rec-table-sm mb-3">
+                <tbody>
+                    @foreach (var o in candidateCase.Offers)
+                    {
+                        <tr>
+                            <td class="rec-code ltr">@o.OfferNo</td>
+                            <td class="text-end small">@Money(o.GrossSalary) + @Money(o.Benefits) · <span class="rec-badge @StatusClass(o.Status)">@o.Status</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (editor != null)
+{
+    <div class="rec-drawer-bg" @onclick="CloseEditor" style="z-index:1055"></div>
+    <div class="rec-drawer" style="z-index:1060;width:min(720px,96vw)">
+        <div class="rec-drawer-head">
+            <div class="fw-bold">@EditorTitle()</div>
+            <button class="btn btn-sm rec-ghost" @onclick="CloseEditor"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="rec-drawer-body">
+            @if (editor == "req")
+            {
+                <div class="row g-2">
+                    <div class="col-4">
+                        <label class="form-label small">کد *</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">عنوان *</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.Title" maxlength="120" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">واحد سازمانی</label>
+                        <select class="form-select form-select-sm" @bind="rqForm.OrgUnitId">
+                            <option value="0">—</option>
+                            @foreach (var u in lookups?.OrgUnits ?? new())
+                            {
+                                <option value="@u.Id">@u.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">عنوان پست</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.PositionTitle" maxlength="80" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تعداد نفر *</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.HeadCount" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نوع استخدام</label>
+                        <select class="form-select form-select-sm" @bind="rqForm.EmploymentType">
+                            @foreach (var k in lookups?.EmploymentTypes ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">اولویت</label>
+                        <select class="form-select form-select-sm" @bind="rqForm.Priority">
+                            @foreach (var k in lookups?.Priorities ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="rqForm.Status">
+                            <option>پیش‌نویس</option>
+                            <option>در انتظار تأیید</option>
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تاریخ درخواست *</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.RequestDate" dir="ltr" placeholder="1405/09/01" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تاریخ نیاز</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.NeededBy" dir="ltr" placeholder="1405/11/01" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">سقف حقوق ماهانه</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.MonthlyBudget" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">درخواست‌کننده *</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.RequesterName" maxlength="80" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">دلیل نیاز</label>
+                        <input class="form-control form-control-sm" @bind="rqForm.Reason" maxlength="200" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "chan")
+            {
+                <div class="row g-2">
+                    <div class="col-3">
+                        <label class="form-label small">کد *</label>
+                        <input class="form-control form-control-sm" @bind="chForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small">عنوان *</label>
+                        <input class="form-control form-control-sm" @bind="chForm.Title" maxlength="60" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نوع</label>
+                        <select class="form-select form-select-sm" @bind="chForm.Kind">
+                            @foreach (var k in lookups?.ChannelKinds ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">هزینه (ریال)</label>
+                        <input class="form-control form-control-sm" @bind="chForm.Cost" dir="ltr" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="chForm.Note" maxlength="200" />
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="chActive" @bind="chForm.IsActive" />
+                            <label class="form-check-label small" for="chActive">فعال</label>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "vac")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">درخواست نیرو *</label>
+                        <select class="form-select form-select-sm" @bind="vaForm.RequisitionId">
+                            <option value="0">—</option>
+                            @foreach (var r in lookups?.Requisitions ?? new())
+                            {
+                                <option value="@r.Id">@r.Code — @r.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">کانال</label>
+                        <select class="form-select form-select-sm" @bind="vaForm.ChannelId">
+                            <option value="0">—</option>
+                            @foreach (var c in lookups?.Channels ?? new())
+                            {
+                                <option value="@c.Id">@c.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">کد *</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">عنوان آگهی *</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.Title" maxlength="120" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">انتشار *</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.PublishDate" dir="ltr" placeholder="1405/09/01" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">بستن</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.CloseDate" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تعداد نفر *</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.HeadCount" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">حداقل مدرک</label>
+                        <select class="form-select form-select-sm" @bind="vaForm.MinEducation">
+                            @foreach (var k in lookups?.Educations ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">حداقل سابقه (سال)</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.MinExperienceYears" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">کف حقوق</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.SalaryFrom" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">سقف حقوق</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.SalaryTo" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="vaForm.Status">
+                            @foreach (var k in lookups?.VacancyStatuses ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مدیر استخدام</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.HiringManager" maxlength="80" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">توضیح</label>
+                        <input class="form-control form-control-sm" @bind="vaForm.Description" maxlength="300" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "cand")
+            {
+                <div class="row g-2">
+                    <div class="col-3">
+                        <label class="form-label small">کد *</label>
+                        <input class="form-control form-control-sm" @bind="caForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نام *</label>
+                        <input class="form-control form-control-sm" @bind="caForm.FirstName" maxlength="60" />
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small">نام خانوادگی *</label>
+                        <input class="form-control form-control-sm" @bind="caForm.LastName" maxlength="60" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">کد ملی</label>
+                        <input class="form-control form-control-sm" @bind="caForm.NationalCode" dir="ltr" maxlength="10" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">همراه</label>
+                        <input class="form-control form-control-sm" @bind="caForm.Mobile" dir="ltr" maxlength="11" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">ایمیل</label>
+                        <input class="form-control form-control-sm" @bind="caForm.Email" dir="ltr" maxlength="120" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مدرک</label>
+                        <select class="form-select form-select-sm" @bind="caForm.Education">
+                            @foreach (var k in lookups?.Educations ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">دانشگاه</label>
+                        <input class="form-control form-control-sm" @bind="caForm.University" maxlength="80" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">رشته</label>
+                        <input class="form-control form-control-sm" @bind="caForm.Major" maxlength="80" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">سابقه (سال)</label>
+                        <input class="form-control form-control-sm" @bind="caForm.YearsExperience" dir="ltr" />
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small">کارفرمای فعلی</label>
+                        <input class="form-control form-control-sm" @bind="caForm.CurrentEmployer" maxlength="80" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">حقوق درخواستی</label>
+                        <input class="form-control form-control-sm" @bind="caForm.ExpectedSalary" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">کانال</label>
+                        <select class="form-select form-select-sm" @bind="caForm.ChannelId">
+                            <option value="0">—</option>
+                            @foreach (var c in lookups?.Channels ?? new())
+                            {
+                                <option value="@c.Id">@c.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="caForm.Status">
+                            @foreach (var k in lookups?.CandidateStatuses ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مسیر رزومه</label>
+                        <input class="form-control form-control-sm" @bind="caForm.ResumePath" dir="ltr" maxlength="200" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "app")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">کاندید *</label>
+                        <select class="form-select form-select-sm" @bind="apForm.CandidateId" disabled="@(editId > 0)">
+                            <option value="0">—</option>
+                            @foreach (var c in lookups?.Candidates ?? new())
+                            {
+                                <option value="@c.Id">@c.Code — @c.FirstName @c.LastName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">آگهی *</label>
+                        <select class="form-select form-select-sm" @bind="apForm.VacancyId" disabled="@(editId > 0)">
+                            <option value="0">—</option>
+                            @foreach (var v in lookups?.Vacancies ?? new())
+                            {
+                                <option value="@v.Id">@v.Code — @v.Title (@v.Status)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تاریخ درخواست</label>
+                        <input class="form-control form-control-sm" @bind="apForm.AppliedDate" dir="ltr" placeholder="1405/09/01" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">امتیاز (۰–۱۰۰)</label>
+                        <input class="form-control form-control-sm" @bind="apForm.Score" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">مرحله</label>
+                        <select class="form-select form-select-sm" @bind="apForm.Stage">
+                            @foreach (var k in lookups?.Stages ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">مسئول پیگیری</label>
+                        <input class="form-control form-control-sm" @bind="apForm.OwnerName" maxlength="80" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="apForm.Note" maxlength="200" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "ivw")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">درخواست شغلی *</label>
+                        <select class="form-select form-select-sm" @bind="ivForm.ApplicationId">
+                            <option value="0">—</option>
+                            @foreach (var a in lookups?.Applications ?? new())
+                            {
+                                <option value="@a.Id">#@a.Id — مرحله @a.Stage</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">دور *</label>
+                        <input class="form-control form-control-sm" @bind="ivForm.Round" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نوع</label>
+                        <select class="form-select form-select-sm" @bind="ivForm.Kind">
+                            @foreach (var k in lookups?.InterviewKinds ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">تاریخ *</label>
+                        <input class="form-control form-control-sm" @bind="ivForm.ScheduledDate" dir="ltr" placeholder="1405/09/01" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">ساعت</label>
+                        <input class="form-control form-control-sm" @bind="ivForm.ScheduledTime" dir="ltr" placeholder="10:30" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نوع برگزاری</label>
+                        <select class="form-select form-select-sm" @bind="ivForm.Mode">
+                            @foreach (var k in lookups?.InterviewModes ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">مصاحبه‌گر *</label>
+                        <input class="form-control form-control-sm" @bind="ivForm.InterviewerName" maxlength="80" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نمره</label>
+                        <input class="form-control form-control-sm" @bind="ivForm.Score" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">حداکثر نمره</label>
+                        <input class="form-control form-control-sm" @bind="ivForm.MaxScore" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نتیجه</label>
+                        <select class="form-select form-select-sm" @bind="ivForm.Result">
+                            @foreach (var k in lookups?.InterviewResults ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="ivForm.Note" maxlength="200" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "ass")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">درخواست شغلی *</label>
+                        <select class="form-select form-select-sm" @bind="asForm.ApplicationId">
+                            <option value="0">—</option>
+                            @foreach (var a in lookups?.Applications ?? new())
+                            {
+                                <option value="@a.Id">#@a.Id — مرحله @a.Stage</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">کد آزمون *</label>
+                        <input class="form-control form-control-sm" @bind="asForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نوع</label>
+                        <select class="form-select form-select-sm" @bind="asForm.Kind">
+                            @foreach (var k in lookups?.AssessmentKinds ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تاریخ آزمون *</label>
+                        <input class="form-control form-control-sm" @bind="asForm.TestDate" dir="ltr" placeholder="1405/09/01" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نمره</label>
+                        <input class="form-control form-control-sm" @bind="asForm.Score" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">حداکثر نمره</label>
+                        <input class="form-control form-control-sm" @bind="asForm.MaxScore" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نمرهٔ قبولی</label>
+                        <input class="form-control form-control-sm" @bind="asForm.PassScore" dir="ltr" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="asForm.Note" maxlength="200" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "off")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">درخواست شغلی *</label>
+                        <select class="form-select form-select-sm" @bind="ofForm.ApplicationId">
+                            <option value="0">—</option>
+                            @foreach (var a in lookups?.Applications ?? new())
+                            {
+                                <option value="@a.Id">#@a.Id — مرحله @a.Stage</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">شماره پیشنهاد *</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.OfferNo" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تاریخ پیشنهاد *</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.OfferDate" dir="ltr" placeholder="1405/09/01" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">عنوان شغل *</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.PositionTitle" maxlength="80" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مسئول جذب</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.RecruiterName" maxlength="80" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">حقوق پایه</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.GrossSalary" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">مزایا</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.Benefits" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">شروع همکاری *</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.StartDate" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">مهلت پاسخ *</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.ExpiryDate" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="ofForm.Status">
+                            <option>پیش‌نویس</option>
+                            <option>ارسال‌شده</option>
+                        </select>
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="ofForm.Note" maxlength="200" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "hire")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">درخواست شغلی *</label>
+                        <select class="form-select form-select-sm" @bind="hrForm.ApplicationId" disabled="@(editId > 0)">
+                            <option value="0">—</option>
+                            @foreach (var a in lookups?.Applications ?? new())
+                            {
+                                <option value="@a.Id">#@a.Id — مرحله @a.Stage</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">پروندهٔ پرسنلی (اختیاری)</label>
+                        <input class="form-control form-control-sm" @bind="hrForm.PersonId" dir="ltr" placeholder="شناسهٔ پرسنل" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">کد پرسنلی *</label>
+                        <input class="form-control form-control-sm" @bind="hrForm.PersonnelCode" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">تاریخ استخدام *</label>
+                        <input class="form-control form-control-sm" @bind="hrForm.HireDate" dir="ltr" placeholder="1405/09/01" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نوع قرارداد</label>
+                        <select class="form-select form-select-sm" @bind="hrForm.ContractType">
+                            @foreach (var k in lookups?.EmploymentTypes ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">شروع همکاری</label>
+                        <select class="form-select form-select-sm" @bind="hrForm.OnboardingStatus">
+                            @foreach (var k in lookups?.OnboardingStatuses ?? new List<string>())
+                            {
+                                <option>@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">همراه (Buddy)</label>
+                        <input class="form-control form-control-sm" @bind="hrForm.BuddyName" maxlength="80" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="hrForm.Note" maxlength="200" />
+                    </div>
+                </div>
+            }
+
+            @if (editorError != null)
+            {
+                <div class="alert alert-danger mt-3 mb-0 py-2 small">@editorError</div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary btn-sm" @onclick="SaveEditor" disabled="@busy">
+                    @(busy ? "در حال ذخیره…" : "ذخیره")
+                </button>
+                <button class="btn btn-light btn-sm" @onclick="CloseEditor">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .rec-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 22px 24px;
+        background: linear-gradient(135deg, #052e16 0%, #166534 45%, #22c55e 100%); color: #fff;
+        box-shadow: 0 18px 40px -22px rgba(22, 101, 52, .75); }
+    .rec-hero-blob { position: absolute; width: 320px; height: 320px; border-radius: 50%; left: -90px; top: -150px;
+        background: radial-gradient(circle, rgba(187, 247, 208, .42), rgba(187, 247, 208, 0) 70%); }
+    .rec-hero-title { font-size: 22px; font-weight: 900; letter-spacing: -.2px; }
+    .rec-hero-sub { font-size: 12.5px; opacity: .93; margin-top: 6px; }
+    .rec-hero-sub code { background: rgba(255,255,255,.18); color: #fff; border-radius: 6px; padding: 1px 6px; font-size: 11.5px; }
+    .rec-pill { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.16);
+        border: 1px solid rgba(255,255,255,.28); border-radius: 999px; padding: 6px 12px; font-size: 12px; }
+    .rec-ghost { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.32); font-size: 12.5px; font-weight: 700; }
+    .rec-ghost:hover { background: rgba(255,255,255,.26); color: #fff; }
+    .rec-ghost-dark { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; font-size: 12px; font-weight: 700; }
+    .rec-ghost-dark:hover { background: #d1fae5; color: #065f46; }
+
+    .rec-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px 14px; height: 100%;
+        border-top: 4px solid #22c55e; }
+    .rec-k1 { border-top-color: #0ea5e9; } .rec-k2 { border-top-color: #22c55e; } .rec-k3 { border-top-color: #8b5cf6; }
+    .rec-k4 { border-top-color: #f59e0b; } .rec-k5 { border-top-color: #ec4899; } .rec-k6 { border-top-color: #14b8a6; }
+    .rec-kpi-l { font-size: 11.5px; color: #64748b; }
+    .rec-kpi-v { font-size: 19px; font-weight: 900; color: #0f172a; margin: 2px 0; }
+    .rec-kpi-f { font-size: 10.5px; color: #94a3b8; }
+
+    .rec-tabs { border-bottom: 1px solid #e2e8f0; gap: 2px; flex-wrap: wrap; }
+    .rec-tabs .nav-link { border: 0; color: #475569; font-size: 12.5px; font-weight: 700; padding: 8px 10px;
+        border-radius: 10px 10px 0 0; }
+    .rec-tabs .nav-link.active { color: #166534; background: #ecfdf5; border-bottom: 2px solid #22c55e; }
+
+    .rec-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; }
+    .rec-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; font-weight: 800; }
+
+    .rec-table { font-size: 12px; }
+    .rec-table thead th { background: #f8fafc; color: #475569; font-size: 11.5px; font-weight: 800;
+        border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+    .rec-table td { vertical-align: middle; }
+    .rec-table-sm { font-size: 11.5px; }
+    .rec-clickable { cursor: pointer; }
+    .rec-clickable:hover { background: #f8fafc; }
+
+    .rec-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px; height: 100%; }
+    .rec-card-title { font-size: 13.5px; font-weight: 800; }
+    .rec-card-meta { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .rec-chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .rec-chip { background: #f1f5f9; border-radius: 999px; padding: 2px 8px; font-size: 10.5px; color: #475569; }
+    .rec-cap { margin-top: 10px; }
+
+    .rec-bar { height: 7px; background: #f1f5f9; border-radius: 999px; overflow: hidden; }
+    .rec-bar-in { height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); border-radius: 999px; }
+    .rec-stage { margin-bottom: 12px; }
+    .rec-metric { display: flex; justify-content: space-between; font-size: 12px; padding: 6px 8px;
+        background: #f8fafc; border-radius: 10px; }
+    .rec-metric b { color: #0f172a; }
+
+    .rec-badge { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 10.5px; font-weight: 800;
+        background: #eef2f7; color: #475569; }
+    .rec-ok { background: #dcfce7; color: #166534; }
+    .rec-bad { background: #fee2e2; color: #991b1b; }
+    .rec-wait { background: #fef3c7; color: #92400e; }
+    .rec-info { background: #e0f2fe; color: #075985; }
+    .rec-kind { background: #ede9fe; color: #5b21b6; }
+    .rec-urgent { background: #fee2e2; color: #991b1b; }
+
+    .rec-step { display: inline-block; background: #ecfdf5; color: #166534; border-radius: 6px;
+        padding: 0 5px; font-size: 10px; margin-inline-end: 3px; }
+    .rec-code { font-size: 10px; color: #94a3b8; }
+    .rec-mini { display: inline-block; width: 54px; height: 5px; background: #f1f5f9; border-radius: 999px; overflow: hidden; }
+    .rec-mini-in { display: block; height: 100%; background: #22c55e; }
+    .rec-icon-btn { border: 1px solid #e2e8f0; background: #fff; color: #475569; line-height: 1; padding: 3px 6px; border-radius: 8px; }
+    .rec-icon-btn:hover { background: #f1f5f9; color: #0f172a; }
+    .rec-actions { white-space: nowrap; }
+    .rec-search { max-width: 280px; }
+
+    .rec-drawer-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 1050; }
+    .rec-drawer { position: fixed; inset-block: 0; inset-inline-start: 0; width: min(560px, 96vw); background: #fff;
+        z-index: 1051; display: flex; flex-direction: column; box-shadow: 0 0 40px rgba(15, 23, 42, .25); }
+    .rec-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 12px 16px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
+    .rec-drawer-body { padding: 14px 16px; overflow-y: auto; }
+    .rec-sec-title { font-size: 12px; font-weight: 800; color: #166534; margin: 12px 0 6px; }
+    .rec-mini-k { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px; text-align: center; }
+    .rec-mini-v { font-size: 15px; font-weight: 900; }
+    .rec-mini-l { font-size: 10px; color: #94a3b8; }
+
+    .rec-road { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px 16px; }
+    .rec-road-head { display: flex; justify-content: space-between; align-items: center; }
+    .rec-road-title { font-size: 13px; font-weight: 800; }
+    .rec-road-sub { font-size: 11px; color: #94a3b8; }
+    .rec-road-pct { font-size: 20px; font-weight: 900; color: #166534; }
+
+    .ltr { direction: ltr; unicode-bidi: embed; display: inline-block; }
+</style>
+
+@code {
+    private bool canRead;
+    private bool canWrite;
+    private bool canDelete;
+    private bool busy;
+    private bool loading = true;
+    private string? error;
+    private string tab = "funnel";
+
+    private SummaryDto? summary;
+    private FunnelDto? funnel;
+    private List<ReqRowDto> reqs = new();
+    private int reqsHead;
+    private List<VacRowDto> vacs = new();
+    private List<CandRowDto> cands = new();
+    private int candsActive;
+    private List<AppRowDto> apps = new();
+    private int appsAvg;
+    private List<IvwRowDto> interviews = new();
+    private List<AssRowDto> assessments = new();
+    private List<OffRowDto> offers = new();
+    private int offersAccepted;
+    private decimal offersAmount;
+    private List<HireRowDto> hires = new();
+    private int hiresOnboarding;
+    private List<ChannelRowDto> channels = new();
+    private decimal channelsCost;
+    private LookupsDto? lookups;
+    private RoadmapDto? roadmap;
+    private CandidateCaseDto? candidateCase;
+
+    private string candQuery = "";
+    private string appQuery = "";
+
+    private string? editor;
+    private int editId;
+    private string? editorError;
+    private ReqForm rqForm = new();
+    private ChannelForm chForm = new();
+    private VacancyForm vaForm = new();
+    private CandForm caForm = new();
+    private AppForm apForm = new();
+    private IvwForm ivForm = new();
+    private AssForm asForm = new();
+    private OffForm ofForm = new();
+    private HireForm hrForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("HrMain.Read") || Auth.Has("HrCore.Read") || Auth.Has("HrMain.Recruitment");
+        canWrite = Auth.Has("HrMain.Manage") || Auth.Has("HrCore.Create") || Auth.Has("HrCore.Update") || Auth.Has("HrMain.Recruitment");
+        canDelete = Auth.Has("HrMain.Delete") || Auth.Has("HrCore.Delete") || Auth.Has("HrMain.Manage");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>("/api/HrRecruitment/summary");
+            funnel = await Get<FunnelDto>("/api/HrRecruitment/funnel");
+            var rq = await Get<RequisitionsDto>("/api/HrRecruitment/requisitions");
+            reqs = rq?.Rows ?? new();
+            reqsHead = rq?.HeadCount ?? 0;
+            var va = await Get<VacanciesDto>("/api/HrRecruitment/vacancies");
+            vacs = va?.Rows ?? new();
+            var of = await Get<OffersDto>("/api/HrRecruitment/offers");
+            offers = of?.Rows ?? new();
+            offersAccepted = of?.Accepted ?? 0;
+            offersAmount = of?.Amount ?? 0;
+            var hi = await Get<HiresDto>("/api/HrRecruitment/hires");
+            hires = hi?.Rows ?? new();
+            hiresOnboarding = hi?.Onboarding ?? 0;
+            var ch = await Get<ChannelsDto>("/api/HrRecruitment/channels");
+            channels = ch?.Rows ?? new();
+            channelsCost = channels.Sum(c => c.Cost);
+            var iv = await Get<InterviewsDto>("/api/HrRecruitment/interviews");
+            interviews = iv?.Rows ?? new();
+            var ass = await Get<AssessmentsDto>("/api/HrRecruitment/assessments");
+            assessments = ass?.Rows ?? new();
+            roadmap = await Get<RoadmapDto>("/api/HrRecruitment/roadmap");
+            if (canWrite) lookups = await Get<LookupsDto>("/api/HrRecruitment/lookups");
+            await LoadCandidates();
+            await LoadApplications();
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های کارگزینی: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadCandidates()
+    {
+        try
+        {
+            var url = "/api/HrRecruitment/candidates";
+            if (!string.IsNullOrWhiteSpace(candQuery)) url += "?q=" + Uri.EscapeDataString(candQuery);
+            var res = await Get<CandidatesDto>(url);
+            cands = res?.Rows ?? new();
+            candsActive = res?.Active ?? 0;
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن کاندیدها: " + ex.Message;
+        }
+    }
+
+    private async Task LoadApplications()
+    {
+        try
+        {
+            var url = "/api/HrRecruitment/applications";
+            if (!string.IsNullOrWhiteSpace(appQuery)) url += "?q=" + Uri.EscapeDataString(appQuery);
+            var res = await Get<ApplicationsDto>(url);
+            apps = res?.Rows ?? new();
+            appsAvg = res?.AvgScore ?? 0;
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن درخواست‌های شغلی: " + ex.Message;
+        }
+    }
+
+    private async Task OpenCandidate(int id)
+    {
+        candidateCase = null;
+        try
+        {
+            candidateCase = await Get<CandidateCaseDto>("/api/HrRecruitment/candidates/" + id);
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن پروندهٔ کاندید: " + ex.Message;
+        }
+    }
+
+    private void CloseCandidate() => candidateCase = null;
+
+    private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
+
+    // ================= ورود داده =================
+    private static int? PInt(string? v) => int.TryParse((v ?? "").Trim(), out var i) ? i : null;
+
+    private static decimal? PDec(string? v)
+        => decimal.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private static string? NE(string? v) => string.IsNullOrWhiteSpace(v) ? null : v!.Trim();
+
+    private string EditorTitle() => editor switch
+    {
+        "req" => editId > 0 ? "ویرایش درخواست نیرو" : "درخواست نیروی جدید",
+        "chan" => editId > 0 ? "ویرایش کانال جذب" : "کانال جذب جدید",
+        "vac" => editId > 0 ? "ویرایش آگهی شغلی" : "آگهی شغلی جدید",
+        "cand" => editId > 0 ? "ویرایش کاندید" : "کاندید جدید",
+        "app" => editId > 0 ? "ویرایش درخواست شغلی" : "درخواست شغلی جدید",
+        "ivw" => editId > 0 ? "ویرایش مصاحبه" : "مصاحبهٔ جدید",
+        "ass" => editId > 0 ? "ویرایش آزمون" : "آزمون جدید",
+        "off" => editId > 0 ? "ویرایش پیشنهاد شغلی" : "پیشنهاد شغلی جدید",
+        "hire" => editId > 0 ? "ویرایش استخدام" : "ثبت استخدام",
+        _ => "فرم"
+    };
+
+    private void OpenEditor(string kind, int id = 0)
+    {
+        editor = kind;
+        editId = id;
+        editorError = null;
+    }
+
+    private void CloseEditor()
+    {
+        editor = null;
+        editId = 0;
+        editorError = null;
+    }
+
+    private void OpenNewRequisition()
+    {
+        rqForm = new ReqForm { RequestDate = "1405/09/01", Status = "در انتظار تأیید", HeadCount = "1" };
+        OpenEditor("req");
+    }
+
+    private void OpenRequisition(ReqRowDto r)
+    {
+        rqForm = new ReqForm
+        {
+            Code = r.Code, Title = r.Title, OrgUnitId = r.OrgUnitId ?? 0, PositionTitle = r.PositionTitle ?? "",
+            HeadCount = r.HeadCount.ToString(), EmploymentType = r.EmploymentType, Priority = r.Priority,
+            RequestDate = r.RequestDate, NeededBy = r.NeededBy, MonthlyBudget = r.MonthlyBudget.ToString("0"),
+            RequesterName = r.RequesterName,
+            Status = r.Status is "در انتظار تأیید" or "پیش‌نویس" ? r.Status : "پیش‌نویس",
+            Reason = r.Reason ?? ""
+        };
+        OpenEditor("req", r.Id);
+    }
+
+    private void OpenNewChannel()
+    {
+        chForm = new ChannelForm();
+        OpenEditor("chan");
+    }
+
+    private void OpenChannel(ChannelRowDto c)
+    {
+        chForm = new ChannelForm
+        {
+            Code = c.Code, Title = c.Title, Kind = c.Kind, Cost = c.Cost.ToString("0"),
+            Note = c.Note ?? "", IsActive = c.IsActive
+        };
+        OpenEditor("chan", c.Id);
+    }
+
+    private void OpenNewVacancy()
+    {
+        vaForm = new VacancyForm
+        {
+            RequisitionId = lookups?.Requisitions?.FirstOrDefault()?.Id ?? 0,
+            ChannelId = lookups?.Channels?.FirstOrDefault()?.Id ?? 0,
+            PublishDate = "1405/09/01", HeadCount = "1", MinExperienceYears = "1"
+        };
+        OpenEditor("vac");
+    }
+
+    private void OpenVacancy(VacRowDto v)
+    {
+        vaForm = new VacancyForm
+        {
+            RequisitionId = v.RequisitionId, ChannelId = v.ChannelId ?? 0, Code = v.Code, Title = v.Title,
+            PublishDate = v.PublishDate, CloseDate = v.CloseDate ?? "", HeadCount = v.HeadCount.ToString(),
+            MinEducation = v.MinEducation, MinExperienceYears = v.MinExperienceYears.ToString(),
+            SalaryFrom = v.SalaryFrom.ToString("0"), SalaryTo = v.SalaryTo.ToString("0"),
+            HiringManager = v.HiringManager ?? "", Status = v.Status, Description = v.Description ?? ""
+        };
+        OpenEditor("vac", v.Id);
+    }
+
+    private void OpenNewCandidate()
+    {
+        caForm = new CandForm { Education = "کارشناسی", Status = "فعال" };
+        OpenEditor("cand");
+    }
+
+    private void OpenCandidateEdit(CandRowDto c)
+    {
+        caForm = new CandForm
+        {
+            Code = c.Code, FirstName = c.FirstName, LastName = c.LastName, NationalCode = c.NationalCode ?? "",
+            Mobile = c.Mobile ?? "", Email = c.Email ?? "", Education = c.Education,
+            University = c.University ?? "", Major = c.Major ?? "",
+            YearsExperience = c.YearsExperience.ToString(), CurrentEmployer = c.CurrentEmployer ?? "",
+            ExpectedSalary = c.ExpectedSalary.ToString("0"), ChannelId = c.ChannelId ?? 0,
+            ResumePath = c.ResumePath ?? "", Status = c.Status
+        };
+        OpenEditor("cand", c.Id);
+    }
+
+    private void OpenNewApplication()
+    {
+        apForm = new AppForm
+        {
+            AppliedDate = "1405/09/01", Stage = "دریافت", Score = "0",
+            VacancyId = lookups?.Vacancies?.FirstOrDefault(x => x.Status == "منتشرشده")?.Id ?? 0
+        };
+        OpenEditor("app");
+    }
+
+    private void OpenApplication(AppRowDto a)
+    {
+        apForm = new AppForm
+        {
+            CandidateId = a.CandidateId, VacancyId = a.VacancyId, AppliedDate = a.AppliedDate,
+            Stage = a.Stage, Score = a.Score.ToString(), OwnerName = a.OwnerName ?? "", Note = a.Note ?? ""
+        };
+        OpenEditor("app", a.Id);
+    }
+
+    private void OpenNewInterview()
+    {
+        ivForm = new IvwForm
+        {
+            ScheduledDate = "1405/09/01", MaxScore = "20", Score = "0", Kind = "فنی", Mode = "حضوری",
+            Result = "در انتظار", Round = "1",
+            ApplicationId = lookups?.Applications?.FirstOrDefault()?.Id ?? 0
+        };
+        OpenEditor("ivw");
+    }
+
+    private void OpenInterview(IvwRowDto i)
+    {
+        ivForm = new IvwForm
+        {
+            ApplicationId = i.ApplicationId, Round = i.Round.ToString(), Kind = i.Kind,
+            ScheduledDate = i.ScheduledDate, ScheduledTime = i.ScheduledTime ?? "",
+            InterviewerName = i.InterviewerName, Mode = i.Mode, Score = i.Score.ToString("0"),
+            MaxScore = i.MaxScore.ToString("0"), Result = i.Result, Note = i.Note ?? ""
+        };
+        OpenEditor("ivw", i.Id);
+    }
+
+    private void OpenNewAssessment()
+    {
+        asForm = new AssForm
+        {
+            TestDate = "1405/09/01", MaxScore = "100", PassScore = "60", Score = "0", Kind = "آزمون فنی",
+            ApplicationId = lookups?.Applications?.FirstOrDefault()?.Id ?? 0
+        };
+        OpenEditor("ass");
+    }
+
+    private void OpenAssessment(AssRowDto a)
+    {
+        asForm = new AssForm
+        {
+            ApplicationId = a.ApplicationId, Code = a.Code, Kind = a.Kind, TestDate = a.TestDate,
+            Score = a.Score.ToString("0"), MaxScore = a.MaxScore.ToString("0"),
+            PassScore = a.PassScore.ToString("0"), Note = a.Note ?? ""
+        };
+        OpenEditor("ass", a.Id);
+    }
+
+    private void OpenNewOffer()
+    {
+        ofForm = new OffForm
+        {
+            OfferDate = "1405/09/01", StartDate = "1405/09/15", ExpiryDate = "1405/09/10",
+            Status = "پیش‌نویس", GrossSalary = "0", Benefits = "0",
+            ApplicationId = lookups?.Applications?.FirstOrDefault()?.Id ?? 0
+        };
+        OpenEditor("off");
+    }
+
+    private void OpenOffer(OffRowDto o)
+    {
+        ofForm = new OffForm
+        {
+            ApplicationId = o.ApplicationId, OfferNo = o.OfferNo, OfferDate = o.OfferDate,
+            PositionTitle = o.PositionTitle, GrossSalary = o.GrossSalary.ToString("0"),
+            Benefits = o.Benefits.ToString("0"), StartDate = o.StartDate, ExpiryDate = o.ExpiryDate,
+            Status = o.Status is "پیش‌نویس" or "ارسال‌شده" ? o.Status : "پیش‌نویس",
+            RecruiterName = o.RecruiterName ?? "", Note = o.Note ?? ""
+        };
+        OpenEditor("off", o.Id);
+    }
+
+    private void OpenNewHire()
+    {
+        hrForm = new HireForm
+        {
+            HireDate = "1405/09/15", ContractType = "قراردادی", OnboardingStatus = "شروع نشده",
+            ApplicationId = lookups?.Applications?.FirstOrDefault(a => a.Stage == "پیشنهاد")?.Id
+                            ?? lookups?.Applications?.FirstOrDefault()?.Id ?? 0
+        };
+        OpenEditor("hire");
+    }
+
+    private void OpenHire(HireRowDto h)
+    {
+        hrForm = new HireForm
+        {
+            ApplicationId = h.ApplicationId, PersonId = h.PersonId?.ToString() ?? "",
+            PersonnelCode = h.PersonnelCode, HireDate = h.HireDate, ContractType = h.ContractType,
+            OnboardingStatus = h.OnboardingStatus, BuddyName = h.BuddyName ?? "", Note = h.Note ?? ""
+        };
+        OpenEditor("hire", h.Id);
+    }
+
+    private async Task<string> ErrorText(HttpResponseMessage res)
+    {
+        var raw = await res.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(raw)) return $"خطا ({(int)res.StatusCode})";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? raw;
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.String)
+                return doc.RootElement.GetString() ?? raw;
+        }
+        catch { }
+        return raw.Length > 300 ? raw[..300] : raw;
+    }
+
+    private async Task<bool> ConfirmAsync(string message) => await JS.InvokeAsync<bool>("confirm", message);
+
+    private async Task AskApprover()
+    {
+        approverName = await JS.InvokeAsync<string?>("prompt", "نام تأییدکننده:", "مدیر منابع انسانی") ?? "";
+        if (string.IsNullOrWhiteSpace(approverName)) approverName = "مدیر منابع انسانی";
+    }
+
+    private string approverName = "مدیر منابع انسانی";
+
+    private async Task SaveEditor()
+    {
+        busy = true;
+        editorError = null;
+        try
+        {
+            HttpResponseMessage res;
+            switch (editor)
+            {
+                case "req":
+                {
+                    if (string.IsNullOrWhiteSpace(rqForm.Code) || string.IsNullOrWhiteSpace(rqForm.Title))
+                    { editorError = "کد و عنوان درخواست الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(rqForm.Code), title = NE(rqForm.Title),
+                        orgUnitId = rqForm.OrgUnitId > 0 ? rqForm.OrgUnitId : (int?)null,
+                        positionTitle = NE(rqForm.PositionTitle),
+                        headCount = PInt(rqForm.HeadCount) ?? 0,
+                        employmentType = NE(rqForm.EmploymentType), priority = NE(rqForm.Priority),
+                        requestDate = NE(rqForm.RequestDate), neededBy = NE(rqForm.NeededBy),
+                        monthlyBudget = PDec(rqForm.MonthlyBudget) ?? 0,
+                        requesterName = NE(rqForm.RequesterName), status = NE(rqForm.Status),
+                        reason = NE(rqForm.Reason)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrRecruitment/requisitions/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrRecruitment/requisitions", payload);
+                    break;
+                }
+
+                case "chan":
+                {
+                    if (string.IsNullOrWhiteSpace(chForm.Code) || string.IsNullOrWhiteSpace(chForm.Title))
+                    { editorError = "کد و عنوان کانال الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(chForm.Code), title = NE(chForm.Title), kind = NE(chForm.Kind),
+                        cost = PDec(chForm.Cost) ?? 0, note = NE(chForm.Note), isActive = chForm.IsActive
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrRecruitment/channels/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrRecruitment/channels", payload);
+                    break;
+                }
+
+                case "vac":
+                {
+                    if (vaForm.RequisitionId <= 0) { editorError = "انتخاب درخواست نیرو الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(vaForm.Code) || string.IsNullOrWhiteSpace(vaForm.Title))
+                    { editorError = "کد و عنوان آگهی الزامی است."; return; }
+                    var payload = new
+                    {
+                        requisitionId = vaForm.RequisitionId,
+                        channelId = vaForm.ChannelId > 0 ? vaForm.ChannelId : (int?)null,
+                        code = NE(vaForm.Code), title = NE(vaForm.Title),
+                        publishDate = NE(vaForm.PublishDate), closeDate = NE(vaForm.CloseDate),
+                        headCount = PInt(vaForm.HeadCount) ?? 0, minEducation = NE(vaForm.MinEducation),
+                        minExperienceYears = PInt(vaForm.MinExperienceYears) ?? 0,
+                        salaryFrom = PDec(vaForm.SalaryFrom) ?? 0, salaryTo = PDec(vaForm.SalaryTo) ?? 0,
+                        hiringManager = NE(vaForm.HiringManager), status = NE(vaForm.Status),
+                        description = NE(vaForm.Description)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrRecruitment/vacancies/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrRecruitment/vacancies", payload);
+                    break;
+                }
+
+                case "cand":
+                {
+                    if (string.IsNullOrWhiteSpace(caForm.Code) || string.IsNullOrWhiteSpace(caForm.FirstName)
+                        || string.IsNullOrWhiteSpace(caForm.LastName))
+                    { editorError = "کد، نام و نام خانوادگی الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(caForm.Code), firstName = NE(caForm.FirstName), lastName = NE(caForm.LastName),
+                        nationalCode = NE(caForm.NationalCode), mobile = NE(caForm.Mobile), email = NE(caForm.Email),
+                        education = NE(caForm.Education), university = NE(caForm.University), major = NE(caForm.Major),
+                        yearsExperience = PInt(caForm.YearsExperience) ?? 0,
+                        currentEmployer = NE(caForm.CurrentEmployer),
+                        expectedSalary = PDec(caForm.ExpectedSalary) ?? 0,
+                        channelId = caForm.ChannelId > 0 ? caForm.ChannelId : (int?)null,
+                        resumePath = NE(caForm.ResumePath), status = NE(caForm.Status)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrRecruitment/candidates/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrRecruitment/candidates", payload);
+                    break;
+                }
+
+                case "app":
+                {
+                    if (editId > 0)
+                    {
+                        var payload = new
+                        {
+                            candidateId = apForm.CandidateId, vacancyId = apForm.VacancyId,
+                            appliedDate = NE(apForm.AppliedDate), stage = NE(apForm.Stage),
+                            score = PInt(apForm.Score) ?? 0, ownerName = NE(apForm.OwnerName), note = NE(apForm.Note)
+                        };
+                        res = await Http.PutAsJsonAsync($"/api/HrRecruitment/applications/{editId}", payload);
+                    }
+                    else
+                    {
+                        if (apForm.CandidateId <= 0) { editorError = "انتخاب کاندید الزامی است."; return; }
+                        if (apForm.VacancyId <= 0) { editorError = "انتخاب آگهی الزامی است."; return; }
+                        var payload = new
+                        {
+                            candidateId = apForm.CandidateId, vacancyId = apForm.VacancyId,
+                            appliedDate = NE(apForm.AppliedDate), stage = NE(apForm.Stage),
+                            score = PInt(apForm.Score) ?? 0, ownerName = NE(apForm.OwnerName), note = NE(apForm.Note)
+                        };
+                        res = await Http.PostAsJsonAsync("/api/HrRecruitment/applications", payload);
+                    }
+                    break;
+                }
+
+                case "ivw":
+                {
+                    if (ivForm.ApplicationId <= 0) { editorError = "انتخاب درخواست شغلی الزامی است."; return; }
+                    var payload = new
+                    {
+                        applicationId = ivForm.ApplicationId, round = PInt(ivForm.Round) ?? 1,
+                        kind = NE(ivForm.Kind), scheduledDate = NE(ivForm.ScheduledDate),
+                        scheduledTime = NE(ivForm.ScheduledTime), interviewerName = NE(ivForm.InterviewerName),
+                        mode = NE(ivForm.Mode), score = PDec(ivForm.Score) ?? 0,
+                        maxScore = PDec(ivForm.MaxScore) ?? 0, result = NE(ivForm.Result), note = NE(ivForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrRecruitment/interviews/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrRecruitment/interviews", payload);
+                    break;
+                }
+
+                case "ass":
+                {
+                    if (asForm.ApplicationId <= 0) { editorError = "انتخاب درخواست شغلی الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(asForm.Code)) { editorError = "کد آزمون الزامی است."; return; }
+                    var payload = new
+                    {
+                        applicationId = asForm.ApplicationId, code = NE(asForm.Code), kind = NE(asForm.Kind),
+                        testDate = NE(asForm.TestDate), score = PDec(asForm.Score) ?? 0,
+                        maxScore = PDec(asForm.MaxScore) ?? 0, passScore = PDec(asForm.PassScore) ?? 0,
+                        note = NE(asForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrRecruitment/assessments/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrRecruitment/assessments", payload);
+                    break;
+                }
+
+                case "off":
+                {
+                    if (ofForm.ApplicationId <= 0) { editorError = "انتخاب درخواست شغلی الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(ofForm.OfferNo)) { editorError = "شمارهٔ پیشنهاد الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(ofForm.PositionTitle)) { editorError = "عنوان شغل الزامی است."; return; }
+                    var payload = new
+                    {
+                        applicationId = ofForm.ApplicationId, offerNo = NE(ofForm.OfferNo),
+                        offerDate = NE(ofForm.OfferDate), positionTitle = NE(ofForm.PositionTitle),
+                        grossSalary = PDec(ofForm.GrossSalary) ?? 0, benefits = PDec(ofForm.Benefits) ?? 0,
+                        startDate = NE(ofForm.StartDate), expiryDate = NE(ofForm.ExpiryDate),
+                        status = NE(ofForm.Status), recruiterName = NE(ofForm.RecruiterName), note = NE(ofForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrRecruitment/offers/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrRecruitment/offers", payload);
+                    break;
+                }
+
+                case "hire":
+                {
+                    if (editId > 0)
+                    {
+                        var payload = new
+                        {
+                            applicationId = hrForm.ApplicationId,
+                            offerId = (int?)null,
+                            personId = PInt(hrForm.PersonId),
+                            hireDate = NE(hrForm.HireDate), personnelCode = NE(hrForm.PersonnelCode),
+                            contractType = NE(hrForm.ContractType),
+                            onboardingStatus = NE(hrForm.OnboardingStatus),
+                            buddyName = NE(hrForm.BuddyName), note = NE(hrForm.Note)
+                        };
+                        res = await Http.PutAsJsonAsync($"/api/HrRecruitment/hires/{editId}", payload);
+                    }
+                    else
+                    {
+                        if (hrForm.ApplicationId <= 0) { editorError = "انتخاب درخواست شغلی الزامی است."; return; }
+                        if (string.IsNullOrWhiteSpace(hrForm.PersonnelCode)) { editorError = "کد پرسنلی الزامی است."; return; }
+                        var payload = new
+                        {
+                            applicationId = hrForm.ApplicationId,
+                            offerId = (int?)null,
+                            personId = PInt(hrForm.PersonId),
+                            hireDate = NE(hrForm.HireDate), personnelCode = NE(hrForm.PersonnelCode),
+                            contractType = NE(hrForm.ContractType),
+                            onboardingStatus = NE(hrForm.OnboardingStatus),
+                            buddyName = NE(hrForm.BuddyName), note = NE(hrForm.Note)
+                        };
+                        res = await Http.PostAsJsonAsync("/api/HrRecruitment/hires", payload);
+                    }
+                    break;
+                }
+
+                default:
+                    return;
+            }
+
+            if (res.IsSuccessStatusCode)
+            {
+                var wasNew = editId == 0;
+                CloseEditor();
+                Toast.Success(wasNew ? "ثبت شد." : "ذخیره شد.");
+                await Load();
+            }
+            else editorError = await ErrorText(res);
+        }
+        catch (Exception ex)
+        {
+            editorError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DecideReq(ReqRowDto r, string decision)
+    {
+        if (!await ConfirmAsync($"درخواست {r.Code} {decision} شود؟")) return;
+        await AskApprover();
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"/api/HrRecruitment/requisitions/{r.Id}/decide", new
+            {
+                decision, approverName, date = "1405/09/01", comment = (string?)null
+            });
+            if (res.IsSuccessStatusCode) { Toast.Success(decision + " ثبت شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task NextStage(AppRowDto a)
+    {
+        await MoveStage(a, a.NextStage, null);
+    }
+
+    private async Task RejectApp(AppRowDto a)
+    {
+        var reason = await JS.InvokeAsync<string?>("prompt", "دلیل رد کاندید:", "عدم تطابق با شرایط آگهی");
+        if (string.IsNullOrWhiteSpace(reason)) return;
+        await MoveStage(a, "رد", reason);
+    }
+
+    private async Task MoveStage(AppRowDto a, string stage, string? reason)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"/api/HrRecruitment/applications/{a.Id}/stage",
+                new { stage, rejectionReason = reason, score = (int?)null, ownerName = (string?)null });
+            if (res.IsSuccessStatusCode) { Toast.Success("مرحله به «" + stage + "» تغییر کرد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DecideOffer(OffRowDto o, string decision)
+    {
+        if (!await ConfirmAsync($"پیشنهاد {o.OfferNo} {decision} شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"/api/HrRecruitment/offers/{o.Id}/decide",
+                new { decision, date = "1405/09/01", note = (string?)null });
+            if (res.IsSuccessStatusCode) { Toast.Success(decision + " ثبت شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteVia(string url, string label)
+    {
+        if (!await ConfirmAsync(label + " حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync(url);
+            if (res.IsSuccessStatusCode) { Toast.Success("حذف شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    private Task DeleteReq(int id) => DeleteVia($"/api/HrRecruitment/requisitions/{id}", "این درخواست نیرو");
+    private Task DeleteChannel(int id) => DeleteVia($"/api/HrRecruitment/channels/{id}", "این کانال");
+    private Task DeleteVacancy(int id) => DeleteVia($"/api/HrRecruitment/vacancies/{id}", "این آگهی");
+    private Task DeleteCandidate(int id) => DeleteVia($"/api/HrRecruitment/candidates/{id}", "این کاندید");
+    private Task DeleteApplication(int id) => DeleteVia($"/api/HrRecruitment/applications/{id}", "این درخواست شغلی");
+    private Task DeleteInterview(int id) => DeleteVia($"/api/HrRecruitment/interviews/{id}", "این مصاحبه");
+    private Task DeleteAssessment(int id) => DeleteVia($"/api/HrRecruitment/assessments/{id}", "این آزمون");
+    private Task DeleteOffer(int id) => DeleteVia($"/api/HrRecruitment/offers/{id}", "این پیشنهاد");
+    private Task DeleteHire(int id) => DeleteVia($"/api/HrRecruitment/hires/{id}", "این استخدام");
+
+    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
+    private void TabFunnel() => tab = "funnel";
+    private void TabReq() => tab = "req";
+    private void TabVac() => tab = "vac";
+    private void TabCand() => tab = "cand";
+    private void TabApp() => tab = "app";
+    private void TabIvw() => tab = "ivw";
+    private void TabOff() => tab = "off";
+    private void TabHire() => tab = "hire";
+    private void TabChan() => tab = "chan";
+
+    private static string Money(decimal v) => v.ToString("N0");
+    private static string FillWidth(int pct) => $"width:{Math.Max(2, Math.Min(100, pct))}%";
+
+    private static string PriorityClass(string? priority) => priority switch
+    {
+        "فوری" => "rec-badge rec-urgent",
+        "عادی" => "rec-badge rec-info",
+        _ => "rec-badge"
+    };
+
+    private static string StatusClass(string? status) => status switch
+    {
+        "تأییدشده" => "rec-badge rec-ok",
+        "پذیرش" => "rec-badge rec-ok",
+        "استخدام" => "rec-badge rec-ok",
+        "قبول" => "rec-badge rec-ok",
+        "تکمیل‌شده" => "rec-badge rec-ok",
+        "استخدام‌شده" => "rec-badge rec-ok",
+        "منتشرشده" => "rec-badge rec-ok",
+        "در انتظار تأیید" => "rec-badge rec-wait",
+        "در انتظار" => "rec-badge rec-wait",
+        "ارسال‌شده" => "rec-badge rec-wait",
+        "در جریان" => "rec-badge rec-wait",
+        "مشروط" => "rec-badge rec-wait",
+        "ردشده" => "rec-badge rec-bad",
+        "رد" => "rec-badge rec-bad",
+        "لغوشده" => "rec-badge rec-bad",
+        "منقضی" => "rec-badge rec-bad",
+        "انصراف" => "rec-badge rec-bad",
+        "پیشنهاد" => "rec-badge rec-kind",
+        "مصاحبه" => "rec-badge rec-info",
+        "آزمون" => "rec-badge rec-info",
+        "غربالگری" => "rec-badge",
+        _ => "rec-badge"
+    };
+
+    // ================= DTO =================
+    public sealed record ReqAggDto(int Total, int Pending, int Approved, int Rejected, int HeadCount);
+    public sealed record VacAggDto(int Total, int Open, int HeadCount);
+    public sealed record CandAggDto(int Total, int Active, int Hired);
+    public sealed record AppAggDto(int Total, int Pipeline, int Rejected, int Hired, int AvgScore);
+    public sealed record IvwAggDto(int Total, int Today, int Passed, int Failed);
+    public sealed record OffAggDto(int Total, int Sent, int Accepted, int Pending, decimal Amount, int AcceptanceRate);
+    public sealed record HireAggDto(int Total, int Onboarding, int Done);
+    public sealed record MetricDto(int TimeToFill, decimal CostPerHire, decimal ChannelCost, int Coverage);
+    public sealed record SummaryDto(bool HasData, ReqAggDto Requisitions, VacAggDto Vacancies, CandAggDto Candidates,
+        AppAggDto Applications, IvwAggDto Interviews, OffAggDto Offers, HireAggDto Hires, MetricDto Metrics);
+
+    public sealed record FunnelDto(int Total, int Rejected, int Hired, int DropOff, List<FunnelStageDto> Stages);
+    public sealed record FunnelStageDto(string Stage, int Order, int Reached, int Percent, int Current);
+
+    public sealed record RequisitionsDto(int Count, int Pending, int HeadCount, List<ReqRowDto> Rows);
+    public sealed record ReqRowDto(int Id, string Code, string Title, int? OrgUnitId, string? OrgUnit,
+        string? PositionTitle, int HeadCount, string EmploymentType, string Priority, string RequestDate,
+        string NeededBy, decimal MonthlyBudget, string RequesterName, string Status, string? ApprovedBy,
+        DateTime? ApprovedAt, string? Reason, List<string> Steps, List<ApprRowDto> Approvals, int Vacancies,
+        int HiredHeadCount);
+    public sealed record ApprRowDto(int Step, string RoleName, string? ApproverName, string Action,
+        string? ActionDate, string? Comment);
+
+    public sealed record ChannelsDto(int Count, List<ChannelRowDto> Rows);
+    public sealed record ChannelRowDto(int Id, string Code, string Title, string Kind, decimal Cost, string? Note,
+        bool IsActive, int Candidates, int Vacancies, int Hires, decimal CostPerHire);
+
+    public sealed record VacanciesDto(int Count, int Open, List<VacRowDto> Rows);
+    public sealed record VacRowDto(int Id, int RequisitionId, int? ChannelId, string Code, string Title,
+        string PublishDate, string? CloseDate, int HeadCount, string MinEducation, int MinExperienceYears,
+        decimal SalaryFrom, decimal SalaryTo, string? HiringManager, string Status, string? Description,
+        string? Channel, string? RequisitionCode, string? RequisitionTitle, int Applications, int InPipeline,
+        int Hired, int FillPercent);
+
+    public sealed record CandidatesDto(int Count, int Active, List<CandRowDto> Rows);
+    public sealed record CandRowDto(int Id, string Code, string FirstName, string LastName, string? NationalCode,
+        string? Mobile, string? Email, string Education, string? University, string? Major, int YearsExperience,
+        string? CurrentEmployer, decimal ExpectedSalary, int? ChannelId, string? ResumePath, string Status,
+        DateTime CreatedAt, string FullName, string? Channel, int Applications, string? BestStage, int BestScore);
+
+    public sealed record ApplicationsDto(int Count, int Pipeline, int Hired, int AvgScore, List<AppRowDto> Rows);
+    public sealed record AppRowDto(int Id, int CandidateId, int VacancyId, string AppliedDate, string Stage,
+        int Score, string? OwnerName, string? RejectionReason, string? Note, DateTime UpdatedAt, string Code,
+        string FirstName, string LastName, string? Mobile, string Education, int YearsExperience, string Title,
+        string VacancyCode, int RequisitionId, string CandidateName, int StagePercent, string NextStage,
+        bool Closed, int Interviews, int Assessments, string? OfferStatus);
+
+    public sealed record InterviewsDto(int Count, List<IvwRowDto> Rows);
+    public sealed record IvwRowDto(int Id, int ApplicationId, int Round, string Kind, string ScheduledDate,
+        string? ScheduledTime, string InterviewerName, string Mode, decimal Score, decimal MaxScore, string Result,
+        string? Note, string FirstName, string LastName, string Code, string Title, string CandidateName, int Percent);
+
+    public sealed record AssessmentsDto(int Count, List<AssRowDto> Rows);
+    public sealed record AssRowDto(int Id, int ApplicationId, string Code, string Kind, string TestDate,
+        decimal Score, decimal MaxScore, decimal PassScore, string Result, string? Note, string FirstName,
+        string LastName, string Stage, string CandidateCode, string CandidateName, int Percent);
+
+    public sealed record OffersDto(int Count, int Accepted, decimal Amount, List<OffRowDto> Rows);
+    public sealed record OffRowDto(int Id, int ApplicationId, string OfferNo, string OfferDate, string PositionTitle,
+        decimal GrossSalary, decimal Benefits, string StartDate, string ExpiryDate, string Status,
+        string? DecidedDate, string? RecruiterName, string? Note, string FirstName, string LastName, string Code,
+        string Title, decimal ExpectedSalary, string CandidateName, decimal Total, bool Expired, int GapPercent);
+
+    public sealed record HiresDto(int Count, int Onboarding, List<HireRowDto> Rows);
+    public sealed record HireRowDto(int Id, int ApplicationId, int? OfferId, int? PersonId, string HireDate,
+        string PersonnelCode, string ContractType, string OnboardingStatus, string? BuddyName, string? Note,
+        string FirstName, string LastName, string Title, string RequestDate, string RequisitionCode,
+        string CandidateCode, string CandidateName, int? TimeToFill);
+
+    public sealed record CandidateCaseDto(CandidateBriefDto Candidate, CaseSummaryDto Summary,
+        List<CaseAppDto> Applications, List<CaseIvwDto> Interviews, List<CaseAssDto> Assessments,
+        List<CaseOffDto> Offers, List<CaseHireDto> Hires);
+    public sealed record CandidateBriefDto(int Id, string Code, string FirstName, string LastName,
+        string? NationalCode, string? Mobile, string? Email, string Education, string? University, string? Major,
+        int YearsExperience, string? CurrentEmployer, decimal ExpectedSalary, string Status, DateTime CreatedAt);
+    public sealed record CaseSummaryDto(int Applications, int Interviews, int Assessments, int Offers, int Hires,
+        int BlendedScore, string? BestStage);
+    public sealed record CaseAppDto(int Id, int VacancyId, string AppliedDate, string Stage, int Score,
+        string? OwnerName, string? RejectionReason, string? Note, int StagePercent, string? VacancyCode,
+        string? VacancyTitle);
+    public sealed record CaseIvwDto(int Id, int ApplicationId, int Round, string Kind, string ScheduledDate,
+        string? ScheduledTime, string InterviewerName, string Mode, decimal Score, decimal MaxScore, string Result,
+        string? Note, int Percent);
+    public sealed record CaseAssDto(int Id, int ApplicationId, string Code, string Kind, string TestDate,
+        decimal Score, decimal MaxScore, decimal PassScore, string Result, string? Note, int Percent);
+    public sealed record CaseOffDto(int Id, int ApplicationId, string OfferNo, string OfferDate, string PositionTitle,
+        decimal GrossSalary, decimal Benefits, string StartDate, string ExpiryDate, string Status, string? RecruiterName);
+    public sealed record CaseHireDto(int Id, int ApplicationId, string HireDate, string PersonnelCode,
+        string ContractType, string OnboardingStatus);
+
+    public sealed record BriefRequisitionDto(int Id, string Code, string Title, int HeadCount);
+    public sealed record BriefVacancyDto(int Id, string Code, string Title, string Status, int RequisitionId);
+    public sealed record BriefCandidateDto(int Id, string Code, string FirstName, string LastName, string Education,
+        int YearsExperience);
+    public sealed record BriefChannelDto(int Id, string Code, string Title, string Kind, decimal Cost);
+    public sealed record BriefApplicationDto(int Id, int CandidateId, int VacancyId, string Stage, int Score);
+    public sealed record BriefOrgUnitDto(int Id, string Title);
+    public sealed record LookupsDto(List<BriefRequisitionDto> Requisitions, List<BriefVacancyDto> Vacancies,
+        List<BriefCandidateDto> Candidates, List<BriefChannelDto> Channels, List<BriefApplicationDto> Applications,
+        List<BriefOrgUnitDto> OrgUnits, List<string> Stages, List<string> EmploymentTypes, List<string> Priorities,
+        List<string> RequisitionStatuses, List<string> ChannelKinds, List<string> VacancyStatuses,
+        List<string> Educations, List<string> CandidateStatuses, List<string> InterviewKinds,
+        List<string> InterviewModes, List<string> InterviewResults, List<string> AssessmentKinds,
+        List<string> OfferStatuses, List<string> OnboardingStatuses);
+
+    public sealed record DoneDto(int Phase, string Title, int Tables, string Prefix, string Page, string Api, string Metric);
+    public sealed record PendingDto(int Phase, string Title, string Prefix, string Note, string Reason);
+    public sealed record RoadTotalsDto(int Phases, int Tables, int Pages, int Engines, int Apis, int Remaining, int ProgressPercent);
+    public sealed record RoadmapDto(List<DoneDto> Done, List<PendingDto> Pending, RoadTotalsDto Totals);
+
+    // ================= فرم‌ها =================
+    public sealed class ReqForm
+    {
+        public string Code { get; set; } = "";
+        public string Title { get; set; } = "";
+        public int OrgUnitId { get; set; }
+        public string PositionTitle { get; set; } = "";
+        public string HeadCount { get; set; } = "1";
+        public string EmploymentType { get; set; } = "قراردادی";
+        public string Priority { get; set; } = "عادی";
+        public string RequestDate { get; set; } = "";
+        public string NeededBy { get; set; } = "";
+        public string MonthlyBudget { get; set; } = "0";
+        public string RequesterName { get; set; } = "";
+        public string Status { get; set; } = "در انتظار تأیید";
+        public string Reason { get; set; } = "";
+    }
+
+    public sealed class ChannelForm
+    {
+        public string Code { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string Kind { get; set; } = "سایت آگهی";
+        public string Cost { get; set; } = "0";
+        public string Note { get; set; } = "";
+        public bool IsActive { get; set; } = true;
+    }
+
+    public sealed class VacancyForm
+    {
+        public int RequisitionId { get; set; }
+        public int ChannelId { get; set; }
+        public string Code { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string PublishDate { get; set; } = "";
+        public string CloseDate { get; set; } = "";
+        public string HeadCount { get; set; } = "1";
+        public string MinEducation { get; set; } = "کارشناسی";
+        public string MinExperienceYears { get; set; } = "0";
+        public string SalaryFrom { get; set; } = "0";
+        public string SalaryTo { get; set; } = "0";
+        public string HiringManager { get; set; } = "";
+        public string Status { get; set; } = "پیش‌نویس";
+        public string Description { get; set; } = "";
+    }
+
+    public sealed class CandForm
+    {
+        public string Code { get; set; } = "";
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public string NationalCode { get; set; } = "";
+        public string Mobile { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Education { get; set; } = "کارشناسی";
+        public string University { get; set; } = "";
+        public string Major { get; set; } = "";
+        public string YearsExperience { get; set; } = "0";
+        public string CurrentEmployer { get; set; } = "";
+        public string ExpectedSalary { get; set; } = "0";
+        public int ChannelId { get; set; }
+        public string ResumePath { get; set; } = "";
+        public string Status { get; set; } = "فعال";
+    }
+
+    public sealed class AppForm
+    {
+        public int CandidateId { get; set; }
+        public int VacancyId { get; set; }
+        public string AppliedDate { get; set; } = "";
+        public string Stage { get; set; } = "دریافت";
+        public string Score { get; set; } = "0";
+        public string OwnerName { get; set; } = "";
+        public string Note { get; set; } = "";
+    }
+
+    public sealed class IvwForm
+    {
+        public int ApplicationId { get; set; }
+        public string Round { get; set; } = "1";
+        public string Kind { get; set; } = "فنی";
+        public string ScheduledDate { get; set; } = "";
+        public string ScheduledTime { get; set; } = "";
+        public string InterviewerName { get; set; } = "";
+        public string Mode { get; set; } = "حضوری";
+        public string Score { get; set; } = "0";
+        public string MaxScore { get; set; } = "20";
+        public string Result { get; set; } = "در انتظار";
+        public string Note { get; set; } = "";
+    }
+
+    public sealed class AssForm
+    {
+        public int ApplicationId { get; set; }
+        public string Code { get; set; } = "";
+        public string Kind { get; set; } = "آزمون فنی";
+        public string TestDate { get; set; } = "";
+        public string Score { get; set; } = "0";
+        public string MaxScore { get; set; } = "100";
+        public string PassScore { get; set; } = "60";
+        public string Note { get; set; } = "";
+    }
+
+    public sealed class OffForm
+    {
+        public int ApplicationId { get; set; }
+        public string OfferNo { get; set; } = "";
+        public string OfferDate { get; set; } = "";
+        public string PositionTitle { get; set; } = "";
+        public string GrossSalary { get; set; } = "0";
+        public string Benefits { get; set; } = "0";
+        public string StartDate { get; set; } = "";
+        public string ExpiryDate { get; set; } = "";
+        public string Status { get; set; } = "پیش‌نویس";
+        public string RecruiterName { get; set; } = "";
+        public string Note { get; set; } = "";
+    }
+
+    public sealed class HireForm
+    {
+        public int ApplicationId { get; set; }
+        public string PersonId { get; set; } = "";
+        public string PersonnelCode { get; set; } = "";
+        public string HireDate { get; set; } = "";
+        public string ContractType { get; set; } = "قراردادی";
+        public string OnboardingStatus { get; set; } = "شروع نشده";
+        public string BuddyName { get; set; } = "";
+        public string Note { get; set; } = "";
+    }
+}

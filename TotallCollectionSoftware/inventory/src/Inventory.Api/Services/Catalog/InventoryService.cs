@@ -1035,7 +1035,9 @@ public class InventoryService : IInventoryService
         ("desc", new[] { "توضیحات", "شرح" }),
         ("vat", new[] { "ارزش افزوده", "مالیات بر ارزش افزوده", "VAT" }),
         ("status", new[] { "وضعیت کالا", "وضعیت خدمت", "وضعیت" }),
-        ("taxCode", new[] { "شناسه مالیاتی", "کد مالیاتی" })
+        ("taxCode", new[] { "شناسه مالیاتی", "کد مالیاتی" }),
+        // موجودی اول دوره (فقط کالا): مقدار مثبت یک سند خرید افتتاحیه در انبار انتخاب‌شده می‌سازد.
+        ("stock", new[] { "موجودی", "موجودی اولیه", "تعداد موجودی", "موجودی افتتاحیه", "مانده اولیه", "افتتاحیه" })
     };
 
     private static string NormalizeImportHeader(string? value) =>
@@ -1122,13 +1124,20 @@ public class InventoryService : IInventoryService
                 var taxCode = Text(row, "taxCode");
                 var vat = Vat(row);
                 var active = Active(row);
+                var openingQty = isService ? 0m : Number(row, "stock");
 
                 if (string.IsNullOrWhiteSpace(name))
                     throw new InvalidOperationException(isService ? "نام خدمت خالی است." : "نام کالا خالی است.");
                 if (purchase < 0 || sale < 0 || reorder < 0 || maxStock < 0)
                     throw new InvalidOperationException("مقادیر عددی نمیتوانند منفی باشند.");
+                if (openingQty < 0)
+                    throw new InvalidOperationException("موجودی نمی‌تواند منفی باشد.");
+                if (openingQty != decimal.Round(openingQty, 2))
+                    throw new InvalidOperationException("موجودی حداکثر تا دو رقم اعشار قابل ثبت است.");
+                if (openingQty > 0 && warehouseId is null or <= 0)
+                    throw new InvalidOperationException("برای ثبت موجودی، انبار مقصد را در پنجرهٔ ورود اکسل انتخاب کنید.");
 
-                await SaveProductAsync(new Product
+                var savedProduct = await SaveProductAsync(new Product
                 {
                     Code = code,
                     Name = name,
@@ -1147,6 +1156,45 @@ public class InventoryService : IInventoryService
                     WarehouseId = isService ? null : warehouseId is > 0 ? warehouseId : null
                 });
 
+                // موجودی اول دوره: همان مکانیزم ثبت دستی در «افتتاح حساب و مانده اولیه»
+                // (سند خرید با توضیح [OPENING:STOCK]) تا کاردکس و بهای تمام‌شده یکدست بماند.
+                if (!isService && openingQty > 0)
+                {
+                    try
+                    {
+                        var partyId = await ResolveOpeningStockPartyAsync();
+                        if (partyId == 0)
+                            throw new InvalidOperationException("هیچ طرف حسابی وجود ندارد؛ ابتدا یک تأمین‌کننده در اطلاعات پایه ثبت کنید.");
+
+                        await CreateOrderAsync(new OrderCommand
+                        {
+                            Type = TransactionType.Purchase,
+                            PartyId = partyId,
+                            WarehouseId = warehouseId!.Value,
+                            Date = DateTime.Now,
+                            PaymentMethod = PaymentMethod.Cash,
+                            Description = "[OPENING:STOCK] موجودی اول دوره — ورود گروهی از اکسل",
+                            Lines = new List<OrderLineInput>
+                            {
+                                new() { ProductId = savedProduct.Id, Quantity = openingQty, Price = purchase }
+                            }
+                        },
+                        // سند افتتاحیه پول نقد جابه‌جا نمی‌کند؛ بنابراین گردش صندوق/خزانه برایش
+                        // بررسی نمی‌شود (وگرنه روی دیتابیس تازه بدون حساب صندوقِ فروشگاه خطا می‌داد).
+                        user: "ورود اکسل", trackShopCash: false);
+
+                        result.StockImported++;
+                    }
+                    catch (Exception stockEx)
+                    {
+                        // کالا ثبت شده است؛ خطا فقط مربوط به سند موجودی است تا کاربر بداند چه کاری ناتمام ماند.
+                        result.StockFailed++;
+                        result.Errors.Add($"سطر {r}: کالا ثبت شد ولی موجودی اولیه ثبت نشد — {stockEx.Message}");
+                        _db.ChangeTracker.Clear();
+                    }
+                }
+
+
                 result.Imported++;
             }
             catch (Exception ex)
@@ -1162,6 +1210,33 @@ public class InventoryService : IInventoryService
         // SaveProductAsync creates each missing unit for that product's own company.
         return result;
     }
+
+    /// <summary>
+    /// طرف حساب سند موجودی اول دوره: ترجیح با تأمین‌کننده است؛ اگر تأمین‌کننده‌ای نبود،
+    /// اولین طرف حساب موجود. صفر = هیچ طرف حسابی تعریف نشده است.
+    /// </summary>
+    private async Task<int> ResolveOpeningStockPartyAsync()
+    {
+        var supplier = await _db.Parties.Where(p => p.Type == PartyType.Supplier)
+            .OrderBy(p => p.Id).Select(p => p.Id).FirstOrDefaultAsync();
+        if (supplier > 0) return supplier;
+
+        // روی دیتابیس تازه (اولین روز راه‌اندازی) هنوز هیچ طرف حسابی تعریف نشده است؛ ولی سند
+        // موجودی اول دوره بدون طرف حساب ثبت نمی‌شود. در این حالت یک تأمین‌کنندهٔ سیستمی ساخته
+        // می‌شود تا «افتتاح حساب و مانده اولیه» در همان گام اول قفل نشود؛ نامش گویاست و
+        // کاربر می‌تواند بعداً ویرایش/غیرفعالش کند.
+        var placeholder = new Db.Party
+        {
+            Type = PartyType.Supplier,
+            Name = "تأمین‌کننده افتتاحیه (سیستمی)",
+            Note = "ساختهٔ خودکار برای ثبت موجودی اول دوره از اکسل",
+            IsActive = true
+        };
+        _db.Parties.Add(placeholder);
+        await _db.SaveChangesAsync();
+        return placeholder.Id;
+    }
+
 
     /// <summary>ارزش افزوده اختیاری: خالی = پیشفرض، ۰..۱۰۰ = درصد، بالای ۱۰۰ = مبلغ ریالی.</summary>
     private static decimal? ReadOptionalVat(ClosedXML.Excel.IXLCell cell)
@@ -1234,7 +1309,10 @@ public class InventoryService : IInventoryService
             isService ? "نام خدمت" : "نام کالا",
             "گروه", "واحد", "قیمت خرید", "قیمت فروش", "نقطه سفارش",
             "حداکثر موجودی", "بارکد", "توضیحات", "ارزش افزوده",
-            isService ? "وضعیت خدمت" : "وضعیت کالا", "شناسه مالیاتی"
+            isService ? "وضعیت خدمت" : "وضعیت کالا", "شناسه مالیاتی",
+            // ستون «موجودی» در انتها اضافه شد تا فایل‌های قدیمی (که ستون‌ها را بر اساس
+            // عنوان نگاشت می‌کنند) بدون تغییر معتبر بمانند؛ برای خدمات مفهومی ندارد.
+            "موجودی"
         };
     }
 
@@ -1285,6 +1363,8 @@ public class InventoryService : IInventoryService
             ws.Cell(2, 11).Value = 10;              ws.Cell(3, 11).Value = 0;
             ws.Cell(2, 12).Value = "فعال";          ws.Cell(3, 12).Value = "غیرفعال";
             ws.Cell(2, 13).Value = "";              ws.Cell(3, 13).Value = "";
+            // موجودی اول دوره: فقط برای کالا و فقط وقتی انبار مقصد انتخاب شده باشد
+            ws.Cell(2, 14).Value = 25;              ws.Cell(3, 14).Value = 8;
         }
 
         ws.Columns(1, headers.Length).AdjustToContents();
@@ -1303,6 +1383,11 @@ public class InventoryService : IInventoryService
             : "• گروه یا واحد جدید باشد، خودکار در اطلاعات پایه ساخته میشود؛ گروه دارای زیرگروه قابل انتخاب نیست.";
         help.Cell(8, 1).Value = "• «شناسه مالیاتی» اختیاری است و در صورت ورود باید ۵ تا ۲۰ نویسه و یکتا باشد.";
         help.Cell(9, 1).Value = "• ستونها بر اساس عنوان شناسایی میشوند؛ فایلهای ۱۰ستونه قدیمی هم پذیرفته میشوند.";
+        if (!isService)
+        {
+            help.Cell(11, 1).Value = "• «موجودی»: تعداد موجودی اول دوره؛ برای هر سطر یک سند خرید افتتاحیه در انبار انتخاب‌شده ثبت می‌شود (خالی یا صفر = بدون سند).";
+            help.Cell(12, 1).Value = "• برای ثبت موجودی، در پنجرهٔ ورود اکسل انبار مقصد را حتماً انتخاب کنید.";
+        }
         help.Cell(10, 1).Value = "• دو سطر نمونه را قبل از ورود نهایی حذف کنید.";
         help.Columns(1, 1).AdjustToContents();
 
@@ -1413,6 +1498,7 @@ public class InventoryService : IInventoryService
             ReorderPoint = p.ReorderPoint,
             MaxStock = p.MaxStock,
             Description = p.Description,
+            ImageUrl = p.ImageUrl,
             IsActive = p.IsActive,
             IsService = p.IsService,
             WarehouseId = p.WarehouseId,
@@ -1545,6 +1631,10 @@ public class InventoryService : IInventoryService
             }
 
             entity.Description = NullIfEmpty(dto.Description);
+            // تصویر کالا فقط از مسیر آپلود اختصاصی ست می‌شود (و با endpoint حذف پاک می‌شود)؛
+            // ایمپورت اکسل و کلاینت‌های قدیمی که فیلد تصویر نمی‌فرستند، عکس موجود را پاک نکنند.
+            if (!string.IsNullOrWhiteSpace(dto.ImageUrl))
+                entity.ImageUrl = dto.ImageUrl.Trim();
             var taxCode = NullIfEmpty(dto.TaxCode)?.Trim();
             if (taxCode is { Length: < 5 or > 20 })
                 throw new InvalidOperationException("شناسه مالیاتی کالا باید بین ۵ تا ۲۰ نویسه باشد.");

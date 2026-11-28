@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Inventory.Api.Controllers;
@@ -360,6 +360,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Inventory.Api.Serv
 
 // ذخیره‌سازی فایل‌ها روی دیسک (uploads/ در روت API) + عکس کاربران
 builder.Services.AddSingleton<FileStore>();
+builder.Services.AddScoped<Inventory.Api.Services.Warehousing.ProductImageService>();
 // کانال شرکت‌های راه‌دور: احراز هویت کلید API بین نصبِ شرکت و سرور مرکزی
 builder.Services.AddScoped<Inventory.Api.Services.ItExternalAuthService>();
 
@@ -926,6 +927,7 @@ foreach (var moduleFolder in new[]
     "itassets/requests",
     "cctv",
     "catalog",
+    "products",
     "chat",
     "system/archive"
 })
@@ -976,6 +978,46 @@ app.Use(async (ctx, next) =>
 
     await next();
 });
+
+// ================== تصویر کالا: سرو استاتیک مستقل از پوسته ==================
+// چرا لازم است: قبلاً همهٔ /uploads فقط داخل شرط «وجود index.html» سرو می‌شد؛ در استقرار
+// فقط-API (یا وقتی پوسته جدا سرو می‌شود) تصویر کالا ۴۰۴ می‌گرفت و کاربر فکر می‌کرد آپلود نشده.
+// این‌جا فقط پوشهٔ products و فقط با پسوند تصویری سرو می‌شود تا آپلودهای حساس دیگر باز نشوند.
+var productImagesRoot = Path.Combine(uploadsRoot, "products");
+Directory.CreateDirectory(productImagesRoot);
+var productImageTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+productImageTypes.Mappings[".webp"] = "image/webp";
+productImageTypes.Mappings[".svg"] = "image/svg+xml";
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(productImagesRoot),
+    RequestPath = "/uploads/products",
+    ContentTypeProvider = productImageTypes,
+    OnPrepareResponse = ctx =>
+    {
+        var name = ctx.File.Name;
+        var ok = Inventory.Shared.Warehousing.ProductImageDefaults.AllowedExtensions
+            .Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+        if (!ok)
+        {
+            ctx.Context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        ctx.Context.Response.Headers.CacheControl = "public, max-age=604800";
+    }
+});
+
+// تصویر پیش‌فرض کالا (وقتی کالا عکس ندارد) هم باید مستقل از پوسته در دسترس باشد.
+var appImagesRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "img");
+if (Directory.Exists(appImagesRoot))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(appImagesRoot),
+        RequestPath = "/img",
+        OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public, max-age=86400"
+    });
+}
 
 // سرو فایل‌های استاتیک کلاینت (استقرار تک‌سروره — در صورت وجود پوشه wwwroot)
 var clientRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot");

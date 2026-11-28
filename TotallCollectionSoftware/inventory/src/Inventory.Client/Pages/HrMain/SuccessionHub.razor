@@ -1,0 +1,1785 @@
+@namespace Inventory.Client.Pages
+@page "/hr-main/succession"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>توسعه و جانشین‌پروری — فاز ۱۴</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به توسعه و جانشین‌پروری برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="suc-hero mb-4">
+    <div class="suc-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="suc-hero-title"><i class="bi bi-diagram-3-fill"></i> توسعه و جانشین‌پروری</div>
+            <div class="suc-hero-sub">
+                مسیر شغلی → استخر استعداد → پست کلیدی → جانشین → ارزیابی شایستگی → برنامهٔ توسعه · جدول‌های <code>Hrm_SUC_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <span class="suc-pill"><i class="bi bi-shield-check"></i> پوشش پست‌ها @(summary?.Metrics.Coverage ?? 0)٪</span>
+            <button class="btn suc-ghost" @onclick="Load" disabled="@loading">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+            @if (canWrite)
+            {
+                <button class="btn suc-ghost" @onclick="OpenNewMember"><i class="bi bi-person-plus"></i> عضو استخر</button>
+                <button class="btn suc-ghost" @onclick="OpenNewPosition"><i class="bi bi-briefcase"></i> پست کلیدی</button>
+                <button class="btn suc-ghost" @onclick="OpenNewPlan"><i class="bi bi-clipboard-check"></i> برنامهٔ توسعه</button>
+            }
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border"></span>
+        <div class="mt-2 small">در حال خواندن داده‌های جانشین‌پروری…</div>
+    </div>
+}
+
+@if (!loading && summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-2">
+            <div class="suc-kpi suc-k1">
+                <div class="suc-kpi-l">مسیر شغلی</div>
+                <div class="suc-kpi-v">@summary.Tracks.Active</div>
+                <div class="suc-kpi-f">@summary.Tracks.Levels سطح تعریف‌شده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="suc-kpi suc-k2">
+                <div class="suc-kpi-l">عضو استخر</div>
+                <div class="suc-kpi-v">@summary.Pools.Members</div>
+                <div class="suc-kpi-f">@summary.Talent.TierA نفر رتبهٔ A · @summary.Pools.Active استخر فعال</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="suc-kpi suc-k3">
+                <div class="suc-kpi-l">پست کلیدی</div>
+                <div class="suc-kpi-v">@summary.Positions.Active</div>
+                <div class="suc-kpi-f">@summary.Positions.Critical بحرانی · @summary.Positions.Uncovered بدون جانشین</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="suc-kpi suc-k4">
+                <div class="suc-kpi-l">جانشین فعال</div>
+                <div class="suc-kpi-v">@summary.Successors.Active</div>
+                <div class="suc-kpi-f">@summary.Successors.ReadyNow آمادهٔ انتصاب · میانگین @summary.Successors.AvgReadiness٪</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="suc-kpi suc-k5">
+                <div class="suc-kpi-l">پوشش جانشینی</div>
+                <div class="suc-kpi-v">@summary.Metrics.Coverage٪</div>
+                <div class="suc-kpi-f">عمق @summary.Metrics.SuccessionDepth جانشین برای هر پست</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="suc-kpi suc-k6">
+                <div class="suc-kpi-l">پیشرفت توسعه</div>
+                <div class="suc-kpi-v">@summary.Metrics.PlanCompletion٪</div>
+                <div class="suc-kpi-f">@summary.Development.DoneItems از @summary.Development.Items اقدام انجام‌شده</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-pills suc-tabs mb-3">
+        <li class="nav-item"><button class="nav-link @(tab == "overview" ? "active" : "")" @onclick='() => tab = "overview"'><i class="bi bi-grid-3x3-gap"></i> نمای کلی</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "tracks" ? "active" : "")" @onclick='() => tab = "tracks"'><i class="bi bi-signpost-split"></i> مسیرهای شغلی</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "pools" ? "active" : "")" @onclick='() => tab = "pools"'><i class="bi bi-people"></i> استخر استعداد</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "positions" ? "active" : "")" @onclick='() => tab = "positions"'><i class="bi bi-briefcase"></i> پست‌های کلیدی</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "assess" ? "active" : "")" @onclick='() => tab = "assess"'><i class="bi bi-clipboard-data"></i> ارزیابی شایستگی</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "plans" ? "active" : "")" @onclick='() => tab = "plans"'><i class="bi bi-list-check"></i> برنامهٔ توسعه</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "reviews" ? "active" : "")" @onclick='() => tab = "reviews"'><i class="bi bi-calendar-check"></i> کالیبراسیون</button></li>
+    </ul>
+
+    @if (tab == "overview")
+    {
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <div class="suc-card h-100">
+                    <div class="suc-card-head">
+                        <span><i class="bi bi-grid-3x3-gap-fill"></i> ماتریس ۹ جعبهٔ استعداد</span>
+                        <span class="suc-chip">@(matrix?.Total ?? 0) عضو فعال</span>
+                    </div>
+                    <div class="suc-nine">
+                        <div class="suc-nine-axis">پتانسیل ↑ / عملکرد →</div>
+                        @foreach (var cell in NineCells())
+                        {
+                            <div class="suc-nine-cell @TierClass(cell.Tier)">
+                                <div class="suc-nine-name">@cell.Box</div>
+                                <div class="suc-nine-count">@cell.Count</div>
+                                <div class="suc-nine-top">@string.Join("، ", cell.Top)</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="suc-card mb-3">
+                    <div class="suc-card-head"><span><i class="bi bi-shield-exclamation"></i> پست‌های بی‌جانشین / پرخطر</span></div>
+                    <table class="table table-sm suc-table mb-0">
+                        <thead><tr><th>پست</th><th>درجه</th><th>ریسک</th><th>جانشین</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in positions.Where(x => x.Status == "فعال" && (!x.HasCoverage || x.VacancyRisk == "بالا")).Take(6))
+                            {
+                                <tr>
+                                    <td>@p.Title</td>
+                                    <td>@p.Criticality</td>
+                                    <td><span class="suc-badge @RiskClass(p.RiskBadge)">@p.RiskBadge</span></td>
+                                    <td class="text-center fw-bold @(p.HasCoverage ? "text-success" : "text-danger")">@p.SuccessorCount</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="suc-card">
+                    <div class="suc-card-head"><span><i class="bi bi-graph-up-arrow"></i> آمادگی جانشین‌ها</span></div>
+                    <div class="p-3">
+                        @foreach (var band in ReadinessBars())
+                        {
+                            <div class="suc-bar">
+                                <span class="suc-bar-name">@band.Name</span>
+                                <span class="suc-bar-track"><span class="suc-bar-fill" style="width:@band.Percent%"></span></span>
+                                <span class="suc-bar-num">@band.Count نفر</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "tracks")
+    {
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="suc-card h-100">
+                    <div class="suc-card-head">
+                        <span><i class="bi bi-signpost-split"></i> مسیرهای شغلی</span>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm suc-ghost-dark" @onclick="OpenNewTrack"><i class="bi bi-plus-lg"></i> مسیر جدید</button>
+                        }
+                    </div>
+                    <table class="table table-sm suc-table mb-0">
+                        <thead><tr><th>کد</th><th>عنوان</th><th>خانواده</th><th>سطح</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                        <tbody>
+                            @foreach (var t in tracks)
+                            {
+                                <tr class="suc-row" @onclick="() => SelectTrack(t)">
+                                    <td class="mono">@t.Code</td>
+                                    <td class="fw-bold">@t.Title</td>
+                                    <td>@t.Family</td>
+                                    <td class="text-center">@t.LevelCount</td>
+                                    <td><span class="suc-badge @(t.Status == "فعال" ? "suc-ok" : "suc-off")">@t.Status</span></td>
+                                    @if (canWrite)
+                                    {
+                                        <td class="text-end text-nowrap">
+                                            <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenTrack(t)"><i class="bi bi-pencil"></i></button>
+                                            <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("tracks", t.Id, t.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="suc-card h-100">
+                    <div class="suc-card-head">
+                        <span><i class="bi bi-layers"></i> سطوح @(selectedTrack == null ? "— یک مسیر را انتخاب کنید" : selectedTrack.Title)</span>
+                        @if (canWrite && selectedTrack != null)
+                        {
+                            <button class="btn btn-sm suc-ghost-dark" @onclick="OpenNewLevel"><i class="bi bi-plus-lg"></i> سطح جدید</button>
+                        }
+                    </div>
+                    <table class="table table-sm suc-table mb-0">
+                        <thead><tr><th>#</th><th>عنوان سطح</th><th>سابقه</th><th>مدرک</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                        <tbody>
+                            @foreach (var l in levels)
+                            {
+                                <tr>
+                                    <td class="text-center">@l.LevelNo</td>
+                                    <td class="fw-bold">@l.Title</td>
+                                    <td>@l.MinYears سال</td>
+                                    <td class="small">@l.RequiredEducation</td>
+                                    @if (canWrite)
+                                    {
+                                        <td class="text-end text-nowrap">
+                                            <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenLevel(l)"><i class="bi bi-pencil"></i></button>
+                                            <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("levels", l.Id, l.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                            @if (levels.Count == 0)
+                            {
+                                <tr><td colspan="@(canWrite ? 5 : 4)" class="text-center text-muted py-4">سطحی برای نمایش نیست.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "pools")
+    {
+        <div class="suc-card mb-3">
+            <div class="suc-card-head">
+                <span><i class="bi bi-people-fill"></i> استخرهای استعداد</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm suc-ghost-dark" @onclick="OpenNewPool"><i class="bi bi-plus-lg"></i> استخر جدید</button>
+                }
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>کد</th><th>عنوان</th><th>دامنه</th><th>سال</th><th>اعضا</th><th>رتبهٔ A</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var p in pools)
+                    {
+                        <tr class="suc-row" @onclick="() => SelectPool(p)">
+                            <td class="mono">@p.Code</td>
+                            <td class="fw-bold">@p.Title</td>
+                            <td>@p.Scope</td>
+                            <td class="text-center">@p.TargetYear</td>
+                            <td class="text-center">@p.MemberCount</td>
+                            <td class="text-center fw-bold text-primary">@p.TierA</td>
+                            <td><span class="suc-badge @(p.Status == "فعال" ? "suc-ok" : "suc-off")">@p.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenPool(p)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("pools", p.Id, p.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="suc-card">
+            <div class="suc-card-head">
+                <span><i class="bi bi-person-badge"></i> اعضای @(selectedPool == null ? "استخر" : selectedPool.Title)</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm suc-ghost-dark" @onclick="OpenNewMember"><i class="bi bi-plus-lg"></i> عضو جدید</button>
+                }
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>نام</th><th>پست فعلی</th><th>عملکرد</th><th>پتانسیل</th><th>خانه</th><th>رتبه</th><th>وضعیت</th><th>جانشینی</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var m in members)
+                    {
+                        <tr>
+                            <td class="fw-bold">@m.FullName</td>
+                            <td class="small">@m.PositionTitle</td>
+                            <td class="text-center">@m.Performance</td>
+                            <td class="text-center">@m.Potential</td>
+                            <td class="small">@m.Box</td>
+                            <td class="text-center"><span class="suc-badge @TierClass(m.Tier)">@m.Tier</span></td>
+                            <td><span class="suc-badge @(m.Status == "فعال" ? "suc-ok" : "suc-off")">@m.Status</span></td>
+                            <td class="text-center small">@m.SuccessorCount جانشینی · @m.PlanCount برنامه</td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenMember(m)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon" title="ارزیابی" @onclick="() => OpenNewAssessment(m)"><i class="bi bi-clipboard-data"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("members", m.Id, m.FullName)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    @if (members.Count == 0)
+                    {
+                        <tr><td colspan="@(canWrite ? 9 : 8)" class="text-center text-muted py-4">عضوی برای نمایش نیست.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "positions")
+    {
+        <div class="suc-card mb-3">
+            <div class="suc-card-head">
+                <span><i class="bi bi-briefcase-fill"></i> پست‌های کلیدی</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm suc-ghost-dark" @onclick="OpenNewPosition"><i class="bi bi-plus-lg"></i> پست جدید</button>
+                }
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>کد</th><th>عنوان</th><th>متولی</th><th>درجه</th><th>ریسک</th><th>اثر</th><th>جانشین</th><th>آماده</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var p in positions)
+                    {
+                        <tr class="suc-row" @onclick="() => SelectPosition(p)">
+                            <td class="mono">@p.Code</td>
+                            <td class="fw-bold">@p.Title</td>
+                            <td class="small">@p.IncumbentName</td>
+                            <td>@p.Criticality</td>
+                            <td><span class="suc-badge @RiskClass(p.RiskBadge)">@p.VacancyRisk</span></td>
+                            <td class="text-center">@p.ImpactScore</td>
+                            <td class="text-center fw-bold @(p.HasCoverage ? "text-success" : "text-danger")">@p.SuccessorCount</td>
+                            <td class="text-center">@p.ReadyNow</td>
+                            <td><span class="suc-badge @(p.Status == "فعال" ? "suc-ok" : "suc-off")">@p.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenPosition(p)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon" title="جانشین" @onclick="() => OpenNewSuccessor(p)"><i class="bi bi-person-plus"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("positions", p.Id, p.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="suc-card">
+            <div class="suc-card-head">
+                <span><i class="bi bi-person-lines-fill"></i> جانشین‌ها @(selectedPosition == null ? "" : "— " + selectedPosition.Title)</span>
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>رتبه</th><th>نام</th><th>پست هدف</th><th>آمادگی</th><th>درصد</th><th>رتبهٔ استعداد</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var s in successors)
+                    {
+                        <tr>
+                            <td class="text-center fw-bold">@(s.Rank > 0 ? s.Rank.ToString() : "—")</td>
+                            <td class="fw-bold">@s.FullName</td>
+                            <td class="small">@s.PositionTitle</td>
+                            <td>@s.Readiness</td>
+                            <td class="text-center">@s.ReadinessPercent٪</td>
+                            <td class="text-center"><span class="suc-badge @TierClass(s.MemberTier)">@(string.IsNullOrWhiteSpace(s.MemberTier) ? "—" : s.MemberTier)</span></td>
+                            <td><span class="suc-badge @(s.Status == "فعال" ? "suc-ok" : "suc-off")">@s.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenSuccessor(s)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("successors", s.Id, s.FullName)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    @if (successors.Count == 0)
+                    {
+                        <tr><td colspan="@(canWrite ? 8 : 7)" class="text-center text-muted py-4">جانشینی برای نمایش نیست.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "assess")
+    {
+        <div class="suc-card">
+            <div class="suc-card-head">
+                <span><i class="bi bi-clipboard-data-fill"></i> ارزیابی شایستگی</span>
+                <span class="suc-chip">میانگین @(summary.Assessments.AvgPercent)٪ · @summary.Assessments.Passed قبول</span>
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>کد</th><th>عضو</th><th>تاریخ</th><th>شایستگی</th><th>نمره</th><th>درصد</th><th>نتیجه</th><th>ارزیاب</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var a in assessments)
+                    {
+                        <tr>
+                            <td class="mono">@a.Code</td>
+                            <td class="fw-bold">@a.MemberName</td>
+                            <td class="mono">@a.AssessDate</td>
+                            <td class="small">@a.Competency</td>
+                            <td class="text-center">@a.Score / @a.MaxScore</td>
+                            <td class="text-center">@a.Percent٪</td>
+                            <td><span class="suc-badge @ResultClass(a.Result)">@a.Result</span></td>
+                            <td class="small">@a.EvaluatorName</td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenAssessment(a)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("assessments", a.Id, a.Code)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    @if (assessments.Count == 0)
+                    {
+                        <tr><td colspan="@(canWrite ? 9 : 8)" class="text-center text-muted py-4">ارزیابی‌ای ثبت نشده است.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "plans")
+    {
+        <div class="suc-card mb-3">
+            <div class="suc-card-head">
+                <span><i class="bi bi-list-check"></i> برنامه‌های توسعهٔ فردی</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm suc-ghost-dark" @onclick="OpenNewPlan"><i class="bi bi-plus-lg"></i> برنامهٔ جدید</button>
+                }
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>کد</th><th>عنوان</th><th>عضو</th><th>بازه</th><th>پیشرفت</th><th>اقدام</th><th>هزینه</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var p in plans)
+                    {
+                        <tr class="suc-row" @onclick="() => SelectPlan(p)">
+                            <td class="mono">@p.Code</td>
+                            <td class="fw-bold">@p.Title</td>
+                            <td class="small">@p.MemberName</td>
+                            <td class="mono small">@p.StartDate → @p.EndDate</td>
+                            <td style="min-width:110px">
+                                <div class="suc-prog"><span style="width:@p.ProgressPercent%"></span></div>
+                                <span class="small">@p.ProgressPercent٪</span>
+                            </td>
+                            <td class="text-center">@p.DoneItems/@p.ItemCount</td>
+                            <td class="text-center small">@Money(p.Cost)</td>
+                            <td><span class="suc-badge @PlanClass(p.Status)">@p.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenPlan(p)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon" title="اقدام جدید" @onclick="() => OpenNewItem(p)"><i class="bi bi-plus-circle"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("plans", p.Id, p.Code)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="suc-card">
+            <div class="suc-card-head">
+                <span><i class="bi bi-check2-square"></i> اقدام‌های توسعه‌ای @(selectedPlan == null ? "" : "— " + selectedPlan.Code)</span>
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>عنوان</th><th>نوع</th><th>مهلت</th><th>پیشرفت</th><th>هزینه</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var i in items)
+                    {
+                        <tr>
+                            <td class="fw-bold">@i.Title</td>
+                            <td><span class="suc-badge suc-soft">@i.Kind</span></td>
+                            <td class="mono small">@i.DueDate</td>
+                            <td class="text-center">@i.ProgressPercent٪</td>
+                            <td class="text-center small">@Money(i.Cost)</td>
+                            <td><span class="suc-badge @ItemClass(i.Status)">@i.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenItem(i)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("items", i.Id, i.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    @if (items.Count == 0)
+                    {
+                        <tr><td colspan="@(canWrite ? 7 : 6)" class="text-center text-muted py-4">اقدامی برای نمایش نیست.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "reviews")
+    {
+        <div class="suc-card">
+            <div class="suc-card-head">
+                <span><i class="bi bi-calendar-check-fill"></i> جلسات کالیبراسیون و بازبینی</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm suc-ghost-dark" @onclick="OpenNewReview"><i class="bi bi-plus-lg"></i> جلسهٔ جدید</button>
+                }
+            </div>
+            <table class="table table-sm suc-table mb-0">
+                <thead><tr><th>کد</th><th>تاریخ</th><th>نوع</th><th>رئیس</th><th>استخر</th><th>شرکت‌کننده</th><th>مصوبه</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var r in reviews)
+                    {
+                        <tr>
+                            <td class="mono">@r.Code</td>
+                            <td class="mono">@r.ReviewDate</td>
+                            <td class="small">@r.Kind</td>
+                            <td>@r.ChairName</td>
+                            <td class="small">@(r.PoolTitle ?? "—")</td>
+                            <td class="text-center">@r.Participants</td>
+                            <td class="text-center">@r.Decisions</td>
+                            <td><span class="suc-badge @ItemClass(r.Status)">@r.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm suc-icon" title="ویرایش" @onclick="() => OpenReview(r)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm suc-icon text-danger" title="حذف" @onclick='() => DeleteRow("reviews", r.Id, r.Code)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@if (editor != null)
+{
+    <div class="suc-drawer-bg" @onclick="CloseEditor"></div>
+    <div class="suc-drawer">
+        <div class="suc-drawer-head">
+            <div class="fw-bold">@EditorTitle()</div>
+            <button class="btn btn-sm btn-light" @onclick="CloseEditor"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="suc-drawer-body">
+            @if (editorError != null)
+            {
+                <div class="alert alert-danger py-2 small">@editorError</div>
+            }
+
+            @if (editor == "track")
+            {
+                <div class="mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="trForm.Code" /></div>
+                <div class="mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="trForm.Title" /></div>
+                <div class="mb-2">
+                    <label class="form-label">خانوادهٔ شغلی</label>
+                    <select class="form-select form-select-sm" @bind="trForm.Family">
+                        @foreach (var f in lookups?.TrackFamilies ?? new List<string>()) { <option value="@f">@f</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">مالک مسیر</label><input class="form-control form-control-sm" @bind="trForm.OwnerName" /></div>
+                <div class="mb-2"><label class="form-label">توضیح</label><textarea class="form-control form-control-sm" rows="2" @bind="trForm.Description"></textarea></div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="trForm.Status">
+                        @foreach (var s in lookups?.TrackStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                    </select>
+                </div>
+            }
+
+            @if (editor == "level")
+            {
+                <div class="mb-2">
+                    <label class="form-label">مسیر شغلی</label>
+                    <select class="form-select form-select-sm" @bind="lvForm.TrackId">
+                        @foreach (var t in lookups?.Tracks ?? new List<TrackOpt>()) { <option value="@t.Id">@t.Code — @t.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">شمارهٔ سطح</label><input class="form-control form-control-sm" @bind="lvForm.LevelNo" /></div>
+                    <div class="col-8 mb-2"><label class="form-label">عنوان سطح</label><input class="form-control form-control-sm" @bind="lvForm.Title" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">حداقل سابقه</label><input class="form-control form-control-sm" @bind="lvForm.MinYears" /></div>
+                    <div class="col-8 mb-2">
+                        <label class="form-label">مدرک لازم</label>
+                        <select class="form-select form-select-sm" @bind="lvForm.RequiredEducation">
+                            @foreach (var e in lookups?.Educations ?? new List<string>()) { <option value="@e">@e</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label">مهارت‌های لازم</label><input class="form-control form-control-sm" @bind="lvForm.RequiredSkills" /></div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="lvForm.Note" /></div>
+            }
+
+            @if (editor == "pool")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="plForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="plForm.Title" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2">
+                        <label class="form-label">دامنه</label>
+                        <select class="form-select form-select-sm" @bind="plForm.Scope">
+                            @foreach (var s in lookups?.PoolScopes ?? new List<string>()) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2"><label class="form-label">سال هدف</label><input class="form-control form-control-sm" @bind="plForm.TargetYear" /></div>
+                    <div class="col-4 mb-2">
+                        <label class="form-label">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="plForm.Status">
+                            @foreach (var s in lookups?.PoolStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label">مالک</label><input class="form-control form-control-sm" @bind="plForm.OwnerName" /></div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><textarea class="form-control form-control-sm" rows="2" @bind="plForm.Note"></textarea></div>
+            }
+
+            @if (editor == "member")
+            {
+                <div class="mb-2">
+                    <label class="form-label">استخر استعداد</label>
+                    <select class="form-select form-select-sm" @bind="meForm.PoolId">
+                        @foreach (var p in lookups?.Pools ?? new List<PoolOpt>()) { <option value="@p.Id">@p.Code — @p.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">نام و نام خانوادگی</label><input class="form-control form-control-sm" @bind="meForm.FullName" /></div>
+                <div class="row g-2">
+                    <div class="col-7 mb-2"><label class="form-label">پست فعلی</label><input class="form-control form-control-sm" @bind="meForm.PositionTitle" /></div>
+                    <div class="col-5 mb-2">
+                        <label class="form-label">واحد سازمانی</label>
+                        <select class="form-select form-select-sm" @bind="meForm.OrgUnitId">
+                            <option value="0">—</option>
+                            @foreach (var u in lookups?.OrgUnits ?? new List<UnitOpt>()) { <option value="@u.Id">@u.Title</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">عملکرد (۱-۵)</label><input class="form-control form-control-sm" @bind="meForm.Performance" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">پتانسیل (۱-۵)</label><input class="form-control form-control-sm" @bind="meForm.Potential" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">تاریخ ورود</label><input class="form-control form-control-sm" @bind="meForm.JoinedDate" placeholder="1405/09/01" /></div>
+                </div>
+                <div class="alert suc-hint py-2 small mb-2">خانهٔ ۹ جعبه و رتبهٔ استعداد به‌صورت خودکار از عملکرد و پتانسیل محاسبه می‌شود.</div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="meForm.Status">
+                        @foreach (var s in lookups?.MemberStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="meForm.Note" /></div>
+            }
+
+            @if (editor == "position")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="poForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">عنوان پست</label><input class="form-control form-control-sm" @bind="poForm.Title" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2">
+                        <label class="form-label">واحد سازمانی</label>
+                        <select class="form-select form-select-sm" @bind="poForm.OrgUnitId">
+                            <option value="0">—</option>
+                            @foreach (var u in lookups?.OrgUnits ?? new List<UnitOpt>()) { <option value="@u.Id">@u.Title</option> }
+                        </select>
+                    </div>
+                    <div class="col-6 mb-2"><label class="form-label">متولی فعلی</label><input class="form-control form-control-sm" @bind="poForm.IncumbentName" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2">
+                        <label class="form-label">درجهٔ حیاتی</label>
+                        <select class="form-select form-select-sm" @bind="poForm.Criticality">
+                            @foreach (var s in lookups?.Criticalities ?? new List<string>()) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2">
+                        <label class="form-label">ریسک خالی‌ماندن</label>
+                        <select class="form-select form-select-sm" @bind="poForm.VacancyRisk">
+                            @foreach (var s in lookups?.RiskLevels ?? new List<string>()) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2"><label class="form-label">اثرگذاری (۱-۱۰۰)</label><input class="form-control form-control-sm" @bind="poForm.ImpactScore" /></div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="poForm.Status">
+                        @foreach (var s in lookups?.PositionStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="poForm.Note" /></div>
+            }
+
+            @if (editor == "successor")
+            {
+                <div class="mb-2">
+                    <label class="form-label">پست کلیدی</label>
+                    <select class="form-select form-select-sm" @bind="suForm.KeyPositionId">
+                        @foreach (var p in lookups?.Positions ?? new List<PosOpt>()) { <option value="@p.Id">@p.Code — @p.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">عضو استخر (اختیاری)</label>
+                    <select class="form-select form-select-sm" @bind="suForm.MemberId">
+                        <option value="0">— بدون اتصال</option>
+                        @foreach (var m in lookups?.Members ?? new List<MemberOpt>()) { <option value="@m.Id">@m.FullName — @m.Tier</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">نام جانشین</label><input class="form-control form-control-sm" @bind="suForm.FullName" /></div>
+                <div class="mb-2">
+                    <label class="form-label">باند آمادگی</label>
+                    <select class="form-select form-select-sm" @bind="suForm.Readiness">
+                        @foreach (var b in lookups?.ReadinessBands ?? new List<BandOpt>()) { <option value="@b.Name">@b.Name — @b.Percent٪</option> }
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="suForm.Status">
+                        @foreach (var s in lookups?.SuccessorStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="suForm.Note" /></div>
+                <div class="alert suc-hint py-2 small mb-0">درصد آمادگی و رتبهٔ جانشین‌ها خودکار محاسبه می‌شود.</div>
+            }
+
+            @if (editor == "assess")
+            {
+                <div class="mb-2">
+                    <label class="form-label">عضو استخر</label>
+                    <select class="form-select form-select-sm" @bind="asForm.MemberId">
+                        @foreach (var m in lookups?.Members ?? new List<MemberOpt>()) { <option value="@m.Id">@m.FullName</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد ارزیابی</label><input class="form-control form-control-sm" @bind="asForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">تاریخ</label><input class="form-control form-control-sm" @bind="asForm.AssessDate" placeholder="1405/09/01" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">شایستگی</label><input class="form-control form-control-sm" @bind="asForm.Competency" /></div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">نمره</label><input class="form-control form-control-sm" @bind="asForm.Score" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">سقف نمره</label><input class="form-control form-control-sm" @bind="asForm.MaxScore" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">حد قبولی</label><input class="form-control form-control-sm" @bind="asForm.PassScore" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">ارزیاب</label><input class="form-control form-control-sm" @bind="asForm.EvaluatorName" /></div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="asForm.Note" /></div>
+            }
+
+            @if (editor == "plan")
+            {
+                <div class="mb-2">
+                    <label class="form-label">عضو استخر</label>
+                    <select class="form-select form-select-sm" @bind="dpForm.MemberId">
+                        @foreach (var m in lookups?.Members ?? new List<MemberOpt>()) { <option value="@m.Id">@m.FullName</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="dpForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="dpForm.Title" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2"><label class="form-label">شروع</label><input class="form-control form-control-sm" @bind="dpForm.StartDate" placeholder="1405/09/01" /></div>
+                    <div class="col-6 mb-2"><label class="form-label">پایان</label><input class="form-control form-control-sm" @bind="dpForm.EndDate" placeholder="1406/02/29" /></div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="dpForm.Status">
+                        @foreach (var s in lookups?.PlanStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">مسئول پیگیری</label><input class="form-control form-control-sm" @bind="dpForm.OwnerName" /></div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="dpForm.Note" /></div>
+            }
+
+            @if (editor == "item")
+            {
+                <div class="mb-2">
+                    <label class="form-label">برنامهٔ توسعه</label>
+                    <select class="form-select form-select-sm" @bind="itForm.PlanId">
+                        @foreach (var p in plans) { <option value="@p.Id">@p.Code — @p.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">عنوان اقدام</label><input class="form-control form-control-sm" @bind="itForm.Title" /></div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2">
+                        <label class="form-label">نوع</label>
+                        <select class="form-select form-select-sm" @bind="itForm.Kind">
+                            @foreach (var k in lookups?.ItemKinds ?? new List<string>()) { <option value="@k">@k</option> }
+                        </select>
+                    </div>
+                    <div class="col-6 mb-2"><label class="form-label">مهلت</label><input class="form-control form-control-sm" @bind="itForm.DueDate" placeholder="1405/12/29" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-5 mb-2">
+                        <label class="form-label">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="itForm.Status">
+                            @foreach (var s in lookups?.ItemStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                    <div class="col-3 mb-2"><label class="form-label">پیشرفت٪</label><input class="form-control form-control-sm" @bind="itForm.ProgressPercent" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">هزینه (ریال)</label><input class="form-control form-control-sm" @bind="itForm.Cost" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="itForm.Note" /></div>
+            }
+
+            @if (editor == "review")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد جلسه</label><input class="form-control form-control-sm" @bind="rvForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">تاریخ</label><input class="form-control form-control-sm" @bind="rvForm.ReviewDate" placeholder="1405/10/15" /></div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">نوع جلسه</label>
+                    <select class="form-select form-select-sm" @bind="rvForm.Kind">
+                        @foreach (var k in lookups?.ReviewKinds ?? new List<string>()) { <option value="@k">@k</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">رئیس جلسه</label><input class="form-control form-control-sm" @bind="rvForm.ChairName" /></div>
+                <div class="mb-2">
+                    <label class="form-label">استخر مرتبط (اختیاری)</label>
+                    <select class="form-select form-select-sm" @bind="rvForm.PoolId">
+                        <option value="0">—</option>
+                        @foreach (var p in lookups?.Pools ?? new List<PoolOpt>()) { <option value="@p.Id">@p.Code — @p.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">شرکت‌کننده</label><input class="form-control form-control-sm" @bind="rvForm.Participants" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">مصوبه</label><input class="form-control form-control-sm" @bind="rvForm.Decisions" /></div>
+                    <div class="col-4 mb-2">
+                        <label class="form-label">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="rvForm.Status">
+                            @foreach (var s in lookups?.ReviewStatuses ?? new List<string>()) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="rvForm.Note" /></div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-success btn-sm px-4" @onclick="Save" disabled="@busy">
+                    <i class="bi bi-check2"></i> ذخیره
+                </button>
+                <button class="btn btn-light btn-sm" @onclick="CloseEditor">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .suc-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 22px 24px;
+        background: linear-gradient(135deg, #1e1b4b 0%, #4338ca 45%, #8b5cf6 100%); color: #fff;
+        box-shadow: 0 18px 40px -22px rgba(67, 56, 202, .78); }
+    .suc-hero-blob { position: absolute; width: 320px; height: 320px; border-radius: 50%; left: -90px; top: -150px;
+        background: radial-gradient(circle, rgba(196, 181, 253, .45), rgba(196, 181, 253, 0) 70%); }
+    .suc-hero-title { font-size: 22px; font-weight: 900; letter-spacing: -.2px; }
+    .suc-hero-sub { font-size: 12.5px; opacity: .94; margin-top: 6px; }
+    .suc-hero-sub code { background: rgba(255,255,255,.18); color: #fff; border-radius: 6px; padding: 1px 6px; font-size: 11.5px; }
+    .suc-pill { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.16);
+        border: 1px solid rgba(255,255,255,.3); border-radius: 999px; padding: 6px 12px; font-size: 12px; }
+    .suc-ghost { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.32); font-size: 12.5px; font-weight: 700; }
+    .suc-ghost:hover { background: rgba(255,255,255,.26); color: #fff; }
+    .suc-ghost-dark { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; font-size: 12px; font-weight: 700; }
+    .suc-ghost-dark:hover { background: #e0e7ff; color: #3730a3; }
+    .suc-kpi { border-radius: 16px; padding: 12px 14px; border: 1px solid #e5e7eb; background: #fff; height: 100%; }
+    .suc-kpi-l { font-size: 11.5px; color: #6b7280; }
+    .suc-kpi-v { font-size: 22px; font-weight: 900; line-height: 1.3; }
+    .suc-kpi-f { font-size: 11px; color: #6b7280; }
+    .suc-k1 { border-top: 3px solid #6366f1; } .suc-k1 .suc-kpi-v { color: #4338ca; }
+    .suc-k2 { border-top: 3px solid #0ea5e9; } .suc-k2 .suc-kpi-v { color: #0369a1; }
+    .suc-k3 { border-top: 3px solid #f59e0b; } .suc-k3 .suc-kpi-v { color: #b45309; }
+    .suc-k4 { border-top: 3px solid #10b981; } .suc-k4 .suc-kpi-v { color: #047857; }
+    .suc-k5 { border-top: 3px solid #8b5cf6; } .suc-k5 .suc-kpi-v { color: #6d28d9; }
+    .suc-k6 { border-top: 3px solid #ef4444; } .suc-k6 .suc-kpi-v { color: #b91c1c; }
+    .suc-tabs .nav-link { font-size: 12.5px; font-weight: 700; color: #374151; border-radius: 10px; }
+    .suc-tabs .nav-link.active { background: #4338ca; color: #fff; }
+    .suc-card { border: 1px solid #e5e7eb; border-radius: 16px; background: #fff; overflow: hidden; }
+    .suc-card-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px;
+        background: #f8fafc; border-bottom: 1px solid #e5e7eb; font-weight: 800; font-size: 13px; color: #312e81; }
+    .suc-card-head .suc-chip { margin-inline-start: auto; background: #eef2ff; color: #4338ca; border-radius: 999px;
+        padding: 2px 10px; font-size: 11.5px; font-weight: 700; }
+    .suc-card-head .btn { margin-inline-start: auto; }
+    .suc-table th { font-size: 11.5px; color: #4b5563; background: #fff; }
+    .suc-table td { font-size: 12.5px; vertical-align: middle; }
+    .suc-row { cursor: pointer; }
+    .suc-row:hover { background: #f5f3ff; }
+    .suc-badge { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
+    .suc-ok { background: #dcfce7; color: #166534; }
+    .suc-off { background: #f3f4f6; color: #6b7280; }
+    .suc-soft { background: #eef2ff; color: #4338ca; }
+    .suc-a { background: #ede9fe; color: #5b21b6; }
+    .suc-b { background: #dbeafe; color: #1d4ed8; }
+    .suc-c { background: #fef3c7; color: #92400e; }
+    .suc-risk-high { background: #fee2e2; color: #b91c1c; }
+    .suc-risk-mid { background: #fef3c7; color: #92400e; }
+    .suc-risk-low { background: #dcfce7; color: #166534; }
+    .suc-icon { border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; color: #4338ca; }
+    .suc-icon:hover { background: #eef2ff; border-color: #c7d2fe; }
+    .suc-nine { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 14px 16px 18px; }
+    .suc-nine-axis { grid-column: 1 / -1; font-size: 11.5px; color: #6b7280; text-align: center; }
+    .suc-nine-cell { border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px; min-height: 86px; background: #fbfbfe; }
+    .suc-nine-name { font-size: 12px; font-weight: 800; color: #312e81; }
+    .suc-nine-count { font-size: 20px; font-weight: 900; }
+    .suc-nine-top { font-size: 10.5px; color: #6b7280; line-height: 1.5; }
+    .suc-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .suc-bar-name { width: 96px; font-size: 12px; font-weight: 700; color: #374151; }
+    .suc-bar-track { flex: 1; height: 12px; background: #eef2ff; border-radius: 99px; overflow: hidden; }
+    .suc-bar-fill { display: block; height: 100%; background: linear-gradient(90deg, #6366f1, #a78bfa); }
+    .suc-bar-num { width: 66px; font-size: 11.5px; color: #6b7280; }
+    .suc-prog { height: 8px; background: #eef2ff; border-radius: 99px; overflow: hidden; margin-bottom: 2px; }
+    .suc-prog span { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #86efac); }
+    .suc-drawer-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 1055; }
+    .suc-drawer { position: fixed; top: 0; inset-inline-start: 0; height: 100vh; width: min(620px, 96vw);
+        background: #fff; z-index: 1060; box-shadow: 0 0 40px rgba(15, 23, 42, .3);
+        display: flex; flex-direction: column; }
+    .suc-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px;
+        border-bottom: 1px solid #e5e7eb; background: #f8fafc; }
+    .suc-drawer-body { padding: 16px 18px; overflow: auto; }
+    .suc-hint { background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; border-radius: 10px; }
+    @@media (max-width: 767.98px) { .suc-nine { grid-template-columns: 1fr; } }
+</style>
+
+@code {
+    private bool canRead;
+    private bool canWrite;
+    private bool busy;
+    private bool loading = true;
+    private string? error;
+    private string tab = "overview";
+
+    private SummaryDto? summary;
+    private MatrixDto? matrix;
+    private List<TrackRowDto> tracks = new();
+    private List<LevelRowDto> levels = new();
+    private List<PoolRowDto> pools = new();
+    private List<MemberRowDto> members = new();
+    private List<PositionRowDto> positions = new();
+    private List<SuccessorRowDto> successors = new();
+    private List<AssessmentRowDto> assessments = new();
+    private List<PlanRowDto> plans = new();
+    private List<ItemRowDto> items = new();
+    private List<ReviewRowDto> reviews = new();
+    private LookupsDto? lookups;
+
+    private TrackRowDto? selectedTrack;
+    private PoolRowDto? selectedPool;
+    private PositionRowDto? selectedPosition;
+    private PlanRowDto? selectedPlan;
+
+    private string? editor;
+    private int editId;
+    private string? editorError;
+
+    private TrackForm trForm = new();
+    private LevelForm lvForm = new();
+    private PoolForm plForm = new();
+    private MemberForm meForm = new();
+    private PositionForm poForm = new();
+    private SuccessorForm suForm = new();
+    private AssessmentForm asForm = new();
+    private PlanForm dpForm = new();
+    private ItemForm itForm = new();
+    private ReviewForm rvForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("HrMain.Read") || Auth.Has("HrCore.Read") || Auth.Has("HrMain.Succession");
+        canWrite = Auth.Has("HrMain.Manage") || Auth.Has("HrCore.Create") || Auth.Has("HrCore.Update") || Auth.Has("HrMain.Succession");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>("/api/HrSuccession/summary");
+            matrix = await Get<MatrixDto>("/api/HrSuccession/matrix");
+            var tr = await Get<TracksDto>("/api/HrSuccession/tracks");
+            tracks = tr?.Rows ?? new();
+            var pl = await Get<PoolsDto>("/api/HrSuccession/pools");
+            pools = pl?.Rows ?? new();
+            var po = await Get<PositionsDto>("/api/HrSuccession/positions");
+            positions = po?.Rows ?? new();
+            var su = await Get<SuccessorsDto>("/api/HrSuccession/successors");
+            successors = su?.Rows ?? new();
+            var asr = await Get<AssessmentsDto>("/api/HrSuccession/assessments");
+            assessments = asr?.Rows ?? new();
+            var dp = await Get<PlansDto>("/api/HrSuccession/plans");
+            plans = dp?.Rows ?? new();
+            var rv = await Get<ReviewsDto>("/api/HrSuccession/reviews");
+            reviews = rv?.Rows ?? new();
+            if (canWrite) lookups = await Get<LookupsDto>("/api/HrSuccession/lookups");
+            if (selectedTrack != null) await LoadLevels(selectedTrack.Id);
+            else if (tracks.Count > 0) await LoadLevels(tracks[0].Id);
+            await LoadMembers(selectedPool?.Id);
+            if (selectedPlan != null) await LoadItems(selectedPlan.Id);
+            else if (plans.Count > 0) await LoadItems(plans[0].Id);
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های جانشین‌پروری: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadLevels(int trackId)
+    {
+        try
+        {
+            var res = await Get<LevelsDto>($"/api/HrSuccession/tracks/{trackId}/levels");
+            levels = res?.Rows ?? new();
+        }
+        catch (Exception ex) { error = "خطا در خواندن سطوح مسیر: " + ex.Message; }
+    }
+
+    private async Task LoadMembers(int? poolId)
+    {
+        try
+        {
+            var url = "/api/HrSuccession/members";
+            if (poolId is > 0) url += "?poolId=" + poolId;
+            var res = await Get<MembersDto>(url);
+            members = res?.Rows ?? new();
+        }
+        catch (Exception ex) { error = "خطا در خواندن اعضای استخر: " + ex.Message; }
+    }
+
+    private async Task LoadItems(int planId)
+    {
+        try
+        {
+            var res = await Get<ItemsDto>($"/api/HrSuccession/items?planId={planId}");
+            items = res?.Rows ?? new();
+        }
+        catch (Exception ex) { error = "خطا در خواندن اقدام‌های توسعه: " + ex.Message; }
+    }
+
+    private async Task SelectTrack(TrackRowDto t)
+    {
+        selectedTrack = t;
+        await LoadLevels(t.Id);
+    }
+
+    private async Task SelectPool(PoolRowDto p)
+    {
+        selectedPool = p;
+        await LoadMembers(p.Id);
+    }
+
+    private void SelectPosition(PositionRowDto p) => selectedPosition = p;
+
+    private async Task SelectPlan(PlanRowDto p)
+    {
+        selectedPlan = p;
+        await LoadItems(p.Id);
+    }
+
+    // ================= نمایش =================
+    private IEnumerable<CellVm> NineCells()
+        => matrix?.CellsTyped ?? new List<CellVm>();
+
+    private static string TierClass(string? tier) => tier switch
+    {
+        "A" => "suc-a",
+        "B" => "suc-b",
+        "C" => "suc-c",
+        _ => "suc-off"
+    };
+
+    private static string RiskClass(string? badge) => badge switch
+    {
+        "پرخطر" => "suc-risk-high",
+        "مراقبت" => "suc-risk-mid",
+        _ => "suc-risk-low"
+    };
+
+    private static string ResultClass(string? result) => result switch
+    {
+        "قبول" => "suc-ok",
+        "رد" => "suc-risk-high",
+        _ => "suc-risk-mid"
+    };
+
+    private static string PlanClass(string? status) => status switch
+    {
+        "تکمیل‌شده" => "suc-ok",
+        "در جریان" => "suc-b",
+        "متوقف" => "suc-risk-high",
+        _ => "suc-off"
+    };
+
+    private static string ItemClass(string? status) => status switch
+    {
+        "انجام‌شده" or "برگزارشده" => "suc-ok",
+        "در جریان" => "suc-b",
+        "لغوشده" or "لغو" => "suc-risk-high",
+        _ => "suc-off"
+    };
+
+    private static string Money(decimal v) => v <= 0 ? "—" : v.ToString("N0") + " ریال";
+
+    private IEnumerable<BandVm> ReadinessBars()
+    {
+        var actives = successors.Where(s => s.Status == "فعال").ToList();
+        var max = Math.Max(1, actives.Count);
+        foreach (var band in lookups?.ReadinessBands ?? new List<BandOpt>())
+        {
+            var count = actives.Count(s => s.Readiness == band.Name);
+            yield return new BandVm(band.Name, (int)Math.Round(count * 100.0 / max), count);
+        }
+    }
+
+    // ================= فرم =================
+    private string EditorTitle() => editor switch
+    {
+        "track" => editId > 0 ? "ویرایش مسیر شغلی" : "مسیر شغلی جدید",
+        "level" => editId > 0 ? "ویرایش سطح مسیر" : "سطح مسیر جدید",
+        "pool" => editId > 0 ? "ویرایش استخر استعداد" : "استخر استعداد جدید",
+        "member" => editId > 0 ? "ویرایش عضو استخر" : "عضو استخر جدید",
+        "position" => editId > 0 ? "ویرایش پست کلیدی" : "پست کلیدی جدید",
+        "successor" => editId > 0 ? "ویرایش جانشین" : "جانشین جدید",
+        "assess" => editId > 0 ? "ویرایش ارزیابی شایستگی" : "ارزیابی شایستگی جدید",
+        "plan" => editId > 0 ? "ویرایش برنامهٔ توسعه" : "برنامهٔ توسعهٔ جدید",
+        "item" => editId > 0 ? "ویرایش اقدام توسعه‌ای" : "اقدام توسعه‌ای جدید",
+        "review" => editId > 0 ? "ویرایش جلسهٔ کالیبراسیون" : "جلسهٔ کالیبراسیون جدید",
+        _ => "فرم"
+    };
+
+    private void OpenEditor(string kind, int id = 0)
+    {
+        editor = kind;
+        editId = id;
+        editorError = null;
+    }
+
+    private void CloseEditor()
+    {
+        editor = null;
+        editId = 0;
+        editorError = null;
+    }
+
+    private void OpenNewTrack() { trForm = new(); OpenEditor("track"); }
+    private void OpenTrack(TrackRowDto t)
+    {
+        trForm = new TrackForm { Code = t.Code, Title = t.Title, Family = t.Family, OwnerName = t.OwnerName, Description = t.Description, Status = t.Status };
+        OpenEditor("track", t.Id);
+    }
+
+    private void OpenNewLevel()
+    {
+        lvForm = new() { TrackId = selectedTrack?.Id ?? 0, LevelNo = (levels.Count == 0 ? 1 : levels.Max(l => l.LevelNo) + 1) };
+        OpenEditor("level");
+    }
+    private void OpenLevel(LevelRowDto l)
+    {
+        lvForm = new LevelForm { TrackId = l.TrackId, LevelNo = l.LevelNo, Title = l.Title, MinYears = l.MinYears, RequiredEducation = l.RequiredEducation, RequiredSkills = l.RequiredSkills, Note = l.Note };
+        OpenEditor("level", l.Id);
+    }
+
+    private void OpenNewPool() => OpenPoolWith(new PoolForm { Status = "فعال", TargetYear = "1405" }, 0);
+    private void OpenPool(PoolRowDto p) => OpenPoolWith(new PoolForm
+    {
+        Code = p.Code, Title = p.Title, Scope = p.Scope, OwnerName = p.OwnerName,
+        TargetYear = p.TargetYear, Status = p.Status, Note = p.Note
+    }, p.Id);
+    private void OpenPoolWith(PoolForm form, int id)
+    {
+        plForm = form;
+        OpenEditor("pool", id);
+    }
+
+    private void OpenNewMember()
+    {
+        meForm = new MemberForm { PoolId = selectedPool?.Id ?? 0, Performance = 3, Potential = 3, JoinedDate = "1405/09/01", Status = "فعال" };
+        OpenEditor("member");
+    }
+    private void OpenMember(MemberRowDto m)
+    {
+        meForm = new MemberForm
+        {
+            PoolId = m.PoolId, PersonId = m.PersonId ?? 0, FullName = m.FullName, PositionTitle = m.PositionTitle,
+            OrgUnitId = m.OrgUnitId ?? 0, Performance = m.Performance, Potential = m.Potential,
+            JoinedDate = m.JoinedDate, Status = m.Status, Note = m.Note
+        };
+        OpenEditor("member", m.Id);
+    }
+
+    private void OpenNewPosition()
+    {
+        poForm = new PositionForm { Criticality = "مهم", VacancyRisk = "متوسط", ImpactScore = 60, Status = "فعال" };
+        OpenEditor("position");
+    }
+    private void OpenPosition(PositionRowDto p)
+    {
+        poForm = new PositionForm
+        {
+            Code = p.Code, Title = p.Title, OrgUnitId = p.OrgUnitId ?? 0, IncumbentName = p.IncumbentName,
+            Criticality = p.Criticality, VacancyRisk = p.VacancyRisk, ImpactScore = p.ImpactScore,
+            Status = p.Status, Note = p.Note
+        };
+        OpenEditor("position", p.Id);
+    }
+
+    private void OpenNewSuccessor(PositionRowDto p)
+    {
+        suForm = new SuccessorForm { KeyPositionId = p.Id, MemberId = 0, Readiness = "۶ تا ۱۲ ماه", Status = "فعال" };
+        OpenEditor("successor");
+    }
+    private void OpenSuccessor(SuccessorRowDto s)
+    {
+        suForm = new SuccessorForm
+        {
+            KeyPositionId = s.KeyPositionId, MemberId = s.MemberId ?? 0, FullName = s.FullName,
+            Readiness = s.Readiness, Status = s.Status, Note = s.Note
+        };
+        OpenEditor("successor", s.Id);
+    }
+
+    private void OpenNewAssessment(MemberRowDto m)
+    {
+        asForm = new AssessmentForm { MemberId = m.Id, AssessDate = "1405/09/01", MaxScore = 100, PassScore = 70 };
+        OpenEditor("assess");
+    }
+    private void OpenAssessment(AssessmentRowDto a)
+    {
+        asForm = new AssessmentForm
+        {
+            MemberId = a.MemberId, Code = a.Code, AssessDate = a.AssessDate, Competency = a.Competency,
+            Score = a.Score, MaxScore = a.MaxScore, PassScore = a.PassScore,
+            EvaluatorName = a.EvaluatorName, Note = a.Note
+        };
+        OpenEditor("assess", a.Id);
+    }
+
+    private void OpenNewPlan()
+    {
+        dpForm = new PlanForm
+        {
+            MemberId = lookups?.Members.FirstOrDefault()?.Id ?? 0,
+            StartDate = "1405/09/01", EndDate = "1406/03/29", Status = "پیش‌نویس"
+        };
+        OpenEditor("plan");
+    }
+    private void OpenPlan(PlanRowDto p)
+    {
+        dpForm = new PlanForm
+        {
+            MemberId = p.MemberId, Code = p.Code, Title = p.Title, StartDate = p.StartDate,
+            EndDate = p.EndDate, Status = p.Status, OwnerName = p.OwnerName, Note = p.Note
+        };
+        OpenEditor("plan", p.Id);
+    }
+
+    private void OpenNewItem(PlanRowDto p)
+    {
+        itForm = new ItemForm { PlanId = p.Id, Kind = "آموزش", Status = "شروع نشده", DueDate = "1405/12/29" };
+        OpenEditor("item");
+    }
+    private void OpenItem(ItemRowDto i)
+    {
+        itForm = new ItemForm
+        {
+            PlanId = i.PlanId, Title = i.Title, Kind = i.Kind, DueDate = i.DueDate, Status = i.Status,
+            ProgressPercent = i.ProgressPercent, Cost = i.Cost, Note = i.Note
+        };
+        OpenEditor("item", i.Id);
+    }
+
+    private void OpenNewReview()
+    {
+        rvForm = new ReviewForm { ReviewDate = "1405/10/15", Kind = "کالیبراسیون استخر", Status = "برنامه‌ریزی‌شده" };
+        OpenEditor("review");
+    }
+    private void OpenReview(ReviewRowDto r)
+    {
+        rvForm = new ReviewForm
+        {
+            Code = r.Code, ReviewDate = r.ReviewDate, Kind = r.Kind, ChairName = r.ChairName,
+            PoolId = r.PoolId ?? 0, Participants = r.Participants, Decisions = r.Decisions,
+            Status = r.Status, Note = r.Note
+        };
+        OpenEditor("review", r.Id);
+    }
+
+    private async Task Save()
+    {
+        if (!canWrite) return;
+        busy = true;
+        editorError = null;
+        try
+        {
+            HttpResponseMessage res;
+            switch (editor)
+            {
+                case "track":
+                {
+                    if (string.IsNullOrWhiteSpace(trForm.Code) || string.IsNullOrWhiteSpace(trForm.Title))
+                    { editorError = "کد و عنوان مسیر شغلی الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(trForm.Code), title = NE(trForm.Title), family = NE(trForm.Family),
+                        description = NE(trForm.Description), ownerName = NE(trForm.OwnerName), status = NE(trForm.Status)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/tracks/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/tracks", payload);
+                    break;
+                }
+
+                case "level":
+                {
+                    if (lvForm.TrackId <= 0) { editorError = "انتخاب مسیر شغلی الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(lvForm.Title)) { editorError = "عنوان سطح الزامی است."; return; }
+                    var payload = new
+                    {
+                        trackId = lvForm.TrackId, levelNo = lvForm.LevelNo,
+                        title = NE(lvForm.Title), minYears = lvForm.MinYears,
+                        requiredEducation = NE(lvForm.RequiredEducation),
+                        requiredSkills = NE(lvForm.RequiredSkills), note = NE(lvForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/levels/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/levels", payload);
+                    break;
+                }
+
+                case "pool":
+                {
+                    if (string.IsNullOrWhiteSpace(plForm.Code) || string.IsNullOrWhiteSpace(plForm.Title))
+                    { editorError = "کد و عنوان استخر الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(plForm.Code), title = NE(plForm.Title), scope = NE(plForm.Scope),
+                        ownerName = NE(plForm.OwnerName), targetYear = NE(plForm.TargetYear),
+                        status = NE(plForm.Status), note = NE(plForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/pools/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/pools", payload);
+                    break;
+                }
+
+                case "member":
+                {
+                    if (meForm.PoolId <= 0) { editorError = "انتخاب استخر استعداد الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(meForm.FullName)) { editorError = "نام عضو الزامی است."; return; }
+                    var payload = new
+                    {
+                        poolId = meForm.PoolId, personId = meForm.PersonId > 0 ? meForm.PersonId : (int?)null,
+                        fullName = NE(meForm.FullName), positionTitle = NE(meForm.PositionTitle),
+                        orgUnitId = meForm.OrgUnitId > 0 ? meForm.OrgUnitId : (int?)null,
+                        performance = meForm.Performance, potential = meForm.Potential,
+                        joinedDate = NE(meForm.JoinedDate), status = NE(meForm.Status), note = NE(meForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/members/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/members", payload);
+                    break;
+                }
+
+                case "position":
+                {
+                    if (string.IsNullOrWhiteSpace(poForm.Code) || string.IsNullOrWhiteSpace(poForm.Title))
+                    { editorError = "کد و عنوان پست الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(poForm.Code), title = NE(poForm.Title),
+                        orgUnitId = poForm.OrgUnitId > 0 ? poForm.OrgUnitId : (int?)null,
+                        incumbentName = NE(poForm.IncumbentName), criticality = NE(poForm.Criticality),
+                        vacancyRisk = NE(poForm.VacancyRisk), impactScore = poForm.ImpactScore,
+                        status = NE(poForm.Status), note = NE(poForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/positions/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/positions", payload);
+                    break;
+                }
+
+                case "successor":
+                {
+                    if (suForm.KeyPositionId <= 0) { editorError = "انتخاب پست کلیدی الزامی است."; return; }
+                    var payload = new
+                    {
+                        keyPositionId = suForm.KeyPositionId,
+                        memberId = suForm.MemberId > 0 ? suForm.MemberId : (int?)null,
+                        fullName = NE(suForm.FullName), readiness = NE(suForm.Readiness),
+                        status = NE(suForm.Status), note = NE(suForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/successors/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/successors", payload);
+                    break;
+                }
+
+                case "assess":
+                {
+                    if (asForm.MemberId <= 0) { editorError = "انتخاب عضو استخر الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(asForm.Code)) { editorError = "کد ارزیابی الزامی است."; return; }
+                    var payload = new
+                    {
+                        memberId = asForm.MemberId, code = NE(asForm.Code), assessDate = NE(asForm.AssessDate),
+                        competency = NE(asForm.Competency), score = asForm.Score,
+                        maxScore = asForm.MaxScore, passScore = asForm.PassScore,
+                        evaluatorName = NE(asForm.EvaluatorName), note = NE(asForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/assessments/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/assessments", payload);
+                    break;
+                }
+
+                case "plan":
+                {
+                    if (dpForm.MemberId <= 0) { editorError = "انتخاب عضو استخر الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(dpForm.Code) || string.IsNullOrWhiteSpace(dpForm.Title))
+                    { editorError = "کد و عنوان برنامه الزامی است."; return; }
+                    var payload = new
+                    {
+                        memberId = dpForm.MemberId, code = NE(dpForm.Code), title = NE(dpForm.Title),
+                        startDate = NE(dpForm.StartDate), endDate = NE(dpForm.EndDate),
+                        status = NE(dpForm.Status), ownerName = NE(dpForm.OwnerName), note = NE(dpForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/plans/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/plans", payload);
+                    break;
+                }
+
+                case "item":
+                {
+                    if (itForm.PlanId <= 0) { editorError = "انتخاب برنامهٔ توسعه الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(itForm.Title)) { editorError = "عنوان اقدام الزامی است."; return; }
+                    var payload = new
+                    {
+                        planId = itForm.PlanId, title = NE(itForm.Title), kind = NE(itForm.Kind),
+                        dueDate = NE(itForm.DueDate), status = NE(itForm.Status),
+                        progressPercent = itForm.ProgressPercent, cost = itForm.Cost,
+                        note = NE(itForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/items/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/items", payload);
+                    break;
+                }
+
+                case "review":
+                {
+                    if (string.IsNullOrWhiteSpace(rvForm.Code)) { editorError = "کد جلسه الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(rvForm.Code), reviewDate = NE(rvForm.ReviewDate), kind = NE(rvForm.Kind),
+                        chairName = NE(rvForm.ChairName),
+                        poolId = rvForm.PoolId > 0 ? rvForm.PoolId : (int?)null,
+                        participants = rvForm.Participants, decisions = rvForm.Decisions,
+                        status = NE(rvForm.Status), note = NE(rvForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrSuccession/reviews/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrSuccession/reviews", payload);
+                    break;
+                }
+
+                default:
+                    return;
+            }
+
+            if (res.IsSuccessStatusCode)
+            {
+                var wasNew = editId == 0;
+                CloseEditor();
+                Toast.Success(wasNew ? "ثبت شد." : "ذخیره شد.");
+                await Load();
+            }
+            else editorError = await ErrorText(res);
+        }
+        catch (Exception ex)
+        {
+            editorError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteRow(string kind, int id, string label)
+    {
+        if (!canWrite) return;
+        if (!await ConfirmAsync($"«{label}» حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/HrSuccession/{kind}/{id}");
+            if (res.IsSuccessStatusCode) { Toast.Success("حذف شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    // ================= کمکی =================
+    private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
+
+    private static int? PInt(string? v) => int.TryParse((v ?? "").Trim(), out var i) ? i : null;
+
+    private static decimal? PDec(string? v)
+        => decimal.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private static string? NE(string? v) => string.IsNullOrWhiteSpace(v) ? null : v!.Trim();
+
+    private async Task<bool> ConfirmAsync(string message) => await JS.InvokeAsync<bool>("confirm", message);
+
+    private async Task<string> ErrorText(HttpResponseMessage res)
+    {
+        var raw = await res.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(raw)) return $"خطا ({(int)res.StatusCode})";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? raw;
+        }
+        catch { }
+        return raw.Length > 300 ? raw[..300] : raw;
+    }
+
+    // ================= DTO =================
+    public sealed record TracksAggDto(int Total, int Active, int Levels, int Families);
+    public sealed record PoolsAggDto(int Total, int Active, int Members, int ActiveMembers);
+    public sealed record TalentAggDto(int TierA, int TierB, int TierC, int Stars, double AvgPerformance, double AvgPotential);
+    public sealed record PosAggDto(int Total, int Active, int Critical, int HighRisk, int Covered, int Uncovered);
+    public sealed record SuccAggDto(int Total, int Active, int ReadyNow, int AvgReadiness, double AvgPerPosition);
+    public sealed record AssAggDto(int Total, int Passed, int NeedsWork, int Failed, int AvgPercent);
+    public sealed record DevAggDto(int Plans, int ActivePlans, int CompletedPlans, int AvgProgress, int Items, int DoneItems, decimal Investment);
+    public sealed record RevAggDto(int Total, int Held, int Planned, int Decisions);
+    public sealed record MetricDto(int Coverage, int ReadyNowRate, double SuccessionDepth, int PlanCompletion);
+
+    public sealed class SummaryDto
+    {
+        public bool HasData { get; set; }
+        public TracksAggDto Tracks { get; set; } = new(0, 0, 0, 0);
+        public PoolsAggDto Pools { get; set; } = new(0, 0, 0, 0);
+        public TalentAggDto Talent { get; set; } = new(0, 0, 0, 0, 0, 0);
+        public PosAggDto Positions { get; set; } = new(0, 0, 0, 0, 0, 0);
+        public SuccAggDto Successors { get; set; } = new(0, 0, 0, 0, 0);
+        public AssAggDto Assessments { get; set; } = new(0, 0, 0, 0, 0);
+        public DevAggDto Development { get; set; } = new(0, 0, 0, 0, 0, 0, 0);
+        public RevAggDto Reviews { get; set; } = new(0, 0, 0, 0);
+        public MetricDto Metrics { get; set; } = new(0, 0, 0, 0);
+    }
+
+    public sealed record CellVm(string Box, int Count, List<string> Top, string Tier);
+    public sealed record TierVm(string Tier, int Count, string Label);
+
+    public sealed class MatrixDto
+    {
+        public int Total { get; set; }
+        public List<CellDto> Cells { get; set; } = new();
+        public List<TierDto> Tiers { get; set; } = new();
+        public List<CellVm> CellsTyped => Cells.Select(c => new CellVm(c.Box, c.Count, c.Top, TierOf(c.Box))).ToList();
+
+        private static string TierOf(string box) => box switch
+        {
+            "ستارهٔ سازمان" or "ستارهٔ نوظهور" => "A",
+            "خبرهٔ فنی" or "آینده‌دار" or "کارشناس کلیدی" or "کارشناس" => "B",
+            _ => "C"
+        };
+    }
+
+    public sealed record CellDto(string Box, int Performance, int Potential, int Count, List<string> Top);
+    public sealed record TierDto(string Tier, int Count, string Label);
+
+    public sealed record TrackRowDto(int Id, string Code, string Title, string Family, string? Description,
+        string? OwnerName, string Status, int LevelCount, string? CreatedAt);
+    public sealed record TracksDto(int Count, List<TrackRowDto> Rows);
+
+    public sealed record LevelRowDto(int Id, int TrackId, int LevelNo, string Title, int MinYears,
+        string RequiredEducation, string? RequiredSkills, string? Note);
+    public sealed record LevelsDto(int Count, List<LevelRowDto> Rows);
+
+    public sealed record PoolRowDto(int Id, string Code, string Title, string Scope, string? OwnerName,
+        string TargetYear, string Status, string? Note, int MemberCount, int TierA, int ActiveMembers);
+    public sealed record PoolsDto(int Count, List<PoolRowDto> Rows);
+
+    public sealed record MemberRowDto(int Id, int PoolId, string? PoolTitle, int? PersonId, string FullName,
+        string? PositionTitle, int? OrgUnitId, string? OrgUnitTitle, int Performance, int Potential,
+        string Box, string Tier, string JoinedDate, string Status, string? Note, int SuccessorCount, int PlanCount);
+    public sealed record MembersDto(int Count, List<MemberRowDto> Rows);
+
+    public sealed record PositionRowDto(int Id, string Code, string Title, int? OrgUnitId, string? OrgUnitTitle,
+        string? IncumbentName, string Criticality, string VacancyRisk, string RiskBadge, int ImpactScore,
+        string Status, string? Note, int SuccessorCount, int ReadyNow, bool HasCoverage);
+    public sealed record PositionsDto(int Count, List<PositionRowDto> Rows);
+
+    public sealed record SuccessorRowDto(int Id, int KeyPositionId, string? PositionCode, string? PositionTitle,
+        string? Criticality, int? MemberId, string? MemberName, string? MemberTier, string? MemberBox,
+        string FullName, string Readiness, int ReadinessPercent, int Rank, string Status, string? Note);
+    public sealed record SuccessorsDto(int Count, List<SuccessorRowDto> Rows);
+
+    public sealed record AssessmentRowDto(int Id, int MemberId, string? MemberName, string? MemberTier, string Code,
+        string AssessDate, string Competency, decimal Score, decimal MaxScore, decimal PassScore, int Percent,
+        string Result, string? EvaluatorName, string? Note);
+    public sealed record AssessmentsDto(int Count, List<AssessmentRowDto> Rows);
+
+    public sealed record PlanRowDto(int Id, int MemberId, string? MemberName, string? MemberTier, string Code,
+        string Title, string StartDate, string EndDate, string Status, int ProgressPercent, string? OwnerName,
+        string? Note, int ItemCount, int DoneItems, decimal Cost);
+    public sealed record PlansDto(int Count, List<PlanRowDto> Rows);
+
+    public sealed record ItemRowDto(int Id, int PlanId, string? PlanCode, string? PlanTitle, string Title,
+        string Kind, string DueDate, string Status, int ProgressPercent, decimal Cost, string? Note);
+    public sealed record ItemsDto(int Count, List<ItemRowDto> Rows);
+
+    public sealed record ReviewRowDto(int Id, string Code, string ReviewDate, string Kind, string ChairName,
+        int? PoolId, string? PoolTitle, int Participants, int Decisions, string Status, string? Note);
+    public sealed record ReviewsDto(int Count, List<ReviewRowDto> Rows);
+
+    public sealed record TrackOpt(int Id, string Code, string Title, string Family);
+    public sealed record LevelOpt(int Id, int TrackId, int LevelNo, string Title);
+    public sealed record PoolOpt(int Id, string Code, string Title, string TargetYear);
+    public sealed record MemberOpt(int Id, int PoolId, string FullName, string? PositionTitle, string Tier, string Box);
+    public sealed record PosOpt(int Id, string Code, string Title, string Criticality);
+    public sealed record UnitOpt(int Id, string Title);
+    public sealed record PersonOpt(int Id, string Name);
+    public sealed record BandOpt(string Name, int Percent);
+
+    public sealed class LookupsDto
+    {
+        public List<TrackOpt> Tracks { get; set; } = new();
+        public List<LevelOpt> Levels { get; set; } = new();
+        public List<PoolOpt> Pools { get; set; } = new();
+        public List<MemberOpt> Members { get; set; } = new();
+        public List<PosOpt> Positions { get; set; } = new();
+        public List<UnitOpt> OrgUnits { get; set; } = new();
+        public List<PersonOpt> Persons { get; set; } = new();
+        public List<BandOpt> ReadinessBands { get; set; } = new();
+        public List<string> TrackFamilies { get; set; } = new();
+        public List<string> TrackStatuses { get; set; } = new();
+        public List<string> Educations { get; set; } = new();
+        public List<string> PoolScopes { get; set; } = new();
+        public List<string> PoolStatuses { get; set; } = new();
+        public List<string> MemberStatuses { get; set; } = new();
+        public List<string> Criticalities { get; set; } = new();
+        public List<string> RiskLevels { get; set; } = new();
+        public List<string> PositionStatuses { get; set; } = new();
+        public List<string> SuccessorStatuses { get; set; } = new();
+        public List<string> PlanStatuses { get; set; } = new();
+        public List<string> ItemKinds { get; set; } = new();
+        public List<string> ItemStatuses { get; set; } = new();
+        public List<string> ReviewKinds { get; set; } = new();
+        public List<string> ReviewStatuses { get; set; } = new();
+    }
+
+    public sealed record BandVm(string Name, int Percent, int Count);
+
+    private sealed class TrackForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public string? Family { get; set; } = "مالی";
+        public string? OwnerName { get; set; } = "";
+        public string? Description { get; set; } = "";
+        public string? Status { get; set; } = "فعال";
+    }
+
+    private sealed class LevelForm
+    {
+        public int TrackId { get; set; }
+        public int LevelNo { get; set; } = 1;
+        public string? Title { get; set; } = "";
+        public int MinYears { get; set; }
+        public string? RequiredEducation { get; set; } = "کارشناسی";
+        public string? RequiredSkills { get; set; } = "";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class PoolForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public string? Scope { get; set; } = "سازمانی";
+        public string? OwnerName { get; set; } = "";
+        public string? TargetYear { get; set; } = "1405";
+        public string? Status { get; set; } = "فعال";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class MemberForm
+    {
+        public int PoolId { get; set; }
+        public int PersonId { get; set; }
+        public string? FullName { get; set; } = "";
+        public string? PositionTitle { get; set; } = "";
+        public int OrgUnitId { get; set; }
+        public int Performance { get; set; } = 3;
+        public int Potential { get; set; } = 3;
+        public string? JoinedDate { get; set; } = "1405/09/01";
+        public string? Status { get; set; } = "فعال";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class PositionForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public int OrgUnitId { get; set; }
+        public string? IncumbentName { get; set; } = "";
+        public string? Criticality { get; set; } = "مهم";
+        public string? VacancyRisk { get; set; } = "متوسط";
+        public int ImpactScore { get; set; } = 60;
+        public string? Status { get; set; } = "فعال";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class SuccessorForm
+    {
+        public int KeyPositionId { get; set; }
+        public int MemberId { get; set; }
+        public string? FullName { get; set; } = "";
+        public string? Readiness { get; set; } = "۶ تا ۱۲ ماه";
+        public string? Status { get; set; } = "فعال";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class AssessmentForm
+    {
+        public int MemberId { get; set; }
+        public string? Code { get; set; } = "";
+        public string? AssessDate { get; set; } = "1405/09/01";
+        public string? Competency { get; set; } = "";
+        public decimal Score { get; set; }
+        public decimal MaxScore { get; set; } = 100;
+        public decimal PassScore { get; set; } = 70;
+        public string? EvaluatorName { get; set; } = "";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class PlanForm
+    {
+        public int MemberId { get; set; }
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public string? StartDate { get; set; } = "1405/09/01";
+        public string? EndDate { get; set; } = "1406/03/29";
+        public string? Status { get; set; } = "پیش‌نویس";
+        public string? OwnerName { get; set; } = "";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class ItemForm
+    {
+        public int PlanId { get; set; }
+        public string? Title { get; set; } = "";
+        public string? Kind { get; set; } = "آموزش";
+        public string? DueDate { get; set; } = "1405/12/29";
+        public string? Status { get; set; } = "شروع نشده";
+        public int ProgressPercent { get; set; }
+        public decimal Cost { get; set; }
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class ReviewForm
+    {
+        public string? Code { get; set; } = "";
+        public string? ReviewDate { get; set; } = "1405/10/15";
+        public string? Kind { get; set; } = "کالیبراسیون استخر";
+        public string? ChairName { get; set; } = "";
+        public int PoolId { get; set; }
+        public int Participants { get; set; }
+        public int Decisions { get; set; }
+        public string? Status { get; set; } = "برنامه‌ریزی‌شده";
+        public string? Note { get; set; } = "";
+    }
+}

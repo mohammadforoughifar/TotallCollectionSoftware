@@ -223,6 +223,12 @@ public class ExcelImportResult
 
     /// <summary>خطاهای هر سطر (شماره سطر + پیام)</summary>
     public List<string> Errors { get; set; } = new();
+
+    /// <summary>تعداد سندهای «موجودی اول دوره» که در انبار انتخاب‌شده ثبت شد</summary>
+    public int StockImported { get; set; }
+
+    /// <summary>تعداد سطرهایی که کالایشان ثبت شد ولی سند موجودی‌شان خطا داد</summary>
+    public int StockFailed { get; set; }
 }
 
 /// <summary>کالا / محصول</summary>
@@ -287,6 +293,18 @@ public class Product
 
     /// <summary>قیمت میانگین موزون خرید (پر شده توسط سرور)</summary>
     public decimal AvgCost { get; set; }
+
+    /// <summary>
+    /// آدرس نسبی تصویر کالا (مثل <c>uploads/products/xxx.png</c>).
+    /// null یعنی کالا عکس ندارد و باید تصویر پیش‌فرض نمایش داده شود.
+    /// </summary>
+    public string? ImageUrl { get; set; }
+
+    /// <summary>آیا کالا تصویر اختصاصی دارد؟ (اگر نه، تصویر پیش‌فرض سیستمی نشان داده می‌شود)</summary>
+    public bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl);
+
+    /// <summary>آدرس قابل‌نمایش: تصویر کالا یا تصویر پیش‌فرض سیستمی.</summary>
+    public string ImageUrlResolved => Inventory.Shared.Warehousing.ProductImageDefaults.Resolve(ImageUrl);
 
     /// <summary>آیا موجودی زیر نقطه سفارش است؟</summary>
     public bool BelowReorder => ReorderPoint > 0 && TotalStock <= ReorderPoint;
@@ -409,4 +427,24 @@ public class LookupItem
     /// بیآنکه نام گزینه (که در اسناد و فرمها استفاده میشود) تغییر کند.
     /// </summary>
     public string? SearchText { get; set; }
+}
+
+/// <summary>نتیجهٔ بارگذاری تصویر کالا (پاسخ <c>POST api/products/image</c>).</summary>
+public class ProductImageUploadResult
+{
+    /// <summary>آدرس نسبی ذخیره‌شده در فیلد <see cref="Product.ImageUrl"/>.</summary>
+    public string Url { get; set; } = "";
+
+    public string FileName { get; set; } = "";
+
+    /// <summary>حجم فایل (بایت).</summary>
+    public long Size { get; set; }
+
+    public string ContentType { get; set; } = "";
+
+    /// <summary>فرمت تشخیص‌داده‌شده از امضای بایتی فایل (png، jpg، …).</summary>
+    public string Format { get; set; } = "";
+
+    /// <summary>همیشه false — این پاسخ فقط برای تصویر واقعی است.</summary>
+    public bool IsDefault { get; set; }
 }

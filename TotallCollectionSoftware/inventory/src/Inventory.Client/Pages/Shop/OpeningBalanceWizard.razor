@@ -796,7 +796,7 @@
                             @if (downloadingTemplate) { <span class="spinner-border spinner-border-sm me-1"></span> }
                             فایل اکسل نمونه استاندارد
                         </button>
-                        را دانلود فرمایید، ستون‌های نام، بارکد و موجودی را تکمیل کرده و سپس فایل را در زیر بارگذاری نمایید.
+                        را دانلود فرمایید؛ ستون‌های «نام کالا»، «بارکد» و «موجودی» را تکمیل کنید (ستون موجودی برای هر سطر یک سند خرید افتتاحیه در انبار انتخابی می‌سازد) و سپس فایل را در زیر بارگذاری نمایید.
                     </div>
                 </div>
             </div>
@@ -833,7 +833,15 @@
                     <div class="alert @(excelResult.Failed == 0 ? "alert-success" : "alert-warning") fs-8 mb-0 rounded-3">
                         <div class="fw-bold mb-1">
                             <i class="bi bi-check-circle-fill me-1"></i>
-                            @excelResult.Imported.Num() کالا با موفقیت وارد و در کاردکس انبار درج شد.
+                            @excelResult.Imported.Num() کالا با موفقیت وارد شد
+                            @if (excelResult.StockImported > 0)
+                            {
+                                <span class="text-success"> — @excelResult.StockImported.Num() سند موجودی اول دوره در انبار انتخابی ثبت شد</span>
+                            }
+                            @if (excelResult.StockFailed > 0)
+                            {
+                                <span class="text-danger"> — @excelResult.StockFailed.Num() سطر بدون سند موجودی ماند</span>
+                            }
                             @if (excelResult.Failed > 0)
                             {
                                 <span class="text-danger"> — @excelResult.Failed.Num() سطر با خطا مواجه شد:</span>
@@ -1351,14 +1359,24 @@
 
     private async Task DownloadTemplate()
     {
+        if (downloadingTemplate) return;
         downloadingTemplate = true;
         try
         {
             var tpl = await ProductSvc.DownloadTemplateAsync();
-            using var streamRef = new DotNetStreamReference(new MemoryStream(tpl.Data));
-            await JS.InvokeVoidAsync("downloadFileFromStream", tpl.FileName, streamRef);
+            var contentType = string.IsNullOrWhiteSpace(tpl.ContentType)
+                ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                : tpl.ContentType;
+
+            // نکته: تابعی به نام downloadFileFromStream در wwwroot/js تعریف نشده بود و
+            // فراخوانی آن با JSException («تابع پیدا نشد») اجرای دانلود را می‌شکست.
+            // تابع موجود و آزمودهٔ همین پروژه downloadBlob است (js/project-interop.js).
+            var ok = await JS.InvokeAsync<bool>("downloadBlob", tpl.FileName, contentType,
+                                                Convert.ToBase64String(tpl.Data));
+            if (ok) Toast.Success("فایل نمونه اکسل دانلود شد.");
+            else Toast.Error("دانلود فایل انجام نشد؛ مسدودکنندهٔ دانلود/پاپ‌آپ مرورگر را بررسی کنید.");
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { Toast.Error("خطا در دریافت فایل نمونه اکسل: " + ex.Message); }
         finally { downloadingTemplate = false; }
     }
 
@@ -1847,10 +1865,26 @@
         saving = true;
         try
         {
+            // سند خرید بدون طرف حساب ثبت نمی‌شود و در اولین روز راه‌اندازی معمولاً
+            // هنوز هیچ طرف حسابی تعریف نشده است؛ در این حالت تأمین‌کنندهٔ سیستمی ساخته می‌شود
+            // تا ثبت موجودی اول دوره قفل نشود (همان کاری که سرور در ورود اکسل انجام می‌دهد).
+            var openingPartyId = allPartiesLookup.FirstOrDefault()?.Id ?? 0;
+            if (openingPartyId <= 0)
+            {
+                var created = await PartySvc.SaveAsync(new Party
+                {
+                    Type = PartyType.Supplier,
+                    Name = "تأمین‌کننده افتتاحیه (سیستمی)",
+                    IsActive = true
+                });
+                openingPartyId = created.Id;
+                allPartiesLookup = await PartySvc.GetLookupsAsync(PartyType.Supplier);
+            }
+
             var cmd = new OrderCommand
             {
                 Type = TransactionType.Purchase,
-                PartyId = allPartiesLookup.FirstOrDefault()?.Id ?? 1,
+                PartyId = openingPartyId,
                 WarehouseId = stockWarehouseId,
                 Date = DateTime.Today,
                 PaymentMethod = PaymentMethod.Cash,

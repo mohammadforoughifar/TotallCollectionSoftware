@@ -7,9 +7,23 @@
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject IJSRuntime JS
+@inject ApiOptions ApiCfg
 @using Inventory.Client.Pages.Orders
+@using Inventory.Shared.Warehousing
 
 <PageTitle>کالاها</PageTitle>
+
+<style>
+    /* تصویر کالا در فهرست و فرم — کالای بی‌عکس با قاب نقطه‌چین و تصویر پیش‌فرض */
+    .prod-thumb { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line, #e2e9f0); object-fit: cover; background: #fff; flex: 0 0 auto; }
+    .prod-thumb.is-default { border-style: dashed; border-color: #bccddd; object-fit: contain; padding: 3px; background: #f8fbfd; }
+    .prod-name-cell { display: flex; align-items: center; gap: 9px; }
+    .prod-img-preview { width: 116px; height: 116px; border-radius: 12px; border: 1px solid #e2e9f0; object-fit: cover; background: #fff; }
+    .prod-img-preview.is-default { border-style: dashed; border-color: #b9cadd; object-fit: contain; padding: 8px; background: #f8fbfd; }
+    .m-card-thumb { width: 42px; height: 42px; border-radius: 10px; border: 1px solid #e2e9f0; display: flex; align-items: center; justify-content: center; background: #f8fbfd; overflow: hidden; flex: 0 0 auto; }
+    .m-card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .m-card-thumb.is-default img { object-fit: contain; padding: 3px; }
+</style>
 
 <div class="page-head">
     <div>
@@ -94,11 +108,18 @@
                             <tr>
                                 <td class="doc-number text-muted">@p.Code</td>
                                 <td>
-                                    <div class="fw-500">@p.Name</div>
-                                    @if (!p.IsActive)
-                                    {
-                                        <span class="badge badge-soft-muted fs-8">غیرفعال</span>
-                                    }
+                                    <div class="prod-name-cell">
+                                        <img class="prod-thumb @(p.HasImage ? "" : "is-default")"
+                                             src="@ResolveImageUrl(p.ImageUrlResolved)" alt="@p.Name" loading="lazy"
+                                             onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
+                                        <div>
+                                            <div class="fw-500">@p.Name</div>
+                                            @if (!p.IsActive)
+                                            {
+                                                <span class="badge badge-soft-muted fs-8">غیرفعال</span>
+                                            }
+                                        </div>
+                                    </div>
                                 </td>
                                 <td>@(p.Category ?? "—")</td>
                                 <td>
@@ -147,7 +168,17 @@
                 {
                     <div class="m-card @(p.BelowReorder ? "st-cancelled" : "st-ready")">
                         <div class="m-card-head">
-                            <div class="m-card-icon"><i class="bi @(p.IsService ? "bi-wrench-adjustable" : "bi-box-seam")"></i></div>
+                            @if (p.IsService)
+                            {
+                                <div class="m-card-icon"><i class="bi bi-wrench-adjustable"></i></div>
+                            }
+                            else
+                            {
+                                <div class="m-card-thumb @(p.HasImage ? "" : "is-default")">
+                                    <img src="@ResolveImageUrl(p.ImageUrlResolved)" alt="@p.Name" loading="lazy"
+                                         onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
+                                </div>
+                            }
                             <div class="flex-grow-1 min-w-0">
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                     <span class="doc-number text-muted fs-8">@p.Code</span>
@@ -332,6 +363,61 @@
                 زمان ورود کالا: @form.CreatedAt.ToFaDateTime()
             </div>
         }
+        @if (!form.IsService)
+        {
+            <div class="col-12">
+                <label class="form-label d-flex align-items-center justify-content-between">
+                    <span><i class="bi bi-image ms-1"></i> تصویر کالا</span>
+                    @if (uploadingImage)
+                    {
+                        <span class="text-primary fs-8"><span class="spinner-border spinner-border-sm ms-1"></span> در حال بارگذاری تصویر…</span>
+                    }
+                    else if (!HasProductImage)
+                    {
+                        <span class="badge badge-soft-secondary fs-8"><i class="bi bi-image ms-1"></i> تصویر پیش‌فرض</span>
+                    }
+                </label>
+                <div class="border rounded-3 bg-light p-3">
+                    <div class="d-flex flex-wrap gap-3 align-items-center">
+                        <img class="prod-img-preview @(HasProductImage ? "" : "is-default")"
+                             src="@ImagePreviewSrc" alt="تصویر کالا"
+                             onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
+                        <div class="flex-grow-1">
+                            <div class="d-flex flex-wrap gap-2">
+                                <label class="btn btn-sm @(HasProductImage ? "btn-outline-primary" : "btn-primary") mb-0" style="cursor:pointer">
+                                    <InputFile OnChange="OnImagePicked" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                                               style="display:none" disabled="@uploadingImage" />
+                                    <i class="bi bi-cloud-arrow-up ms-1"></i>
+                                    @(HasProductImage ? "تغییر تصویر" : "انتخاب تصویر از سیستم")
+                                </label>
+                                @if (HasProductImage)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="RemoveImage" disabled="@uploadingImage">
+                                        <i class="bi bi-arrow-counterclockwise ms-1"></i> حذف تصویر (بازگشت به پیش‌فرض)
+                                    </button>
+                                }
+                            </div>
+                            @if (!HasProductImage)
+                            {
+                                <div class="fs-8 text-muted mt-2">
+                                    <i class="bi bi-info-circle ms-1"></i>
+                                    این کالا عکس ندارد؛ تا وقتی تصویری بارگذاری نشود همین تصویر پیش‌فرض در فهرست کالاها، فاکتور و گزارش‌ها نمایش داده می‌شود.
+                                </div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(uploadError))
+                            {
+                                <div class="alert alert-danger py-2 mt-2 fs-8 mb-0">
+                                    <i class="bi bi-exclamation-triangle ms-1"></i> @uploadError
+                                </div>
+                            }
+                            <div class="fs-8 text-muted mt-2">
+                                فرمت‌های مجاز: JPG، PNG، WEBP، GIF، BMP — حداکثر ۵ مگابایت.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
         <div class="col-12">
             <label class="form-label">توضیحات</label>
             <textarea class="form-control" rows="2" @bind="form.Description"></textarea>
@@ -456,6 +542,132 @@
     private List<MeasureUnit> units = new();
     private List<LookupItem> whLookup = new();
     private string prodWarehouseIdStr = "0";
+
+    // ---------- تصویر کالا ----------
+    private string? imagePreviewData;
+    private bool uploadingImage;
+    private string? uploadError;
+    private bool savedImageOnServer;   // تصویر روی سرور ذخیره شده است
+    // کالای جدید (Id=0) هنوز رکورد ندارد؛ تصویر تا لحظهٔ ذخیره در حافظه می‌ماند تا فایل رهاشده در سرور نماند.
+    private byte[]? pendingImageBytes;
+    private string? pendingImageName;
+    private string? pendingImageContentType;
+
+    /// <summary>آیا کالا تصویر اختصاصی دارد؟ (اگر نه، تصویر پیش‌فرض نمایش داده می‌شود)</summary>
+    private bool HasProductImage => !string.IsNullOrWhiteSpace(form.ImageUrl);
+
+    /// <summary>آدرس نمایش تصویر در فرم: پیش‌نمایش محلی، تصویر ذخیره‌شده یا تصویر پیش‌فرض.</summary>
+    private string ImagePreviewSrc
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(imagePreviewData)) return imagePreviewData;
+            return ResolveImageUrl(ProductImageDefaults.Resolve(form.ImageUrl));
+        }
+    }
+
+    /// <summary>آدرس کامل تصویر (نسبی → با آدرس سرور ترکیب می‌شود).</summary>
+    private string ResolveImageUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return ProductImageDefaults.Url;
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            return url;
+        var baseUri = (ApiCfg?.BaseUrl ?? "").TrimEnd('/');
+        return string.IsNullOrEmpty(baseUri) ? url : $"{baseUri}/{url.TrimStart('/')}";
+    }
+
+    private async Task OnImagePicked(InputFileChangeEventArgs e)
+    {
+        uploadError = null;
+        var file = e.File;
+        if (file is null) return;
+
+        if (file.Size > ProductImageDefaults.MaxBytes)
+        {
+            uploadError = $"حداکثر حجم مجاز تصویر کالا {ProductImageDefaults.MaxBytes / (1024 * 1024)} مگابایت است.";
+            Toast.Error(uploadError);
+            return;
+        }
+
+        var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (!ProductImageDefaults.AllowedExtensions.Contains(ext))
+        {
+            uploadError = "فرمت این فایل مجاز نیست؛ تصویر کالا باید JPG، PNG، WEBP، GIF یا BMP باشد.";
+            Toast.Error(uploadError);
+            return;
+        }
+
+        uploadingImage = true;
+        StateHasChanged();
+        try
+        {
+            var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+            await using var stream = file.OpenReadStream(ProductImageDefaults.MaxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+
+            // پیش‌نمایش فوری (قبل از پاسخ سرور)
+            imagePreviewData = $"data:{contentType};base64,{Convert.ToBase64String(bytes)}";
+            StateHasChanged();
+
+            if (form.Id == 0)
+            {
+                // کالای جدید: تصویر همراه همان ذخیرهٔ کالا ثبت می‌شود (بدون فایل رهاشده در سرور)
+                pendingImageBytes = bytes;
+                pendingImageName = file.Name;
+                pendingImageContentType = contentType;
+                Toast.Info("تصویر انتخاب شد؛ با ذخیرهٔ کالا روی آن ثبت می‌شود.");
+                StateHasChanged();
+                return;
+            }
+
+            using var uploadMs = new MemoryStream(bytes);
+            var result = await ProductSvc.UploadImageAsync(uploadMs, file.Name, form.Id, contentType);
+            if (result is null || string.IsNullOrWhiteSpace(result.Url))
+            {
+                uploadError = "بارگذاری تصویر انجام نشد؛ دوباره تلاش کنید.";
+                Toast.Error(uploadError);
+                return;
+            }
+
+            form.ImageUrl = result.Url;
+            savedImageOnServer = true;
+            imagePreviewData = null;
+            Toast.Success("تصویر کالا با موفقیت بارگذاری شد.");
+        }
+        catch (Exception ex)
+        {
+            // پیام فارسی سرور (نوع/حجم/محتوای فایل) همان‌جا نمایش داده می‌شود
+            uploadError = ex.Message;
+            Toast.Error(uploadError);
+        }
+        finally
+        {
+            uploadingImage = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>حذف تصویر: برای کالای ذخیره‌شده فایل از سرور هم پاک می‌شود.</summary>
+    private async Task RemoveImage()
+    {
+        uploadError = null;
+        imagePreviewData = null;
+        try
+        {
+            if (form.Id > 0 && !string.IsNullOrWhiteSpace(form.ImageUrl))
+                await ProductSvc.DeleteImageAsync(form.Id);
+            form.ImageUrl = null;
+            savedImageOnServer = false;
+            pendingImageBytes = null; pendingImageName = null; pendingImageContentType = null;
+            Toast.Info("تصویر حذف شد؛ تصویر پیش‌فرض نمایش داده می‌شود.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { StateHasChanged(); }
+    }
 
     // ---------- ورود اکسل ----------
     private bool showImport, importing, downloadingTemplate;
@@ -615,6 +827,7 @@
         form = new Product { IsActive = true, Unit = "عدد", InvoiceVatValue = 0 };
         fSale = fPurchase = fReorder = fMax = "";
         prodWarehouseIdStr = "0";
+        imagePreviewData = null; uploadError = null; savedImageOnServer = false;
         showModal = true;
     }
 
@@ -625,9 +838,11 @@
             Id = p.Id, Code = p.Code, Name = p.Name, Category = p.Category, Barcode = p.Barcode,
             Unit = p.Unit, SalePrice = p.SalePrice, PurchasePrice = p.PurchasePrice,
             InvoiceVatValue = p.InvoiceVatValue ?? 0, TaxCode = p.TaxCode, ReorderPoint = p.ReorderPoint, MaxStock = p.MaxStock, Description = p.Description,
-            IsActive = p.IsActive, IsService = p.IsService, WarehouseId = p.WarehouseId, CreatedAt = p.CreatedAt
+            IsActive = p.IsActive, IsService = p.IsService, WarehouseId = p.WarehouseId, CreatedAt = p.CreatedAt,
+            ImageUrl = p.ImageUrl
         };
         prodWarehouseIdStr = (p.WarehouseId ?? 0).ToString();
+        imagePreviewData = null; uploadError = null; savedImageOnServer = false;
 
         // اگر گروه کالای فعلی در فهرست گروه‌های فعال نبود، موقتاً اضافه می‌شود تا انتخاب حفظ شود
         if (!string.IsNullOrWhiteSpace(p.Category) && !categories.Any(c => c.Name == p.Category))
@@ -639,7 +854,15 @@
         showModal = true;
     }
 
-    private void CloseModal() => showModal = false;
+    private void CloseModal()
+    {
+        showModal = false;
+        // کالای ذخیره‌نشده: تصویر فقط در حافظهٔ مرورگر بود، پس چیزی در سرور رها نمی‌شود.
+        imagePreviewData = null;
+        uploadError = null;
+        pendingImageBytes = null; pendingImageName = null; pendingImageContentType = null;
+        savedImageOnServer = false;
+    }
 
     /// <summary>آیا این گروه زیرگروه دارد؟ (کالا نباید روی گروه والد ثبت شود)</summary>
     private bool HasChildren(ProductCategory c) => categories.Any(x => x.ParentId == c.Id);
@@ -734,7 +957,32 @@
         saving = true;
         try
         {
-            await ProductSvc.SaveAsync(form);
+            var saved = await ProductSvc.SaveAsync(form);
+
+            // کالای جدید: تصویر انتخاب‌شده الان (که شناسهٔ کالا معلوم است) بارگذاری و روی کالا ثبت می‌شود.
+            if (pendingImageBytes is not null && saved is not null && saved.Id > 0)
+            {
+                try
+                {
+                    using var pm = new MemoryStream(pendingImageBytes);
+                    var up = await ProductSvc.UploadImageAsync(pm, pendingImageName ?? "product.png", saved.Id, pendingImageContentType);
+                    if (up is not null && !string.IsNullOrWhiteSpace(up.Url))
+                    {
+                        saved.ImageUrl = up.Url;
+                        await ProductSvc.SaveAsync(saved);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Toast.Error($"کالا ثبت شد ولی تصویر بارگذاری نشد: {ex.Message}");
+                }
+                finally
+                {
+                    pendingImageBytes = null; pendingImageName = null; pendingImageContentType = null;
+                    imagePreviewData = null;
+                }
+            }
+
             Toast.Success(form.IsService
                 ? (editing ? "خدمت ویرایش شد." : "خدمت ثبت شد.")
                 : (editing ? "کالا ویرایش شد." : "کالا ثبت شد."));

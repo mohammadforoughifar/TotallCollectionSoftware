@@ -65,6 +65,12 @@ public interface IProductService
     Task<Product> SaveAsync(Product product);
     Task DeleteAsync(int id);
 
+    /// <summary>بارگذاری تصویر کالا (فرم تعریف کالای سامانهٔ فروشگاهی) — پاسخ شامل آدرس نسبی تصویر است.</summary>
+    Task<ProductImageUploadResult> UploadImageAsync(Stream fileStream, string fileName, int productId = 0, string? contentType = null);
+
+    /// <summary>حذف تصویر کالا و بازگشت به تصویر پیش‌فرض.</summary>
+    Task DeleteImageAsync(int productId);
+
     /// <summary>ورود گروهی کالا «یا» خدمات از فایل اکسل (kind تعیین‌کنندهٔ نوع است).</summary>
     Task<ExcelImportResult> ImportExcelAsync(Stream fileStream, string fileName, int warehouseId,
         ProductImportKind kind = ProductImportKind.Goods);

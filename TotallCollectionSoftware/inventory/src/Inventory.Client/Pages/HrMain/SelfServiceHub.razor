@@ -1,0 +1,1118 @@
+@namespace Inventory.Client.Pages
+@page "/hr-main/self-service"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+
+<PageTitle>خودخدمتی کارکنان — فاز ۱۰</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به خودخدمتی کارکنان برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="ssp-hero mb-4">
+    <div class="ssp-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="ssp-hero-title"><i class="bi bi-person-badge"></i> خودخدمتی کارکنان</div>
+            <div class="ssp-hero-sub">
+                ورود دومرحله‌ای → درخواست و گردش تأیید → مدرک → فیش حقوقی (فاز ۴) → تغییر اطلاعات پرونده (فاز ۲) · جدول‌های <code>Hrm_SSP_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <span class="ssp-pill"><i class="bi bi-people"></i> @(summary?.Accounts.Active ?? 0) حساب فعال</span>
+            <button class="btn ssp-ghost" @onclick="Load" disabled="@loading">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border"></span>
+        <div class="mt-2 small">در حال خواندن داده‌های خودخدمتی…</div>
+    </div>
+}
+
+@if (!loading && summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-2">
+            <div class="ssp-kpi s1">
+                <div class="ssp-kpi-l">حساب‌ها</div>
+                <div class="ssp-kpi-v">@summary.Accounts.Total</div>
+                <div class="ssp-kpi-f">@summary.Accounts.Otp با OTP</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ssp-kpi s2">
+                <div class="ssp-kpi-l">درخواست باز</div>
+                <div class="ssp-kpi-v">@summary.Requests.Open</div>
+                <div class="ssp-kpi-f">@summary.Requests.Pending در انتظار · @summary.Requests.InReview در بررسی</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ssp-kpi s3">
+                <div class="ssp-kpi-l">خارج از مهلت</div>
+                <div class="ssp-kpi-v">@summary.Requests.Overdue</div>
+                <div class="ssp-kpi-f">میانگین بستن @summary.Requests.AvgCloseDays روز</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ssp-kpi s4">
+                <div class="ssp-kpi-l">تأییدشده</div>
+                <div class="ssp-kpi-v">@summary.Requests.Approved</div>
+                <div class="ssp-kpi-f">@summary.Requests.Rejected ردشده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ssp-kpi s5">
+                <div class="ssp-kpi-l">اعلان نخوانده</div>
+                <div class="ssp-kpi-v">@summary.Notifications.Unread</div>
+                <div class="ssp-kpi-f">از @summary.Notifications.Total اعلان</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ssp-kpi s6">
+                <div class="ssp-kpi-l">بازدید فیش</div>
+                <div class="ssp-kpi-v">@summary.Payslips.Views</div>
+                <div class="ssp-kpi-f">@summary.Payslips.Downloads دانلود</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs ssp-tabs mb-3">
+        <li class="nav-item"><button class="@TabBtn("home")" @onclick="TabHome"><i class="bi bi-house"></i> میز کارمند</button></li>
+        <li class="nav-item"><button class="@TabBtn("req")" @onclick="TabReq"><i class="bi bi-inbox"></i> درخواست‌ها</button></li>
+        <li class="nav-item"><button class="@TabBtn("not")" @onclick="TabNot"><i class="bi bi-bell"></i> اعلان‌ها</button></li>
+        <li class="nav-item"><button class="@TabBtn("pay")" @onclick="TabPay"><i class="bi bi-receipt"></i> فیش و مدارک</button></li>
+        <li class="nav-item"><button class="@TabBtn("chg")" @onclick="TabChg"><i class="bi bi-pencil-square"></i> تغییر اطلاعات</button></li>
+        <li class="nav-item"><button class="@TabBtn("hlp")" @onclick="TabHlp"><i class="bi bi-question-circle"></i> راهنما</button></li>
+    </ul>
+
+    @if (tab == "home")
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-lg-5">
+                <div class="ssp-card h-100">
+                    <div class="ssp-card-head">
+                        <span>ورود به خودخدمتی</span>
+                        <span class="ssp-badge ssp-kind">OTP</span>
+                    </div>
+                    <div class="p-3">
+                        <label class="ssp-label">کارمند</label>
+                        <select class="form-select form-select-sm mb-2" @onchange="OnPersonChange">
+                            @foreach (var a in accounts)
+                            {
+                                <option value="@a.PersonId">@a.PersonnelCode — @a.PersonName</option>
+                            }
+                        </select>
+
+                        <label class="ssp-label">کد پرسنلی (شناسهٔ ورود)</label>
+                        <input class="form-control form-control-sm mb-2" value="@LoginName" readonly />
+
+                        <div class="d-flex gap-2 mb-2">
+                            <button class="btn btn-sm ssp-solid" @onclick="SendOtp" disabled="@busy">
+                                <i class="bi bi-shield-lock"></i> ارسال کد
+                            </button>
+                            <button class="btn btn-sm ssp-mini" @onclick="VerifyOtp" disabled="@busy">
+                                <i class="bi bi-box-arrow-in-right"></i> ورود
+                            </button>
+                        </div>
+
+                        <label class="ssp-label">کد یک‌بارمصرف</label>
+                        <input class="form-control form-control-sm mb-2" @bind="otpCode" placeholder="شش رقم" dir="ltr" />
+
+                        @if (otpInfo != null)
+                        {
+                            <div class="ssp-note">
+                                کد به شمارهٔ @otpInfo.MobileMasked ارسال شد · اعتبار @otpInfo.ExpiresInSeconds ثانیه
+                                · <span class="ltr">demo: @otpInfo.DemoCode</span>
+                            </div>
+                        }
+                        @if (sessionInfo != null)
+                        {
+                            <div class="ssp-note ssp-note-ok">
+                                نشست فعال: توکن <span class="ltr">@sessionInfo.Token</span> · @sessionInfo.Minutes دقیقه ·
+                                کارمند <span class="ltr">@sessionInfo.PersonnelCode</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-7">
+                @if (person != null)
+                {
+                    <div class="ssp-card h-100">
+                        <div class="ssp-card-head">
+                            <span>@person.Person.Name · <span class="ltr">@person.Person.PersonnelCode</span></span>
+                            <span class="ssp-badge @StatusCls(person.Account.Status)">@person.Account.Status</span>
+                        </div>
+                        <div class="p-3">
+                            <div class="row g-2 mb-3">
+                                <div class="col-4"><div class="ssp-mk"><div class="ssp-mkv ltr">@person.Person.NationalIdMasked</div><div class="ssp-mkl">کد ملی (ماسک)</div></div></div>
+                                <div class="col-4"><div class="ssp-mk"><div class="ssp-mkv ltr">@person.Person.MobileMasked</div><div class="ssp-mkl">موبایل (ماسک)</div></div></div>
+                                <div class="col-4"><div class="ssp-mk"><div class="ssp-mkv">@person.Counters.Open</div><div class="ssp-mkl">درخواست باز</div></div></div>
+                            </div>
+                            <div class="small text-muted mb-2">
+                                ایمیل: <span class="ltr">@person.Person.EmailMasked</span> · وضعیت اشتغال: @person.Person.Status ·
+                                آخرین ورود: <span class="ltr">@(person.Account.LastLoginAt ?? "—")</span>
+                            </div>
+                            <div class="ssp-sub">آخرین درخواست‌ها</div>
+                            @foreach (var r in person.Requests.Take(4))
+                            {
+                                <div class="ssp-line">
+                                    <span>@r.Subject</span>
+                                    <span class="ssp-badge @StatusCls(r.Status)">@r.Status</span>
+                                </div>
+                            }
+                            @if (person.Requests.Count == 0)
+                            {
+                                <div class="small text-muted">درخواستی برای این کارمند ثبت نشده است.</div>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="ssp-card h-100 p-4 text-muted small">یک کارمند را از فهرست بالا انتخاب کنید.</div>
+                }
+            </div>
+        </div>
+
+        <div class="ssp-card">
+            <div class="ssp-card-head"><span>درخواست‌های قابل ثبت</span><span class="small text-muted">@types.Count نوع</span></div>
+            <div class="p-3">
+                <div class="row g-2">
+                    @foreach (var t in types)
+                    {
+                        <div class="col-12 col-md-6 col-xl-4">
+                            <div class="ssp-type">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <div class="ssp-type-t">@t.Icon @t.Title</div>
+                                        <div class="ssp-type-s">@t.Description</div>
+                                    </div>
+                                    <span class="ssp-badge ssp-kind">@t.Category</span>
+                                </div>
+                                <div class="ssp-type-f">
+                                    <span>مهلت @t.SlaDays روز</span>
+                                    <span>@t.Steps مرحله تأیید</span>
+                                    @if (t.NeedsAttachment)
+                                    {
+                                        <span class="ssp-badge ssp-warn">مدرک لازم</span>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "req")
+    {
+        <div class="ssp-card mb-3">
+            <div class="ssp-card-head">
+                <span>ثبت درخواست جدید</span>
+                <span class="small text-muted">پس از ثبت، گردش تأیید خودکار ساخته می‌شود</span>
+            </div>
+            <div class="p-3">
+                <div class="row g-2 align-items-end">
+                    <div class="col-12 col-md-3">
+                        <label class="ssp-label">کارمند</label>
+                        <select class="form-select form-select-sm" @onchange="OnPersonChange">
+                            @foreach (var a in accounts)
+                            {
+                                <option value="@a.PersonId">@a.PersonnelCode — @a.PersonName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="ssp-label">نوع درخواست</label>
+                        <select class="form-select form-select-sm" @onchange="OnTypeChange">
+                            @foreach (var t in types)
+                            {
+                                <option value="@t.Code">@t.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="ssp-label">موضوع</label>
+                        <input class="form-control form-control-sm" @bind="newSubject" placeholder="مثلاً مرخصی دو روزه" />
+                    </div>
+                    <div class="col-6 col-md-1">
+                        <label class="ssp-label">روز</label>
+                        <input class="form-control form-control-sm" type="number" @bind="newDays" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <button class="btn btn-sm ssp-solid w-100" @onclick="CreateRequest" disabled="@busy">
+                            <i class="bi bi-plus-lg"></i> ثبت
+                        </button>
+                    </div>
+                </div>
+                @if (newTypeCode.StartsWith("SSP-LV"))
+                {
+                    <div class="ssp-note mt-2">
+                        برای مرخصی، ماندهٔ سال ۱۴۰۵ از جدول فاز ۳ کنترل می‌شود و در صورت نبود مانده، درخواست ثبت نمی‌شود.
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button class="@FilterBtn("")" @onclick="ClearReqFilter">همه</button>
+            @foreach (var s in RequestStatuses)
+            {
+                <button class="@FilterBtn(s)" @onclick="() => PickReqStatus(s)">@s</button>
+            }
+            <span class="ms-auto small text-muted">@FilteredRequests.Count درخواست</span>
+        </div>
+
+        <div class="ssp-card">
+            <div class="ssp-card-head">
+                <span>درخواست‌های خودخدمتی</span>
+                <span class="small text-muted">وضعیت، مهلت و مرحلهٔ جاری</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 ssp-table">
+                    <thead>
+                        <tr>
+                            <th>کد</th><th>کارمند</th><th>نوع</th><th>موضوع</th><th>ثبت</th>
+                            <th>مهلت</th><th>پیشرفت</th><th>در انتظار</th><th>وضعیت</th><th>اقدام</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in FilteredRequests)
+                        {
+                            <tr class="@RowCls(r.Overdue)">
+                                <td class="ssp-code ltr">@r.Code</td>
+                                <td>
+                                    <div class="fw-bold">@r.PersonName</div>
+                                    <div class="ssp-code ltr">@r.PersonnelCode</div>
+                                </td>
+                                <td>@r.Icon @r.TypeTitle</td>
+                                <td>@r.Subject</td>
+                                <td class="ltr small">@r.SubmitDate</td>
+                                <td>
+                                    <span class="ltr small">@r.DueDate</span>
+                                    @if (!r.Overdue && r.DaysLeft > 0)
+                                    {
+                                        <div class="ssp-code">@r.DaysLeft روز مانده</div>
+                                    }
+                                    @if (r.Overdue)
+                                    {
+                                        <div class="ssp-code text-danger">خارج از مهلت</div>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="ssp-bar"><span class="ssp-bar-in" style="@W(r.Progress)"></span></span>
+                                    <span class="ssp-code">@r.Progress%</span>
+                                </td>
+                                <td class="small">@r.WaitingOn</td>
+                                <td><span class="ssp-badge @StatusCls(r.Status)">@r.Status</span></td>
+                                <td class="text-nowrap">
+                                    @if (!IsClosed(r.Status))
+                                    {
+                                        <button class="btn btn-sm ssp-mini" @onclick="() => ApproveStep(r.Id)" disabled="@busy">
+                                            <i class="bi bi-check2"></i> تأیید
+                                        </button>
+                                        <button class="btn btn-sm ssp-mini-2" @onclick="() => RejectStep(r.Id)" disabled="@busy">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="ssp-code">بسته‌شده</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "not")
+    {
+        <div class="ssp-card">
+            <div class="ssp-card-head">
+                <span>اعلان‌های من</span>
+                <span class="small text-muted">@notifications.Count(n => !n.IsRead) نخوانده از @notifications.Count</span>
+            </div>
+            <div class="p-3">
+                @foreach (var n in notifications)
+                {
+                    <div class="ssp-note-row @(n.IsRead ? "ssp-read" : "")">
+                        <div>
+                            <div class="fw-bold small">@n.Title</div>
+                            <div class="ssp-code">@n.PersonName · @n.Body</div>
+                        </div>
+                        <div class="text-nowrap">
+                            <span class="ssp-badge ssp-kind">@n.Kind</span>
+                            <span class="ssp-code ltr ms-2">@n.CreatedAt</span>
+                            @if (!n.IsRead)
+                            {
+                                <button class="btn btn-sm ssp-mini ms-2" @onclick="() => MarkRead(n.Id)" disabled="@busy">خواندم</button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (tab == "pay")
+    {
+        <div class="row g-3">
+            <div class="col-12 col-lg-5">
+                <div class="ssp-card h-100">
+                    <div class="ssp-card-head">
+                        <span>فیش‌های حقوقی من</span>
+                        <span class="small text-muted">متصل به فاز ۴</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 ssp-table">
+                            <thead><tr><th>دوره</th><th>خالص</th><th>بازدید</th><th>دانلود</th></tr></thead>
+                            <tbody>
+                                @foreach (var p in payslips)
+                                {
+                                    <tr>
+                                        <td class="ltr">@p.Year / @p.MonthNo</td>
+                                        <td class="fw-bold">@Money(p.Net)</td>
+                                        <td>
+                                            @if (p.Viewed)
+                                            {
+                                                <span class="ssp-badge ssp-ok">دیده‌شده</span>
+                                                <div class="ssp-code ltr">@p.ViewedAt</div>
+                                            }
+                                            else
+                                            {
+                                                <span class="ssp-badge ssp-wait">داده نشده</span>
+                                            }
+                                        </td>
+                                        <td>@(p.Downloaded ? "✓" : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-7">
+                <div class="ssp-card mb-3">
+                    <div class="ssp-card-head"><span>مدارک پیوست</span><span class="small text-muted">@documents.Count فایل</span></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 ssp-table">
+                            <thead><tr><th>کارمند</th><th>نوع</th><th>فایل</th><th>حجم</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var d in documents.Take(10))
+                                {
+                                    <tr>
+                                        <td>@d.PersonName<div class="ssp-code ltr">@d.RequestCode</div></td>
+                                        <td>@d.Kind</td>
+                                        <td class="ssp-code ltr">@d.FileName</td>
+                                        <td class="small">@d.SizeKb KB</td>
+                                        <td><span class="ssp-badge @StatusCls(d.Status)">@d.Status</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="ssp-card">
+                    <div class="ssp-card-head"><span>گزارش بازدید فیش</span><span class="small text-muted">@payslipViews.Count رکورد</span></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 ssp-table">
+                            <thead><tr><th>کارمند</th><th>دوره</th><th>دستگاه</th><th>زمان</th><th>دانلود</th></tr></thead>
+                            <tbody>
+                                @foreach (var v in payslipViews.Take(10))
+                                {
+                                    <tr>
+                                        <td>@v.PersonName</td>
+                                        <td class="ltr">@v.Year / @v.MonthNo</td>
+                                        <td>@v.Device</td>
+                                        <td class="ltr small">@v.ViewedAt</td>
+                                        <td>@(v.Downloaded ? "✓" : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "chg")
+    {
+        <div class="ssp-card">
+            <div class="ssp-card-head">
+                <span>درخواست‌های تغییر اطلاعات پرسنلی</span>
+                <span class="small text-muted">تأیید → اعمال در پروندهٔ فاز ۲</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 ssp-table">
+                    <thead>
+                        <tr><th>کد</th><th>کارمند</th><th>فیلد</th><th>مقدار قبلی</th><th>مقدار جدید</th><th>ثبت</th><th>وضعیت</th><th>اقدام</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in profileChanges)
+                        {
+                            <tr>
+                                <td class="ssp-code ltr">@c.Code</td>
+                                <td>@c.PersonName<div class="ssp-code ltr">@c.PersonnelCode</div></td>
+                                <td>@c.FieldTitle</td>
+                                <td class="ssp-code ltr">@c.OldValue</td>
+                                <td class="fw-bold ltr">@c.NewValue</td>
+                                <td class="ltr small">@c.SubmitDate</td>
+                                <td><span class="ssp-badge @StatusCls(c.Status)">@c.Status</span></td>
+                                <td class="text-nowrap">
+                                    @if (c.Status == "در انتظار")
+                                    {
+                                        <button class="btn btn-sm ssp-mini" @onclick="() => DecideChange(c.Id, true)" disabled="@busy">تأیید</button>
+                                        <button class="btn btn-sm ssp-mini-2" @onclick="() => DecideChange(c.Id, false)" disabled="@busy">رد</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="ssp-code ltr">@(c.AppliedAt ?? c.Note ?? "—")</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "hlp")
+    {
+        <div class="row g-3">
+            @foreach (var h in help)
+            {
+                <div class="col-12 col-md-6">
+                    <div class="ssp-help">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="ssp-help-t">@h.Title</div>
+                            <span class="ssp-badge ssp-kind">@h.Category</span>
+                        </div>
+                        <div class="ssp-help-b">@h.Body</div>
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <span class="ssp-code">@h.Views بازدید · @h.Helpful مفید</span>
+                            <button class="btn btn-sm ssp-mini" @onclick="() => Helpful(h.Id)" disabled="@busy">👍 مفید بود</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @if (roadmap != null)
+    {
+        <div class="ssp-road mt-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                <div>
+                    <div class="ssp-road-t"><i class="bi bi-signpost-split"></i> وضعیت پروژهٔ منابع انسانی</div>
+                    <div class="ssp-road-s">کارهای انجام‌شده و فازهایی که هنوز شروع نشده‌اند (غیرفعال)</div>
+                </div>
+                <div class="text-end">
+                    <div class="ssp-road-pct">@roadmap.Totals.ProgressPercent%</div>
+                    <div class="ssp-road-pl">@roadmap.Totals.Phases فاز از @(roadmap.Totals.Phases + roadmap.Totals.Remaining) فاز</div>
+                </div>
+            </div>
+            <div class="ssp-road-bar"><div class="ssp-road-in" style="@W(roadmap.Totals.ProgressPercent)"></div></div>
+            <div class="d-flex justify-content-between align-items-center mt-3 mb-2">
+                <span class="ssp-road-sec ssp-road-done">انجام شد</span>
+                <span class="small text-muted">@roadmap.Totals.Tables جدول · @roadmap.Totals.Pages صفحه · @roadmap.Totals.Engines موتور</span>
+            </div>
+            <div class="row g-3">
+                @foreach (var d in roadmap.Done)
+                {
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="ssp-road-card">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <span class="ssp-road-phase">فاز @d.Phase</span>
+                                <span class="ssp-badge ssp-ok">تکمیل‌شده</span>
+                            </div>
+                            <div class="ssp-road-name">@d.Title</div>
+                            <div class="ssp-road-metric">@d.Metric</div>
+                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                <span class="ssp-chip ltr">@d.Prefix</span>
+                                <span class="ssp-chip ltr">@d.Api</span>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
+                <span class="ssp-road-sec ssp-road-off">باقی‌مانده — غیرفعال</span>
+                <span class="small text-muted">@roadmap.Pending.Count فاز · تا تأمین وابستگی اجرا نمی‌شود</span>
+            </div>
+            <div class="row g-3">
+                @foreach (var p in roadmap.Pending)
+                {
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="ssp-road-card ssp-off" aria-disabled="true">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <span class="ssp-road-phase">فاز @p.Phase</span>
+                                <span class="ssp-badge ssp-wait">غیرفعال</span>
+                            </div>
+                            <div class="ssp-road-name">@p.Title</div>
+                            <div class="ssp-road-metric">@p.Note</div>
+                            <div class="d-flex flex-wrap gap-1 mt-1"><span class="ssp-chip ltr">@p.Prefix</span></div>
+                            <div class="ssp-road-reason">@p.Reason</div>
+                            <button class="btn btn-sm ssp-off-btn" disabled>در دسترس نیست</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+<style>
+    .ssp-hero {
+        position: relative; overflow: hidden; border-radius: 18px; padding: 22px 24px; color: #fff;
+        background: linear-gradient(135deg, #082f49 0%, #0369a1 55%, #38bdf8 100%);
+        box-shadow: 0 16px 38px -20px rgba(8, 47, 73, .8);
+    }
+    .ssp-hero-blob {
+        position: absolute; width: 320px; height: 320px; border-radius: 50%; left: -80px; top: -140px;
+        background: radial-gradient(circle, rgba(186, 230, 253, .4), rgba(186, 230, 253, 0) 70%);
+    }
+    .ssp-hero-title { font-size: 21px; font-weight: 800; }
+    .ssp-hero-sub { font-size: 12.5px; opacity: .95; margin-top: 5px; }
+    .ssp-hero-sub code { background: rgba(255, 255, 255, .18); border-radius: 6px; padding: 1px 6px; }
+    .ssp-pill {
+        display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, .16);
+        border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; padding: 5px 12px; font-size: 12px;
+    }
+    .ssp-ghost {
+        background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .34); color: #fff;
+        border-radius: 10px; font-size: 12.5px;
+    }
+    .ssp-ghost:hover { background: rgba(255, 255, 255, .24); color: #fff; }
+    .ssp-kpi {
+        background: #fff; border: 1px solid #e4eef5; border-radius: 14px; padding: 12px 14px; height: 100%;
+        box-shadow: 0 10px 24px -22px rgba(8, 47, 73, .55); border-right: 3px solid #0369a1;
+    }
+    .ssp-kpi.s2 { border-right-color: #0ea5e9; } .ssp-kpi.s3 { border-right-color: #dc2626; }
+    .ssp-kpi.s4 { border-right-color: #0f9d68; } .ssp-kpi.s5 { border-right-color: #d97706; }
+    .ssp-kpi.s6 { border-right-color: #7c3aed; }
+    .ssp-kpi-l { font-size: 11.5px; color: #6b7c85; font-weight: 700; }
+    .ssp-kpi-v { font-size: 20px; font-weight: 800; color: #0f172a; line-height: 1.35; }
+    .ssp-kpi-f { font-size: 10.5px; color: #94a3b8; }
+    .ssp-tabs { border-bottom: 1px solid #e4eef5; }
+    .ssp-tabs .nav-link {
+        border: 0; border-bottom: 2px solid transparent; color: #64748b; font-size: 12.5px; font-weight: 700;
+        padding: 8px 13px; background: none;
+    }
+    .ssp-tabs .nav-link.active { color: #0369a1; border-bottom-color: #0369a1; background: none; }
+    .ssp-card {
+        background: #fff; border: 1px solid #e4eef5; border-radius: 14px; overflow: hidden;
+        box-shadow: 0 10px 26px -24px rgba(8, 47, 73, .5);
+    }
+    .ssp-card-head {
+        display: flex; justify-content: space-between; align-items: center; padding: 11px 15px;
+        border-bottom: 1px solid #eef4f8; font-weight: 800; font-size: 12.5px; color: #1e293b;
+    }
+    .ssp-label { font-size: 10.5px; color: #7b8b93; font-weight: 700; margin-bottom: 2px; display: block; }
+    .ssp-sub { font-size: 11.5px; font-weight: 800; color: #334155; margin: 10px 0 6px; }
+    .ssp-note {
+        background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 10px; padding: 7px 10px;
+        font-size: 11px; color: #075985;
+    }
+    .ssp-note-ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+    .ssp-mk { background: #f8fbfd; border: 1px solid #e4eef5; border-radius: 12px; padding: 8px; text-align: center; }
+    .ssp-mkv { font-size: 12.5px; font-weight: 800; color: #0f172a; }
+    .ssp-mkl { font-size: 9.5px; color: #94a3b8; }
+    .ssp-badge {
+        display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 9px;
+        font-size: 10.5px; font-weight: 700; border: 1px solid transparent; white-space: nowrap;
+    }
+    .ssp-ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+    .ssp-good { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .ssp-warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .ssp-bad { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .ssp-kind { background: #f1f5f9; border-color: #e2e8f0; color: #334155; }
+    .ssp-wait { background: #f8fafc; border-color: #e2e8f0; color: #94a3b8; }
+    .ssp-table th { font-size: 11px; color: #7b8b93; font-weight: 700; white-space: nowrap; background: #f8fbfd; }
+    .ssp-table td { font-size: 12px; }
+    .ssp-code { font-size: 10.5px; color: #94a3b8; }
+    .ssp-overdue td { background: #fffafa; }
+    .ssp-bar { display: inline-block; width: 56px; height: 5px; background: #e4eef5; border-radius: 99px; overflow: hidden; vertical-align: middle; }
+    .ssp-bar-in { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #0369a1); border-radius: 99px; }
+    .ssp-line {
+        display: flex; justify-content: space-between; align-items: center; gap: 8px;
+        border-bottom: 1px dashed #eef4f8; padding: 5px 0; font-size: 11.5px;
+    }
+    .ssp-type {
+        border: 1px solid #e4eef5; border-radius: 12px; padding: 10px 12px; height: 100%; background: #fff;
+    }
+    .ssp-type:hover { border-color: #bae6fd; background: #f8fcff; }
+    .ssp-type-t { font-size: 12px; font-weight: 800; color: #1f2937; }
+    .ssp-type-s { font-size: 10.5px; color: #94a3b8; margin-top: 2px; }
+    .ssp-type-f { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; font-size: 10.5px; color: #64748b; }
+    .ssp-note-row {
+        display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+        border: 1px solid #e4eef5; border-radius: 12px; padding: 9px 12px; margin-bottom: 8px; background: #fff;
+    }
+    .ssp-note-row.ssp-read { opacity: .6; background: #f8fbfd; }
+    .ssp-help { border: 1px solid #e4eef5; border-radius: 12px; padding: 12px; height: 100%; background: #fff; }
+    .ssp-help-t { font-size: 12.5px; font-weight: 800; color: #1f2937; }
+    .ssp-help-b { font-size: 11.5px; color: #64748b; margin-top: 6px; line-height: 1.7; }
+    .ssp-solid { background: #0369a1; border-color: #0369a1; color: #fff; }
+    .ssp-solid:hover { background: #075985; color: #fff; }
+    .ssp-mini { background: #eff8ff; border: 1px solid #bae6fd; color: #075985; font-size: 11px; border-radius: 8px; }
+    .ssp-mini:hover { background: #e0f2fe; color: #075985; }
+    .ssp-mini-2 { background: #fff; border: 1px solid #e4eef5; color: #64748b; font-size: 11px; border-radius: 8px; }
+    .ssp-mini-2:hover { background: #f8fbfd; }
+    .ssp-chip {
+        display: inline-block; background: #f8fbfd; border: 1px solid #e4eef5; border-radius: 999px;
+        padding: 1px 8px; font-size: 10px; color: #475569;
+    }
+    .ssp-road {
+        background: #fff; border: 1px solid #e4eef5; border-radius: 18px; padding: 18px;
+        box-shadow: 0 14px 32px -26px rgba(8, 47, 73, .55);
+    }
+    .ssp-road-t { font-size: 15px; font-weight: 800; color: #0f172a; }
+    .ssp-road-s { font-size: 11.5px; color: #94a3b8; }
+    .ssp-road-pct { font-size: 21px; font-weight: 800; color: #0369a1; line-height: 1.1; }
+    .ssp-road-pl { font-size: 10.5px; color: #94a3b8; }
+    .ssp-road-bar { height: 8px; background: #e8f2f8; border-radius: 99px; overflow: hidden; margin: 12px 0 4px; }
+    .ssp-road-in { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #7dd3fc, #0369a1 65%, #94a3b8 100%); }
+    .ssp-road-sec { font-size: 12px; font-weight: 800; }
+    .ssp-road-done { color: #047857; }
+    .ssp-road-off { color: #94a3b8; }
+    .ssp-road-card {
+        background: #fff; border: 1px solid #d6eaf6; border-radius: 12px; padding: 12px; height: 100%;
+        box-shadow: 0 8px 20px -20px rgba(3, 105, 161, .6);
+    }
+    .ssp-road-phase { font-size: 10.5px; font-weight: 800; color: #0369a1; }
+    .ssp-road-name { font-size: 12.5px; font-weight: 800; color: #1f2937; margin-top: 5px; }
+    .ssp-road-metric { font-size: 11px; color: #7b8b93; margin-top: 3px; min-height: 28px; }
+    .ssp-road-reason { font-size: 10px; color: #a8b3c2; margin-top: 6px; }
+    .ssp-off { background: #f8fafc; border-color: #e9eef5; filter: grayscale(1); opacity: .62; box-shadow: none; }
+    .ssp-off .ssp-road-name, .ssp-off .ssp-road-phase { color: #94a3b8; }
+    .ssp-off-btn {
+        margin-top: 8px; background: #eef2f7; border: 1px solid #e2e8f0; color: #a8b3c2;
+        font-size: 10.5px; border-radius: 8px; cursor: not-allowed;
+    }
+</style>
+
+@code {
+    private bool canRead;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string tab = "home";
+
+    private SummaryDto? summary;
+    private List<AccountRowDto> accounts = new();
+    private List<TypeRowDto> types = new();
+    private List<RequestRowDto> requests = new();
+    private List<NotificationRowDto> notifications = new();
+    private List<DocumentRowDto> documents = new();
+    private List<PayslipViewRowDto> payslipViews = new();
+    private List<ProfileChangeRowDto> profileChanges = new();
+    private List<HelpRowDto> help = new();
+    private List<PayslipRowDto> payslips = new();
+    private AccountDetailDto? person;
+    private RoadmapDto? roadmap;
+
+    private OtpResultDto? otpInfo;
+    private SessionResultDto? sessionInfo;
+    private string otpCode = "";
+    private int selectedPersonId;
+
+    private string newTypeCode = "SSP-LV-01";
+    private string newSubject = "";
+    private int newDays = 2;
+    private string reqStatus = "";
+
+    private static readonly string[] RequestStatuses = { "در انتظار", "در حال تأیید", "تأییدشده", "ردشده", "لغو" };
+
+    private List<RequestRowDto> FilteredRequests =>
+        string.IsNullOrEmpty(reqStatus) ? requests : requests.Where(r => r.Status == reqStatus).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("HrMain.Read") || Auth.Has("HrCore.Read") || Auth.Has("HrMain.SelfService");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>("/api/HrSelfService/summary");
+            if (summary?.HasData == true)
+            {
+                accounts = await Get<List<AccountRowDto>>("/api/HrSelfService/accounts") ?? new();
+                var t = await Get<List<TypeRowDto>>("/api/HrSelfService/types");
+                types = t ?? new();
+                var rq = await Get<RequestsDto>("/api/HrSelfService/requests");
+                requests = rq?.Rows ?? new();
+                notifications = await Get<List<NotificationRowDto>>("/api/HrSelfService/notifications") ?? new();
+                documents = await Get<List<DocumentRowDto>>("/api/HrSelfService/documents") ?? new();
+                payslipViews = await Get<List<PayslipViewRowDto>>("/api/HrSelfService/payslipviews") ?? new();
+                profileChanges = await Get<List<ProfileChangeRowDto>>("/api/HrSelfService/profilechanges") ?? new();
+                var h = await Get<HelpDto>("/api/HrSelfService/help");
+                help = h?.Rows ?? new();
+                roadmap = await Get<RoadmapDto>("/api/HrSelfService/roadmap");
+
+                if (accounts.Count > 0 && selectedPersonId == 0 && person == null)
+                {
+                    selectedPersonId = accounts[0].PersonId;
+                    await LoadPerson(selectedPersonId);
+                }
+                else if (selectedPersonId > 0)
+                {
+                    await LoadPerson(selectedPersonId);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های خودخدمتی: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadPerson(int personId)
+    {
+        try
+        {
+            person = await Get<AccountDetailDto>("/api/HrSelfService/account/" + personId);
+            var ps = await Get<PayslipsDto>("/api/HrSelfService/payslips/" + personId);
+            payslips = ps?.Rows ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن پروندهٔ خودخدمتی: " + ex.Message;
+        }
+    }
+
+    private async Task OnPersonChange(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var id) && id > 0)
+        {
+            selectedPersonId = id;
+            otpInfo = null;
+            sessionInfo = null;
+            await LoadPerson(id);
+        }
+    }
+
+    private void OnTypeChange(ChangeEventArgs e) => newTypeCode = e.Value?.ToString() ?? "SSP-LV-01";
+
+    private async Task SendOtp()
+    {
+        if (person == null) { Toast.Warning("ابتدا کارمند را انتخاب کنید"); return; }
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrSelfService/auth/otp", new { loginName = person.Account.LoginName });
+            if (res.IsSuccessStatusCode)
+            {
+                otpInfo = await res.Content.ReadFromJsonAsync<OtpResultDto>();
+                if (otpInfo != null) otpCode = otpInfo.DemoCode;
+                Toast.Success("کد یک‌بارمصرف ارسال شد");
+            }
+            else
+            {
+                Toast.Error("ارسال کد ناموفق بود");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task VerifyOtp()
+    {
+        if (person == null) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrSelfService/auth/verify",
+                new { loginName = person.Account.LoginName, code = otpCode, device = "رایانهٔ اداری" });
+            if (res.IsSuccessStatusCode)
+            {
+                sessionInfo = await res.Content.ReadFromJsonAsync<SessionResultDto>();
+                Toast.Success("ورود موفق — نشست ۳۰ دقیقه‌ای باز شد");
+                await LoadPerson(selectedPersonId);
+            }
+            else
+            {
+                Toast.Error("کد نامعتبر است یا حساب قفل شده است");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CreateRequest()
+    {
+        if (string.IsNullOrWhiteSpace(newSubject)) { Toast.Warning("موضوع درخواست لازم است"); return; }
+        busy = true;
+        try
+        {
+            var payload = new
+            {
+                personId = selectedPersonId,
+                typeCode = newTypeCode,
+                subject = newSubject,
+                detail = "ثبت از صفحهٔ خودخدمتی",
+                days = newDays,
+                leaveTypeCode = newTypeCode == "SSP-LV-01" ? "ANNUAL" : (newTypeCode == "SSP-LV-02" ? "SICK" : null)
+            };
+            var res = await Http.PostAsJsonAsync("/api/HrSelfService/requests", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("درخواست ثبت شد و گردش تأیید ساخته شد");
+                newSubject = "";
+                var rq = await Get<RequestsDto>("/api/HrSelfService/requests");
+                requests = rq?.Rows ?? requests;
+                await LoadPerson(selectedPersonId);
+            }
+            else
+            {
+                var msg = await res.Content.ReadAsStringAsync();
+                Toast.Error("ثبت درخواست ممکن نشد — کنترل ماندهٔ مرخصی: " + msg);
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ApproveStep(int id) => await Act(id, "تأییدشده");
+    private async Task RejectStep(int id) => await Act(id, "ردشده");
+
+    private async Task Act(int id, string decision)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrSelfService/requests/" + id + "/steps",
+                new { approver = "مدیر منابع انسانی", decision, comment = decision == "ردشده" ? "رد در بررسی" : "تأیید شد" });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success(decision == "ردشده" ? "درخواست رد شد" : "مرحله تأیید شد");
+                var rq = await Get<RequestsDto>("/api/HrSelfService/requests");
+                requests = rq?.Rows ?? requests;
+            }
+            else
+            {
+                Toast.Error("اقدام ممکن نشد");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task MarkRead(int id)
+    {
+        busy = true;
+        try
+        {
+            await Http.PostAsJsonAsync("/api/HrSelfService/notifications/" + id + "/read", new { });
+            notifications = await Get<List<NotificationRowDto>>("/api/HrSelfService/notifications") ?? notifications;
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DecideChange(int id, bool approve)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrSelfService/profilechanges/" + id + "/decide",
+                new { decision = approve ? "تأییدشده" : "ردشده", reviewer = "کارشناس منابع انسانی", note = approve ? "تأیید و اعمال شد" : "مغایرت مدرک" });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success(approve ? "تغییر تأیید و در پرونده اعمال شد" : "درخواست تغییر رد شد");
+                profileChanges = await Get<List<ProfileChangeRowDto>>("/api/HrSelfService/profilechanges") ?? profileChanges;
+            }
+            else
+            {
+                Toast.Error("اقدام ممکن نشد");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Helpful(int id)
+    {
+        busy = true;
+        try
+        {
+            await Http.PostAsJsonAsync("/api/HrSelfService/help/" + id + "/feedback", new { helpful = true });
+            var h = await Get<HelpDto>("/api/HrSelfService/help");
+            help = h?.Rows ?? help;
+            Toast.Success("بازخورد شما ثبت شد");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
+
+    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
+    private string FilterBtn(string status) => status == reqStatus ? "btn btn-sm ssp-solid" : "btn btn-sm btn-light";
+    private void PickReqStatus(string status) => reqStatus = status;
+    private void ClearReqFilter() => reqStatus = "";
+    private void TabHome() => tab = "home";
+    private void TabReq() => tab = "req";
+    private void TabNot() => tab = "not";
+    private void TabPay() => tab = "pay";
+    private void TabChg() => tab = "chg";
+    private void TabHlp() => tab = "hlp";
+
+    private string LoginName => person?.Account.LoginName ?? string.Empty;
+    private static string RowCls(bool overdue) => overdue ? "ssp-overdue" : string.Empty;
+    private static string W(int pct) => "width:" + Math.Max(2, Math.Min(100, pct)) + "%";
+    private static string Money(decimal v) => v.ToString("N0");
+    private static bool IsClosed(string? status) => status is "تأییدشده" or "ردشده" or "لغو";
+    private static string StatusCls(string? status) => status switch
+    {
+        "تأییدشده" => "ssp-ok",
+        "در حال تأیید" => "ssp-good",
+        "در انتظار" => "ssp-warn",
+        "ردشده" => "ssp-bad",
+        "لغو" => "ssp-wait",
+        "فعال" => "ssp-ok",
+        "قفل‌شده" => "ssp-bad",
+        "مردود" => "ssp-bad",
+        _ => "ssp-kind"
+    };
+
+    public sealed record SummaryDto(bool HasData, string Today, AccountsDto Accounts, SessionsDto Sessions,
+        RequestsSumDto Requests, NotificationsSumDto Notifications, DocumentsSumDto Documents,
+        PayslipsSumDto Payslips, ProfileChangesSumDto ProfileChanges, int Types);
+    public sealed record AccountsDto(int Total, int Active, int Locked, int Disabled, int Otp, int NeverLoggedIn);
+    public sealed record SessionsDto(int Total, int Success, int Failed, int AvgMinutes);
+    public sealed record TypeUsageDto(string TypeCode, string Title, int Count, int Approved);
+    public sealed record RequestsSumDto(int Total, int Open, int Overdue, int Approved, int Rejected, int Canceled,
+        int Pending, int InReview, int AvgCloseDays, List<TypeUsageDto> ByType);
+    public sealed record NotificationsSumDto(int Total, int Unread);
+    public sealed record DocumentsSumDto(int Total, int Rejected);
+    public sealed record PayslipsSumDto(int Views, int Downloads, int UniqueViewers);
+    public sealed record ProfileChangesSumDto(int Total, int Pending, int Approved);
+
+    public sealed record AccountRowDto(int Id, string Code, int PersonId, string PersonnelCode, string LoginName,
+        string AuthMethod, string MobileMasked, string Status, int FailedCount, string LastLoginAt, string Note,
+        string PersonName, string NationalIdMasked, int OpenRequests, int Unread);
+    public sealed record TypeRowDto(int Id, string Code, string Title, string Category, int SlaDays, bool NeedsAttachment,
+        string ApprovalChain, bool IsActive, string Description, string Icon, int Steps, int Usage);
+    public sealed record RequestRowDto(int Id, string Code, int PersonId, string TypeCode, string Subject,
+        string SubmitDate, string DueDate, string CloseDate, string Status, int CurrentStep, int TotalSteps,
+        decimal Amount, string DecidedBy, string DecisionNote, string PersonName, string PersonnelCode,
+        string TypeTitle, string Icon, string StatusClass, int Progress, bool Overdue, int DaysLeft, string WaitingOn);
+    public sealed record RequestsDto(int Total, List<RequestRowDto> Rows);
+    public sealed record NotificationRowDto(int Id, int PersonId, string Kind, string Title, string Body, bool IsRead,
+        string CreatedAt, string Link, string PersonName);
+    public sealed record DocumentRowDto(int Id, int PersonId, int RequestId, string Kind, string FileName,
+        string Extension, int SizeKb, string UploadedAt, string Status, string Note, string PersonName, string RequestCode);
+    public sealed record PayslipViewRowDto(int Id, int PersonId, short Year, byte MonthNo, string ViewedAt,
+        bool Downloaded, string Ip, string Device, string PersonName, decimal Net);
+    public sealed record ProfileChangeRowDto(int Id, string Code, int PersonId, string Field, string FieldTitle,
+        string OldValue, string NewValue, string SubmitDate, string Status, string Reviewer, string Note,
+        string AppliedAt, string StatusClass, string PersonName, string PersonnelCode);
+    public sealed record HelpRowDto(int Id, string Code, string Category, string Title, string Body, int Views,
+        int Helpful, int NotHelpful, int SortOrder);
+    public sealed record HelpDto(int Total, List<string> Categories, List<HelpRowDto> Rows);
+
+    public sealed record AccountDetailDto(AccountInfo Account, PersonInfo Person, List<PersonRequestDto> Requests,
+        List<PersonNoteDto> Notifications, List<PersonViewDto> PayslipViews, List<PersonDocDto> Documents,
+        List<PersonChangeDto> ProfileChanges, CountersDto Counters);
+    public sealed record AccountInfo(string Code, string LoginName, string AuthMethod, string Status, int FailedCount,
+        string LastLoginAt, string Note, string Session);
+    public sealed record PersonInfo(int PersonId, string Name, string PersonnelCode, string NationalIdMasked,
+        string MobileMasked, string EmailMasked, string Status);
+    public sealed record PersonStepDto(int StepNo, string Role, string Approver, string Status, string ActedAt, string Comment);
+    public sealed record PersonRequestDto(int Id, string Code, string TypeCode, string Subject, string SubmitDate,
+        string DueDate, string Status, int Progress, bool Overdue, List<PersonStepDto> Steps);
+    public sealed record PersonNoteDto(string Kind, string Title, string Body, bool IsRead, string CreatedAt);
+    public sealed record PersonViewDto(short Year, byte MonthNo, string ViewedAt, bool Downloaded, string Device);
+    public sealed record PersonDocDto(string Kind, string FileName, int SizeKb, string Status, string UploadedAt);
+    public sealed record PersonChangeDto(string Code, string FieldTitle, string OldValue, string NewValue,
+        string SubmitDate, string Status, string AppliedAt);
+    public sealed record CountersDto(int Requests, int Open, int Unread, int Documents, int PayslipViews);
+
+    public sealed record PayslipRowDto(int Id, short Year, byte MonthNo, decimal Gross, decimal Net, decimal Tax,
+        decimal Insurance, bool Viewed, string ViewedAt, bool Downloaded, string Device);
+    public sealed record PayslipsDto(int PersonId, List<PayslipRowDto> Rows, int TotalViews, int Downloads);
+
+    public sealed record OtpResultDto(bool Sent, string LoginName, string MobileMasked, string AuthMethod,
+        int ExpiresInSeconds, string DemoCode, string Message);
+    public sealed record SessionResultDto(int SessionId, string Token, int Minutes, int PersonId,
+        string PersonnelCode, string Redirect);
+
+    public sealed record RoadmapDto(List<RoadmapDoneDto> Done, List<RoadmapPendingDto> Pending, RoadmapTotalsDto Totals);
+    public sealed record RoadmapDoneDto(int Phase, string Title, int Tables, string Prefix, string Page, string Api, string Metric);
+    public sealed record RoadmapPendingDto(int Phase, string Title, string Prefix, string Note, string Reason);
+    public sealed record RoadmapTotalsDto(int Phases, int Tables, int Pages, int Engines, int Apis, int Remaining, int ProgressPercent);
+}
