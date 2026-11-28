@@ -266,9 +266,9 @@
                 <input class="form-control" @bind="form.Barcode" dir="ltr" />
             </div>
             <div class="col-md-5">
-                <label class="form-label">گروه کالا</label>
+                <label class="form-label">گروه کالا <span class="text-danger">*</span></label>
                 <div class="input-group">
-                    <select class="form-select" @bind="form.Category">
+                    <select class="form-select @(categoryError is null ? null : "is-invalid")" @bind="form.Category" @bind:after="OnCategoryPicked">
                         <option value="">— بدون گروه —</option>
                         @foreach (var c in categories)
                         {
@@ -280,6 +280,10 @@
                         <i class="bi @(addingCategory ? "bi-x-lg" : "bi-plus-lg")"></i>
                     </button>
                 </div>
+                @if (categoryError is not null)
+                {
+                    <div class="text-danger fs-8 mt-1">@categoryError</div>
+                }
                 @if (addingCategory)
                 {
                     <div class="cat-add">
@@ -833,11 +837,13 @@
         fSale = fPurchase = fReorder = fMax = "";
         prodWarehouseIdStr = "0";
         imagePreviewData = null; uploadError = null; savedImageOnServer = false;
+        categoryError = null;
         showModal = true;
     }
 
     private void OpenEdit(Product p)
     {
+        categoryError = null;
         form = new Product
         {
             Id = p.Id, Code = p.Code, Name = p.Name, Category = p.Category, Barcode = p.Barcode,
@@ -912,6 +918,14 @@
         finally { savingCategory = false; }
     }
 
+    /// <summary>پیام خطای گروه کالا در فرم (در صورت خالی بودن گروه).</summary>
+    private string? categoryError;
+
+    private void OnCategoryPicked()
+    {
+        if (!string.IsNullOrWhiteSpace(form.Category)) categoryError = null;
+    }
+
     /// <summary>آیا این گروه زیرگروه دارد؟ (کالا نباید روی گروه والد ثبت شود)</summary>
     private bool HasChildren(ProductCategory c) => categories.Any(x => x.ParentId == c.Id);
 
@@ -938,6 +952,13 @@
         if (string.IsNullOrWhiteSpace(form.Name))
         {
             Toast.Error(form.IsService ? "نام خدمت را وارد کنید." : "نام کالا را وارد کنید.");
+            return;
+        }
+        if (!form.IsService && string.IsNullOrWhiteSpace(form.Category))
+        {
+            // گروه کالا اجباری است: بدون گروه، گزارش‌های گروهی/قیمت‌گذاری و فهرست کالا بی‌صاحب می‌شوند.
+            categoryError = "انتخاب گروه کالا الزامی است؛ هر کالا باید به یکی از گروه‌های کالا اختصاص یابد.";
+            Toast.Error(categoryError);
             return;
         }
         if (!form.IsService && CategoryIsParent(form.Category))

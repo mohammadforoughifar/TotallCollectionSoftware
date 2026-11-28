@@ -47,6 +47,12 @@ public class ProductsController : ApiControllerBase
     [HttpPost]
     public async Task<ActionResult<Product>> Save([FromBody] Product product, [FromServices] IEffectivePermissions permissions)
     {
+        // گروه کالا اجباری است: کالای بدون گروه در گزارش‌های گروهی، قیمت‌گذاری و
+        // سبد خرید بی‌صاحب می‌ماند. این قانون روی سرور هم اعمال می‌شود تا ورود
+        // اکسل یا کلاینت قدیمی نتواند آن را دور بزند. (خدمات گروه نمی‌خواهند.)
+        if (!product.IsService && string.IsNullOrWhiteSpace(product.Category))
+            return BadRequest(new { message = "انتخاب گروه کالا الزامی است؛ کالا باید به یکی از گروه‌های کالا اختصاص یابد." });
+
         var current = product.Id > 0 ? await _service.GetProductAsync(product.Id) : null;
         if ((current is null ? product.SalePrice != 0 : current.SalePrice != product.SalePrice) &&
             !await CanManagePricingAsync(permissions))

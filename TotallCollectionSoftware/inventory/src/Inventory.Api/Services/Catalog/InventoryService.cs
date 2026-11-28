@@ -1128,6 +1128,8 @@ public class InventoryService : IInventoryService
 
                 if (string.IsNullOrWhiteSpace(name))
                     throw new InvalidOperationException(isService ? "نام خدمت خالی است." : "نام کالا خالی است.");
+                if (!isService && string.IsNullOrWhiteSpace(category))
+                    throw new InvalidOperationException($"ردیف «{name}»: گروه کالا خالی است؛ ثبت کالا بدون گروه مجاز نیست.");
                 if (purchase < 0 || sale < 0 || reorder < 0 || maxStock < 0)
                     throw new InvalidOperationException("مقادیر عددی نمیتوانند منفی باشند.");
                 if (openingQty < 0)
@@ -2731,7 +2733,6 @@ public class InventoryService : IInventoryService
                 throw new InvalidOperationException("فاکتور دارای وصول یا تغییر وضعیت است؛ ابتدا گردش پرداخت آن را بررسی و اصلاح کنید.");
             var previousCash = await ShopOrderCashLedger.VerifyCurrentAsync(_db, txn);
             var hasCashHistory = await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == txn.Id);
-            var originalAmount = txn.Amount;
             if (hasCashHistory && (cmd.PartyId != txn.PartyId || (cmd.Date != default && cmd.Date.Date != txn.Date.Date) ||
                 ((cmd.Description?.Contains("افتتاح") == true) != (txn.Description?.Contains("افتتاح") == true))))
                 throw new InvalidOperationException("تغییر طرف حساب، تاریخ یا نوع افتتاحِ فاکتور دارای گردش نقدی مجاز نیست؛ تاریخچه باید حفظ شود.");
@@ -2914,8 +2915,13 @@ public class InventoryService : IInventoryService
                 });
                 txn.Amount += amounts.Total;
             }
-            if (hasCashHistory && txn.Amount != originalAmount)
-                throw new InvalidOperationException("تغییر مبلغ کالای فاکتور دارای گردش نقدی مستقیم مجاز نیست؛ تاریخچه باید حفظ شود.");
+            // ⚠️ ریشهٔ «ویرایش سند خرید کار نمی‌کند»: هر خرید نقدی یک گردش نقدی دارد؛ با تغییر
+            // مقدار/فی، مبلغ فاکتور عوض می‌شد و همین گارد ویرایش را با پیام
+            // «تغییر مبلغ کالای فاکتور دارای گردش نقدی مستقیم مجاز نیست» رد می‌کرد.
+            // این کار لازم نیست: ShopOrderCashLedger.SyncAfterEditAsync پایین‌تر، گردش قبلی را
+            // با سند معکوس بایگانی می‌کند و گردش جدید را با مبلغ/حساب جدید می‌سازد و کفایت
+            // ماندهٔ صندوق/بانک را هم بررسی می‌کند. پس فقط تغییرهایی که تاریخچه را بی‌مبنا
+            // می‌کنند (طرف حساب/تاریخ — بالا) قفل می‌شوند و تغییر مبلغ آزاد است.
             await _db.SaveChangesAsync();
 
             // بازمحاسبه موجودی همه جفت‌های متأثر

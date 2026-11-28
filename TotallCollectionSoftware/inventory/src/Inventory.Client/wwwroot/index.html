@@ -18,18 +18,18 @@
     <link rel="mask-icon" href="icon.svg?v=2" color="#e8352a" />
     <link rel="stylesheet" href="css/bootstrap.min.css" />
     <link rel="stylesheet" href="icons/bootstrap-icons.css" />
-    <link rel="stylesheet" href="css/app.css?v=21" />
-    <link rel="stylesheet" href="css/letters.css?v=12" />
-    <link rel="stylesheet" href="css/shop-print-preview.css?v=4" />
-    <link rel="stylesheet" href="Inventory.Client.styles.css?v=15" />
-    <link rel="stylesheet" href="css/mindflow-print.css?v=1" />
+    <link rel="stylesheet" href="css/app.css?v=22" />
+    <link rel="stylesheet" href="css/letters.css?v=13" />
+    <link rel="stylesheet" href="css/shop-print-preview.css?v=5" />
+    <link rel="stylesheet" href="Inventory.Client.styles.css?v=16" />
+    <link rel="stylesheet" href="css/mindflow-print.css?v=2" />
     <link href="manifest.webmanifest" rel="manifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="فروغ آریا" />
-    <script src="js/app-shell.js?v=5"></script>
+    <script src="js/app-shell.js?v=6"></script>
 </head>
 
 <body>
@@ -52,7 +52,7 @@
         <a class="dismiss">بستن</a>
     </div>
 
-    <script src="js/order-entry.js?v=12"></script>
+    <script src="js/order-entry.js?v=13"></script>
     <script>
         // ---------- توابع کمکی فوکوس و اسکرول سند انبار ----------
         window.focusLastProductInput = function () {
@@ -304,22 +304,44 @@
             }
         };
     </script>
-    <script src="js/tabs.js?v=1"></script>
-    <script src="js/ui.js?v=11"></script>
-    <script src="js/repair-status-menu.js?v=1"></script>
-    <script src="js/signature-pad.js?v=2"></script>
+    <script src="js/tabs.js?v=2"></script>
+    <script src="js/ui.js?v=12"></script>
+    <script src="js/repair-status-menu.js?v=2"></script>
+    <script src="js/signature-pad.js?v=3"></script>
     <script src="js/smart-scanner.js"></script>
-    <script src="js/offline-docarchive.js?v=2"></script>
-    <script src="js/project-interop.js?v=9"></script>
-    <script src="js/push-notifications.js?v=4"></script>
+    <script src="js/offline-docarchive.js?v=3"></script>
+    <script src="js/project-interop.js?v=10"></script>
+    <script src="js/push-notifications.js?v=5"></script>
     <script src="js/stocktaking.js"></script>
-    <script src="js/file-preview.js?v=6"></script>
-    <script src="js/shop-print-preview.js?v=6"></script>
-    <script src="js/dashboard.js?v=2"></script>
-    <script src="js/ai-voice.js?v=2"></script>
-    <script src="js/backup-session.js?v=1"></script>
-    <script src="js/remote-viewer.js?v=1"></script>
-    <script src="js/inventory-workproject-mindflow.js?v=2"></script>
+    <script src="js/file-preview.js?v=7"></script>
+    <script src="js/shop-print-preview.js?v=7"></script>
+    <script src="js/dashboard.js?v=3"></script>
+    <script src="js/ai-voice.js?v=3"></script>
+    <script src="js/backup-session.js?v=2"></script>
+    <script src="js/remote-viewer.js?v=2"></script>
+    <script src="js/inventory-workproject-mindflow.js?v=3"></script>
+    <script>
+      // ⚠️ اگر یکی از فایل‌های اسکریپت برنامه لود نشده باشد (پابلیش ناقص، نسخهٔ کش‌شده یا
+      // خطای شبکه)، فرم فاکتور/خرید بی‌صدا «بهم‌ریخته» می‌شود؛ کاربر فقط می‌بیند کار نمی‌کند.
+      // این نگهبان دقیقاً همان حالت را تشخیص می‌دهد و پیام فارسیِ قابل‌اقدام نشان می‌دهد.
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var missing = [];
+          if (!window.appShell) missing.push('app-shell.js');
+          if (!window.orderEntry) missing.push('order-entry.js');
+          if (!window.appMenu) missing.push('order-entry.js (appMenu)');
+          if (!missing.length) return;
+          console.error('[asset-guard] اسکریپت‌های لود‌نشده:', missing.join(', '));
+          var bar = document.createElement('div');
+          bar.setAttribute('role', 'alert');
+          bar.style.cssText = 'position:fixed;z-index:99999;top:0;right:0;left:0;background:#b91c1c;color:#fff;'
+            + 'font:600 13px Tahoma,sans-serif;padding:10px 14px;text-align:center;direction:rtl;line-height:1.9';
+          bar.textContent = 'فایل‌های اسکریپت برنامه کامل بارگذاری نشد (' + missing.join(', ')
+            + '). یک‌بار با Ctrl+F5 صفحه را نوسازی کنید؛ اگر درست نشد، پوشهٔ wwwroot سرور را از پابلیش تازه به‌روز کنید.';
+          document.body.appendChild(bar);
+        }, 1500);
+      });
+    </script>
     <script src="_framework/blazor.webassembly.js"></script>
     <script>
         // ثبت سرویس‌ورکر + به‌روزرسانی خودکار بعد از هر پابلیش:
