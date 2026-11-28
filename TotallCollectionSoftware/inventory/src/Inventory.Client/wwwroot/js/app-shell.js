@@ -702,7 +702,11 @@ window.ltxPrintWasCancelled = function (id) {
 
 // ================== آدرس سرور API (مهم برای ورود موفق) ==================
 // آدرس پیش‌فرض این استقرار: اگر هیچ نشانهٔ دیگری نبود، از همین استفاده می‌شود.
-window.DEFAULT_API_BASE = 'http://192.168.30.104:8181';
+// ⚠️ قبلاً اینجا IP یک سرور مشخص هاردکد بود (192.168.30.104). نتیجه: هر نصب تازه‌ای که
+// پورت/سرور دیگری داشت، هنگام ورود بی‌صدا به همان سرور قدیمی وصل می‌شد و خطای
+// «ارتباط با سرور برقرار نشد» یا «کاربر یافت نشد» می‌گرفت. اکنون پیش‌فرض «هم‌مبدأ» است
+// و در صورت نیاز از wwwroot/js/api-base.js قابل تنظیم است.
+window.DEFAULT_API_BASE = (typeof window.DEFAULT_API_BASE === 'string') ? window.DEFAULT_API_BASE : '';
 // مسیر بررسی سلامت سرور — برای آزمایش واقعی «آیا API در دسترس است؟»
 window.API_HEALTH_PATH = '/api/health';
 
@@ -736,7 +740,7 @@ window.inventoryIsLocalDevelopmentClient = function () {
 };
 
 window.inventoryApiBase = function (fallback) {
-    var dflt = window.DEFAULT_API_BASE || fallback || 'http://localhost:5100';
+    var dflt = window.DEFAULT_API_BASE || fallback || window.location.origin;
     // ذخیرهٔ API فقط برای نصب‌های معمولی معتبر است. در Client توسعه، API محلیِ
     // متناظر باید قطعی انتخاب شود تا اجرای start.bat یا پاک‌سازی دستی مرورگر لازم نباشد.
     if (!window.inventoryIsLocalDevelopmentClient()) {
@@ -805,10 +809,13 @@ window.inventoryResolveApiBase = async function (fallback) {
     var localDevelopment = window.inventoryIsLocalDevelopmentClient();
     push(window.inventoryApiBase(fallback));
     if (!localDevelopment) {
-        try { push(localStorage.getItem('apiBaseUrl')); } catch (e) { }
+        // فقط نشانی ذخیره‌شده (اگر سالم باشد) و آدرس صریحاً پیکربندی‌شده؛
+        // هیچ سرور/پورت حدسی دیگری آزمایش نمی‌شود تا درخواست ورود به نسخهٔ قدیمی نرود.
+        try {
+            var stored = localStorage.getItem('apiBaseUrl');
+            if (window.apiBaseIsSane(stored)) push(stored);
+        } catch (e) { }
         push(window.DEFAULT_API_BASE);
-        push(fallback);
-        push('http://localhost:5100');
     }
 
     var results = await Promise.all(candidates.map(function (c) { return window.apiBaseIsReachable(c); }));
@@ -819,7 +826,7 @@ window.inventoryResolveApiBase = async function (fallback) {
         }
     }
     // هیچ‌کدام پاسخ ندادند: حدس اول را نگه می‌داریم (پیام خطای دقیق‌تر به کاربر نشان داده می‌شود)
-    return candidates[0] || window.DEFAULT_API_BASE || fallback || '';
+    return candidates[0] || window.DEFAULT_API_BASE || fallback || window.location.origin;
 };
 
 // تشخیص صفحه کوچک‌تر از ~۱۲ اینچ (حالت موبایل/اندروید)

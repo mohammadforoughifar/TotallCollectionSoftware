@@ -2,6 +2,7 @@
 @inject IAuthState Auth
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject ApiOptions ApiCfg
 
 <div class="login-page">
     <div class="login-shell">
@@ -45,6 +46,10 @@
             @if (busy) { <span class="spinner-border spinner-border-sm ms-1"></span> }
             <i class="bi bi-box-arrow-in-left"></i> ورود (F1)
         </button>
+
+        <div class="text-center mt-3 fs-8 text-muted" style="opacity:.72">
+            سرور: <span dir="ltr" style="font-family:ui-monospace,Consolas,monospace">@ApiCfg.BaseUrl</span>
+        </div>
 
         <div class="text-center mt-3 pt-3" style="border-top:1px dashed #e2e8f0">
             <a href="/request" class="text-decoration-none fs-8">

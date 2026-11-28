@@ -136,17 +136,21 @@ var js = host.Services.GetRequiredService<Microsoft.JSInterop.IJSRuntime>();
 var options = host.Services.GetRequiredService<ApiOptions>();
 // ابتدا گزینه‌های ممکنِ آدرس API با یک درخواست واقعی آزمایش می‌شوند (هم‌مبدأ ← آدرس ذخیره‌شده ← آدرس پیش‌فرض سرور)
 // تا اگر مرورگر به آدرس اول دسترسی نداشت، خودکار سراغ آدرس درست برود و صفحهٔ ورود «ارتباط برقرار نشد» ندهد.
+// آدرس پیش‌فرض = «هم‌مبدأ» (همان دامنه/پورتی که صفحه از آن باز شده است).
+// قبلاً اینجا IP سرور 192.168.30.104 هاردکد بود؛ روی هر نصب دیگری (مثل 192.168.30.108:8181)
+// نتیجه این بود که درخواست ورود بی‌صدا به سرور قدیمی می‌رفت و «ارتباط با سرور برقرار نشد».
+var originBase = string.IsNullOrWhiteSpace(builder.HostEnvironment.BaseAddress)
+    ? "http://localhost:5100"
+    : builder.HostEnvironment.BaseAddress.TrimEnd('/');
 try
 {
-    options.BaseUrl = await js.InvokeAsync<string>("inventoryResolveApiBase",
-        new object[] { "http://192.168.30.104:8181" });
+    options.BaseUrl = await js.InvokeAsync<string>("inventoryResolveApiBase", new object[] { originBase });
 }
 catch
 {
-    options.BaseUrl = await js.InvokeAsync<string>("inventoryApiBase",
-        new object[] { "http://192.168.30.104:8181" });
+    options.BaseUrl = await js.InvokeAsync<string>("inventoryApiBase", new object[] { originBase });
 }
-if (string.IsNullOrWhiteSpace(options.BaseUrl) || options.BaseUrl.StartsWith("__")) options.BaseUrl = "http://192.168.30.104:8181";
+if (string.IsNullOrWhiteSpace(options.BaseUrl) || options.BaseUrl.StartsWith("__")) options.BaseUrl = originBase;
 
 // بازیابی نشست ورود از localStorage
 await host.Services.GetRequiredService<IAuthState>().InitializeAsync();
