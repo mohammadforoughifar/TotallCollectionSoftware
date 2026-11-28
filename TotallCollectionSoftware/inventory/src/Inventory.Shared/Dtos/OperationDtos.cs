@@ -105,6 +105,15 @@ public class Order
     /// <summary>مبلغ پورسانت معرف (پر شده توسط سرور)</summary>
     public decimal? CommissionAmount { get; set; }
 
+    /// <summary>پورسانت این فاکتور دستی وارد شده است (نه محاسبهٔ درصدی).</summary>
+    public bool CommissionIsManual { get; set; }
+
+    /// <summary>مبلغ دستیِ ثبت‌شدهٔ کاربر (قبل از سقف سود).</summary>
+    public decimal? CommissionOverrideAmount { get; set; }
+
+    /// <summary>مبلغ دستی از سود فاکتور بیشتر بود و به سود (یا صفر) محدود شد.</summary>
+    public bool CommissionClamped { get; set; }
+
     /// <summary>سود خالص = سود کل − پورسانت معرف (پر شده توسط سرور)</summary>
     public decimal? NetProfit { get; set; }
 
@@ -196,6 +205,16 @@ public class OrderCommand
 
     /// <summary>معرف (بازاریاب) — اختیاری، فقط فروش</summary>
     public int? ReferrerId { get; set; }
+
+    /// <summary>
+    /// پورسانت دستی این فاکتور (اختیاری). اگر مقدار داشته باشد، به‌جای محاسبهٔ درصدیِ معرف
+    /// همین مبلغ قفل می‌شود؛ فقط برای فاکتور فروش دارای معرف و حداکثر تا سود فاکتور
+    /// (وگرنه سود منفی می‌شود و ثبت با خطای فارسی رد می‌شود).
+    /// </summary>
+    public decimal? CommissionOverride { get; set; }
+
+    /// <summary>پاک‌کردن پورسانت دستی و بازگشت به محاسبهٔ خودکار بر اساس درصد معرف.</summary>
+    public bool ClearCommissionOverride { get; set; }
 
     // ---------- پرداخت (فقط فروش) ----------
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;

@@ -624,6 +624,83 @@ public class InventoryService : IInventoryService
         sale.ReferrerServicePercentSnapshot = referrer.ServiceCommissionPercent;
     }
 
+    /// <summary>
+    /// مبلغ پورسانت دستی را از دستور ثبت روی سند می‌نشاند.
+    /// نبودِ مقدار در دستور یعنی «دست نزن» (در ویرایش، مقدار قبلی حفظ می‌شود)؛
+    /// پاک‌کردن آگاهانه با ClearCommissionOverride انجام می‌شود.
+    /// </summary>
+    private static void ApplyManualCommission(Db.Transaction txn, OrderCommand cmd)
+    {
+        if (txn.Type != TransactionType.Sale)
+        {
+            txn.CommissionIsManual = false;
+            txn.CommissionOverrideAmount = null;
+            return;
+        }
+        if (cmd.ClearCommissionOverride)
+        {
+            txn.CommissionIsManual = false;
+            txn.CommissionOverrideAmount = null;
+            return;
+        }
+        if (cmd.CommissionOverride is not decimal amount) return;
+
+        if (amount < 0)
+            throw new InvalidOperationException("مبلغ پورسانت نمی‌تواند منفی باشد.");
+        if (amount != decimal.Round(amount, 2))
+            throw new InvalidOperationException("مبلغ پورسانت حداکثر می‌تواند دو رقم اعشار داشته باشد.");
+        if (txn.ReferrerId is not > 0)
+            throw new InvalidOperationException("برای ثبت پورسانت، ابتدا معرف سند فروش را انتخاب کنید.");
+
+        txn.CommissionIsManual = true;
+        txn.CommissionOverrideAmount = decimal.Round(amount, 2);
+    }
+
+    /// <summary>
+    /// نگهبان سود: پورسانت دستی نباید سود خالص سند را منفی کند.
+    /// (سود نامشخص — کالای بدون بهای تمام‌شده — قابل داوری نیست و رد نمی‌شود.)
+    /// </summary>
+    private static void EnsureCommissionWithinProfit(Order order)
+    {
+        if (order.Type != TransactionType.Sale) return;
+        if (!order.CommissionIsManual || order.CommissionOverrideAmount is not decimal manual) return;
+        if (order.TotalProfit is not decimal profit) return;
+
+        var cap = Math.Max(0m, profit);
+        if (manual <= cap) return;
+
+        throw new InvalidOperationException(profit <= 0m
+            ? $"پورسانت {manual:N0} ریال مجاز نیست: سود این سند {profit:N0} ریال است و سود خالص منفی می‌شود."
+            : $"پورسانت {manual:N0} ریال از سود سند ({profit:N0} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {cap:N0} ریال است.");
+    }
+
+    /// <summary>تقسیم مبلغ پورسانت دستی روی سطرها به نسبت پورسانت محاسباتی، برای گزارش‌های سطری.</summary>
+    private static void DistributeManualCommission(Order order, decimal amount)
+    {
+        if (order.Lines.Count == 0) return;
+        var total = amount < 0m ? 0m : amount;
+        var basis = order.Lines.Sum(l => Math.Max(0m, l.Commission ?? 0m));
+        if (basis <= 0m)
+        {
+            foreach (var l in order.Lines) l.Commission = 0m;
+            order.Lines[0].Commission = total;
+            return;
+        }
+
+        decimal assigned = 0m;
+        for (var i = 0; i < order.Lines.Count; i++)
+        {
+            var line = order.Lines[i];
+            decimal part;
+            if (i == order.Lines.Count - 1)
+                part = Math.Max(0m, total - assigned);
+            else
+                part = decimal.Round(total * Math.Max(0m, line.Commission ?? 0m) / basis, 2);
+            assigned += part;
+            line.Commission = part;
+        }
+    }
+
     /// <summary>محاسبه سود سطرهای فروش یک سند + پورسانت معرف.</summary>
     private async Task EnrichSaleProfitAsync(Order order)
     {
@@ -750,6 +827,19 @@ public class InventoryService : IInventoryService
                     : SaleReferrerCommission.Goods(profit, l.IsService ? serviceRate : goodsRate);
             }
             order.CommissionAmount = order.Lines.Sum(l => l.Commission ?? 0m);
+        }
+
+        // پورسانت دستی (توافقی): کاربر مبلغ را در فرم سند فروش وارد کرده است.
+        // این مبلغ جای محاسبهٔ درصدی معرف را می‌گیرد، ولی سود خالص هرگز منفی نمی‌شود:
+        // مبلغ بیشتر از سود سند به سود سند محدود می‌شود (CommissionClamped) تا نمایش
+        // هیچ‌گاه سود منفی نشان ندهد؛ در مسیر ثبت، سرور چنین سندی را با خطای فارسی رد می‌کند.
+        if (order.Type == TransactionType.Sale && order.CommissionIsManual &&
+            order.CommissionOverrideAmount is decimal manualCommission)
+        {
+            var cap = Math.Max(0m, order.TotalProfit ?? 0m);
+            order.CommissionClamped = manualCommission > cap;
+            order.CommissionAmount = order.CommissionClamped ? cap : manualCommission;
+            DistributeManualCommission(order, order.CommissionAmount.Value);
         }
 
         // نرخ تاریخی اسناد قدیمی بازسازی نمی‌شود؛ سیاست قبلی آن‌ها تغییر نمی‌کند.
@@ -2301,6 +2391,8 @@ public class InventoryService : IInventoryService
                 CreatedAt = DateTime.Now
             };
             await SnapshotReferrerRatesAsync(txn);
+            // پورسانت دستی (توافقی) — اختیاری؛ اگر نیامده باشد سیستمی محاسبه می‌شود.
+            ApplyManualCommission(txn, cmd);
 
             // در این مسیر، کل قابل پرداخت شامل سود محاسبه‌شده در سرور است؛
             // مبلغ چک‌ها را تغییر نمی‌دهیم و ثبت نهایی دوباره کنترل می‌شود.
@@ -2408,6 +2500,8 @@ public class InventoryService : IInventoryService
             if (trackShopCash && txn.Type == TransactionType.Purchase)
                 await ShopPricingService.RecordPurchasePricesAsync(_db, txn, cmd, user);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();
+            // پورسانتی که سود سند را منفی کند ثبت نمی‌شود.
+            EnsureCommissionWithinProfit(savedOrder);
             // قفل پورسانت در لحظهٔ ثبت: نرخ و سود همین سند، دیگر با تغییر بهای تمام‌شده جابه‌جا نمی‌شود.
             if (txn.Type == TransactionType.Sale)
                 await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);
@@ -2577,6 +2671,8 @@ public class InventoryService : IInventoryService
             ReferrerServiceCommissionPercent = serviceRate,
             CommissionRatesAreHistorical = hasCommissionRateSnapshot && goodsRate.HasValue && serviceRate.HasValue,
             UsesLegacyCommissionPolicy = t.ReferrerId is > 0 && !hasAnyCommissionRateSnapshot,
+            CommissionIsManual = t.CommissionIsManual,
+            CommissionOverrideAmount = t.CommissionOverrideAmount,
             Type = t.Type,
             Number = t.Number,
             Date = t.Date,
@@ -2893,6 +2989,8 @@ public class InventoryService : IInventoryService
                 txn.ReferrerId = updReferrerId;
                 await SnapshotReferrerRatesAsync(txn);
             }
+            // پورسانت دستی ویرایش‌شده؛ اگر کاربر مقدار نفرستاده باشد، مقدار قبلی سند حفظ می‌شود.
+            ApplyManualCommission(txn, cmd);
             // An unchanged old referrer retains its original snapshot, including
             // null for a legacy document whose historical rates are unknown.
             txn.Date = cmd.Date == default ? txn.Date : cmd.Date;
@@ -2959,6 +3057,8 @@ public class InventoryService : IInventoryService
             if (txn.ShopCashLedgerEnabled)
                 await ShopOrderCashLedger.SyncAfterEditAsync(_db, txn, previousCash, user);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();
+            // پورسانتی که سود سند را منفی کند ثبت نمی‌شود.
+            EnsureCommissionWithinProfit(savedOrder);
             // ویرایش فاکتور: سطر پورسانت قبلی معکوس و سطر تازه با مقادیر جدید قفل می‌شود.
             if (txn.Type == TransactionType.Sale)
                 await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);

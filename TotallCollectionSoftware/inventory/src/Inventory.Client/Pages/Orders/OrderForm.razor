@@ -740,8 +740,10 @@
                                 @if (referrerId > 0 && CanSeeProfit)
                                 {
                                     <td class="text-start p-2">
-                                        <div class="fs-9 text-muted mb-1">پورسانت:</div>
-                                        <div class="fw-bold fs-7 num text-primary">@(CommissionRatesKnown ? totalCommission.MoneyExact() : "نامشخص")</div>
+                                        <div class="fs-9 text-muted mb-1">
+                                            پورسانت@(HasManualCommission ? " (دستی)" : "")
+                                        </div>
+                                        <div class="fw-bold fs-7 num text-primary">@effectiveCommission.MoneyExact()</div>
                                     </td>
                                 }
                             }
@@ -782,19 +784,41 @@
                     }
                     @if (referrerId > 0)
                     {
-                        <div>
-                            <span class="text-muted ms-1">پورسانت معرف:</span>
-                            <span class="fw-700 num text-primary">@(CommissionRatesKnown ? totalCommission.MoneyExact() : "نامشخص")</span> @(CommissionRatesKnown ? "ریال" : "")
+                        <div class="d-flex align-items-center gap-2" data-order-commission>
+                            <label class="text-muted ms-1 mb-0" for="orderCommissionInput">پورسانت معرف:</label>
+                            <input id="orderCommissionInput" type="text" inputmode="decimal" dir="ltr"
+                                   class="form-control form-control-sm num text-primary text-center @(CommissionExceedsProfit ? "border-danger is-invalid" : "")"
+                                   style="max-width: 13rem;"
+                                   value="@CommissionInputText"
+                                   placeholder="@(CommissionRatesKnown ? totalCommission.ToString("0.##") : "مبلغ پورسانت")"
+                                   @oninput="OnCommissionInput"
+                                   data-order-commission-input />
+                            <span class="text-muted">ریال</span>
+                            @if (HasManualCommission)
+                            {
+                                <button type="button" class="btn btn-sm btn-light py-0 px-2" title="بازگشت به پورسانت محاسباتی سیستم"
+                                        @onclick="ResetCommission" data-order-commission-reset>
+                                    <i class="bi bi-arrow-counterclockwise"></i> سیستمی
+                                </button>
+                            }
                         </div>
                         @if (CanSeeProfit)
                         {
                             <div>
                                 <span class="text-muted ms-1">سود خالص:</span>
-                                <span class="fw-700 num @(netProfit >= 0 ? "text-success" : "text-danger")">@(CommissionRatesKnown ? netProfit.MoneyExact() : "نامشخص")</span> @(CommissionRatesKnown ? "ریال" : "")
+                                <span class="fw-700 num @(effectiveNetProfit >= 0 ? "text-success" : "text-danger")" data-order-net-profit>@effectiveNetProfit.MoneyExact()</span> ریال
                             </div>
                         }
                     }
                 </div>
+                @if (referrerId > 0 && CommissionExceedsProfit)
+                {
+                    <div class="alert alert-danger py-2 px-3 fs-8 mt-2 mb-0" role="alert" data-order-commission-warning>
+                        <i class="bi bi-exclamation-triangle ms-1"></i>
+                        پورسانت @effectiveCommission.MoneyExact() ریال از سود سند (@totalProfit.MoneyExact() ریال) بیشتر است و سود خالص را منفی می‌کند؛
+                        ثبت سند تا اصلاح مبلغ پورسانت ممکن نیست. حداکثر مبلغ مجاز @Math.Max(0m, totalProfit).MoneyExact() ریال است.
+                    </div>
+                }
             }
         }
     </ChildContent>
@@ -1315,6 +1339,11 @@
     private int warehouseId, partyId, referrerId;
     private DateTime? date;
     private string description = "";
+    // ---------- پورسانت دستی (توافقی) ----------
+    // متن تکست‌باکس پورسانت؛ تا وقتی کاربر آن را دست نزده، پیشنهاد محاسباتی سیستم
+    // به‌صورت زنده نمایش داده می‌شود. پس از ویرایش دستی، همان مقدار معتبر است.
+    private string? commissionOverrideText;
+    private bool commissionTouched;
     private bool loading = true, saving, canManagePricing;
     private string? formError;
     private string? cashTrackingNumber;
@@ -2054,6 +2083,74 @@
     private decimal totalProfit => lines.Where(l => l.ProductId > 0 && l.Qty > 0).Sum(LineProfit);
     private decimal totalCommission => lines.Where(l => l.ProductId > 0 && l.Qty > 0).Sum(LineCommission);
     private decimal netProfit => totalProfit - totalCommission;
+
+    // ---------- پورسانت دستی: نمایش، اعتبارسنجی و ارسال ----------
+    /// <summary>آیا کاربر پورسانت را دستی تغییر داده است؟</summary>
+    private bool HasManualCommission => Type == TransactionType.Sale && commissionTouched && referrerId > 0;
+
+    /// <summary>مبلغ پورسانت مصوب کاربر (خالی/نامعتبر = محاسبهٔ خودکار سیستم).</summary>
+    private decimal? ManualCommissionValue
+    {
+        get
+        {
+            if (!HasManualCommission) return null;
+            if (!TryParseCommission(commissionOverrideText, out var v)) return null;
+            return v;
+        }
+    }
+
+    /// <summary>مقداری که داخل تک‌باکس دیده می‌شود: پیشنهاد سیستم یا مقدار دستی کاربر.</summary>
+    private string CommissionInputText =>
+        HasManualCommission
+            ? (commissionOverrideText ?? "")
+            : (CommissionRatesKnown ? totalCommission.ToString("0.##") : "");
+
+    /// <summary>پورسانت مؤثر (همان چیزی که سرور ثبت می‌کند، پیش از نگهبان سود).</summary>
+    private decimal effectiveCommission => ManualCommissionValue ?? (CommissionRatesKnown ? totalCommission : 0m);
+
+    /// <summary>سود خالص پیش‌بینی‌شده با پورسانت فعلی تک‌باکس.</summary>
+    private decimal effectiveNetProfit => totalProfit - effectiveCommission;
+
+    /// <summary>پورسانت وارد‌شده سود سند را منفی می‌کند ← ثبت ممنوع.</summary>
+    private bool CommissionExceedsProfit => HasManualCommission && effectiveCommission > Math.Max(0m, totalProfit);
+
+    private static bool TryParseCommission(string? text, out decimal value)
+    {
+        value = 0m;
+        var raw = (text ?? "").Trim();
+        if (raw.Length == 0) return false;
+        // ارقام فارسی/عربی و جداکننده‌ها
+        var sb = new System.Text.StringBuilder(raw.Length);
+        foreach (var ch in raw)
+        {
+            if (ch is >= '۰' and <= '۹') sb.Append((char)('0' + (ch - '۰')));
+            else if (ch is >= '٠' and <= '٩') sb.Append((char)('0' + (ch - '٠')));
+            else if (ch != ',' && ch != ' ' && ch != '٬') sb.Append(ch);
+        }
+        return decimal.TryParse(sb.ToString(), System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out value) && value >= 0m;
+    }
+
+    /// <summary>ورودی کاربر در تک‌باکس پورسانت.</summary>
+    private void OnCommissionInput(ChangeEventArgs e)
+    {
+        var text = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            // خالی‌کردن تک‌باکس یعنی «همان پورسانت محاسباتی سیستم».
+            ResetCommission();
+            return;
+        }
+        commissionTouched = true;
+        commissionOverrideText = text;
+    }
+
+    /// <summary>بازگشت به پورسانت محاسباتی سیستم (پیشنهاد درصد معرف).</summary>
+    private void ResetCommission()
+    {
+        commissionTouched = false;
+        commissionOverrideText = null;
+    }
     private List<Referrer> referrers = new();
     private List<Party> customers = new();
 
@@ -2064,6 +2161,8 @@
         if (Type != TransactionType.Sale) return;
         var customer = customers.FirstOrDefault(c => c.Id == v);
         referrerId = customer?.ReferrerId is > 0 ? customer.ReferrerId.Value : 0;
+        // با تغییر مشتری/معرف، پورسانت دستی قبلی بی‌مبنا می‌شود و پیشنهاد تازه می‌آید.
+        ResetCommission();
     }
 
     private (decimal? Goods, decimal? Service) PreviewCommissionRates
@@ -2081,8 +2180,25 @@
     private bool CommissionRatesKnown => PreviewCommissionRates is (decimal goods, decimal service) &&
         goods is >= 0 and <= 100 && service is >= 0 and <= 100;
 
-    /// <summary>پورسانت تخمینی سطر: کالا = درصد × سود سطر (سود منفی=۰) | خدمات = درصد × مبلغ سطر.</summary>
+    /// <summary>
+    /// پورسانت نمایشی سطر. اگر کاربر پورسانت دستی وارد کرده باشد، همان مبلغ به نسبت
+    /// سهم محاسباتی هر سطر بین سطرها پخش می‌شود تا جمع سطرها = پورسانت سند بماند.
+    /// </summary>
     private decimal LineCommission(LineVm l)
+    {
+        var systemValue = SystemLineCommission(l);
+        if (ManualCommissionValue is not decimal manual) return systemValue;
+        var basis = lines.Where(x => x.ProductId > 0 && x.Qty > 0).Sum(SystemLineCommission);
+        if (basis <= 0m)
+        {
+            var first = lines.FirstOrDefault(x => x.ProductId > 0 && x.Qty > 0);
+            return ReferenceEquals(first, l) ? manual : 0m;
+        }
+        return decimal.Round(manual * systemValue / basis, 2);
+    }
+
+    /// <summary>پورسانت تخمینی سطر: کالا = درصد × سود سطر (سود منفی=۰) | خدمات = درصد × مبلغ سطر.</summary>
+    private decimal SystemLineCommission(LineVm l)
     {
         if (referrerId <= 0 || !CommissionRatesKnown) return 0;
         var (goodsRate, serviceRate) = PreviewCommissionRates;
@@ -2295,6 +2411,12 @@
                 referrerId = o.ReferrerId ?? 0;
                 date = o.Date;
                 description = o.Description;
+                // پورسانت دستیِ ثبت‌شدهٔ همین سند: همان مقدار در تک‌باکس می‌آید و قابل تغییر است.
+                if (o.CommissionIsManual && o.CommissionOverrideAmount is decimal savedCommission)
+                {
+                    commissionTouched = true;
+                    commissionOverrideText = savedCommission.ToString("0.##");
+                }
 
                 // بارگذاری اطلاعات پرداخت (خرید و فروش) — اجزای ترکیبی
                 cashTrackingNumber = o.CashTrackingNumber;
@@ -2924,6 +3046,12 @@
     private void GoToPayment()
     {
         formError = null;
+        // پورسانت دستی که سود را منفی می‌کند، اجازهٔ رفتن به مرحلهٔ پرداخت هم ندارد.
+        if (Type == TransactionType.Sale && CommissionExceedsProfit)
+        {
+            ShowFormError($"پورسانت {effectiveCommission.MoneyExact()} ریال از سود سند ({totalProfit.MoneyExact()} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {Math.Max(0m, totalProfit).MoneyExact()} ریال است.");
+            return;
+        }
         if (!saving && ValidateInvoice())
         {
             var hasKnownHistory = IsEdit && EditOrder is { } order &&
@@ -3192,6 +3320,17 @@
             ShowFormError("برای پرداخت نقدی، حساب فعال صندوق یا بانک را انتخاب کنید.");
             return;
         }
+        // پورسانت دستی نباید سود سند را منفی کند (سرور هم همین را مستقل بررسی می‌کند).
+        if (Type == TransactionType.Sale && HasManualCommission && ManualCommissionValue is null)
+        {
+            ShowFormError("مبلغ پورسانت معتبر نیست؛ عددی صفر یا بزرگ‌تر وارد کنید یا آن را خالی بگذارید تا سیستم محاسبه کند.");
+            return;
+        }
+        if (Type == TransactionType.Sale && CommissionExceedsProfit)
+        {
+            ShowFormError($"پورسانت {effectiveCommission.MoneyExact()} ریال از سود سند ({totalProfit.MoneyExact()} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {Math.Max(0m, totalProfit).MoneyExact()} ریال است.");
+            return;
+        }
         var validLines = lines.Where(l => l.ProductId > 0 && l.Qty > 0).ToList();
         var cmd = new OrderCommand
         {
@@ -3201,6 +3340,10 @@
             Date = date.Value,
             Description = description,
             ReferrerId = Type == TransactionType.Sale && referrerId > 0 ? referrerId : null,
+            // پورسانت دستی: null یعنی «مقدار فعلی سند را دست نزن / سیستمی حساب کن».
+            CommissionOverride = Type == TransactionType.Sale ? ManualCommissionValue : null,
+            ClearCommissionOverride = Type == TransactionType.Sale && IsEdit
+                && EditOrder?.CommissionIsManual == true && ManualCommissionValue is null,
             Lines = validLines.Select(l => new OrderLineInput
             {
                 Id = l.Id,

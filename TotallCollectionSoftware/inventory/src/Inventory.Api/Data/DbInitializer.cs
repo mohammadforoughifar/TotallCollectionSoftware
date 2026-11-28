@@ -65,6 +65,8 @@ public static class DbInitializer
                     await ShopCommissionSchemaV1.EnsureAsync(db);
                     await ShopCommissionSchemaV2.EnsureAsync(db);
                     await ShopCommissionSchemaV3.EnsureAsync(db);
+                    // پورسانت دستی فاکتور فروش: دو ستون روی Transactions
+                    await SaleCommissionManualSchemaV1.EnsureAsync(db);
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
@@ -161,6 +163,8 @@ public static class DbInitializer
                     await ShopCommissionSchemaV1.EnsureAsync(db);
                     await ShopCommissionSchemaV2.EnsureAsync(db);
                     await ShopCommissionSchemaV3.EnsureAsync(db);
+                    // پورسانت دستی فاکتور فروش: دو ستون روی Transactions
+                    await SaleCommissionManualSchemaV1.EnsureAsync(db);
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);

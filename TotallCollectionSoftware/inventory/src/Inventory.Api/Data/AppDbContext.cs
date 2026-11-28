@@ -800,6 +800,7 @@ public partial class AppDbContext : DbContext
         mb.Entity<Transaction>().Property(t => t.Amount).HasPrecision(18, 2);
         mb.Entity<Transaction>().Property(t => t.ReferrerGoodsPercentSnapshot).HasPrecision(18, 6);
         mb.Entity<Transaction>().Property(t => t.ReferrerServicePercentSnapshot).HasPrecision(18, 6);
+        mb.Entity<Transaction>().Property(t => t.CommissionOverrideAmount).HasPrecision(18, 2);
         mb.Entity<TransactionLine>().Property(l => l.Price).HasPrecision(18, 2);
         mb.Entity<TransactionLine>().Property(l => l.UnitCostSnapshot).HasPrecision(18, 2);
         mb.Entity<TransactionLine>().Property(l => l.DiscountPercent).HasPrecision(18, 2);
