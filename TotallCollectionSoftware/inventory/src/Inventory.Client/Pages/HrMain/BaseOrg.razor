@@ -1,0 +1,1229 @@
+@namespace Inventory.Client.Pages
+@page "/hr-main/base"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>پایه و سازمان — فاز ۱</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به پایهٔ سازمانی برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="page-head mb-4">
+    <div>
+        <h1><i class="bi bi-diagram-3-fill"></i> پایه و سازمان</h1>
+        <div class="lead">شرکت، شعب، واحدهای سازمانی، پست‌ها، رتبه‌ها، تقویم کاری و فرهنگ داده‌ها — جدول‌های <code>Hrm_BAS_*</code></div>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+        <button class="btn btn-outline-secondary" disabled="@loading" @onclick="LoadAll">
+            <i class="bi bi-arrow-clockwise"></i> بازخوانی
+        </button>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5"><span class="spinner-border"></span></div>
+}
+else if (summary != null)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">واحد سازمانی</div>
+                    <div class="fs-3 fw-bold">@summary.OrgUnits</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">پست سازمانی</div>
+                    <div class="fs-3 fw-bold">@summary.Positions</div>
+                    <div class="small text-muted">رتبه: @summary.Grades</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">روزهای کاری @calYear</div>
+                    <div class="fs-3 fw-bold">@summary.WorkDays</div>
+                    <div class="small text-muted">تعطیل: @summary.Holidays از @summary.CalendarDays روز</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">شعبه / فرهنگ داده</div>
+                    <div class="fs-3 fw-bold">@summary.Branches / @summary.Lookups</div>
+                    <div class="small text-muted">شرکت: @summary.Companies</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item"><button class='@TabClass("co")' @onclick="ShowCo">شرکت</button></li>
+        <li class="nav-item"><button class='@TabClass("br")' @onclick="ShowBr">شعب و دفاتر</button></li>
+        <li class="nav-item"><button class='@TabClass("org")' @onclick="ShowOrg">واحدهای سازمانی</button></li>
+        <li class="nav-item"><button class='@TabClass("pos")' @onclick="ShowPos">پست‌ها و رتبه‌ها</button></li>
+        <li class="nav-item"><button class='@TabClass("cal")' @onclick="ShowCal">تقویم و تعطیلات</button></li>
+        <li class="nav-item"><button class='@TabClass("look")' @onclick="ShowLook">فرهنگ داده‌ها</button></li>
+    </ul>
+
+    @* ---------------- شرکت ---------------- *@
+    @if (tab == "co")
+    {
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-transparent d-flex align-items-center">
+                <span class="fw-bold">پروفایل شرکت</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-primary ms-auto" @onclick="StartCompanyEdit">
+                        <i class="bi bi-pencil-square"></i> ویرایش
+                    </button>
+                }
+            </div>
+            <div class="card-body">
+                @if (companyForm != null)
+                {
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small">عنوان شرکت</label>
+                            <input class="form-control form-control-sm" @bind="companyForm.Name" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small">عنوان حقوقی</label>
+                            <input class="form-control form-control-sm" @bind="companyForm.LegalName" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">شناسهٔ ملی (۱۱ رقم)</label>
+                            <input class="form-control form-control-sm" dir="ltr" maxlength="11" @bind="companyForm.NationalId" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">شمارهٔ ثبت</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="companyForm.RegistrationNo" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">کد اقتصادی</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="companyForm.EconomicCode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">تلفن</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="companyForm.Phone" />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small">نشانی</label>
+                            <input class="form-control form-control-sm" @bind="companyForm.Address" />
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="co-active" @bind="companyForm.IsActive" />
+                                <label class="form-check-label small" for="co-active">فعال</label>
+                            </div>
+                        </div>
+                        <div class="col-12 d-flex gap-2 mt-2">
+                            <button class="btn btn-sm btn-success" disabled="@busy" @onclick="SaveCompany">
+                                <i class="bi bi-check2"></i> ذخیره
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelForms">انصراف</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @if (companies.Count == 0)
+                    {
+                        <div class="text-muted small">شرکتی ثبت نشده است.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>کد</th><th>عنوان</th><th>شناسهٔ ملی</th><th>تلفن</th><th>وضعیت</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var c in companies)
+                                    {
+                                        <tr>
+                                            <td dir="ltr" class="text-start">@c.Code</td>
+                                            <td>@c.Name</td>
+                                            <td dir="ltr" class="text-start">@(string.IsNullOrWhiteSpace(c.NationalId) ? "—" : c.NationalId)</td>
+                                            <td dir="ltr" class="text-start">@(string.IsNullOrWhiteSpace(c.Phone) ? "—" : c.Phone)</td>
+                                            <td>@(c.IsActive ? "فعال" : "غیرفعال")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+
+    @* ---------------- شعب ---------------- *@
+    @if (tab == "br")
+    {
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-transparent d-flex align-items-center">
+                <span class="fw-bold">شعب و دفاتر</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-primary ms-auto" @onclick="StartBranchNew">
+                        <i class="bi bi-plus-lg"></i> شعبهٔ جدید
+                    </button>
+                }
+            </div>
+            <div class="card-body">
+                @if (branchForm != null)
+                {
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label small">کد شعبه</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="branchForm.Code" />
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small">عنوان</label>
+                            <input class="form-control form-control-sm" @bind="branchForm.Name" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">شهر</label>
+                            <input class="form-control form-control-sm" @bind="branchForm.City" />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small">نشانی</label>
+                            <input class="form-control form-control-sm" @bind="branchForm.Address" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">شرکت</label>
+                            <select class="form-select form-select-sm" @bind="branchForm.CompanyId">
+                                @foreach (var c in companies)
+                                {
+                                    <option value="@c.Id">@c.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="br-active" @bind="branchForm.IsActive" />
+                                <label class="form-check-label small" for="br-active">فعال</label>
+                            </div>
+                        </div>
+                        <div class="col-12 d-flex gap-2">
+                            <button class="btn btn-sm btn-success" disabled="@busy" @onclick="SaveBranch">
+                                <i class="bi bi-check2"></i> ذخیره
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelForms">انصراف</button>
+                        </div>
+                    </div>
+                }
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr><th>کد</th><th>عنوان</th><th>شهر</th><th>وضعیت</th><th class="text-end">عملیات</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var b in branches)
+                            {
+                                <tr>
+                                    <td dir="ltr" class="text-start">@b.Code</td>
+                                    <td>@b.Name</td>
+                                    <td>@(string.IsNullOrWhiteSpace(b.City) ? "—" : b.City)</td>
+                                    <td>@(b.IsActive ? "فعال" : "غیرفعال")</td>
+                                    <td class="text-end">
+                                        @if (canWrite)
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartBranchEdit(b)">ویرایش</button>
+                                        }
+                                        @if (canDelete)
+                                        {
+                                            <button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DeleteBranch(b)">حذف</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------------- واحدهای سازمانی ---------------- *@
+    @if (tab == "org")
+    {
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-transparent d-flex align-items-center">
+                <span class="fw-bold">واحدهای سازمانی</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-primary ms-auto" @onclick="StartUnitNew">
+                        <i class="bi bi-plus-lg"></i> واحد جدید
+                    </button>
+                }
+            </div>
+            <div class="card-body">
+                @if (unitForm != null)
+                {
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label small">کد واحد</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="unitForm.Code" />
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small">عنوان واحد</label>
+                            <input class="form-control form-control-sm" @bind="unitForm.Name" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">سطح</label>
+                            <input type="number" min="1" max="9" class="form-control form-control-sm" @bind="unitForm.LevelNo" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">واحد بالادست</label>
+                            <select class="form-select form-select-sm" @bind="unitForm.ParentId">
+                                <option value="0">— بدون بالادست —</option>
+                                @foreach (var u in orgUnits.Where(u => u.Id != unitForm.Id))
+                                {
+                                    <option value="@u.Id">@u.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small">مدیر واحد</label>
+                            <input class="form-control form-control-sm" @bind="unitForm.ManagerName" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">مرکز هزینه</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="unitForm.CostCenter" />
+                        </div>
+                        <div class="col-12 d-flex gap-2">
+                            <button class="btn btn-sm btn-success" disabled="@busy" @onclick="SaveUnit">
+                                <i class="bi bi-check2"></i> ذخیره
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelForms">انصراف</button>
+                        </div>
+                    </div>
+                }
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>کد</th><th>عنوان واحد</th><th>سطح</th><th>مدیر</th><th>مرکز هزینه</th>
+                                <th class="text-end">پست‌ها</th><th>وضعیت</th><th class="text-end">عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var u in OrgRows)
+                            {
+                                <tr>
+                                    <td dir="ltr" class="text-start">@u.Code</td>
+                                    <td style="@Indent(u.LevelNo)">
+                                        <i class="bi bi-diagram-2 text-muted me-1"></i>@u.Name
+                                    </td>
+                                    <td>@u.LevelNo</td>
+                                    <td>@(string.IsNullOrWhiteSpace(u.ManagerName) ? "—" : u.ManagerName)</td>
+                                    <td dir="ltr" class="text-start">@(string.IsNullOrWhiteSpace(u.CostCenter) ? "—" : u.CostCenter)</td>
+                                    <td class="text-end">@u.PositionCount</td>
+                                    <td>@(u.IsActive ? "فعال" : "غیرفعال")</td>
+                                    <td class="text-end">
+                                        @if (canWrite)
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartUnitEdit(u)">ویرایش</button>
+                                        }
+                                        @if (canDelete)
+                                        {
+                                            <button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DeleteUnit(u)">حذف</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------------- پست‌ها و رتبه‌ها ---------------- *@
+    @if (tab == "pos")
+    {
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-transparent d-flex align-items-center">
+                <span class="fw-bold">پست‌های سازمانی</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-primary ms-auto" @onclick="StartPosNew">
+                        <i class="bi bi-plus-lg"></i> پست جدید
+                    </button>
+                }
+            </div>
+            <div class="card-body">
+                @if (posForm != null)
+                {
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label small">کد پست</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="posForm.Code" />
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small">عنوان پست</label>
+                            <input class="form-control form-control-sm" @bind="posForm.Title" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">سطح</label>
+                            <input type="number" min="1" max="9" class="form-control form-control-sm" @bind="posForm.LevelNo" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">رتبه</label>
+                            <select class="form-select form-select-sm" @bind="posForm.GradeId">
+                                <option value="0">—</option>
+                                @foreach (var g in grades)
+                                {
+                                    <option value="@g.Id">@g.Title</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small">واحد سازمانی</label>
+                            <select class="form-select form-select-sm" @bind="posForm.OrgUnitId">
+                                <option value="0">—</option>
+                                @foreach (var u in orgUnits)
+                                {
+                                    <option value="@u.Id">@u.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">حداقل حقوق (ریال)</label>
+                            <input type="number" class="form-control form-control-sm" dir="ltr" @bind="posForm.MinSalary" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">حداکثر حقوق (ریال)</label>
+                            <input type="number" class="form-control form-control-sm" dir="ltr" @bind="posForm.MaxSalary" />
+                        </div>
+                        <div class="col-md-6 d-flex align-items-end gap-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="pos-mgr" @bind="posForm.IsManagerial" />
+                                <label class="form-check-label small" for="pos-mgr">پست مدیریتی</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="pos-active" @bind="posForm.IsActive" />
+                                <label class="form-check-label small" for="pos-active">فعال</label>
+                            </div>
+                        </div>
+                        <div class="col-12 d-flex gap-2">
+                            <button class="btn btn-sm btn-success" disabled="@busy" @onclick="SavePos">
+                                <i class="bi bi-check2"></i> ذخیره
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelForms">انصراف</button>
+                        </div>
+                    </div>
+                }
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>کد پست</th><th>عنوان</th><th>واحد</th><th>رتبه</th><th>سطح</th>
+                                <th class="text-end">حداقل حقوق</th><th class="text-end">حداکثر حقوق</th>
+                                <th>مدیریتی</th><th class="text-end">عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in positions)
+                            {
+                                <tr>
+                                    <td dir="ltr" class="text-start">@p.Code</td>
+                                    <td>@p.Title</td>
+                                    <td>@(string.IsNullOrWhiteSpace(p.UnitName) ? "—" : p.UnitName)</td>
+                                    <td>@(string.IsNullOrWhiteSpace(p.GradeTitle) ? "—" : p.GradeTitle)</td>
+                                    <td>@p.LevelNo</td>
+                                    <td class="text-end">@Money(p.MinSalary)</td>
+                                    <td class="text-end">@Money(p.MaxSalary)</td>
+                                    <td>@(p.IsManagerial ? "بله" : "—")</td>
+                                    <td class="text-end">
+                                        @if (canWrite)
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartPosEdit(p)">ویرایش</button>
+                                        }
+                                        @if (canDelete)
+                                        {
+                                            <button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DeletePos(p)">حذف</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-transparent d-flex align-items-center">
+                <span class="fw-bold">رتبه‌های شغلی</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-outline-primary ms-auto" @onclick="StartGradeNew">
+                        <i class="bi bi-plus-lg"></i> رتبهٔ جدید
+                    </button>
+                }
+            </div>
+            <div class="card-body">
+                @if (gradeForm != null)
+                {
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-2">
+                            <label class="form-label small">کد</label>
+                            <input class="form-control form-control-sm" dir="ltr" @bind="gradeForm.Code" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small">عنوان</label>
+                            <input class="form-control form-control-sm" @bind="gradeForm.Title" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">باند (A/B/C)</label>
+                            <input class="form-control form-control-sm" dir="ltr" maxlength="2" @bind="gradeForm.Band" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">ضریب</label>
+                            <input type="number" step="0.01" class="form-control form-control-sm" dir="ltr" @bind="gradeForm.Factor" />
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label small">از سطح</label>
+                            <input type="number" min="1" class="form-control form-control-sm" @bind="gradeForm.LevelFrom" />
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label small">تا سطح</label>
+                            <input type="number" min="1" class="form-control form-control-sm" @bind="gradeForm.LevelTo" />
+                        </div>
+                        <div class="col-12 d-flex gap-2">
+                            <button class="btn btn-sm btn-success" disabled="@busy" @onclick="SaveGrade">
+                                <i class="bi bi-check2"></i> ذخیره
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelForms">انصراف</button>
+                        </div>
+                    </div>
+                }
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr><th>کد</th><th>عنوان</th><th>باند</th><th class="text-end">ضریب</th><th>سطح</th><th class="text-end">عملیات</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var g in grades)
+                            {
+                                <tr>
+                                    <td dir="ltr" class="text-start">@g.Code</td>
+                                    <td>@g.Title</td>
+                                    <td dir="ltr" class="text-start">@g.Band</td>
+                                    <td class="text-end">@g.Factor.ToString("0.##")</td>
+                                    <td>@g.LevelFrom - @g.LevelTo</td>
+                                    <td class="text-end">
+                                        @if (canWrite)
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartGradeEdit(g)">ویرایش</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------------- تقویم و تعطیلات ---------------- *@
+    @if (tab == "cal")
+    {
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+                <div>
+                    <label class="form-label small mb-1">سال</label>
+                    <input type="number" class="form-control form-control-sm" style="width:110px" @bind="calYear" />
+                </div>
+                <button class="btn btn-sm btn-primary" @onclick="LoadCalendar">نمایش تقویم</button>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-outline-primary" @onclick="StartHolidayNew">
+                        <i class="bi bi-plus-lg"></i> تعطیلی جدید
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="CarryHolidays">
+                        <i class="bi bi-calendar-plus"></i> انتقال تعطیلات تکرارشونده به سال بعد
+                    </button>
+                }
+                <div class="ms-auto small text-muted">
+                    روزهای کاری: <b>@(calendar?.WorkDays ?? 0)</b> — تعطیلات: <b>@(calendar?.Holidays ?? 0)</b>
+                </div>
+            </div>
+        </div>
+
+        @if (holidayForm != null)
+        {
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-body">
+                    <div class="row g-2">
+                        <div class="col-md-2">
+                            <label class="form-label small">ماه</label>
+                            <select class="form-select form-select-sm" @bind="holidayForm.MonthNo">
+                                @for (byte m = 1; m <= 12; m++)
+                                {
+                                    <option value="@m">@MonthName(m)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">روز</label>
+                            <input type="number" min="1" max="31" class="form-control form-control-sm" @bind="holidayForm.DayNo" />
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label small">عنوان</label>
+                            <input class="form-control form-control-sm" @bind="holidayForm.Title" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">نوع</label>
+                            <select class="form-select form-select-sm" @bind="holidayForm.Kind">
+                                <option value="ملی">ملی</option>
+                                <option value="مذهبی">مذهبی</option>
+                                <option value="سازمانی">سازمانی</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="h-rec" @bind="holidayForm.IsRecurring" />
+                                <label class="form-check-label small" for="h-rec">هر سال تکرار می‌شود</label>
+                            </div>
+                        </div>
+                        <div class="col-12 d-flex gap-2">
+                            <button class="btn btn-sm btn-success" disabled="@busy" @onclick="SaveHoliday">
+                                <i class="bi bi-check2"></i> ذخیره
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelForms">انصراف</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-header bg-transparent fw-bold">تعطیلات رسمی @calYear</div>
+                    <div class="table-responsive" style="max-height:420px;overflow:auto">
+                        <table class="table table-sm mb-0">
+                            <thead><tr><th>تاریخ</th><th>عنوان</th><th>نوع</th><th>تکرارشونده</th><th class="text-end">عملیات</th></tr></thead>
+                            <tbody>
+                                @foreach (var h in holidays)
+                                {
+                                    <tr>
+                                        <td dir="ltr" class="text-start">@calYear/@h.MonthNo.ToString("00")/@h.DayNo.ToString("00")</td>
+                                        <td>@h.Title</td>
+                                        <td>@h.Kind</td>
+                                        <td>@(h.IsRecurring ? "بله" : "—")</td>
+                                        <td class="text-end">
+                                            @if (canWrite)
+                                            {
+                                                <button class="btn btn-sm btn-outline-primary" @onclick="() => StartHolidayEdit(h)">ویرایش</button>
+                                            }
+                                            @if (canDelete)
+                                            {
+                                                <button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="() => DeleteHoliday(h)">حذف</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-header bg-transparent fw-bold">نمای ماه‌ها</div>
+                    <div class="card-body">
+                        @foreach (var m in MonthStats)
+                        {
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <div style="width:90px" class="small">@m.Name</div>
+                                <div class="progress flex-grow-1" style="height:14px">
+                                    <div class="progress-bar bg-success" style="@Width(m.WorkPct)"></div>
+                                    <div class="progress-bar bg-danger" style="@Width(100 - m.WorkPct)"></div>
+                                </div>
+                                <div class="small text-muted" style="width:56px">@m.Work / @m.Total</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------------- فرهنگ داده ---------------- *@
+    @if (tab == "look")
+    {
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>دسته</th><th class="text-end">تعداد</th><th>مقادیر</th></tr></thead>
+                    <tbody>
+                        @foreach (var g in LookupGroups)
+                        {
+                            <tr>
+                                <td dir="ltr" class="text-start fw-semibold">@g.Category</td>
+                                <td class="text-end">@g.Items.Count</td>
+                                <td>@g.Titles</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool canRead;
+    private bool canWrite;
+    private bool canDelete;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string tab = "co";
+    private short calYear = 1405;
+
+    private SummaryDto? summary;
+    private List<CompanyDto> companies = new();
+    private List<BranchDto> branches = new();
+    private List<OrgUnitDto> orgUnits = new();
+    private List<PositionDto> positions = new();
+    private List<GradeDto> grades = new();
+    private List<HolidayDto> holidays = new();
+    private CalendarDto? calendar;
+    private List<LookupDto> lookups = new();
+
+    private CompanyForm? companyForm;
+    private BranchForm? branchForm;
+    private UnitForm? unitForm;
+    private PositionForm? posForm;
+    private GradeForm? gradeForm;
+    private HolidayForm? holidayForm;
+
+    private IEnumerable<OrgUnitDto> OrgRows => orgUnits.OrderBy(x => x.LevelNo).ThenBy(x => x.Code);
+
+    private List<LookupGroup> LookupGroups => lookups
+        .GroupBy(x => x.Category)
+        .Select(g => new LookupGroup(g.Key, g.OrderBy(x => x.SortNo).ToList()))
+        .OrderBy(g => g.Category)
+        .ToList();
+
+    private IEnumerable<MonthStat> MonthStats
+    {
+        get
+        {
+            if (calendar?.Days == null) return Enumerable.Empty<MonthStat>();
+            return calendar.Days
+                .GroupBy(d => d.MonthNo)
+                .OrderBy(g => g.Key)
+                .Select(g => new MonthStat(
+                    MonthName(g.Key),
+                    g.Count(d => d.IsWorkday),
+                    g.Count(),
+                    g.Count() == 0 ? 0 : g.Count(d => d.IsWorkday) * 100.0 / g.Count()))
+                .ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("HrMain.Read") || Auth.Has("HrMain.Org") || Auth.Has("HrMain.Company");
+        canWrite = Auth.Has("HrMain.Create") || Auth.Has("HrMain.Update") || Auth.Has("HrMain.Manage") || Auth.Has("HrMain.Org");
+        canDelete = Auth.Has("HrMain.Delete") || Auth.Has("HrMain.Manage");
+        if (!canRead) { loading = false; return; }
+        await LoadAll();
+    }
+
+    private async Task LoadAll()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Http.GetFromJsonAsync<SummaryDto>("/api/HrBase/summary");
+            companies = await Http.GetFromJsonAsync<List<CompanyDto>>("/api/HrBase/companies") ?? new();
+            branches = await Http.GetFromJsonAsync<List<BranchDto>>("/api/HrBase/branches") ?? new();
+            orgUnits = await Http.GetFromJsonAsync<List<OrgUnitDto>>("/api/HrBase/org-units") ?? new();
+            positions = await Http.GetFromJsonAsync<List<PositionDto>>("/api/HrBase/positions") ?? new();
+            grades = await Http.GetFromJsonAsync<List<GradeDto>>("/api/HrBase/grades") ?? new();
+            lookups = await Http.GetFromJsonAsync<List<LookupDto>>("/api/HrBase/lookups") ?? new();
+            await LoadCalendar();
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های پایه: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadCalendar()
+    {
+        try
+        {
+            calendar = await Http.GetFromJsonAsync<CalendarDto>($"/api/HrBase/calendar?year={calYear}");
+            holidays = await Http.GetFromJsonAsync<List<HolidayDto>>($"/api/HrBase/holidays?year={calYear}") ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن تقویم: " + ex.Message;
+        }
+    }
+
+    // ---------------------------- ذخیره‌ها ----------------------------
+
+    private void StartCompanyEdit()
+    {
+        var c = companies.FirstOrDefault();
+        if (c == null) { Toast.Warning("ابتدا باید یک شرکت ثبت شده باشد."); return; }
+        companyForm = new CompanyForm
+        {
+            Id = c.Id, Name = c.Name, LegalName = c.LegalName, NationalId = c.NationalId,
+            RegistrationNo = c.RegistrationNo, EconomicCode = c.EconomicCode,
+            Phone = c.Phone, Address = c.Address, IsActive = c.IsActive
+        };
+    }
+
+    private async Task SaveCompany()
+    {
+        if (companyForm == null) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PutAsJsonAsync($"/api/HrBase/companies/{companyForm.Id}", companyForm);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("پروفایل شرکت ذخیره شد.");
+                companyForm = null;
+                await LoadAll();
+            }
+            else
+            {
+                Toast.Error(await ErrorOf(res));
+            }
+        }
+        finally { busy = false; }
+    }
+
+    private void StartBranchNew()
+    {
+        branchForm = new BranchForm { CompanyId = companies.FirstOrDefault()?.Id ?? 0, IsActive = true };
+    }
+
+    private void StartBranchEdit(BranchDto b) => branchForm = new BranchForm
+    {
+        Id = b.Id, CompanyId = b.CompanyId, Code = b.Code, Name = b.Name, City = b.City, IsActive = b.IsActive
+    };
+
+    private async Task SaveBranch()
+    {
+        if (branchForm == null) return;
+        busy = true;
+        try
+        {
+            var res = branchForm.Id == 0
+                ? await Http.PostAsJsonAsync("/api/HrBase/branches", branchForm)
+                : await Http.PutAsJsonAsync($"/api/HrBase/branches/{branchForm.Id}", branchForm);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("شعبه ذخیره شد.");
+                branchForm = null;
+                await LoadAll();
+            }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteBranch(BranchDto b)
+    {
+        if (!await Confirm($"شعبهٔ «{b.Name}» حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/HrBase/branches/{b.Id}");
+            if (res.IsSuccessStatusCode) { Toast.Success("شعبه حذف شد."); await LoadAll(); }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private void StartUnitNew()
+    {
+        var level = orgUnits.Count == 0 ? (byte)1 : (byte)Math.Min(9, orgUnits.Max(x => x.LevelNo) + 1);
+        unitForm = new UnitForm { CompanyId = companies.FirstOrDefault()?.Id ?? 1, LevelNo = level };
+    }
+
+    private void StartUnitEdit(OrgUnitDto u) => unitForm = new UnitForm
+    {
+        Id = u.Id, CompanyId = companies.FirstOrDefault()?.Id ?? 1, ParentId = u.ParentId ?? 0,
+        Code = u.Code, Name = u.Name, LevelNo = u.LevelNo, ManagerName = u.ManagerName, CostCenter = u.CostCenter
+    };
+
+    private async Task SaveUnit()
+    {
+        if (unitForm == null) return;
+        busy = true;
+        try
+        {
+            var payload = new
+            {
+                companyId = unitForm.CompanyId,
+                parentId = unitForm.ParentId == 0 ? (int?)null : unitForm.ParentId,
+                code = unitForm.Code, name = unitForm.Name, levelNo = unitForm.LevelNo,
+                managerName = unitForm.ManagerName, costCenter = unitForm.CostCenter
+            };
+            var res = unitForm.Id == 0
+                ? await Http.PostAsJsonAsync("/api/HrBase/org-units", payload)
+                : await Http.PutAsJsonAsync($"/api/HrBase/org-units/{unitForm.Id}", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("واحد سازمانی ذخیره شد.");
+                unitForm = null;
+                await LoadAll();
+            }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteUnit(OrgUnitDto u)
+    {
+        if (!await Confirm($"واحد «{u.Name}» حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/HrBase/org-units/{u.Id}");
+            if (res.IsSuccessStatusCode) { Toast.Success("واحد حذف شد."); await LoadAll(); }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private void StartPosNew() => posForm = new PositionForm { IsActive = true };
+
+    private void StartPosEdit(PositionDto p) => posForm = new PositionForm
+    {
+        Id = p.Id, Code = p.Code, Title = p.Title, LevelNo = p.LevelNo,
+        MinSalary = p.MinSalary, MaxSalary = p.MaxSalary,
+        IsManagerial = p.IsManagerial, IsActive = p.IsActive
+    };
+
+    private async Task SavePos()
+    {
+        if (posForm == null) return;
+        busy = true;
+        try
+        {
+            var payload = new
+            {
+                orgUnitId = posForm.OrgUnitId == 0 ? (int?)null : posForm.OrgUnitId,
+                gradeId = posForm.GradeId == 0 ? (int?)null : posForm.GradeId,
+                code = posForm.Code, title = posForm.Title, levelNo = posForm.LevelNo,
+                minSalary = posForm.MinSalary, maxSalary = posForm.MaxSalary,
+                isManagerial = posForm.IsManagerial, isActive = posForm.IsActive
+            };
+            var res = posForm.Id == 0
+                ? await Http.PostAsJsonAsync("/api/HrBase/positions", payload)
+                : await Http.PutAsJsonAsync($"/api/HrBase/positions/{posForm.Id}", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("پست سازمانی ذخیره شد.");
+                posForm = null;
+                await LoadAll();
+            }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeletePos(PositionDto p)
+    {
+        if (!await Confirm($"پست «{p.Title}» حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/HrBase/positions/{p.Id}");
+            if (res.IsSuccessStatusCode) { Toast.Success("پست حذف شد."); await LoadAll(); }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private void StartGradeNew() => gradeForm = new GradeForm { Band = "C", Factor = 1m, LevelFrom = 1, LevelTo = 5 };
+
+    private void StartGradeEdit(GradeDto g) => gradeForm = new GradeForm
+    {
+        Id = g.Id, Code = g.Code, Title = g.Title, Band = g.Band, Factor = g.Factor,
+        LevelFrom = g.LevelFrom, LevelTo = g.LevelTo
+    };
+
+    private async Task SaveGrade()
+    {
+        if (gradeForm == null) return;
+        busy = true;
+        try
+        {
+            var res = gradeForm.Id == 0
+                ? await Http.PostAsJsonAsync("/api/HrBase/grades", gradeForm)
+                : await Http.PutAsJsonAsync($"/api/HrBase/grades/{gradeForm.Id}", gradeForm);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("رتبه ذخیره شد.");
+                gradeForm = null;
+                await LoadAll();
+            }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private void StartHolidayNew() => holidayForm = new HolidayForm { MonthNo = 1, DayNo = 1, Kind = "ملی", IsRecurring = true };
+
+    private void StartHolidayEdit(HolidayDto h) => holidayForm = new HolidayForm
+    {
+        Id = h.Id, MonthNo = h.MonthNo, DayNo = h.DayNo, Title = h.Title, Kind = h.Kind ?? "ملی", IsRecurring = h.IsRecurring
+    };
+
+    private async Task SaveHoliday()
+    {
+        if (holidayForm == null) return;
+        busy = true;
+        try
+        {
+            var payload = new
+            {
+                year = calYear, monthNo = holidayForm.MonthNo, dayNo = holidayForm.DayNo,
+                title = holidayForm.Title, kind = holidayForm.Kind, isRecurring = holidayForm.IsRecurring
+            };
+            var res = holidayForm.Id == 0
+                ? await Http.PostAsJsonAsync("/api/HrBase/holidays", payload)
+                : await Http.PutAsJsonAsync($"/api/HrBase/holidays/{holidayForm.Id}", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("تعطیلی ذخیره شد و تقویم همان روز به‌روزرسانی شد.");
+                holidayForm = null;
+                await LoadAll();
+            }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteHoliday(HolidayDto h)
+    {
+        if (!await Confirm($"تعطیلی «{h.Title}» حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/HrBase/holidays/{h.Id}");
+            if (res.IsSuccessStatusCode) { Toast.Success("تعطیلی حذف شد."); await LoadAll(); }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task CarryHolidays()
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsync($"/api/HrBase/holidays/carry/{calYear}/{calYear + 1}", null);
+            if (res.IsSuccessStatusCode)
+            {
+                var info = await res.Content.ReadFromJsonAsync<CarryDto>();
+                Toast.Success($"{info?.Carried ?? 0} تعطیلات تکرارشونده به سال {calYear + 1} منتقل شد.");
+            }
+            else Toast.Error(await ErrorOf(res));
+        }
+        finally { busy = false; }
+    }
+
+    // ---------------------------- کمکی ----------------------------
+
+    private async Task<bool> Confirm(string message)
+    {
+        try { return await JS.InvokeAsync<bool>("confirm", message); }
+        catch { return false; }
+    }
+
+    private static async Task<string> ErrorOf(HttpResponseMessage res)
+    {
+        try
+        {
+            var body = await res.Content.ReadFromJsonAsync<ApiError>();
+            if (!string.IsNullOrWhiteSpace(body?.Message)) return body!.Message!;
+        }
+        catch { /* بدنه JSON نبود */ }
+        return $"خطا ({(int)res.StatusCode}) — عملیات انجام نشد.";
+    }
+
+    private static readonly string[] MonthNamesArray =
+        { "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند" };
+
+    private static string MonthName(byte m) => m is >= 1 and <= 12 ? MonthNamesArray[m - 1] : m.ToString();
+
+    private static string Indent(byte level) => "padding-inline-start:" + (16 + (level - 1) * 18) + "px";
+
+    private static string Width(double pct) => "width:" + pct.ToString("0.#") + "%";
+
+    private string TabClass(string key) => tab == key ? "nav-link active" : "nav-link";
+
+    private void ShowCo() => tab = "co";
+    private void ShowBr() => tab = "br";
+    private void ShowOrg() => tab = "org";
+    private void ShowPos() => tab = "pos";
+    private void ShowCal() => tab = "cal";
+    private void ShowLook() => tab = "look";
+
+    private void CancelForms()
+    {
+        companyForm = null; branchForm = null; unitForm = null;
+        posForm = null; gradeForm = null; holidayForm = null;
+    }
+
+    private static string Money(long? value) => value == null ? "—" : value.Value.ToString("N0");
+
+    // ---------------------------- DTO/فرم‌ها ----------------------------
+
+    public sealed record SummaryDto(int Companies, int Branches, int OrgUnits, int Positions, int Grades,
+        int Lookups, int CalendarDays, int WorkDays, int Holidays);
+
+    public sealed record CompanyDto(int Id, string Code, string Name, string? NationalId, string? Phone, bool IsActive,
+        string? LegalName = null, string? RegistrationNo = null, string? EconomicCode = null, string? Address = null);
+
+    public sealed record BranchDto(int Id, int CompanyId, string Code, string Name, string? City, bool IsActive,
+        string? Address = null);
+
+    public sealed record OrgUnitDto(int Id, int? ParentId, string Code, string Name, byte LevelNo,
+        string? ManagerName, string? CostCenter, bool IsActive, int PositionCount);
+
+    public sealed record PositionDto(int Id, string Code, string Title, byte LevelNo, long? MinSalary,
+        long? MaxSalary, bool IsManagerial, bool IsActive, string? UnitName, string? GradeTitle);
+
+    public sealed record GradeDto(int Id, string Code, string Title, string Band, decimal Factor,
+        byte LevelFrom, byte LevelTo);
+
+    public sealed record HolidayDto(int Id, byte MonthNo, byte DayNo, string Title, string? Kind, bool IsRecurring);
+
+    public sealed record CalendarDayDto(byte MonthNo, byte DayNo, byte WeekDay, bool IsHoliday, bool IsWorkday);
+
+    public sealed record CalendarDto(short Year, object? Setting, int WorkDays, int Holidays, List<CalendarDayDto> Days);
+
+    public sealed record LookupDto(int Id, string Category, string Code, string Title, int SortNo, bool IsActive);
+
+    public sealed record CarryDto(int FromYear, int ToYear, int Carried);
+
+    public sealed record ApiError(string? Message);
+
+    public sealed class CompanyForm
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public string? LegalName { get; set; }
+        public string? NationalId { get; set; }
+        public string? RegistrationNo { get; set; }
+        public string? EconomicCode { get; set; }
+        public string? Phone { get; set; }
+        public string? Address { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public sealed class BranchForm
+    {
+        public int Id { get; set; }
+        public int CompanyId { get; set; }
+        public string? Code { get; set; }
+        public string? Name { get; set; }
+        public string? City { get; set; }
+        public string? Address { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public sealed class UnitForm
+    {
+        public int Id { get; set; }
+        public int CompanyId { get; set; }
+        public int ParentId { get; set; }
+        public string? Code { get; set; }
+        public string? Name { get; set; }
+        public byte LevelNo { get; set; } = 1;
+        public string? ManagerName { get; set; }
+        public string? CostCenter { get; set; }
+    }
+
+    public sealed class PositionForm
+    {
+        public int Id { get; set; }
+        public int OrgUnitId { get; set; }
+        public int GradeId { get; set; }
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public byte LevelNo { get; set; } = 1;
+        public long? MinSalary { get; set; }
+        public long? MaxSalary { get; set; }
+        public bool IsManagerial { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public sealed class GradeForm
+    {
+        public int Id { get; set; }
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Band { get; set; } = "C";
+        public decimal Factor { get; set; } = 1m;
+        public byte LevelFrom { get; set; } = 1;
+        public byte LevelTo { get; set; } = 5;
+    }
+
+    public sealed class HolidayForm
+    {
+        public int Id { get; set; }
+        public byte MonthNo { get; set; } = 1;
+        public byte DayNo { get; set; } = 1;
+        public string? Title { get; set; }
+        public string? Kind { get; set; } = "ملی";
+        public bool IsRecurring { get; set; }
+    }
+
+    public sealed class LookupGroup
+    {
+        public LookupGroup(string category, List<LookupDto> items)
+        {
+            Category = category;
+            Items = items;
+        }
+        public string Category { get; }
+        public List<LookupDto> Items { get; }
+        public string Titles => string.Join(" · ", Items.Select(i => i.Title));
+    }
+
+    public sealed record MonthStat(string Name, int Work, int Total, double WorkPct);
+}

@@ -78,6 +78,11 @@ public static class DbInitializer
                     await ShopWarrantyChargingSchemaV1.EnsureAsync(db);
                     await ShopExpenseChequeSchemaV1.EnsureAsync(db);
                     await ShopReferrerCommissionSchemaV1.EnsureAsync(db);
+                    await ShopCommissionSchemaV1.EnsureAsync(db);
+                    await ShopCommissionSchemaV2.EnsureAsync(db);
+                    await ShopCommissionSchemaV3.EnsureAsync(db);
+                    // پورسانت دستی فاکتور فروش: دو ستون روی Transactions
+                    await SaleCommissionManualSchemaV1.EnsureAsync(db);
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
@@ -170,6 +175,11 @@ public static class DbInitializer
                     await ShopWarrantyChargingSchemaV1.EnsureAsync(db);
                     await ShopExpenseChequeSchemaV1.EnsureAsync(db);
                     await ShopReferrerCommissionSchemaV1.EnsureAsync(db);
+                    await ShopCommissionSchemaV1.EnsureAsync(db);
+                    await ShopCommissionSchemaV2.EnsureAsync(db);
+                    await ShopCommissionSchemaV3.EnsureAsync(db);
+                    // پورسانت دستی فاکتور فروش: دو ستون روی Transactions
+                    await SaleCommissionManualSchemaV1.EnsureAsync(db);
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
@@ -374,6 +384,44 @@ public static class DbInitializer
                 // تفکیک کامل «منابع انسانی فروغ آریا» از «منابع انسانی اصلی» — جدول‌های اختصاصی
                 // FaHrPersonnel / HrMainHolidays / FaPayMinWages + کپی یک‌بارهٔ داده‌های قبلی
                 await ForoughAryaHrSeparationSchemaV1.EnsureAsync(db);
+
+                // ---------- منابع انسانی اصلی: پنج فاز ماژول Hrm ----------
+                // هر فاز جدول‌های خودش را می‌سازد (EnsureAsync) و داده پایه/نمونه را می‌بذرد.
+                // بذرها idempotent هستند؛ ترتیب مهم است: حقوق قبل از ارزیابی عملکرد.
+                await HrBaseSchemaV1.EnsureAsync(db);
+                await HrBaseSeeder.SeedAsync(db);
+                await HrPersonnelSchemaV1.EnsureAsync(db);
+                await HrPersonnelSeeder.SeedAsync(db);
+                await HrAttendanceSchemaV1.EnsureAsync(db);
+                await HrAttendanceSeeder.SeedAsync(db);
+                await HrPayrollSchemaV1.EnsureAsync(db);
+                await HrPayrollSeeder.SeedAsync(db);
+                await HrPerformanceSchemaV1.EnsureAsync(db);
+                await HrPerformanceSeeder.SeedAsync(db);
+                await HrTrainingSchemaV1.EnsureAsync(db);
+                await HrTrainingSeeder.SeedAsync(db);
+                await HrWelfareSchemaV1.EnsureAsync(db);
+                await HrWelfareSeeder.SeedAsync(db);
+                await HrLaborSchemaV1.EnsureAsync(db);
+                await HrLaborSeeder.SeedAsync(db);
+                await HrReportHubSchemaV1.EnsureAsync(db);   // فاز ۹ (Hrm_RPT_*) — نام از اسکیمای قدیمی گزارش‌ساز جدا شد
+                await HrReportSeeder.SeedAsync(db);
+                await HrSelfServiceSchemaV1.EnsureAsync(db);
+                await HrSelfServiceSeeder.SeedAsync(db);
+                await HrMigrationSchemaV1.EnsureAsync(db);
+                await HrMigrationSeeder.SeedAsync(db);
+                await HrTalentAiSchemaV1.EnsureAsync(db);
+                await HrTalentAiSeeder.SeedAsync(db);
+                await HrRecruitmentSchemaV2.EnsureAsync(db);
+                await HrRecruitmentSeeder.SeedAsync(db);
+                await HrSuccessionSchemaV1.EnsureAsync(db);
+                await HrSuccessionSeeder.SeedAsync(db);
+                await HrAnalyticsSchemaV1.EnsureAsync(db);
+                await HrAnalyticsSeeder.SeedAsync(db);
+
+                // فاز ۱۶ — استودیوی داشبورد بصری (Hrm_DBV_*)
+                await HrDashboardVisualSchemaV1.EnsureAsync(db);
+                await HrDashboardVisualSeeder.SeedAsync(db);
 
                 // ---------- ماژول فروشگاهی چندشرکتی (اجرای دوم) ----------
                 // اجرای اول بلافاصله بعد از ساخت/مهاجرت دیتابیس انجام شد. این اجرای دوم
@@ -870,7 +918,7 @@ AND COL_LENGTH(N'dbo.SystemUsers', N'Phone') IS NULL
         {
             if (db.Database.GetDbConnection() is not Microsoft.Data.Sqlite.SqliteConnection sqlConn)
                 return;
-            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(sqlConn.ConnectionString);
+            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(db.Database.GetConnectionString() ?? sqlConn.ConnectionString);
             raw.Open();
             using (var check = raw.CreateCommand())
             {
@@ -1450,7 +1498,7 @@ END", "ساخت جدول AuditLogs");
             if (db.Database.GetDbConnection() is not Microsoft.Data.Sqlite.SqliteConnection sqlConn)
                 return;
 
-            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(sqlConn.ConnectionString);
+            using var raw = new Microsoft.Data.Sqlite.SqliteConnection(db.Database.GetConnectionString() ?? sqlConn.ConnectionString);
             raw.Open();
 
             int TableCount(string sql)

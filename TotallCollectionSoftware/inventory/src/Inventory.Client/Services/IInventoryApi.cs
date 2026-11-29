@@ -65,6 +65,12 @@ public interface IProductService
     Task<Product> SaveAsync(Product product);
     Task DeleteAsync(int id);
 
+    /// <summary>بارگذاری تصویر کالا (فرم تعریف کالای سامانهٔ فروشگاهی) — پاسخ شامل آدرس نسبی تصویر است.</summary>
+    Task<ProductImageUploadResult> UploadImageAsync(Stream fileStream, string fileName, int productId = 0, string? contentType = null);
+
+    /// <summary>حذف تصویر کالا و بازگشت به تصویر پیش‌فرض.</summary>
+    Task DeleteImageAsync(int productId);
+
     /// <summary>ورود گروهی کالا «یا» خدمات از فایل اکسل (kind تعیین‌کنندهٔ نوع است).</summary>
     Task<ExcelImportResult> ImportExcelAsync(Stream fileStream, string fileName, int warehouseId,
         ProductImportKind kind = ProductImportKind.Goods);
@@ -259,6 +265,38 @@ public interface IGoodsIssueService
     /// <summary>کالاهای انباری با موجودی — برای انتخاب در سطر بیجک (ورود دستی هم مجاز است).</summary>
     Task<List<GoodsIssueProductOptionDto>> GetProductOptionsAsync();
     Task<List<LookupItem>> GetWarehouseOptionsAsync();
+}
+
+/// <summary>مدیریت پورسانت معرف‌های فروشگاه (واحد مالی).</summary>
+public interface IShopCommissionClient
+{
+    Task<CommissionLedgerPage> GetLedgerAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        string? search, int page = 1, int pageSize = 50);
+    Task<CommissionPaymentPage> GetPaymentsAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        int page = 1, int pageSize = 50);
+    Task<CommissionOverviewDto> GetOverviewAsync(DateTime? from, DateTime? to, int? referrerId);
+    Task<List<CommissionSummaryRow>> GetSummaryAsync(DateTime? from, DateTime? to, int? referrerId);
+    Task<List<CommissionSummaryRow>> GetReferrerBalancesAsync();
+    Task<List<CommissionAccountOption>> GetAccountsAsync();
+    Task<CommissionPaymentResultDto> AddPaymentAsync(CommissionPaymentCommand command);
+    Task<CommissionPaymentDto> ReversePaymentAsync(int id, string reason);
+    Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to, bool withVoucher = false);
+    Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync();
+    Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId);
+
+    // فاز ۳ — پرداخت گروهی، کارت حساب، دوره‌ها و اعلان
+    Task<CommissionBatchResult> AddBatchAsync(CommissionBatchPaymentCommand command);
+    Task<CommissionStatementDto> GetStatementAsync(int referrerId, DateTime? from, DateTime? to);
+    Task<CommissionNotifyResult> NotifyPaymentAsync(int paymentId);
+    Task<List<CommissionPeriodDto>> GetPeriodsAsync();
+    Task<CommissionPeriodDto> ClosePeriodAsync(DateTime from, DateTime to, string? note);
+    Task<CommissionPeriodDto> ReopenPeriodAsync(int id, string reason);
+
+    // فاز ۴ — داشبورد، فایل واریز و اعلان دسته‌ای
+    Task<CommissionDashboardDto> GetDashboardAsync(DateTime? from, DateTime? to);
+    Task<CommissionBankFilePreview> PreviewBankFileAsync(CommissionBankFileCommand command);
+    Task<CommissionNotifyBatchResult> NotifyBatchAsync(List<int> paymentIds);
+    Task<List<CommissionNotifyLogDto>> GetNotifyLogsAsync(DateTime? from, DateTime? to, int take = 50);
 }
 
 /// <summary>Shop-scoped policy, dated batch preview and audit history.</summary>

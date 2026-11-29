@@ -1,0 +1,1641 @@
+@namespace Inventory.Client.Pages
+@page "/hr-main/dashboard-studio"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>استودیوی داشبورد بصری — فاز ۱۶</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به استودیوی داشبورد بصری برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="dbv-hero mb-4">
+    <div class="dbv-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="dbv-hero-title"><i class="bi bi-grid-1x2-fill"></i> استودیوی داشبورد بصری</div>
+            <div class="dbv-hero-sub">
+                تم → تخته → کارت (گرید ۱۲ ستونی) → نمودار → سری → نقطه · داده از <code>Hrm_ANL_*</code> · جدول‌های <code>Hrm_DBV_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <span class="dbv-pill"><i class="bi bi-columns-gap"></i> @(@summary?.Boards.Cards ?? 0) کارت در @(@summary?.Boards.Total ?? 0) تخته</span>
+            <button class="btn dbv-ghost" @onclick="Load" disabled="@loading">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+            @if (canWrite && selectedBoard != null)
+            {
+                <button class="btn dbv-ghost" @onclick="RenderSelected"><i class="bi bi-play-circle"></i> رندر تخته</button>
+                <button class="btn dbv-ghost" @onclick="() => OpenNewCard()"><i class="bi bi-plus-square"></i> کارت جدید</button>
+            }
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border"></span>
+        <div class="mt-2 small">در حال خواندن استودیو…</div>
+    </div>
+}
+
+@if (!loading && summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-2">
+            <div class="dbv-kpi dbv-k1">
+                <div class="dbv-kpi-l">تختهٔ فعال</div>
+                <div class="dbv-kpi-v">@summary.Boards.Active</div>
+                <div class="dbv-kpi-f">از @summary.Boards.Total تخته</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="dbv-kpi dbv-k2">
+                <div class="dbv-kpi-l">کارت و نمودار</div>
+                <div class="dbv-kpi-v">@summary.Boards.Cards</div>
+                <div class="dbv-kpi-f">@summary.Boards.Charts نمودار</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="dbv-kpi dbv-k3">
+                <div class="dbv-kpi-l">سری داده</div>
+                <div class="dbv-kpi-v">@summary.Series.Total</div>
+                <div class="dbv-kpi-f">@summary.Series.MetricBased متصل به شاخص · @summary.Series.Manual دستی</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="dbv-kpi dbv-k4">
+                <div class="dbv-kpi-l">نقطهٔ داده</div>
+                <div class="dbv-kpi-v">@summary.Series.Points</div>
+                <div class="dbv-kpi-f">دستی + عکس وضعیت فاز ۱۵</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="dbv-kpi dbv-k5">
+                <div class="dbv-kpi-l">نسخهٔ منتشرشده</div>
+                <div class="dbv-kpi-v">@summary.Publishes.Published</div>
+                <div class="dbv-kpi-f">@summary.Publishes.Draft پیش‌نویس · @summary.Publishes.Archived آرشیو</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="dbv-kpi dbv-k6">
+                <div class="dbv-kpi-l">آخرین رندر</div>
+                <div class="dbv-kpi-v">@summary.Renders.LastDurationMs<span class="dbv-unit">ms</span></div>
+                <div class="dbv-kpi-f">@summary.Renders.LastAt · میانگین @summary.Renders.AvgDurationMs</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-pills dbv-tabs mb-3 flex-wrap">
+        <li class="nav-item"><button class="nav-link @(tab=="boards"?"active":"")" @onclick='() => SetTab("boards")'><i class="bi bi-columns-gap"></i> تخته‌ها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="cards"?"active":"")" @onclick='() => SetTab("cards")'><i class="bi bi-square"></i> کارت‌ها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="charts"?"active":"")" @onclick='() => SetTab("charts")'><i class="bi bi-bar-chart"></i> نمودارها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="series"?"active":"")" @onclick='() => SetTab("series")'><i class="bi bi-activity"></i> سری‌ها و نقطه‌ها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="themes"?"active":"")" @onclick='() => SetTab("themes")'><i class="bi bi-palette"></i> تم‌ها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="filters"?"active":"")" @onclick='() => SetTab("filters")'><i class="bi bi-funnel"></i> فیلترها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="notes"?"active":"")" @onclick='() => SetTab("notes")'><i class="bi bi-sticky"></i> یادداشت‌ها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="publish"?"active":"")" @onclick='() => SetTab("publish")'><i class="bi bi-send-check"></i> انتشار</button></li>
+        <li class="nav-item"><button class="nav-link @(tab=="renders"?"active":"")" @onclick='() => SetTab("renders")'><i class="bi bi-clock-history"></i> لاگ رندر</button></li>
+    </ul>
+
+    @if (tab == "boards")
+    {
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <div class="dbv-card">
+                    <div class="dbv-card-head">
+                        <i class="bi bi-columns-gap"></i> تخته‌های بصری
+                        <span class="dbv-chip">@boards.Count</span>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm dbv-add" @onclick="OpenNewBoard"><i class="bi bi-plus-lg"></i> تخته</button>
+                        }
+                    </div>
+                    <div class="p-2">
+                        @foreach (var b in boards)
+                        {
+                            <div class="dbv-board-row @(selectedBoard?.Id == b.Id ? "on" : "")" @onclick="() => SelectBoard(b)">
+                                <div class="dbv-board-title">
+                                    <span class="dbv-dot" style="background:@(b.ThemeCode == null ? "#94a3b8" : "#0f766e")"></span>
+                                    @b.Title
+                                    @if (b.PublishedVersion > 0)
+                                    {
+                                        <span class="dbv-badge dbv-good">v@b.PublishedVersion</span>
+                                    }
+                                </div>
+                                <div class="dbv-board-meta">
+                                    <code>@b.Code</code> · @b.Audience · @b.Period · @b.CardCount کارت · @b.Rows ردیف
+                                </div>
+                                <div class="dbv-board-meta">
+                                    تم: @(b.ThemeTitle ?? "—") · وضعیت: @b.Status
+                                </div>
+                                <div class="d-flex gap-1 mt-1" @onclick:stopPropagation="true">
+                                    <button class="btn btn-sm dbv-icon" @onclick="() => SelectBoard(b)" title="نمایش بوم"><i class="bi bi-eye"></i></button>
+                                    @if (canWrite)
+                                    {
+                                        <button class="btn btn-sm dbv-icon" @onclick="() => OpenBoard(b)" title="ویرایش"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("boards", b.Id, b.Title)' title="حذف"><i class="bi bi-trash"></i></button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="dbv-card">
+                    <div class="dbv-card-head">
+                        <i class="bi bi-easel"></i> بوم تخته @(selectedBoard?.Title ?? "—")
+                        <span class="dbv-chip">@(canvas?.Totals.Rows ?? 0) ردیف · اشغال @(canvas?.Totals.Occupancy ?? 0)٪</span>
+                    </div>
+                    @if (canvas == null)
+                    {
+                        <div class="p-4 text-center text-muted small">یک تخته را انتخاب کنید تا بوم آن ساخته شود.</div>
+                    }
+                    else
+                    {
+                        <div class="p-3" style="background:@CanvasBg">
+                            <div class="dbv-canvas" style="grid-template-columns: repeat(12, 1fr);">
+                                @foreach (var c in canvas.Cards)
+                                {
+                                    <div class="dbv-cell" style="@c.GridStyle; background:@CellBg">
+                                        <div class="dbv-cell-head" style="border-color:@HeadBorder">
+                                            <span>@c.Title</span>
+                                            <span class="dbv-badge dbv-flat">@c.Kind</span>
+                                        </div>
+                                        @if (c.Chart != null)
+                                        {
+                                            <div class="dbv-cell-chart">
+                                                <div class="dbv-chart-title">@c.Chart.Title <span class="dbv-muted">(@c.Chart.Kind)</span></div>
+                                                @foreach (var s in c.Chart.Series)
+                                                {
+                                                    <div class="dbv-series">
+                                                        <div class="dbv-series-head">
+                                                            <span class="dbv-swatch" style="background:@s.Color"></span>
+                                                            <span class="dbv-series-label">@s.Label</span>
+                                                            <span class="dbv-series-num" style="color:@s.Color">
+                                                                @FormatNum(s.Last) @(s.Delta == 0 ? "" : (s.Delta > 0 ? $"▲{s.Delta}٪" : $"▼{s.Delta}٪"))
+                                                            </span>
+                                                        </div>
+                                                        <div class="dbv-spark">
+                                                            @foreach (var h in s.Sparkline)
+                                                            {
+                                                                <span style="height:@(Math.Max(6, h))%; background:@s.Color"></span>
+                                                            }
+                                                        </div>
+                                                        <div class="dbv-series-foot">
+                                                            @s.PointCount نقطه · تجمیع @s.Aggregate · میانگین @FormatNum(s.Avg)
+                                                        </div>
+                                                    </div>
+                                                }
+                                                @if (c.Chart.Series.Count == 0)
+                                                {
+                                                    <div class="dbv-muted small">سری داده‌ای برای این نمودار ثبت نشده است.</div>
+                                                }
+                                            </div>
+                                        }
+                                        else if (c.Kind == "متن")
+                                        {
+                                            <div class="dbv-cell-text">@(c.Note ?? "کارت متنی")</div>
+                                        }
+                                        else
+                                        {
+                                            <div class="dbv-cell-empty">
+                                                <i class="bi bi-plus-circle"></i> بدون نمودار
+                                            </div>
+                                        }
+                                        @if (c.NoteCount > 0)
+                                        {
+                                            <div class="dbv-cell-notes">
+                                                <i class="bi bi-sticky"></i> @c.NoteCount یادداشت
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                @if (canvas.Cards.Count == 0)
+                                {
+                                    <div class="dbv-empty-canvas">این تخته هنوز کارتی ندارد.</div>
+                                }
+                            </div>
+                        </div>
+                        <div class="dbv-card-foot">
+                            @canvas.Totals.Cards کارت · @canvas.Totals.Charts نمودار · @canvas.Totals.Series سری ·
+                            @canvas.Totals.Points نقطه · @canvas.Totals.Notes یادداشت · رندر: @canvas.RenderedAt
+                        </div>
+                        @if (canvas.Filters.Count > 0)
+                        {
+                            <div class="dbv-card-foot d-flex flex-wrap gap-2">
+                                @foreach (var f in canvas.Filters)
+                                {
+                                    <span class="dbv-badge @(f.IsActive ? "dbv-info" : "dbv-flat")">
+                                        @f.Field @f.Operator «@f.Value»
+                                    </span>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "cards")
+    {
+        <div class="dbv-card">
+            <div class="dbv-card-head">
+                <i class="bi bi-square"></i> کارت‌های تخته
+                <span class="dbv-chip">@cards.Count</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm dbv-add" @onclick="() => OpenNewCard()"><i class="bi bi-plus-lg"></i> کارت</button>
+                }
+            </div>
+            <div class="table-responsive">
+                <table class="table dbv-table align-middle mb-0">
+                    <thead><tr><th>تخته</th><th>عنوان</th><th>نوع</th><th>مکان (ستون/ردیف)</th><th>اندازه</th><th>نمودار</th><th>یادداشت</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var c in cards)
+                        {
+                            <tr>
+                                <td class="small">@c.BoardTitle</td>
+                                <td class="fw-bold">@c.Title</td>
+                                <td><span class="dbv-badge dbv-soft">@c.Kind</span></td>
+                                <td class="small">ستون @(c.X + 1) · ردیف @(c.Y + 1)</td>
+                                <td class="small">@c.W × @c.H</td>
+                                <td class="small">@(c.ChartKind ?? "—")</td>
+                                <td class="small">@c.AnnotationCount</td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm dbv-icon" @onclick="() => SelectBoard(boards.FirstOrDefault(b => b.Id == c.BoardId))" title="بوم"><i class="bi bi-easel"></i></button>
+                                    @if (canWrite)
+                                    {
+                                        <button class="btn btn-sm dbv-icon" @onclick="() => OpenCard(c)"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("cards", c.Id, c.Title)'><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "charts")
+    {
+        <div class="dbv-card">
+            <div class="dbv-card-head">
+                <i class="bi bi-bar-chart"></i> نمودارها
+                <span class="dbv-chip">@charts.Count</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm dbv-add" @onclick="OpenNewChart"><i class="bi bi-plus-lg"></i> نمودار</button>
+                }
+            </div>
+            <div class="table-responsive">
+                <table class="table dbv-table align-middle mb-0">
+                    <thead><tr><th>کارت</th><th>عنوان</th><th>نوع</th><th>سری</th><th>متصل به شاخص</th><th>دستی</th><th>سقف نقطه</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var c in charts)
+                        {
+                            <tr>
+                                <td class="small">@(c.CardTitle ?? "—")</td>
+                                <td class="fw-bold">@c.Title</td>
+                                <td><span class="dbv-badge dbv-info">@c.Kind</span></td>
+                                <td class="small">@c.SeriesCount</td>
+                                <td class="small">@c.MetricSeries</td>
+                                <td class="small">@c.ManualSeries</td>
+                                <td class="small">@c.MaxPoints</td>
+                                <td class="text-end">
+                                    @if (canWrite)
+                                    {
+                                        <button class="btn btn-sm dbv-icon" @onclick="() => OpenChart(c)"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("charts", c.Id, c.Title)'><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "series")
+    {
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <div class="dbv-card">
+                    <div class="dbv-card-head">
+                        <i class="bi bi-activity"></i> سری‌های داده
+                        <span class="dbv-chip">@series.Count</span>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm dbv-add" @onclick="OpenNewSeries"><i class="bi bi-plus-lg"></i> سری</button>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table dbv-table align-middle mb-0">
+                            <thead><tr><th>نمودار</th><th>برچسب</th><th>منبع</th><th>شاخص</th><th>تجمیع</th><th>نقطه</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var s in series)
+                                {
+                                    <tr @onclick="() => LoadPoints(s.Id)" style="cursor:pointer">
+                                        <td class="small">@(s.ChartTitle ?? "—")</td>
+                                        <td class="fw-bold"><span class="dbv-swatch" style="background:@s.Color"></span> @s.Label</td>
+                                        <td><span class="dbv-badge @(s.SourceKind == "شاخص" ? "dbv-info" : "dbv-soft")">@s.SourceKind</span></td>
+                                        <td class="small">@(s.MetricCode ?? "—")</td>
+                                        <td class="small">@s.Aggregate</td>
+                                        <td class="small">@s.PointCount</td>
+                                        <td class="text-end" @onclick:stopPropagation="true">
+                                            @if (canWrite)
+                                            {
+                                                <button class="btn btn-sm dbv-icon" @onclick="() => OpenSeries(s)"><i class="bi bi-pencil"></i></button>
+                                                <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("series", s.Id, s.Label)'><i class="bi bi-trash"></i></button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="dbv-card">
+                    <div class="dbv-card-head">
+                        <i class="bi bi-dot"></i> نقطه‌های داده
+                        <span class="dbv-chip">@points.Count</span>
+                        @if (canWrite && selectedSeries != null && selectedSeries.SourceKind == "دستی")
+                        {
+                            <button class="btn btn-sm dbv-add" @onclick="OpenNewPoint"><i class="bi bi-plus-lg"></i> نقطه</button>
+                        }
+                    </div>
+                    <div class="p-3">
+                        <div class="dbv-muted small mb-2">
+                            سری انتخاب‌شده: <b>@(selectedSeries?.Label ?? "—")</b>
+                            @if (selectedSeries != null && selectedSeries.SourceKind == "شاخص")
+                            {
+                                <span> · این سری از عکس وضعیت فاز ۱۵ خوانده می‌شود و نقطهٔ دستی ندارد.</span>
+                            }
+                        </div>
+                        @foreach (var p in points)
+                        {
+                            <div class="d-flex align-items-center gap-2 dbv-point">
+                                <code class="small">@p.Period</code>
+                                <b class="small">@FormatNum(p.Value)</b>
+                                <span class="ms-auto small text-muted">@p.Note</span>
+                                @if (canWrite)
+                                {
+                                    <button class="btn btn-sm dbv-icon" @onclick="() => OpenPoint(p)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("points", p.Id, p.Period)'><i class="bi bi-trash"></i></button>
+                                }
+                            </div>
+                        }
+                        @if (points.Count == 0)
+                        {
+                            <div class="text-muted small">نقطه‌ای برای این سری ثبت نشده است.</div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "themes")
+    {
+        <div class="row g-3">
+            @foreach (var t in themes)
+            {
+                <div class="col-md-4">
+                    <div class="dbv-card h-100">
+                        <div class="dbv-theme-strip" style="background:@t.PrimaryColor; color:@t.TextColor">
+                            <span>@t.Title</span>
+                            @if (t.IsDefault)
+                            {
+                                <span class="dbv-badge" style="background:rgba(255,255,255,.25); color:@t.TextColor">پیش‌فرض</span>
+                            }
+                        </div>
+                        <div class="p-3">
+                            <div class="small">کد: <code>@t.Code</code> · حالت: @t.Mode</div>
+                            <div class="d-flex gap-2 mt-2 align-items-center">
+                                <span class="dbv-swatch big" style="background:@t.PrimaryColor"></span>
+                                <span class="dbv-swatch big" style="background:@t.AccentColor"></span>
+                                <span class="small text-muted">روشنایی @t.Luminance · متن @t.TextColor</span>
+                            </div>
+                            <div class="small text-muted mt-2">استفاده در @t.BoardCount تخته</div>
+                            <div class="d-flex gap-1 mt-2">
+                                @if (canWrite)
+                                {
+                                    <button class="btn btn-sm dbv-icon" @onclick="() => OpenTheme(t)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("themes", t.Id, t.Title)'><i class="bi bi-trash"></i></button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+            @if (canWrite)
+            {
+                <div class="col-md-4">
+                    <div class="dbv-card h-100 d-flex align-items-center justify-content-center p-4">
+                        <button class="btn dbv-ghost" @onclick="OpenNewTheme"><i class="bi bi-plus-lg"></i> تم جدید</button>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @if (tab == "filters")
+    {
+        <div class="dbv-card">
+            <div class="dbv-card-head">
+                <i class="bi bi-funnel"></i> فیلترهای تخته
+                <span class="dbv-chip">@filters.Count</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm dbv-add" @onclick="OpenNewFilter"><i class="bi bi-plus-lg"></i> فیلتر</button>
+                }
+            </div>
+            <div class="table-responsive">
+                <table class="table dbv-table align-middle mb-0">
+                    <thead><tr><th>تخته</th><th>فیلد</th><th>عملگر</th><th>مقدار</th><th>وضعیت</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var f in filters)
+                        {
+                            <tr>
+                                <td class="small">@f.BoardTitle</td>
+                                <td>@f.Field</td>
+                                <td class="small">@f.Operator</td>
+                                <td><code>@f.Value</code></td>
+                                <td><span class="dbv-badge @(f.IsActive ? "dbv-good" : "dbv-flat")">@(f.IsActive ? "فعال" : "غیرفعال")</span></td>
+                                <td class="text-end">
+                                    @if (canWrite)
+                                    {
+                                        <button class="btn btn-sm dbv-icon" @onclick="() => OpenFilter(f)"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("filters", f.Id, f.Field)'><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "notes")
+    {
+        <div class="dbv-card">
+            <div class="dbv-card-head">
+                <i class="bi bi-sticky"></i> یادداشت‌های تحلیلی
+                <span class="dbv-chip">@annotations.Count</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm dbv-add" @onclick="OpenNewAnnotation"><i class="bi bi-plus-lg"></i> یادداشت</button>
+                }
+            </div>
+            <div class="p-3">
+                @foreach (var a in annotations)
+                {
+                    <div class="dbv-note @(a.Severity == "بحرانی" ? "crit" : a.Severity == "هشدار" ? "warn" : "info")">
+                        <div class="dbv-note-head">
+                            <span class="dbv-badge dbv-flat">@a.Severity</span>
+                            <b class="small">@(a.CardTitle ?? "—")</b>
+                            <span class="ms-auto small text-muted">@a.CreatedAt · @a.AuthorName</span>
+                        </div>
+                        <div class="small mt-1">@a.Body</div>
+                        @if (canWrite)
+                        {
+                            <div class="d-flex gap-1 mt-1">
+                                <button class="btn btn-sm dbv-icon" @onclick="() => OpenAnnotation(a)"><i class="bi bi-pencil"></i></button>
+                                <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("annotations", a.Id, a.Severity)'><i class="bi bi-trash"></i></button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (tab == "publish")
+    {
+        <div class="dbv-card">
+            <div class="dbv-card-head">
+                <i class="bi bi-send-check"></i> نسخه‌های انتشار
+                <span class="dbv-chip">@publishes.Count</span>
+                @if (canWrite && selectedBoard != null)
+                {
+                    <button class="btn btn-sm dbv-add" @onclick="OpenNewPublish"><i class="bi bi-plus-lg"></i> نسخه برای @selectedBoard.Code</button>
+                }
+            </div>
+            <div class="table-responsive">
+                <table class="table dbv-table align-middle mb-0">
+                    <thead><tr><th>تخته</th><th>نسخه</th><th>مخاطب</th><th>وضعیت</th><th>تاریخ</th><th>منتشرکننده</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var p in publishes)
+                        {
+                            <tr>
+                                <td class="small">@p.BoardTitle</td>
+                                <td class="fw-bold">@p.Label</td>
+                                <td class="small">@p.Audience</td>
+                                <td>
+                                    <span class="dbv-badge @(p.Status == "منتشرشده" ? "dbv-good" : p.Status == "آرشیو" ? "dbv-flat" : "dbv-info")">@p.Status</span>
+                                </td>
+                                <td class="small">@p.PublishedDate</td>
+                                <td class="small">@p.PublishedBy</td>
+                                <td class="text-end">
+                                    @if (canWrite)
+                                    {
+                                        <button class="btn btn-sm dbv-icon" @onclick="() => OpenPublish(p)"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("publishes", p.Id, p.Label)'><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "renders")
+    {
+        <div class="dbv-card">
+            <div class="dbv-card-head">
+                <i class="bi bi-clock-history"></i> لاگ رندر
+                <span class="dbv-chip">@renders.Count</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table dbv-table align-middle mb-0">
+                    <thead><tr><th>تخته</th><th>زمان</th><th>کارت</th><th>سری</th><th>نقطه</th><th>مدت</th><th>کاربر</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var r in renders)
+                        {
+                            <tr>
+                                <td class="small">@r.BoardTitle</td>
+                                <td class="small">@r.RenderedAt</td>
+                                <td class="small">@r.Cards</td>
+                                <td class="small">@r.Series</td>
+                                <td class="small">@r.Points</td>
+                                <td class="small">@r.DurationMs ms</td>
+                                <td class="small">@r.RenderedBy</td>
+                                <td class="text-end">
+                                    @if (canWrite)
+                                    {
+                                        <button class="btn btn-sm dbv-icon danger" @onclick='() => DeleteRow("renders", r.Id, r.RenderedAt ?? "")'><i class="bi bi-trash"></i></button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@if (editor != null)
+{
+    <div class="dbv-drawer-bg" @onclick="CloseEditor"></div>
+    <div class="dbv-drawer">
+        <div class="dbv-drawer-head">
+            <b class="small">@EditorTitle()</b>
+            <button class="btn btn-sm btn-light" @onclick="CloseEditor"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="dbv-drawer-body">
+            @if (editorError != null)
+            {
+                <div class="alert alert-danger py-2 small">@editorError</div>
+            }
+
+            @if (editor == "theme")
+            {
+                <div class="mb-2"><label class="form-label small">کد تم *</label><input class="form-control form-control-sm" @bind="thForm.Code" /></div>
+                <div class="mb-2"><label class="form-label small">عنوان *</label><input class="form-control form-control-sm" @bind="thForm.Title" /></div>
+                <div class="mb-2">
+                    <label class="form-label small">حالت</label>
+                    <select class="form-select form-select-sm" @bind="thForm.Mode">
+                        @foreach (var m in Opts(lookups?.ThemeModes)) { <option value="@m">@m</option> }
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6"><label class="form-label small">رنگ اصلی</label><input class="form-control form-control-sm" @bind="thForm.PrimaryColor" placeholder="#0f766e" /></div>
+                    <div class="col-6"><label class="form-label small">رنگ مکمل</label><input class="form-control form-control-sm" @bind="thForm.AccentColor" placeholder="#f59e0b" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label small">قلم</label><input class="form-control form-control-sm" @bind="thForm.FontFamily" /></div>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" @bind="thForm.IsDefault" id="thDef" /><label class="form-check-label small" for="thDef">تم پیش‌فرض</label></div>
+                <div class="mb-2"><label class="form-label small">یادداشت</label><input class="form-control form-control-sm" @bind="thForm.Note" /></div>
+            }
+
+            @if (editor == "board")
+            {
+                <div class="mb-2"><label class="form-label small">کد تخته *</label><input class="form-control form-control-sm" @bind="boForm.Code" /></div>
+                <div class="mb-2"><label class="form-label small">عنوان *</label><input class="form-control form-control-sm" @bind="boForm.Title" /></div>
+                <div class="mb-2">
+                    <label class="form-label small">مخاطب</label>
+                    <select class="form-select form-select-sm" @bind="boForm.Audience">
+                        @foreach (var a in Opts(lookups?.Audiences)) { <option value="@a">@a</option> }
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">تم</label>
+                        <select class="form-select form-select-sm" @bind="boForm.ThemeId">
+                            <option value="0">— بدون تم —</option>
+                            @foreach (var t in themes) { <option value="@t.Id">@t.Title</option> }
+                        </select>
+                    </div>
+                    <div class="col-6"><label class="form-label small">دوره</label><input class="form-control form-control-sm" @bind="boForm.Period" placeholder="1405/09" /></div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="boForm.Status">
+                            @foreach (var s in Opts(lookups?.BoardStatuses)) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                    <div class="col-6"><label class="form-label small">مالک</label><input class="form-control form-control-sm" @bind="boForm.OwnerName" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label small">یادداشت</label><input class="form-control form-control-sm" @bind="boForm.Note" /></div>
+            }
+
+            @if (editor == "card")
+            {
+                <div class="mb-2">
+                    <label class="form-label small">تخته *</label>
+                    <select class="form-select form-select-sm" @bind="caForm.BoardId">
+                        @foreach (var b in boards) { <option value="@b.Id">@b.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label small">عنوان *</label><input class="form-control form-control-sm" @bind="caForm.Title" /></div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">نوع</label>
+                        <select class="form-select form-select-sm" @bind="caForm.Kind">
+                            @foreach (var k in Opts(lookups?.CardKinds)) { <option value="@k">@k</option> }
+                        </select>
+                    </div>
+                    <div class="col-6"><label class="form-label small">ترتیب</label><input class="form-control form-control-sm" @bind="caForm.OrderNo" /></div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-3"><label class="form-label small">ستون</label><input class="form-control form-control-sm" @bind="caForm.X" /></div>
+                    <div class="col-3"><label class="form-label small">ردیف</label><input class="form-control form-control-sm" @bind="caForm.Y" /></div>
+                    <div class="col-3"><label class="form-label small">عرض</label><input class="form-control form-control-sm" @bind="caForm.W" /></div>
+                    <div class="col-3"><label class="form-label small">ارتفاع</label><input class="form-control form-control-sm" @bind="caForm.H" /></div>
+                </div>
+                <div class="dbv-hint small">شبکه ۱۲ ستونی است؛ ستون از ۰ تا ۱۱ و عرض ۱ تا ۱۲. کارت‌ها نباید هم‌پوشانی داشته باشند.</div>
+                <div class="mb-2 mt-2"><label class="form-label small">یادداشت</label><input class="form-control form-control-sm" @bind="caForm.Note" /></div>
+            }
+
+            @if (editor == "chart")
+            {
+                <div class="mb-2">
+                    <label class="form-label small">کارت *</label>
+                    <select class="form-select form-select-sm" @bind="chForm.CardId">
+                        @foreach (var c in cards) { <option value="@c.Id">@c.BoardTitle — @c.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label small">عنوان *</label><input class="form-control form-control-sm" @bind="chForm.Title" /></div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">نوع نمودار</label>
+                        <select class="form-select form-select-sm" @bind="chForm.Kind">
+                            @foreach (var k in Opts(lookups?.ChartKinds)) { <option value="@k">@k</option> }
+                        </select>
+                    </div>
+                    <div class="col-6"><label class="form-label small">حداکثر نقطه</label><input class="form-control form-control-sm" @bind="chForm.MaxPoints" /></div>
+                </div>
+                <div class="form-check mb-1"><input class="form-check-input" type="checkbox" @bind="chForm.ShowLegend" id="chL" /><label class="form-check-label small" for="chL">نمایش راهنما</label></div>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" @bind="chForm.ShowValues" id="chV" /><label class="form-check-label small" for="chV">نمایش مقدارها</label></div>
+                <div class="mb-2"><label class="form-label small">یادداشت</label><input class="form-control form-control-sm" @bind="chForm.Note" /></div>
+            }
+
+            @if (editor == "series")
+            {
+                <div class="mb-2">
+                    <label class="form-label small">نمودار *</label>
+                    <select class="form-select form-select-sm" @bind="seForm.ChartId">
+                        @foreach (var c in charts) { <option value="@c.Id">@c.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label small">برچسب *</label><input class="form-control form-control-sm" @bind="seForm.Label" /></div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">منبع</label>
+                        <select class="form-select form-select-sm" @bind="seForm.SourceKind">
+                            @foreach (var k in Opts(lookups?.SourceKinds)) { <option value="@k">@k</option> }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">شاخص (برای منبع شاخص)</label>
+                        <select class="form-select form-select-sm" @bind="seForm.MetricId">
+                            <option value="0">— انتخاب شاخص —</option>
+                            @foreach (var m in lookups?.Metrics ?? new List<LookupMetricDto>()) { <option value="@m.Id">@m.Code — @m.Title</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-4"><label class="form-label small">رنگ</label><input class="form-control form-control-sm" @bind="seForm.Color" placeholder="#0f766e" /></div>
+                    <div class="col-4">
+                        <label class="form-label small">تجمیع</label>
+                        <select class="form-select form-select-sm" @bind="seForm.Aggregate">
+                            @foreach (var a in Opts(lookups?.Aggregates)) { <option value="@a">@a</option> }
+                        </select>
+                    </div>
+                    <div class="col-4"><label class="form-label small">ضخامت خط</label><input class="form-control form-control-sm" @bind="seForm.LineWidth" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label small">یادداشت</label><input class="form-control form-control-sm" @bind="seForm.Note" /></div>
+            }
+
+            @if (editor == "point")
+            {
+                <div class="mb-2">
+                    <label class="form-label small">سری *</label>
+                    <select class="form-select form-select-sm" @bind="poForm.SeriesId">
+                        @foreach (var s in series.Where(x => x.SourceKind == "دستی")) { <option value="@s.Id">@s.Label</option> }
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6"><label class="form-label small">دوره *</label><input class="form-control form-control-sm" @bind="poForm.Period" placeholder="1405/09" /></div>
+                    <div class="col-6"><label class="form-label small">مقدار *</label><input class="form-control form-control-sm" @bind="poForm.Value" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label small">یادداشت</label><input class="form-control form-control-sm" @bind="poForm.Note" /></div>
+            }
+
+            @if (editor == "filter")
+            {
+                <div class="mb-2">
+                    <label class="form-label small">تخته *</label>
+                    <select class="form-select form-select-sm" @bind="fiForm.BoardId">
+                        @foreach (var b in boards) { <option value="@b.Id">@b.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">فیلد</label>
+                        <select class="form-select form-select-sm" @bind="fiForm.Field">
+                            @foreach (var f in Opts(lookups?.FilterFields)) { <option value="@f">@f</option> }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">عملگر</label>
+                        <select class="form-select form-select-sm" @bind="fiForm.Operator">
+                            @foreach (var o in Opts(lookups?.FilterOperators)) { <option value="@o">@o</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label small">مقدار *</label><input class="form-control form-control-sm" @bind="fiForm.Value" /></div>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" @bind="fiForm.IsActive" id="fiA" /><label class="form-check-label small" for="fiA">فعال</label></div>
+            }
+
+            @if (editor == "annotation")
+            {
+                <div class="mb-2">
+                    <label class="form-label small">کارت *</label>
+                    <select class="form-select form-select-sm" @bind="anForm.CardId">
+                        @foreach (var c in cards) { <option value="@c.Id">@c.BoardTitle — @c.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label small">متن یادداشت *</label><textarea class="form-control form-control-sm" rows="4" @bind="anForm.Body"></textarea></div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">شدت</label>
+                        <select class="form-select form-select-sm" @bind="anForm.Severity">
+                            @foreach (var s in Opts(lookups?.AnnotationSeverities)) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                    <div class="col-6"><label class="form-label small">نویسنده</label><input class="form-control form-control-sm" @bind="anForm.AuthorName" /></div>
+                </div>
+            }
+
+            @if (editor == "publish")
+            {
+                <div class="mb-2">
+                    <label class="form-label small">تخته *</label>
+                    <select class="form-select form-select-sm" @bind="puForm.BoardId">
+                        @foreach (var b in boards) { <option value="@b.Id">@b.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">مخاطب</label>
+                        <select class="form-select form-select-sm" @bind="puForm.Audience">
+                            @foreach (var a in Opts(lookups?.Audiences)) { <option value="@a">@a</option> }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">وضعیت</label>
+                        <select class="form-select form-select-sm" @bind="puForm.Status">
+                            @foreach (var s in Opts(lookups?.PublishStatuses)) { <option value="@s">@s</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6"><label class="form-label small">تاریخ</label><input class="form-control form-control-sm" @bind="puForm.PublishedDate" placeholder="1405/09/01" /></div>
+                    <div class="col-6"><label class="form-label small">منتشرکننده</label><input class="form-control form-control-sm" @bind="puForm.PublishedBy" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label small">یادداشت</label><input class="form-control form-control-sm" @bind="puForm.Note" /></div>
+                <div class="dbv-hint small">با ثبت هر نسخهٔ «منتشرشده»، نسخهٔ منتشرشدهٔ قبلی همان تخته خودکار آرشیو می‌شود.</div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary btn-sm" @onclick="Save" disabled="@busy">
+                    <i class="bi bi-check2"></i> ذخیره
+                </button>
+                <button class="btn btn-outline-secondary btn-sm" @onclick="CloseEditor">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .dbv-hero { position: relative; overflow: hidden; border-radius: 18px; padding: 22px 22px 18px;
+        background: linear-gradient(135deg, #0b1220, #0f2b2a 55%, #0f766e); color: #f8fafc; }
+    .dbv-hero-blob { position: absolute; inset-inline-start: -60px; top: -60px; width: 220px; height: 220px;
+        background: radial-gradient(circle, rgba(94,234,212,.45), transparent 70%); }
+    .dbv-hero-title { font-size: 21px; font-weight: 800; }
+    .dbv-hero-sub { font-size: 12px; opacity: .85; margin-top: 3px; }
+    .dbv-hero-sub code { color: #99f6e4; }
+    .dbv-pill { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+        border-radius: 999px; padding: 5px 12px; font-size: 12px; }
+    .dbv-ghost { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.3);
+        color: #fff; border-radius: 10px; font-size: 12.5px; font-weight: 700; }
+    .dbv-ghost:hover { background: rgba(255,255,255,.22); color: #fff; }
+    .dbv-kpi { border-radius: 14px; padding: 12px 14px; background: #fff; border: 1px solid #e5e7eb;
+        border-inline-start: 4px solid #0f766e; }
+    .dbv-k1 { border-inline-start-color: #0f766e; } .dbv-k2 { border-inline-start-color: #0ea5e9; }
+    .dbv-k3 { border-inline-start-color: #7c3aed; } .dbv-k4 { border-inline-start-color: #f59e0b; }
+    .dbv-k5 { border-inline-start-color: #059669; } .dbv-k6 { border-inline-start-color: #64748b; }
+    .dbv-kpi-l { font-size: 11.5px; color: #6b7280; font-weight: 700; }
+    .dbv-kpi-v { font-size: 22px; font-weight: 800; color: #0f172a; line-height: 1.3; }
+    .dbv-unit { font-size: 11px; font-weight: 600; color: #94a3b8; margin-inline-start: 2px; }
+    .dbv-kpi-f { font-size: 10.5px; color: #94a3b8; }
+    .dbv-tabs .nav-link { font-size: 12.5px; font-weight: 700; color: #374151; border-radius: 10px; }
+    .dbv-tabs .nav-link.active { background: #0f766e; color: #fff; }
+    .dbv-card { border: 1px solid #e5e7eb; border-radius: 16px; background: #fff; overflow: hidden; }
+    .dbv-card-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: #f8fafc;
+        border-bottom: 1px solid #e5e7eb; font-weight: 800; font-size: 13px; color: #0f2b2a; }
+    .dbv-card-head .dbv-chip { margin-inline-start: auto; background: #ecfdf5; color: #0f766e;
+        border-radius: 999px; padding: 2px 10px; font-size: 11.5px; font-weight: 700; }
+    .dbv-add { background: #0f766e; color: #fff; border-radius: 8px; font-size: 11.5px; font-weight: 700; }
+    .dbv-add:hover { background: #115e59; color: #fff; }
+    .dbv-card-foot { padding: 9px 16px; font-size: 11.5px; color: #6b7280; border-top: 1px dashed #e5e7eb; }
+    .dbv-board-row { border: 1px solid #eef2f7; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+    .dbv-board-row:hover { border-color: #99f6e4; background: #f0fdfa; }
+    .dbv-board-row.on { border-color: #0f766e; background: #ecfdf5; }
+    .dbv-board-title { font-size: 13px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 6px; }
+    .dbv-board-meta { font-size: 11px; color: #6b7280; }
+    .dbv-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .dbv-badge { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
+    .dbv-good { background: #dcfce7; color: #166534; }
+    .dbv-info { background: #dbeafe; color: #1d4ed8; }
+    .dbv-soft { background: #ecfdf5; color: #0f766e; }
+    .dbv-flat { background: #f1f5f9; color: #64748b; }
+    .dbv-icon { border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; color: #0f766e; }
+    .dbv-icon:hover { background: #ecfdf5; border-color: #99f6e4; }
+    .dbv-icon.danger { color: #b91c1c; }
+    .dbv-icon.danger:hover { background: #fef2f2; border-color: #fecaca; }
+    .dbv-table th { font-size: 11.5px; color: #4b5563; background: #fff; }
+    .dbv-table td { font-size: 12.5px; vertical-align: middle; }
+    .dbv-canvas {display: grid; gap: 8px; grid-auto-rows: 74px; }
+    .dbv-cell { border: 1px solid #e5e7eb; border-radius: 12px; padding: 8px 10px; overflow: hidden;
+        display: flex; flex-direction: column; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .dbv-cell-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 800;
+        color: #0f172a; padding-bottom: 4px; border-bottom: 2px solid #0f766e; margin-bottom: 5px; }
+    .dbv-cell-head .dbv-badge { margin-inline-start: auto; }
+    .dbv-cell-chart { flex: 1; overflow: auto; }
+    .dbv-chart-title { font-size: 10.5px; color: #475569; font-weight: 700; }
+    .dbv-series { margin-top: 4px; }
+    .dbv-series-head { display: flex; align-items: center; gap: 5px; font-size: 10.5px; }
+    .dbv-swatch { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+    .dbv-swatch.big { width: 22px; height: 22px; border-radius: 6px; }
+    .dbv-series-label { font-weight: 700; color: #1e293b; }
+    .dbv-series-num { margin-inline-start: auto; font-weight: 800; font-size: 11px; }
+    .dbv-spark { display: flex; align-items: flex-end; gap: 2px; height: 26px; margin-top: 3px; }
+    .dbv-spark span { flex: 1; border-radius: 2px 2px 0 0; min-height: 4px; opacity: .85; }
+    .dbv-series-foot { font-size: 9.5px; color: #94a3b8; }
+    .dbv-cell-empty { flex: 1; display: flex; align-items: center; justify-content: center;
+        font-size: 10.5px; color: #94a3b8; gap: 4px; }
+    .dbv-cell-text { font-size: 10.5px; color: #334155; }
+    .dbv-cell-notes { font-size: 9.5px; color: #b45309; }
+    .dbv-empty-canvas { grid-column: span 12; text-align: center; color: #94a3b8; font-size: 12px; padding: 26px; }
+    .dbv-theme-strip { display: flex; align-items: center; gap: 8px; padding: 14px 16px; font-weight: 800; font-size: 13.5px; }
+    .dbv-note { border: 1px solid #e5e7eb; border-radius: 12px; padding: 9px 12px; margin-bottom: 8px; }
+    .dbv-note.info { border-inline-start: 4px solid #0ea5e9; }
+    .dbv-note.warn { border-inline-start: 4px solid #f59e0b; background: #fffbeb; }
+    .dbv-note.crit { border-inline-start: 4px solid #dc2626; background: #fef2f2; }
+    .dbv-note-head { display: flex; align-items: center; gap: 6px; }
+    .dbv-point { border-bottom: 1px dashed #eef2f7; padding: 5px 0; }
+    .dbv-muted { color: #94a3b8; }
+    .dbv-hint { background: #ecfdf5; border: 1px solid #99f6e4; color: #115e59; border-radius: 10px; padding: 8px 10px; }
+    .dbv-drawer-bg { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1055; }
+    .dbv-drawer { position: fixed; top: 0; inset-inline-start: 0; height: 100vh; width: min(600px, 96vw);
+        background: #fff; z-index: 1060; box-shadow: 0 0 40px rgba(15,23,42,.3); display: flex; flex-direction: column; }
+    .dbv-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 13px 18px;
+        border-bottom: 1px solid #e5e7eb; background: #f8fafc; }
+    .dbv-drawer-body { padding: 16px 18px; overflow: auto; }
+    @@media (max-width: 767.98px) { .dbv-canvas { grid-auto-rows: 96px; } }
+</style>
+
+@code {
+    private bool canRead;
+    private bool canWrite;
+    private bool busy;
+    private bool loading = true;
+    private string? error;
+    private string tab = "boards";
+
+    private SummaryDto? summary;
+    private List<ThemeRowDto> themes = new();
+    private List<BoardRowDto> boards = new();
+    private List<CardRowDto> cards = new();
+    private List<ChartRowDto> charts = new();
+    private List<SeriesRowDto> series = new();
+    private List<PointRowDto> points = new();
+    private List<FilterRowDto> filters = new();
+    private List<AnnotationRowDto> annotations = new();
+    private List<PublishRowDto> publishes = new();
+    private List<RenderRowDto> renders = new();
+    private LookupsDto? lookups;
+
+    private BoardRowDto? selectedBoard;
+    private SeriesRowDto? selectedSeries;
+    private CanvasDto? canvas;
+
+    private string? editor;
+    private int editId;
+    private string? editorError;
+
+    private ThemeForm thForm = new();
+    private BoardForm boForm = new();
+    private CardForm caForm = new();
+    private ChartForm chForm = new();
+    private SeriesForm seForm = new();
+    private PointForm poForm = new();
+    private FilterForm fiForm = new();
+    private AnnotationForm anForm = new();
+    private PublishForm puForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("HrMain.Read") || Auth.Has("HrCore.Read") || Auth.Has("HrMain.DashboardStudio");
+        canWrite = Auth.Has("HrMain.Manage") || Auth.Has("HrCore.Create") || Auth.Has("HrCore.Update")
+                   || Auth.Has("HrMain.DashboardStudio");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task SetTab(string t)
+    {
+        tab = t;
+        await Task.CompletedTask;
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>("/api/HrDashboardVisual/summary");
+            var th = await Get<ThemesDto>("/api/HrDashboardVisual/themes");
+            themes = th?.Rows ?? new();
+            var bo = await Get<BoardsDto>("/api/HrDashboardVisual/boards");
+            boards = bo?.Rows ?? new();
+            var ca = await Get<CardsDto>("/api/HrDashboardVisual/cards");
+            cards = ca?.Rows ?? new();
+            var ch = await Get<ChartsDto>("/api/HrDashboardVisual/charts");
+            charts = ch?.Rows ?? new();
+            var se = await Get<SeriesDto>("/api/HrDashboardVisual/series");
+            series = se?.Rows ?? new();
+            var fi = await Get<FiltersDto>("/api/HrDashboardVisual/filters");
+            filters = fi?.Rows ?? new();
+            var an = await Get<AnnotationsDto>("/api/HrDashboardVisual/annotations");
+            annotations = an?.Rows ?? new();
+            var pu = await Get<PublishesDto>("/api/HrDashboardVisual/publishes");
+            publishes = pu?.Rows ?? new();
+            var re = await Get<RendersDto>("/api/HrDashboardVisual/renders");
+            renders = re?.Rows ?? new();
+            if (canWrite) lookups = await Get<LookupsDto>("/api/HrDashboardVisual/lookups");
+
+            if (selectedBoard != null) selectedBoard = boards.FirstOrDefault(b => b.Id == selectedBoard!.Id) ?? boards.FirstOrDefault();
+            else selectedBoard = boards.FirstOrDefault();
+            if (selectedBoard != null) await LoadCanvas(selectedBoard.Id);
+            if (selectedSeries != null) selectedSeries = series.FirstOrDefault(s => s.Id == selectedSeries!.Id) ?? series.FirstOrDefault();
+            else selectedSeries = series.FirstOrDefault();
+            if (selectedSeries != null) await LoadPoints(selectedSeries.Id);
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن استودیو: " + ex.Message;
+        }
+        finally { loading = false; }
+    }
+
+    private async Task SelectBoard(BoardRowDto? b)
+    {
+        if (b == null) return;
+        selectedBoard = b;
+        await LoadCanvas(b.Id);
+    }
+
+    private async Task LoadCanvas(int boardId)
+    {
+        try { canvas = await Get<CanvasDto>($"/api/HrDashboardVisual/boards/{boardId}/canvas"); }
+        catch (Exception ex) { error = "خطا در ساخت بوم: " + ex.Message; }
+    }
+
+    private async Task LoadPoints(int seriesId)
+    {
+        selectedSeries = series.FirstOrDefault(s => s.Id == seriesId);
+        try
+        {
+            var res = await Get<PointsDto>($"/api/HrDashboardVisual/points?seriesId={seriesId}");
+            points = res?.Rows ?? new();
+        }
+        catch (Exception ex) { error = "خطا در خواندن نقطه‌ها: " + ex.Message; }
+    }
+
+    private async Task RenderSelected()
+    {
+        if (selectedBoard == null || !canWrite) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsync($"/api/HrDashboardVisual/boards/{selectedBoard.Id}/render", null);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("تخته رندر شد و در لاگ ثبت شد.");
+                await Load();
+            }
+            else error = await ErrorText(res);
+        }
+        finally { busy = false; }
+    }
+
+    // ============ فرم‌ها ============
+    private void OpenEditor(string kind, int id = 0)
+    {
+        editor = kind; editId = id; editorError = null;
+    }
+    private void CloseEditor() { editor = null; editId = 0; editorError = null; }
+
+    private string EditorTitle() => editor switch
+    {
+        "theme" => "تم بصری",
+        "board" => "تخته",
+        "card" => "کارت تخته",
+        "chart" => "نمودار",
+        "series" => "سری داده",
+        "point" => "نقطهٔ داده",
+        "filter" => "فیلتر تخته",
+        "annotation" => "یادداشت تحلیلی",
+        "publish" => "نسخهٔ انتشار",
+        _ => ""
+    };
+
+    private void OpenNewTheme() { thForm = new ThemeForm { Mode = "روشن", PrimaryColor = "#0f766e", AccentColor = "#f59e0b" }; OpenEditor("theme"); }
+    private void OpenTheme(ThemeRowDto t)
+    {
+        thForm = new ThemeForm { Code = t.Code, Title = t.Title, Mode = t.Mode, PrimaryColor = t.PrimaryColor,
+            AccentColor = t.AccentColor, FontFamily = t.FontFamily, IsDefault = t.IsDefault, Note = t.Note };
+        OpenEditor("theme", t.Id);
+    }
+
+    private void OpenNewBoard()
+    {
+        boForm = new BoardForm { Audience = "همه", Period = "1405/09", Status = "فعال",
+            ThemeId = themes.FirstOrDefault(x => x.IsDefault)?.Id ?? 0 };
+        OpenEditor("board");
+    }
+    private void OpenBoard(BoardRowDto b)
+    {
+        boForm = new BoardForm { Code = b.Code, Title = b.Title, Audience = b.Audience, ThemeId = b.ThemeId ?? 0,
+            Period = b.Period, Status = b.Status, OwnerName = b.OwnerName, Note = b.Note };
+        OpenEditor("board", b.Id);
+    }
+
+    private void OpenNewCard()
+    {
+        var target = selectedBoard ?? boards.FirstOrDefault();
+        caForm = new CardForm { BoardId = target?.Id ?? 0, Kind = "نمودار", X = "0", Y = "0", W = "6", H = "3",
+            OrderNo = (cards.Count == 0 ? 1 : target == null ? 1 : cards.Count(c => c.BoardId == target.Id) + 1).ToString() };
+        OpenEditor("card");
+    }
+    private void OpenCard(CardRowDto c)
+    {
+        caForm = new CardForm { BoardId = c.BoardId, Title = c.Title, Kind = c.Kind, X = c.X.ToString(),
+            Y = c.Y.ToString(), W = c.W.ToString(), H = c.H.ToString(), OrderNo = c.OrderNo.ToString(), Note = c.Note };
+        OpenEditor("card", c.Id);
+    }
+
+    private void OpenNewChart()
+    {
+        chForm = new ChartForm { CardId = cards.FirstOrDefault()?.Id ?? 0, Kind = "خطی", MaxPoints = "6",
+            ShowLegend = true, ShowValues = false };
+        OpenEditor("chart");
+    }
+    private void OpenChart(ChartRowDto c)
+    {
+        chForm = new ChartForm { CardId = c.CardId, Kind = c.Kind, Title = c.Title, ShowLegend = c.ShowLegend,
+            ShowValues = c.ShowValues, MaxPoints = c.MaxPoints.ToString(), Note = c.Note };
+        OpenEditor("chart", c.Id);
+    }
+
+    private void OpenNewSeries()
+    {
+        seForm = new SeriesForm { ChartId = charts.FirstOrDefault()?.Id ?? 0, SourceKind = "شاخص",
+            Color = "#0f766e", Aggregate = "آخرین", LineWidth = "2" };
+        OpenEditor("series");
+    }
+    private void OpenSeries(SeriesRowDto s)
+    {
+        seForm = new SeriesForm { ChartId = s.ChartId, Label = s.Label, SourceKind = s.SourceKind,
+            MetricId = s.MetricId ?? 0, Color = s.Color, Aggregate = s.Aggregate,
+            LineWidth = s.LineWidth.ToString(), OrderNo = s.OrderNo.ToString(), Note = s.Note };
+        OpenEditor("series", s.Id);
+    }
+
+    private void OpenNewPoint()
+    {
+        poForm = new PointForm { SeriesId = selectedSeries?.Id ?? 0, Period = "1405/10", Value = "0" };
+        OpenEditor("point");
+    }
+    private void OpenPoint(PointRowDto p)
+    {
+        poForm = new PointForm { SeriesId = p.SeriesId, Period = p.Period, Value = p.Value.ToString(), Note = p.Note };
+        OpenEditor("point", p.Id);
+    }
+
+    private void OpenNewFilter()
+    {
+        fiForm = new FilterForm { BoardId = selectedBoard?.Id ?? 0, Field = "دوره", Operator = "برابر",
+            Value = selectedBoard?.Period ?? "1405/09", IsActive = true };
+        OpenEditor("filter");
+    }
+    private void OpenFilter(FilterRowDto f)
+    {
+        fiForm = new FilterForm { BoardId = f.BoardId, Field = f.Field, Operator = f.Operator, Value = f.Value,
+            IsActive = f.IsActive, Note = f.Note };
+        OpenEditor("filter", f.Id);
+    }
+
+    private void OpenNewAnnotation()
+    {
+        anForm = new AnnotationForm { CardId = cards.FirstOrDefault()?.Id ?? 0, Severity = "اطلاع" };
+        OpenEditor("annotation");
+    }
+    private void OpenAnnotation(AnnotationRowDto a)
+    {
+        anForm = new AnnotationForm { CardId = a.CardId, Body = a.Body, Severity = a.Severity, AuthorName = a.AuthorName };
+        OpenEditor("annotation", a.Id);
+    }
+
+    private void OpenNewPublish()
+    {
+        puForm = new PublishForm { BoardId = selectedBoard?.Id ?? 0, Audience = selectedBoard?.Audience ?? "همه",
+            Status = "پیش‌نویس", PublishedDate = "1405/09/01", PublishedBy = "مدیر منابع انسانی" };
+        OpenEditor("publish");
+    }
+    private void OpenPublish(PublishRowDto p)
+    {
+        puForm = new PublishForm { BoardId = p.BoardId, Audience = p.Audience, Status = p.Status,
+            PublishedDate = p.PublishedDate, PublishedBy = p.PublishedBy, Note = p.Note };
+        OpenEditor("publish", p.Id);
+    }
+
+    private async Task Save()
+    {
+        if (!canWrite) return;
+        busy = true;
+        editorError = null;
+        try
+        {
+            HttpResponseMessage res;
+            switch (editor)
+            {
+                case "theme":
+                {
+                    if (string.IsNullOrWhiteSpace(thForm.Code) || string.IsNullOrWhiteSpace(thForm.Title))
+                    { editorError = "کد و عنوان تم الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(thForm.Code), title = NE(thForm.Title), mode = NE(thForm.Mode),
+                        primaryColor = NE(thForm.PrimaryColor), accentColor = NE(thForm.AccentColor),
+                        fontFamily = NE(thForm.FontFamily), isDefault = thForm.IsDefault, note = NE(thForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/themes/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/themes", payload);
+                    break;
+                }
+                case "board":
+                {
+                    if (string.IsNullOrWhiteSpace(boForm.Code) || string.IsNullOrWhiteSpace(boForm.Title))
+                    { editorError = "کد و عنوان تخته الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(boForm.Code), title = NE(boForm.Title), audience = NE(boForm.Audience),
+                        themeId = boForm.ThemeId > 0 ? boForm.ThemeId : (int?)null, period = NE(boForm.Period),
+                        columns = 12, status = NE(boForm.Status), ownerName = NE(boForm.OwnerName), note = NE(boForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/boards/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/boards", payload);
+                    break;
+                }
+                case "card":
+                {
+                    if (caForm.BoardId <= 0) { editorError = "انتخاب تخته الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(caForm.Title)) { editorError = "عنوان کارت الزامی است."; return; }
+                    var payload = new
+                    {
+                        boardId = caForm.BoardId, title = NE(caForm.Title), kind = NE(caForm.Kind),
+                        x = PInt(caForm.X) ?? 0, y = PInt(caForm.Y) ?? 0, w = PInt(caForm.W) ?? 0, h = PInt(caForm.H) ?? 0,
+                        orderNo = PInt(caForm.OrderNo) ?? 1, note = NE(caForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/cards/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/cards", payload);
+                    break;
+                }
+                case "chart":
+                {
+                    if (chForm.CardId <= 0) { editorError = "انتخاب کارت الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(chForm.Title)) { editorError = "عنوان نمودار الزامی است."; return; }
+                    var payload = new
+                    {
+                        cardId = chForm.CardId, kind = NE(chForm.Kind), title = NE(chForm.Title),
+                        showLegend = chForm.ShowLegend, showValues = chForm.ShowValues,
+                        maxPoints = PInt(chForm.MaxPoints) ?? 12, note = NE(chForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/charts/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/charts", payload);
+                    break;
+                }
+                case "series":
+                {
+                    if (seForm.ChartId <= 0) { editorError = "انتخاب نمودار الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(seForm.Label)) { editorError = "برچسب سری الزامی است."; return; }
+                    var payload = new
+                    {
+                        chartId = seForm.ChartId, label = NE(seForm.Label), sourceKind = NE(seForm.SourceKind),
+                        metricId = seForm.MetricId > 0 ? seForm.MetricId : (int?)null,
+                        color = NE(seForm.Color), lineWidth = PInt(seForm.LineWidth) ?? 2,
+                        aggregate = NE(seForm.Aggregate), orderNo = PInt(seForm.OrderNo) ?? 1, note = NE(seForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/series/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/series", payload);
+                    break;
+                }
+                case "point":
+                {
+                    if (poForm.SeriesId <= 0) { editorError = "انتخاب سری الزامی است."; return; }
+                    var payload = new
+                    {
+                        seriesId = poForm.SeriesId, period = NE(poForm.Period),
+                        value = PDec(poForm.Value) ?? 0m, note = NE(poForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/points/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/points", payload);
+                    break;
+                }
+                case "filter":
+                {
+                    if (fiForm.BoardId <= 0) { editorError = "انتخاب تخته الزامی است."; return; }
+                    var payload = new
+                    {
+                        boardId = fiForm.BoardId, field = NE(fiForm.Field), @operator = NE(fiForm.Operator),
+                        value = NE(fiForm.Value), isActive = fiForm.IsActive, note = NE(fiForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/filters/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/filters", payload);
+                    break;
+                }
+                case "annotation":
+                {
+                    if (anForm.CardId <= 0) { editorError = "انتخاب کارت الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(anForm.Body)) { editorError = "متن یادداشت الزامی است."; return; }
+                    var payload = new
+                    {
+                        cardId = anForm.CardId, body = NE(anForm.Body), severity = NE(anForm.Severity),
+                        authorName = NE(anForm.AuthorName)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/annotations/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/annotations", payload);
+                    break;
+                }
+                case "publish":
+                {
+                    if (puForm.BoardId <= 0) { editorError = "انتخاب تخته الزامی است."; return; }
+                    var payload = new
+                    {
+                        boardId = puForm.BoardId, audience = NE(puForm.Audience), status = NE(puForm.Status),
+                        publishedDate = NE(puForm.PublishedDate), publishedBy = NE(puForm.PublishedBy),
+                        note = NE(puForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/HrDashboardVisual/publishes/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/HrDashboardVisual/publishes", payload);
+                    break;
+                }
+                default:
+                    return;
+            }
+
+            if (res.IsSuccessStatusCode)
+            {
+                var wasNew = editId == 0;
+                CloseEditor();
+                Toast.Success(wasNew ? "ثبت شد." : "ذخیره شد.");
+                await Load();
+            }
+            else editorError = await ErrorText(res);
+        }
+        catch (Exception ex) { editorError = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteRow(string kind, int id, string label)
+    {
+        if (!canWrite) return;
+        if (!await ConfirmAsync($"«{label}» حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/HrDashboardVisual/{kind}/{id}");
+            if (res.IsSuccessStatusCode) { Toast.Success("حذف شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    // رنگ‌های بوم بر پایهٔ تم انتخاب‌شده
+    private string CanvasBg => canvas?.Theme?.Mode == "تیره" ? "#0b1220" : "#f8fafc";
+    private string CellBg => canvas?.Theme?.Mode == "تیره" ? "#111c2e" : "#ffffff";
+    private string HeadBorder => canvas?.Theme?.PrimaryColor ?? "#0f766e";
+
+    // ================= کمکی =================
+    private static IEnumerable<string> Opts(IEnumerable<string>? src) => src ?? Enumerable.Empty<string>();
+
+    private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
+
+    private static string FormatNum(decimal v) => v == decimal.Truncate(v) ? v.ToString("0") : v.ToString("0.##");
+
+    private static int? PInt(string? v) => int.TryParse((v ?? "").Trim(), out var i) ? i : null;
+
+    private static decimal? PDec(string? v)
+        => decimal.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private static string? NE(string? v) => string.IsNullOrWhiteSpace(v) ? null : v!.Trim();
+
+    private async Task<bool> ConfirmAsync(string message) => await JS.InvokeAsync<bool>("confirm", message);
+
+    private async Task<string> ErrorText(HttpResponseMessage res)
+    {
+        var raw = await res.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(raw)) return $"خطا ({(int)res.StatusCode})";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? raw;
+        }
+        catch { }
+        return raw.Length > 300 ? raw[..300] : raw;
+    }
+
+    // ================= DTO =================
+    public sealed record ThemeAggDto(int Total, string? DefaultTheme, int Dark);
+    public sealed record BoardAggDto(int Total, int Active, int Cards, int Charts, int Occupancy);
+    public sealed record KindCountDto(string Kind, int Count);
+    public sealed record CardAggDto(int Total, List<KindCountDto> ByKind, int Charts);
+    public sealed record ChartAggInnerDto(int Total, int Gauge, int Line);
+    public sealed record SeriesAggDto(int Total, int MetricBased, int Manual, int Points, ChartAggInnerDto Charts);
+    public sealed record FilterAggDto(int Total, int Active);
+    public sealed record NoteAggDto(int Total, int Warn, int Critical);
+    public sealed record PubAggDto(int Total, int Published, int Draft, int Archived);
+    public sealed record RenderAggDto(int Total, string? LastAt, int LastCards, int LastPoints, int LastDurationMs, int AvgDurationMs);
+    public sealed record SourceAggDto(int Phase15Values);
+
+    public sealed class SummaryDto
+    {
+        public bool HasData { get; set; }
+        public ThemeAggDto Themes { get; set; } = new(0, null, 0);
+        public BoardAggDto Boards { get; set; } = new(0, 0, 0, 0, 0);
+        public CardAggDto Cards { get; set; } = new(0, new List<KindCountDto>(), 0);
+        public SeriesAggDto Series { get; set; } = new(0, 0, 0, 0, new ChartAggInnerDto(0, 0, 0));
+        public FilterAggDto Filters { get; set; } = new(0, 0);
+        public NoteAggDto Annotations { get; set; } = new(0, 0, 0);
+        public PubAggDto Publishes { get; set; } = new(0, 0, 0, 0);
+        public RenderAggDto Renders { get; set; } = new(0, null, 0, 0, 0, 0);
+        public SourceAggDto Source { get; set; } = new(0);
+    }
+
+    public sealed record ThemeRowDto(int Id, string Code, string Title, string Mode, string PrimaryColor,
+        string AccentColor, string? FontFamily, bool IsDefault, string? Note, string TextColor, double Luminance, int BoardCount);
+    public sealed record ThemesDto(int Count, List<ThemeRowDto> Rows);
+
+    public sealed record BoardRowDto(int Id, string Code, string Title, string Audience, int? ThemeId, string? ThemeCode,
+        string? ThemeTitle, string Period, int Columns, string Status, string? OwnerName, string? Note, string? CreatedAt,
+        int CardCount, int ChartCount, int Rows, int PublishedVersion);
+    public sealed record BoardsDto(int Count, List<BoardRowDto> Rows);
+
+    public sealed record CardRowDto(int Id, int BoardId, string? BoardCode, string? BoardTitle, string Title, string Kind,
+        int X, int Y, int W, int H, int OrderNo, string? Note, int? ChartId, string? ChartKind, int AnnotationCount,
+        string GridStyle, int Area);
+    public sealed record CardsDto(int Count, List<CardRowDto> Rows);
+
+    public sealed record ChartRowDto(int Id, int CardId, string? CardTitle, int? BoardId, string Kind, string Title,
+        bool ShowLegend, bool ShowValues, int MaxPoints, string? Note, int SeriesCount, int MetricSeries, int ManualSeries);
+    public sealed record ChartsDto(int Count, List<ChartRowDto> Rows);
+
+    public sealed record SeriesRowDto(int Id, int ChartId, string? ChartTitle, int? CardId, string Label, string SourceKind,
+        int? MetricId, string? MetricCode, string? MetricTitle, string? MetricUnit, string Color, int LineWidth,
+        string Aggregate, int OrderNo, string? Note, int PointCount, decimal? ManualLast, string TextColor);
+    public sealed record SeriesDto(int Count, List<SeriesRowDto> Rows);
+
+    public sealed record PointRowDto(int Id, int SeriesId, string? SeriesLabel, int? ChartId, string Period, decimal Value, string? Note);
+    public sealed record PointsDto(int Count, List<PointRowDto> Rows);
+
+    public sealed record FilterRowDto(int Id, int BoardId, string? BoardCode, string? BoardTitle, string Field,
+        string Operator, string Value, bool IsActive, string? Note);
+    public sealed record FiltersDto(int Count, List<FilterRowDto> Rows);
+
+    public sealed record AnnotationRowDto(int Id, int CardId, string? CardTitle, int? BoardId, string Body,
+        string? AuthorName, string Severity, string? CreatedAt);
+    public sealed record AnnotationsDto(int Count, List<AnnotationRowDto> Rows);
+
+    public sealed record PublishRowDto(int Id, int BoardId, string? BoardCode, string? BoardTitle, int Version,
+        string Audience, string Status, string? PublishedDate, string? PublishedBy, string? Note, string Label);
+    public sealed record PublishesDto(int Count, int Published, int Draft, List<PublishRowDto> Rows);
+
+    public sealed record RenderRowDto(int Id, int BoardId, string? BoardCode, string? BoardTitle, string? RenderedAt,
+        int Cards, int Series, int Points, int DurationMs, string? RenderedBy, string? Note);
+    public sealed record RendersDto(int Count, List<RenderRowDto> Rows);
+
+    public sealed record LookupThemeDto(int Id, string Code, string Title, string Mode, string PrimaryColor, bool IsDefault);
+    public sealed record LookupBoardDto(int Id, string Code, string Title, string Status);
+    public sealed record LookupCardDto(int Id, string Title, int BoardId, string Kind);
+    public sealed record LookupChartDto(int Id, string Title, int CardId, string Kind);
+    public sealed record LookupSeriesDto(int Id, string Label, int ChartId, string SourceKind);
+    public sealed record LookupMetricDto(int Id, string Code, string Title, string Unit, string Category, string Direction);
+
+    public sealed class LookupsDto
+    {
+        public List<LookupThemeDto> Themes { get; set; } = new();
+        public List<LookupBoardDto> Boards { get; set; } = new();
+        public List<LookupCardDto> Cards { get; set; } = new();
+        public List<LookupChartDto> Charts { get; set; } = new();
+        public List<LookupSeriesDto> Series { get; set; } = new();
+        public List<LookupMetricDto> Metrics { get; set; } = new();
+        public List<string> Periods { get; set; } = new();
+        public List<string> Audiences { get; set; } = new();
+        public List<string> ThemeModes { get; set; } = new();
+        public List<string> BoardStatuses { get; set; } = new();
+        public List<string> CardKinds { get; set; } = new();
+        public List<string> ChartKinds { get; set; } = new();
+        public List<string> SourceKinds { get; set; } = new();
+        public List<string> Aggregates { get; set; } = new();
+        public List<string> FilterFields { get; set; } = new();
+        public List<string> FilterOperators { get; set; } = new();
+        public List<string> AnnotationSeverities { get; set; } = new();
+        public List<string> PublishStatuses { get; set; } = new();
+        public List<string> Gauges { get; set; } = new();
+        public int GridColumns { get; set; }
+    }
+
+    // ---------- بوم ----------
+    public sealed record CanvasPointDto(string Period, decimal Value);
+    public sealed record CanvasSeriesDto(int Id, int ChartId, string Label, string SourceKind, int? MetricId,
+        string? MetricCode, string? MetricTitle, string? MetricUnit, string Color, string TextColor, int LineWidth,
+        string Aggregate, int PointCount, List<CanvasPointDto> Points, decimal Last, decimal Min, decimal Max,
+        decimal Avg, decimal Total, int Delta, List<int> Sparkline);
+    public sealed record CanvasAnnotationDto(int Id, string Body, string? AuthorName, string Severity, string? CreatedAt);
+    public sealed record CanvasChartDto(int Id, string Kind, string Title, bool ShowLegend, bool ShowValues,
+        int MaxPoints, List<CanvasSeriesDto> Series);
+    public sealed record CanvasCardDto(int Id, string Title, string Kind, int X, int Y, int W, int H, int OrderNo,
+        string? Note, string GridStyle, CanvasChartDto? Chart, List<CanvasAnnotationDto> Annotations, int NoteCount);
+    public sealed record CanvasThemeDto(int Id, string Code, string Title, string Mode, string PrimaryColor,
+        string AccentColor, string? FontFamily, string OnPrimary, string OnAccent);
+    public sealed record CanvasBoardDto(int Id, string Code, string Title, string Audience, string Period, int Columns,
+        string Status, string? OwnerName, string? Note);
+    public sealed record CanvasFilterDto(int Id, string Field, string Operator, string Value, bool IsActive);
+    public sealed record CanvasTotalsDto(int Cards, int Charts, int Series, int Points, int MetricSeries,
+        int ManualSeries, int Notes, int Rows, int Occupancy);
+
+    public sealed class CanvasDto
+    {
+        public CanvasBoardDto Board { get; set; } = new(0, "", "", "", "", 12, "", null, null);
+        public CanvasThemeDto? Theme { get; set; }
+        public List<CanvasCardDto> Cards { get; set; } = new();
+        public List<CanvasFilterDto> Filters { get; set; } = new();
+        public CanvasTotalsDto Totals { get; set; } = new(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        public string RenderedAt { get; set; } = "";
+    }
+
+    // ---------- فرم‌ها ----------
+    public sealed class ThemeForm
+    {
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Mode { get; set; }
+        public string? PrimaryColor { get; set; }
+        public string? AccentColor { get; set; }
+        public string? FontFamily { get; set; }
+        public bool IsDefault { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed class BoardForm
+    {
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Audience { get; set; }
+        public int ThemeId { get; set; }
+        public string? Period { get; set; }
+        public string? Status { get; set; }
+        public string? OwnerName { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed class CardForm
+    {
+        public int BoardId { get; set; }
+        public string? Title { get; set; }
+        public string? Kind { get; set; }
+        public string? X { get; set; }
+        public string? Y { get; set; }
+        public string? W { get; set; }
+        public string? H { get; set; }
+        public string? OrderNo { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed class ChartForm
+    {
+        public int CardId { get; set; }
+        public string? Kind { get; set; }
+        public string? Title { get; set; }
+        public bool ShowLegend { get; set; }
+        public bool ShowValues { get; set; }
+        public string? MaxPoints { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed class SeriesForm
+    {
+        public int ChartId { get; set; }
+        public string? Label { get; set; }
+        public string? SourceKind { get; set; }
+        public int MetricId { get; set; }
+        public string? Color { get; set; }
+        public string? LineWidth { get; set; }
+        public string? Aggregate { get; set; }
+        public string? OrderNo { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed class PointForm
+    {
+        public int SeriesId { get; set; }
+        public string? Period { get; set; }
+        public string? Value { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed class FilterForm
+    {
+        public int BoardId { get; set; }
+        public string? Field { get; set; }
+        public string? Operator { get; set; }
+        public string? Value { get; set; }
+        public bool IsActive { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed class AnnotationForm
+    {
+        public int CardId { get; set; }
+        public string? Body { get; set; }
+        public string? AuthorName { get; set; }
+        public string? Severity { get; set; }
+    }
+    public sealed class PublishForm
+    {
+        public int BoardId { get; set; }
+        public string? Audience { get; set; }
+        public string? Status { get; set; }
+        public string? PublishedDate { get; set; }
+        public string? PublishedBy { get; set; }
+        public string? Note { get; set; }
+    }
+}

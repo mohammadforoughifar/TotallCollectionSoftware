@@ -108,6 +108,13 @@ public class ProductService : IProductService
     public Task DeleteAsync(int id)
         => _api.DeleteAsync($"api/products/{id}");
 
+    public Task<ProductImageUploadResult> UploadImageAsync(Stream fileStream, string fileName, int productId = 0, string? contentType = null)
+        => _api.PostFileAsync<ProductImageUploadResult>(
+            $"api/products/image?productId={productId}", fileStream, fileName, "file", contentType);
+
+    public Task DeleteImageAsync(int productId)
+        => _api.DeleteAsync($"api/products/{productId}/image");
+
     public Task<ExcelImportResult> ImportExcelAsync(Stream fileStream, string fileName, int warehouseId,
         ProductImportKind kind = ProductImportKind.Goods)
         => _api.PostFileAsync<ExcelImportResult>(
@@ -648,6 +655,114 @@ public class GoodsIssueService : IGoodsIssueService
 
     public Task<List<LookupItem>> GetWarehouseOptionsAsync()
         => _api.GetAsync<List<LookupItem>>("api/goods-issues/warehouse-options");
+}
+
+public class ShopCommissionClient : IShopCommissionClient
+{
+    private readonly IApiClient _api;
+    public ShopCommissionClient(IApiClient api) => _api = api;
+
+    private static string Range(DateTime? from, DateTime? to, int? referrerId, string? status, int page, int pageSize)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        if (referrerId is > 0) q.Add($"referrerId={referrerId}");
+        if (!string.IsNullOrWhiteSpace(status) && status != "all") q.Add($"status={status}");
+        q.Add($"page={page}");
+        q.Add($"pageSize={pageSize}");
+        return string.Join("&", q);
+    }
+
+    public Task<CommissionLedgerPage> GetLedgerAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        string? search, int page = 1, int pageSize = 50)
+        => _api.GetAsync<CommissionLedgerPage>(
+            $"api/shop-commissions/ledger?{Range(from, to, referrerId, status, page, pageSize)}" +
+            (string.IsNullOrWhiteSpace(search) ? "" : $"&search={Uri.EscapeDataString(search.Trim())}"));
+
+    public Task<CommissionPaymentPage> GetPaymentsAsync(DateTime? from, DateTime? to, int? referrerId, string? status,
+        int page = 1, int pageSize = 50)
+        => _api.GetAsync<CommissionPaymentPage>($"api/shop-commissions/payments?{Range(from, to, referrerId, status, page, pageSize)}");
+
+    public Task<CommissionOverviewDto> GetOverviewAsync(DateTime? from, DateTime? to, int? referrerId)
+        => _api.GetAsync<CommissionOverviewDto>($"api/shop-commissions/overview?{Range(from, to, referrerId, null, 1, 50)}");
+
+    public Task<List<CommissionSummaryRow>> GetSummaryAsync(DateTime? from, DateTime? to, int? referrerId)
+        => _api.GetAsync<List<CommissionSummaryRow>>($"api/shop-commissions/summary?{Range(from, to, referrerId, null, 1, 50)}");
+
+    public Task<List<CommissionSummaryRow>> GetReferrerBalancesAsync()
+        => _api.GetAsync<List<CommissionSummaryRow>>("api/shop-commissions/referrer-balances");
+
+    public Task<List<CommissionAccountOption>> GetAccountsAsync()
+        => _api.GetAsync<List<CommissionAccountOption>>("api/shop-commissions/accounts");
+
+    public Task<CommissionPaymentResultDto> AddPaymentAsync(CommissionPaymentCommand command)
+        => _api.PostAsync<CommissionPaymentResultDto>("api/shop-commissions/payments", command);
+
+    public Task<CommissionPaymentDto> ReversePaymentAsync(int id, string reason)
+        => _api.PostAsync<CommissionPaymentDto>($"api/shop-commissions/payments/{id}/reverse",
+            new CommissionReverseCommand { Reason = reason });
+
+    public Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to, bool withVoucher = false)
+        => _api.PostAsync<CommissionResyncResult>("api/shop-commissions/resync",
+            new CommissionResyncCommand { From = from, To = to, WithVoucher = withVoucher });
+
+    public Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync()
+        => _api.GetAsync<CommissionAccountingAccountsDto>("api/shop-commissions/accounting-accounts");
+
+    public async Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId)
+        => await _api.PutAsync<object>("api/shop-commissions/accounting-accounts",
+            new { expenseAccountId, payableAccountId });
+
+    public Task<CommissionBatchResult> AddBatchAsync(CommissionBatchPaymentCommand command)
+        => _api.PostAsync<CommissionBatchResult>("api/shop-commissions/payments/batch", command);
+
+    public Task<CommissionStatementDto> GetStatementAsync(int referrerId, DateTime? from, DateTime? to)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        var suffix = q.Count == 0 ? "" : "?" + string.Join("&", q);
+        return _api.GetAsync<CommissionStatementDto>($"api/shop-commissions/referrers/{referrerId}/statement{suffix}");
+    }
+
+    public Task<CommissionNotifyResult> NotifyPaymentAsync(int paymentId)
+        => _api.PostAsync<CommissionNotifyResult>($"api/shop-commissions/payments/{paymentId}/notify", new { });
+
+    public Task<List<CommissionPeriodDto>> GetPeriodsAsync()
+        => _api.GetAsync<List<CommissionPeriodDto>>("api/shop-commissions/periods");
+
+    public Task<CommissionPeriodDto> ClosePeriodAsync(DateTime from, DateTime to, string? note)
+        => _api.PostAsync<CommissionPeriodDto>("api/shop-commissions/periods/close",
+            new CommissionPeriodCommand { From = from, To = to, Note = note });
+
+    public Task<CommissionPeriodDto> ReopenPeriodAsync(int id, string reason)
+        => _api.PostAsync<CommissionPeriodDto>($"api/shop-commissions/periods/{id}/reopen",
+            new CommissionPeriodCommand { Reason = reason });
+
+    public Task<CommissionDashboardDto> GetDashboardAsync(DateTime? from, DateTime? to)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        var suffix = q.Count == 0 ? "" : "?" + string.Join("&", q);
+        return _api.GetAsync<CommissionDashboardDto>($"api/shop-commissions/dashboard{suffix}");
+    }
+
+    public Task<CommissionBankFilePreview> PreviewBankFileAsync(CommissionBankFileCommand command)
+        => _api.PostAsync<CommissionBankFilePreview>("api/shop-commissions/payments/bank-file/preview", command);
+
+    public Task<CommissionNotifyBatchResult> NotifyBatchAsync(List<int> paymentIds)
+        => _api.PostAsync<CommissionNotifyBatchResult>("api/shop-commissions/payments/notify-batch",
+            new CommissionNotifyBatchCommand { PaymentIds = paymentIds });
+
+    public Task<List<CommissionNotifyLogDto>> GetNotifyLogsAsync(DateTime? from, DateTime? to, int take = 50)
+    {
+        var q = new List<string> { $"take={take}" };
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        return _api.GetAsync<List<CommissionNotifyLogDto>>($"api/shop-commissions/notify-logs?{string.Join("&", q)}");
+    }
 }
 
 public class ShopPricingClient : IShopPricingClient

@@ -284,7 +284,16 @@ public enum VoucherSource
     StoreSaleInstallmentReceiptReversal = 14,
 
     /// <summary>ابطال فاکتور دارای تاخیر تادیه چک با سند معکوس کامل.</summary>
-    StoreSaleCancellation = 15
+    StoreSaleCancellation = 15,
+
+    /// <summary>شناسایی تعهد پورسانت معرف هنگام ثبت فاکتور فروش (هزینه / بدهی پورسانت).</summary>
+    StoreCommission = 16,
+
+    /// <summary>پرداخت پورسانت معرف از صندوق/بانک (تسویهٔ بدهی پورسانت).</summary>
+    StoreCommissionPayment = 17,
+
+    /// <summary>سند معکوس تعهد یا پرداخت پورسانت معرف.</summary>
+    StoreCommissionReversal = 18
 }
 
 // ===================== ابعاد تحلیلی، دارایی ثابت، بودجه =====================

@@ -287,7 +287,7 @@ else
 
         <div class="col-md-6">
             <label class="form-label">مانده ابتدای دوره</label>
-            <input class="form-control num" value="@openingText" @onchange="OnOpeningChange" />
+            <MoneyInput @bind-Value="form.OpeningBalance" CssClass="form-control num" Placeholder="۰" />
             <div class="form-text num">@Fa.MoneyWithWords(form.OpeningBalance)</div>
         </div>
         <div class="col-md-6 d-flex align-items-center">
@@ -338,7 +338,6 @@ else
     }
 
     private TrsAccount form = new();
-    private string openingText = "";
 
     private static readonly TreasuryAccountKind[] AllKinds =
     {
@@ -399,18 +398,11 @@ else
                 Description = a.Description, SortOrder = a.SortOrder
             };
 
-        openingText = form.OpeningBalance == 0 ? "" : form.OpeningBalance.ToString("0.##");
         showForm = true;
     }
 
     private void OnKindChange(ChangeEventArgs e)
         => form.Kind = (TreasuryAccountKind)int.Parse(e.Value?.ToString() ?? "0");
-
-    private void OnOpeningChange(ChangeEventArgs e)
-    {
-        openingText = e.Value?.ToString() ?? "";
-        form.OpeningBalance = Fa.ParseDecimal(openingText);
-    }
 
     private async Task Save()
     {

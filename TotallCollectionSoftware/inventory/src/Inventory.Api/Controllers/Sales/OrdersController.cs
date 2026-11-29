@@ -40,12 +40,24 @@ public class OrdersController : ApiControllerBase
 
     private async Task<string?> PricingPermissionErrorAsync(OrderCommand cmd, Order? existing = null)
     {
-        // Even without a date change, editing a past purchase can change the last-cost basis.
+        // مجوز «مدیریت قیمت‌گذاری» فقط جایی لازم است که واقعاً قیمت فروش تعیین/جابه‌جا شود:
+        //   ۱) در خود سند «قیمت فروش جدید» ثبت شود،
+        //   ۲) سند تازه با تاریخ گذشته ثبت شود،
+        //   ۳) تاریخ سندِ موجود جابه‌جا شود (اثر عقب‌گرد در کاردکس و بهای تمام‌شده)،
+        //   ۴) یا سندِ فروشِ تاریخ‌گذشته ویرایش شود (مبلغ/اقلام فروش گذشته تغییر می‌کند).
+        // ⚠️ ریشهٔ «ویرایش سند خرید کار نمی‌کند»: قبلاً همین‌جا هر ویرایشِ سند خریدِ تاریخ‌گذشته
+        // (یعنی تقریباً هر خرید واقعی) مجوز قیمت‌گذاری می‌خواست و کاربرِ فروشگاه ۴۰۳ می‌گرفت.
+        // اصلاح مقدار/فی یا تاریخ سررسید یک سند خرید، تعیین قیمت فروش نیست و نباید قفل شود.
+        var dateMoved = cmd.Date != default && existing is not null && cmd.Date.Date != existing.Date.Date;
+        var saleDocEdited = existing is not null &&
+            (existing.Type is TransactionType.Sale or TransactionType.SaleReturn) &&
+            existing.Date.Date < DateTime.Today;
         var needsPricing = cmd.Lines.Any(l => l.NewSalePrice.HasValue) ||
-            (cmd.Date != default && cmd.Date.Date < DateTime.Today) ||
-            (existing is not null && existing.Date.Date < DateTime.Today);
+            (existing is null && cmd.Date != default && cmd.Date.Date < DateTime.Today) ||
+            dateMoved || saleDocEdited;
         return needsPricing && !await CanManagePricingAsync()
-            ? "ثبت قیمت فروش یا تغییر فاکتور تاریخ‌گذشته به مجوز مدیریت قیمت‌گذاری نیاز دارد." : null;
+            ? "این تغییر به مجوز «مدیریت قیمت‌گذاری» نیاز دارد: تعیین قیمت فروش، ثبت سند با تاریخ گذشته، جابه‌جایی تاریخ سند یا ویرایش سند فروشِ گذشته."
+            : null;
     }
 
 

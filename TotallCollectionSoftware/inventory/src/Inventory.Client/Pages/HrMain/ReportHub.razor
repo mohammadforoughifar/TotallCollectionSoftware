@@ -1,0 +1,1079 @@
+@namespace Inventory.Client.Pages
+@page "/hr-main/reports"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+
+<PageTitle>گزارش‌ها و داشبورد مدیریتی — فاز ۹</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به گزارش‌های منابع انسانی برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="rpt-hero mb-4">
+    <div class="rpt-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="rpt-hero-title"><i class="bi bi-graph-up-arrow"></i> گزارش‌ها و داشبورد مدیریتی</div>
+            <div class="rpt-hero-sub">
+                شاخص از دادهٔ واقعی فازهای ۱ تا ۸ → کارت مدیریتی → گزارش و خروجی → ارسال زمان‌بندی‌شده · جدول‌های <code>Hrm_RPT_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <span class="rpt-pill"><i class="bi bi-calendar3"></i> @(summary?.PeriodLabel ?? "—")</span>
+            <button class="btn rpt-ghost" @onclick="Refresh" disabled="@loading">
+                <i class="bi bi-arrow-repeat"></i> بازخوانی شاخص‌ها
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border"></span>
+        <div class="mt-2 small">در حال خواندن داده‌های تحلیلی…</div>
+    </div>
+}
+
+@if (!loading && summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        @foreach (var k in HeadKpis)
+        {
+            <div class="col-6 col-lg-2">
+                <div class="rpt-kpi rpt-k@(KpiIndex(k.Code))">
+                    <div class="rpt-kpi-l">@k.Title</div>
+                    <div class="rpt-kpi-v">@k.DisplayValue <span class="rpt-kpi-u">@UnitWord(k.Unit)</span></div>
+                    <div class="rpt-kpi-goal">
+                        <span class="rpt-goal-bar"><span class="rpt-goal-in" style="@Width(k.GoalPercent)"></span></span>
+                        <span class="small">@k.GoalPercent% هدف</span>
+                    </div>
+                    <div class="rpt-kpi-f">
+                        <span class="rpt-badge @k.StatusClass">@k.Status</span>
+                        <span class="ms-1">@TrendIcon(k.Trend) @DeltaText(k.Delta)%</span>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="rpt-exec mb-3">
+        <div class="rpt-exec-ring">
+            <div class="rpt-ring" style="@Ring(executive?.OverallGoalPercent ?? 0)">
+                <div class="rpt-ring-in">
+                    <b>@(executive?.OverallGoalPercent ?? 0)%</b>
+                    <span>تحقق هدف</span>
+                </div>
+            </div>
+        </div>
+        <div class="rpt-exec-body">
+            <div class="rpt-exec-t">جمع‌بندی مدیریتی — @(summary.PeriodLabel)</div>
+            <div class="rpt-exec-row">
+                <span class="rpt-badge rpt-grade-@((executive?.OverallGrade ?? "C").ToLower())">درجهٔ کلی @(executive?.OverallGrade ?? "—")</span>
+                <span class="rpt-badge rpt-ok">@(executive?.OnTarget ?? 0) شاخص در هدف</span>
+                <span class="rpt-badge rpt-kind">@(summary.Kpis.Count) شاخص پایش‌شده</span>
+                <span class="rpt-badge rpt-warn">@(summary.Alerts.Active) هشدار فعال</span>
+                <span class="rpt-badge rpt-bad">@(summary.Alerts.Critical) بحرانی</span>
+            </div>
+            <div class="rpt-exec-note">
+                گزارش‌ها: @summary.Reports.Total تعریف‌شده (@summary.Reports.System سیستمی، @summary.Reports.Custom سفارشی) ·
+                اجراها: @summary.Runs.Total (@summary.Runs.Success موفق، @summary.Runs.Failed ناموفق) ·
+                میانگین زمان اجرا @summary.Runs.AvgMs میلی‌ثانیه
+            </div>
+            @if (executive != null && executive.AtRisk.Count > 0)
+            {
+                <div class="rpt-risk">
+                    <i class="bi bi-exclamation-triangle"></i> شاخص‌های خارج از هدف:
+                    @foreach (var r in executive.AtRisk)
+                    {
+                        <span class="rpt-risk-chip">@r.Title <b>@r.Value</b></span>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs rpt-tabs mb-3">
+        <li class="nav-item"><button class="@TabBtn("dash")" @onclick="TabDash"><i class="bi bi-grid-1x2"></i> داشبورد</button></li>
+        <li class="nav-item"><button class="@TabBtn("kpi")" @onclick="TabKpi"><i class="bi bi-speedometer2"></i> شاخص‌ها</button></li>
+        <li class="nav-item"><button class="@TabBtn("rep")" @onclick="TabRep"><i class="bi bi-file-earmark-spreadsheet"></i> گزارش‌ها</button></li>
+        <li class="nav-item"><button class="@TabBtn("sch")" @onclick="TabSch"><i class="bi bi-clock-history"></i> زمان‌بندی و اجرا</button></li>
+        <li class="nav-item"><button class="@TabBtn("alr")" @onclick="TabAlr"><i class="bi bi-bell"></i> هشدارها</button></li>
+        <li class="nav-item"><button class="@TabBtn("scr")" @onclick="TabScr"><i class="bi bi-award"></i> کارت امتیاز</button></li>
+    </ul>
+
+    @if (tab == "dash")
+    {
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            @foreach (var d in dashboards)
+            {
+                <button class="@DashBtn(d.Id)" @onclick="() => SelectDash(d.Id)">
+                    <i class="bi bi-window-sidebar"></i> @d.Title
+                </button>
+            }
+        </div>
+
+        @if (activeDash == null)
+        {
+            <div class="text-muted small">داشبوردی انتخاب نشده است.</div>
+        }
+        else
+        {
+            <div class="rpt-dash-head">
+                <div>
+                    <div class="rpt-dash-t">@activeDash.Title</div>
+                    <div class="rpt-dash-s">@activeDash.Description · مخاطب: @activeDash.Audience · چیدمان @activeDash.Layout</div>
+                </div>
+                <span class="rpt-badge rpt-kind">@activeDash.Widgets.Count ویجت</span>
+            </div>
+            <div class="row g-3">
+                @foreach (var w in activeDash.Widgets)
+                {
+                    <div class="col-12 col-lg-@(w.Span >= 2 ? 8 : 4)">
+                        <div class="rpt-widget">
+                            <div class="rpt-widget-head">
+                                <div>
+                                    <div class="rpt-widget-t">@w.Title</div>
+                                    <div class="rpt-widget-s">@w.Note</div>
+                                </div>
+                                <span class="rpt-badge rpt-kind">@w.Kind</span>
+                            </div>
+                            <div class="rpt-widget-v">@w.DisplayValue <span class="rpt-kpi-u">@UnitWord(w.Unit)</span></div>
+                            @if (w.Kind == "خطی")
+                            {
+                                <svg class="rpt-spark" viewBox="0 0 300 64" preserveAspectRatio="none">
+                                    <polyline points="@SparkPoints(w.History)" fill="none" stroke="#0f766e" stroke-width="2.4"></polyline>
+                                    <polygon points="@SparkArea(w.History)" fill="#99f6e4" opacity="0.55"></polygon>
+                                </svg>
+                                <div class="rpt-spark-labels">
+                                    @foreach (var h in w.History)
+                                    {
+                                        <span>@h.Label</span>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="rpt-widget-goal">
+                                    <span class="rpt-goal-bar"><span class="rpt-goal-in" style="@Width(w.GoalPercent)"></span></span>
+                                    <span class="small">@w.GoalPercent% از هدف</span>
+                                </div>
+                                <div class="rpt-widget-foot">
+                                    <span class="rpt-badge @StatusCls(w.Status)">@w.Status</span>
+                                    <span class="rpt-code ltr">@w.KpiCode</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+
+    @if (tab == "kpi")
+    {
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button class="@KpiCatBtn(string.Empty)" @onclick="PickAllCategories">همه</button>
+            @foreach (var c in summary.Categories)
+            {
+                <button class="@KpiCatBtn(c.Category)" @onclick="() => PickCategory(c.Category)">
+                    @c.Category <span class="rpt-cat-n">@c.Count</span>
+                </button>
+            }
+        </div>
+
+        <div class="card border-0 shadow-sm rpt-card">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <b>شاخص‌های کلیدی منابع انسانی</b>
+                <span class="small text-muted">مقدار دورهٔ جاری در برابر هدف و دورهٔ قبل</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 rpt-table">
+                    <thead>
+                        <tr>
+                            <th>شاخص</th>
+                            <th>مقدار</th>
+                            <th>هدف</th>
+                            <th>دورهٔ قبل</th>
+                            <th>تغییر</th>
+                            <th>تحقق هدف</th>
+                            <th>وضعیت</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var k in FilteredKpis)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="fw-bold">@k.Title</div>
+                                    <div class="rpt-code ltr">@k.Code · @k.Category</div>
+                                </td>
+                                <td class="fw-bold">@k.DisplayValue</td>
+                                <td>@k.TargetDisplay</td>
+                                <td class="text-muted">@k.PreviousDisplay</td>
+                                <td>@TrendIcon(k.Trend) @DeltaText(k.Delta)%</td>
+                                <td>
+                                    <span class="rpt-goal-bar"><span class="rpt-goal-in" style="@Width(k.GoalPercent)"></span></span>
+                                    <span class="small">@k.GoalPercent%</span>
+                                </td>
+                                <td><span class="rpt-badge @k.StatusClass">@k.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "rep")
+    {
+        <div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+            <input class="form-control form-control-sm rpt-search" placeholder="جستجوی عنوان یا کد گزارش…"
+                   value="@reportQuery" @oninput="OnReportQuery" />
+            <button class="@RepCatBtn(string.Empty)" @onclick="PickAllReportCats">همه</button>
+            @foreach (var c in ReportCategories)
+            {
+                <button class="@RepCatBtn(c)" @onclick="() => PickReportCat(c)">@c</button>
+            }
+            <button class="btn btn-sm rpt-solid ms-auto" @onclick="LoadReports" disabled="@busy">
+                <i class="bi bi-arrow-clockwise"></i> تازه‌سازی فهرست
+            </button>
+        </div>
+
+        <div class="card border-0 shadow-sm rpt-card">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <b>گزارش‌های تعریف‌شده</b>
+                <span class="small text-muted">@FilteredReports.Count گزارش · اجرا و خروجی مستقیم</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 rpt-table">
+                    <thead>
+                        <tr>
+                            <th>کد</th>
+                            <th>عنوان</th>
+                            <th>دسته</th>
+                            <th>جدول مبدأ</th>
+                            <th>فرمت</th>
+                            <th>اجرا</th>
+                            <th>آخرین وضعیت</th>
+                            <th>عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in FilteredReports)
+                        {
+                            <tr>
+                                <td class="rpt-code ltr">@r.Code</td>
+                                <td>
+                                    <div class="fw-bold">@r.Title</div>
+                                    <div class="rpt-code">@r.Description</div>
+                                </td>
+                                <td><span class="rpt-badge rpt-kind">@r.Category</span></td>
+                                <td class="rpt-code ltr">@r.Source</td>
+                                <td><span class="rpt-badge rpt-fmt">@r.Format</span></td>
+                                <td>@r.RunCount بار · @r.AvgMs ms</td>
+                                <td><span class="rpt-badge @RunCls(r.LastStatus)">@r.LastStatus</span></td>
+                                <td class="text-nowrap">
+                                    <button class="btn btn-sm rpt-mini" @onclick="() => RunReport(r.Code)" disabled="@busy">
+                                        <i class="bi bi-play-fill"></i> اجرا
+                                    </button>
+                                    <button class="btn btn-sm rpt-mini-2" @onclick="() => ExportReport(r.Code, r.Format)" disabled="@busy">
+                                        <i class="bi bi-download"></i> خروجی
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "sch")
+    {
+        <div class="row g-3">
+            <div class="col-12 col-lg-7">
+                <div class="card border-0 shadow-sm rpt-card h-100">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <b>زمان‌بندی ارسال گزارش</b>
+                        <span class="small text-muted">@schedules.Count مورد</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 rpt-table">
+                            <thead>
+                                <tr><th>کد</th><th>گزارش</th><th>تناوب</th><th>ساعت</th><th>کانال</th><th>گیرندگان</th><th>وضعیت</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in schedules)
+                                {
+                                    <tr>
+                                        <td class="rpt-code ltr">@s.Code</td>
+                                        <td>
+                                            <div class="fw-bold">@s.ReportTitle</div>
+                                            <div class="rpt-code ltr">@s.ReportCode</div>
+                                        </td>
+                                        <td>@s.Frequency</td>
+                                        <td class="ltr">@s.SendTime</td>
+                                        <td><span class="rpt-badge rpt-kind">@s.Channel</span></td>
+                                        <td class="rpt-code">@s.Recipients</td>
+                                        <td>
+                                            <button class="btn btn-sm @SchedCls(s.IsActive)"
+                                                    @onclick="() => ToggleSchedule(s.Id)" disabled="@busy">
+                                                @(s.IsActive ? "فعال" : "غیرفعال")
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-5">
+                <div class="card border-0 shadow-sm rpt-card mb-3">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <b>آخرین اجراها</b>
+                        <span class="small text-muted">@runs.Count ردیف</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 rpt-table">
+                            <thead><tr><th>گزارش</th><th>زمان</th><th>ردیف</th><th>مدت</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var r in runs.Take(12))
+                                {
+                                    <tr>
+                                        <td><div class="fw-bold small">@r.ReportTitle</div><div class="rpt-code ltr">@r.ReportCode</div></td>
+                                        <td class="ltr small">@r.RunAt</td>
+                                        <td>@r.RowCount</td>
+                                        <td>@r.DurationMs ms</td>
+                                        <td><span class="rpt-badge @RunCls(r.Status)">@r.Status</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card border-0 shadow-sm rpt-card">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <b>خروجی‌های گرفته‌شده</b>
+                        <span class="small text-muted">@exports.Count فایل</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 rpt-table">
+                            <thead><tr><th>فایل</th><th>حجم</th><th>زمان</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var e in exports.Take(10))
+                                {
+                                    <tr>
+                                        <td><div class="rpt-code ltr">@e.FileName</div><div class="small text-muted">@e.ReportTitle</div></td>
+                                        <td>@e.SizeKb KB</td>
+                                        <td class="ltr small">@e.ExportedAt</td>
+                                        <td><span class="rpt-badge @RunCls(e.Status)">@e.Status</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "alr")
+    {
+        <div class="card border-0 shadow-sm rpt-card">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <b>هشدارهای آستانه</b>
+                <span class="small text-muted">@alerts.Count(h => h.IsActive) فعال از @alerts.Count هشدار</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 rpt-table">
+                    <thead>
+                        <tr><th>شدت</th><th>شاخص</th><th>شرط</th><th>پیام</th><th>ایجاد</th><th>وضعیت</th><th>عملیات</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var a in alerts)
+                        {
+                            <tr class="@RowCls(a.IsActive)">
+                                <td><span class="rpt-badge @SevCls(a.Severity)">@a.Severity</span></td>
+                                <td><div class="fw-bold">@a.KpiTitle</div><div class="rpt-code ltr">@a.KpiCode</div></td>
+                                <td class="ltr rpt-code">@a.Operator @a.ThresholdDisplay</td>
+                                <td class="small">@a.Message</td>
+                                <td class="ltr small">@a.CreatedAt</td>
+                                <td>
+                                    @if (a.IsActive)
+                                    {
+                                        <span class="rpt-badge rpt-warn">فعال</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="rpt-badge rpt-wait">بسته‌شده</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (a.IsActive)
+                                    {
+                                        <button class="btn btn-sm rpt-mini" @onclick="() => ResolveAlert(a.Id)" disabled="@busy">
+                                            <i class="bi bi-check2"></i> بستن
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="rpt-code ltr">@a.ResolvedAt</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "scr")
+    {
+        <div class="card border-0 shadow-sm rpt-card">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <b>کارت امتیاز واحدهای سازمانی</b>
+                <span class="small text-muted">دورهٔ @(scorecards?.PeriodLabel ?? "—") · امتیاز وزنی حضور، عملکرد، آموزش و روابط کار</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 rpt-table">
+                    <thead>
+                        <tr><th>رتبه</th><th>واحد</th><th>امتیاز وزنی</th><th>درجه</th><th>تفکیک شاخص‌ها</th></tr>
+                    </thead>
+                    <tbody>
+                        @if (HasUnits)
+                        {
+                            @foreach (var u in scorecards!.Units)
+                            {
+                                <tr>
+                                    <td><span class="rpt-rank">@u.Rank</span></td>
+                                    <td class="fw-bold">@u.UnitName</td>
+                                    <td>
+                                        <span class="rpt-goal-bar"><span class="rpt-goal-in" style="@Width((int)u.Score)"></span></span>
+                                        <span class="small fw-bold">@u.Score</span>
+                                    </td>
+                                    <td><span class="rpt-badge rpt-grade-@u.Grade.ToLower()">@u.Grade</span></td>
+                                    <td>
+                                        @foreach (var it in u.Items)
+                                        {
+                                            <span class="rpt-chip" title="@it.KpiTitle">@it.KpiTitle: <b>@it.Score</b></span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (roadmap != null)
+    {
+        <div class="rpt-road mt-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                <div>
+                    <div class="rpt-road-t"><i class="bi bi-signpost-split"></i> وضعیت پروژهٔ منابع انسانی</div>
+                    <div class="rpt-road-s">کارهای انجام‌شده و فازهایی که هنوز شروع نشده‌اند (غیرفعال)</div>
+                </div>
+                <div class="text-end">
+                    <div class="rpt-road-pct">@roadmap.Totals.ProgressPercent%</div>
+                    <div class="rpt-road-pl">@Fa(roadmap.Totals.Phases.ToString()) فاز از @Fa((roadmap.Totals.Phases + roadmap.Totals.Remaining).ToString()) فاز</div>
+                </div>
+            </div>
+            <div class="rpt-road-bar"><div class="rpt-road-in" style="@Width(roadmap.Totals.ProgressPercent)"></div></div>
+            <div class="d-flex justify-content-between align-items-center mt-3 mb-2">
+                <span class="rpt-road-sec rpt-road-done">انجام شد</span>
+                <span class="small text-muted">@roadmap.Totals.Tables جدول · @roadmap.Totals.Pages صفحه · @roadmap.Totals.Engines موتور محاسباتی</span>
+            </div>
+            <div class="row g-3">
+                @foreach (var d in roadmap.Done)
+                {
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="rpt-road-card">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <span class="rpt-road-phase">فاز @d.Phase</span>
+                                <span class="rpt-badge rpt-ok">تکمیل‌شده</span>
+                            </div>
+                            <div class="rpt-road-name">@d.Title</div>
+                            <div class="rpt-road-metric">@d.Metric</div>
+                            <div class="rpt-road-meta">
+                                <span class="rpt-chip ltr">@d.Prefix</span>
+                                <span class="rpt-chip ltr">@d.Api</span>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
+                <span class="rpt-road-sec rpt-road-off">باقی‌مانده — غیرفعال</span>
+                <span class="small text-muted">@roadmap.Pending.Count فاز · تا تأمین وابستگی اجرا نمی‌شود</span>
+            </div>
+            <div class="row g-3">
+                @foreach (var p in roadmap.Pending)
+                {
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="rpt-road-card rpt-off" aria-disabled="true">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <span class="rpt-road-phase">فاز @p.Phase</span>
+                                <span class="rpt-badge rpt-wait">غیرفعال</span>
+                            </div>
+                            <div class="rpt-road-name">@p.Title</div>
+                            <div class="rpt-road-metric">@p.Note</div>
+                            <div class="rpt-road-meta"><span class="rpt-chip ltr">@p.Prefix</span></div>
+                            <div class="rpt-road-reason">@p.Reason</div>
+                            <button class="btn btn-sm rpt-off-btn" disabled>در دسترس نیست</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+<style>
+    .rpt-hero {
+        position: relative; overflow: hidden; border-radius: 18px; padding: 22px 24px; color: #fff;
+        background: linear-gradient(135deg, #042f2e 0%, #0f766e 55%, #14b8a6 100%);
+        box-shadow: 0 16px 38px -20px rgba(4, 47, 46, .75);
+    }
+    .rpt-hero-blob {
+        position: absolute; width: 320px; height: 320px; border-radius: 50%; left: -80px; top: -140px;
+        background: radial-gradient(circle, rgba(153, 246, 228, .38), rgba(153, 246, 228, 0) 70%);
+    }
+    .rpt-hero-title { font-size: 21px; font-weight: 800; }
+    .rpt-hero-sub { font-size: 12.5px; opacity: .94; margin-top: 4px; }
+    .rpt-hero-sub code { background: rgba(255, 255, 255, .18); border-radius: 6px; padding: 1px 6px; }
+    .rpt-pill {
+        display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, .16);
+        border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; padding: 5px 12px; font-size: 12px;
+    }
+    .rpt-ghost {
+        background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .34); color: #fff;
+        border-radius: 10px; font-size: 12.5px;
+    }
+    .rpt-ghost:hover { background: rgba(255, 255, 255, .24); color: #fff; }
+    .rpt-kpi {
+        background: #fff; border: 1px solid #e6eef0; border-radius: 14px; padding: 12px 14px; height: 100%;
+        box-shadow: 0 10px 24px -22px rgba(4, 47, 46, .55); border-right: 3px solid #0f766e;
+    }
+    .rpt-k1 { border-right-color: #0f766e; } .rpt-k2 { border-right-color: #0891b2; }
+    .rpt-k3 { border-right-color: #0d9488; } .rpt-k4 { border-right-color: #d97706; }
+    .rpt-k5 { border-right-color: #7c3aed; } .rpt-k6 { border-right-color: #be123c; }
+    .rpt-kpi-l { font-size: 11.5px; color: #6b7c85; font-weight: 700; }
+    .rpt-kpi-v { font-size: 20px; font-weight: 800; color: #0f172a; line-height: 1.3; }
+    .rpt-kpi-u { font-size: 10.5px; font-weight: 600; color: #94a3b8; }
+    .rpt-kpi-goal { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; }
+    .rpt-kpi-f { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #64748b; }
+    .rpt-goal-bar { display: inline-block; width: 62px; height: 5px; background: #e6eef0; border-radius: 99px; overflow: hidden; vertical-align: middle; }
+    .rpt-goal-in { display: block; height: 100%; background: linear-gradient(90deg, #14b8a6, #0f766e); border-radius: 99px; }
+    .rpt-badge {
+        display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 9px;
+        font-size: 10.5px; font-weight: 700; border: 1px solid transparent; white-space: nowrap;
+    }
+    .rpt-ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+    .rpt-good { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .rpt-warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .rpt-bad { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .rpt-kind { background: #f1f5f9; border-color: #e2e8f0; color: #334155; }
+    .rpt-wait { background: #f8fafc; border-color: #e2e8f0; color: #94a3b8; }
+    .rpt-fmt { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
+    .rpt-grade-a { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
+    .rpt-grade-b { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .rpt-grade-c { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .rpt-grade-d { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .rpt-exec {
+        display: flex; gap: 18px; align-items: center; background: #fff; border: 1px solid #e6eef0;
+        border-radius: 16px; padding: 16px 18px; box-shadow: 0 12px 28px -24px rgba(4, 47, 46, .5);
+    }
+    .rpt-ring {
+        width: 92px; height: 92px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        background: conic-gradient(#0f766e 0 0%, #e6eef0 0 100%);
+    }
+    .rpt-ring-in {
+        width: 72px; height: 72px; border-radius: 50%; background: #fff; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; line-height: 1.2;
+    }
+    .rpt-ring-in b { font-size: 15px; color: #0f172a; }
+    .rpt-ring-in span { font-size: 9px; color: #94a3b8; }
+    .rpt-exec-t { font-size: 13.5px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
+    .rpt-exec-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .rpt-exec-note { font-size: 11.5px; color: #64748b; margin-top: 8px; }
+    .rpt-risk { margin-top: 8px; font-size: 11.5px; color: #b45309; }
+    .rpt-risk-chip {
+        display: inline-block; background: #fffbeb; border: 1px solid #fde68a; border-radius: 999px;
+        padding: 2px 9px; margin: 2px 3px 0 0; font-size: 10.5px; color: #92400e;
+    }
+    .rpt-tabs { border-bottom: 1px solid #e6eef0; }
+    .rpt-tabs .nav-link {
+        border: 0; border-bottom: 2px solid transparent; color: #64748b; font-size: 12.5px;
+        font-weight: 700; padding: 8px 13px; background: none;
+    }
+    .rpt-tabs .nav-link.active { color: #0f766e; border-bottom-color: #0f766e; background: none; }
+    .rpt-card { border-radius: 14px; overflow: hidden; }
+    .rpt-card .card-header { border-bottom: 1px solid #eef4f5; font-size: 13px; }
+    .rpt-table th { font-size: 11px; color: #7b8b93; font-weight: 700; white-space: nowrap; background: #f8fbfb; }
+    .rpt-table td { font-size: 12px; }
+    .rpt-code { font-size: 10.5px; color: #94a3b8; }
+    .rpt-row-done { opacity: .62; }
+    .rpt-search { max-width: 240px; border-radius: 10px; }
+    .rpt-solid { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .rpt-solid:hover { background: #115e59; color: #fff; }
+    .rpt-mini { background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-size: 11.5px; border-radius: 8px; }
+    .rpt-mini:hover { background: #d1fae5; color: #047857; }
+    .rpt-mini-2 { background: #fff; border: 1px solid #d7e3e5; color: #475569; font-size: 11.5px; border-radius: 8px; }
+    .rpt-mini-2:hover { background: #f1f5f9; }
+    .rpt-cat-n { color: #94a3b8; font-size: 10px; }
+    .rpt-dash-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+    .rpt-dash-t { font-size: 14px; font-weight: 800; color: #0f172a; }
+    .rpt-dash-s { font-size: 11.5px; color: #94a3b8; }
+    .rpt-widget {
+        background: #fff; border: 1px solid #e6eef0; border-radius: 14px; padding: 14px; height: 100%;
+        box-shadow: 0 10px 26px -24px rgba(4, 47, 46, .55);
+    }
+    .rpt-widget-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .rpt-widget-t { font-size: 12.5px; font-weight: 800; color: #1f2937; }
+    .rpt-widget-s { font-size: 10.5px; color: #94a3b8; }
+    .rpt-widget-v { font-size: 22px; font-weight: 800; color: #0f172a; margin: 6px 0 4px; }
+    .rpt-widget-goal { display: flex; align-items: center; gap: 6px; }
+    .rpt-widget-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+    .rpt-spark { width: 100%; height: 64px; margin-top: 6px; }
+    .rpt-spark-labels { display: flex; justify-content: space-between; font-size: 9px; color: #a3b1b8; }
+    .rpt-chip {
+        display: inline-block; background: #f8fbfb; border: 1px solid #e6eef0; border-radius: 999px;
+        padding: 1px 8px; font-size: 10px; color: #475569; margin: 2px 0 0 3px;
+    }
+    .rpt-rank {
+        display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+        border-radius: 8px; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; font-size: 11px; font-weight: 800;
+    }
+    .rpt-road {
+        background: #fff; border: 1px solid #e6eef0; border-radius: 18px; padding: 18px;
+        box-shadow: 0 14px 32px -26px rgba(4, 47, 46, .55);
+    }
+    .rpt-road-t { font-size: 15px; font-weight: 800; color: #0f172a; }
+    .rpt-road-s { font-size: 11.5px; color: #94a3b8; }
+    .rpt-road-pct { font-size: 21px; font-weight: 800; color: #0f766e; line-height: 1.1; }
+    .rpt-road-pl { font-size: 10.5px; color: #94a3b8; }
+    .rpt-road-bar { height: 8px; background: #e9f1f2; border-radius: 99px; overflow: hidden; margin: 12px 0 4px; }
+    .rpt-road-in { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #14b8a6, #0f766e 70%, #94a3b8 100%); }
+    .rpt-road-sec { font-size: 12px; font-weight: 800; }
+    .rpt-road-done { color: #047857; }
+    .rpt-road-off { color: #94a3b8; }
+    .rpt-road-card {
+        background: #fff; border: 1px solid #d9f0ea; border-radius: 12px; padding: 12px; height: 100%;
+        box-shadow: 0 8px 20px -20px rgba(4, 120, 87, .6);
+    }
+    .rpt-road-phase { font-size: 10.5px; font-weight: 800; color: #0f766e; }
+    .rpt-road-name { font-size: 12.5px; font-weight: 800; color: #1f2937; margin-top: 5px; }
+    .rpt-road-metric { font-size: 11px; color: #7b8b93; margin-top: 3px; min-height: 28px; }
+    .rpt-road-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .rpt-road-reason { font-size: 10px; color: #a8b3c2; margin-top: 6px; }
+    .rpt-off { background: #f8fafc; border-color: #e9eef5; filter: grayscale(1); opacity: .62; box-shadow: none; }
+    .rpt-off .rpt-road-name, .rpt-off .rpt-road-phase { color: #94a3b8; }
+    .rpt-off-btn {
+        margin-top: 8px; background: #eef2f7; border: 1px solid #e2e8f0; color: #a8b3c2;
+        font-size: 10.5px; border-radius: 8px; cursor: not-allowed;
+    }
+</style>
+
+@code {
+    private bool canRead;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string tab = "dash";
+
+    private SummaryDto? summary;
+    private ExecutiveDto? executive;
+    private List<DashboardRowDto> dashboards = new();
+    private DashboardDto? activeDash;
+    private List<KpiRowDto> kpis = new();
+    private List<ReportRowDto> reports = new();
+    private List<ScheduleRowDto> schedules = new();
+    private List<RunRowDto> runs = new();
+    private List<ExportRowDto> exports = new();
+    private List<AlertRowDto> alerts = new();
+    private ScorecardsDto? scorecards;
+    private RoadmapDto? roadmap;
+
+    private string kpiCategory = "";
+    private string reportCategory = "";
+    private string reportQuery = "";
+
+    private List<KpiRowDto> HeadKpis => kpis.Take(6).ToList();
+    private List<KpiRowDto> FilteredKpis =>
+        string.IsNullOrEmpty(kpiCategory) ? kpis : kpis.Where(k => k.Category == kpiCategory).ToList();
+    private List<ReportRowDto> FilteredReports => reports.Where(r =>
+        (string.IsNullOrEmpty(reportCategory) || r.Category == reportCategory) &&
+        (string.IsNullOrWhiteSpace(reportQuery) ||
+         r.Title.Contains(reportQuery, StringComparison.OrdinalIgnoreCase) ||
+         r.Code.Contains(reportQuery, StringComparison.OrdinalIgnoreCase))).ToList();
+    private List<string> ReportCategories => reports.Select(r => r.Category).Distinct().OrderBy(x => x).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("HrMain.Read") || Auth.Has("HrCore.Read") || Auth.Has("HrMain.Reports");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>("/api/HrReport/summary");
+            if (summary?.HasData == true)
+            {
+                kpis = summary.Kpis;
+                executive = await Get<ExecutiveDto>("/api/HrReport/executive");
+                dashboards = await Get<List<DashboardRowDto>>("/api/HrReport/dashboards") ?? new();
+                if (dashboards.Count > 0) await SelectDash(dashboards[0].Id);
+                await LoadReports();
+                schedules = await Get<List<ScheduleRowDto>>("/api/HrReport/schedules") ?? new();
+                runs = await Get<List<RunRowDto>>("/api/HrReport/runs") ?? new();
+                exports = await Get<List<ExportRowDto>>("/api/HrReport/exports") ?? new();
+                alerts = await Get<List<AlertRowDto>>("/api/HrReport/alerts") ?? new();
+                scorecards = await Get<ScorecardsDto>("/api/HrReport/scorecards");
+                roadmap = await Get<RoadmapDto>("/api/HrReport/roadmap");
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های تحلیلی: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SelectDash(int id)
+    {
+        try
+        {
+            activeDash = await Get<DashboardDto>("/api/HrReport/dashboard/" + id);
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داشبورد: " + ex.Message;
+        }
+    }
+
+    private async Task LoadReports()
+    {
+        try
+        {
+            reports = await Get<List<ReportRowDto>>("/api/HrReport/reports") ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن فهرست گزارش‌ها: " + ex.Message;
+        }
+    }
+
+    private async Task RunReport(string code)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrReport/reports/" + code + "/run",
+                new { requestedBy = "کاربر جاری" });
+            if (res.IsSuccessStatusCode)
+            {
+                var row = await res.Content.ReadFromJsonAsync<RunResultDto>();
+                Toast.Success("گزارش " + code + " اجرا شد: " + (row?.RowCount ?? 0) + " ردیف");
+                await LoadReports();
+                runs = await Get<List<RunRowDto>>("/api/HrReport/runs") ?? runs;
+            }
+            else
+            {
+                Toast.Error("اجرای گزارش ناموفق بود");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در اجرا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ExportReport(string code, string format)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrReport/exports", new { reportCode = code, format });
+            if (res.IsSuccessStatusCode)
+            {
+                var row = await res.Content.ReadFromJsonAsync<ExportResultDto>();
+                Toast.Success("فایل " + (row?.FileName ?? "") + " آماده شد (" + (row?.SizeKb ?? 0) + " کیلوبایت)");
+                exports = await Get<List<ExportRowDto>>("/api/HrReport/exports") ?? exports;
+            }
+            else
+            {
+                Toast.Error("ساخت خروجی ناموفق بود");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در خروجی: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ToggleSchedule(int id)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrReport/schedules/" + id + "/toggle", new { });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("وضعیت زمان‌بندی تغییر کرد");
+                schedules = await Get<List<ScheduleRowDto>>("/api/HrReport/schedules") ?? schedules;
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در تغییر وضعیت: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ResolveAlert(int id)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrReport/alerts/" + id + "/resolve", new { });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("هشدار بسته شد");
+                alerts = await Get<List<AlertRowDto>>("/api/HrReport/alerts") ?? alerts;
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در بستن هشدار: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Refresh()
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/HrReport/snapshots/refresh", new { });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("شاخص‌های دورهٔ جاری از دادهٔ واقعی بازخوانی شد");
+                await Load();
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در بازخوانی: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void PickCategory(string category) => kpiCategory = category;
+    private void PickReportCat(string category) => reportCategory = category;
+    private void OnReportQuery(ChangeEventArgs e) => reportQuery = e.Value?.ToString() ?? "";
+
+    private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
+
+    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
+    private string KpiCatBtn(string category) => category == kpiCategory ? "btn btn-sm rpt-solid" : "btn btn-sm btn-light";
+    private string RepCatBtn(string category) => category == reportCategory ? "btn btn-sm rpt-solid" : "btn btn-sm btn-light";
+    private void PickAllCategories() => kpiCategory = string.Empty;
+    private void PickAllReportCats() => reportCategory = string.Empty;
+    private static string RowCls(bool active) => active ? string.Empty : "rpt-row-done";
+    private static string SchedCls(bool active) => active ? "rpt-mini" : "rpt-mini-2";
+    private string DashBtn(int id) => activeDash?.Id == id ? "btn btn-sm rpt-solid" : "btn btn-sm btn-light";
+    private void TabDash() => tab = "dash";
+    private void TabKpi() => tab = "kpi";
+    private void TabRep() => tab = "rep";
+    private void TabSch() => tab = "sch";
+    private void TabAlr() => tab = "alr";
+    private void TabScr() => tab = "scr";
+
+    private static string Fa(string s)
+    {
+        const string fa = "۰۱۲۳۴۵۶۷۸۹";
+        var chars = s.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] >= '0' && chars[i] <= '9') chars[i] = fa[chars[i] - '0'];
+        }
+        return new string(chars);
+    }
+
+    private bool HasUnits => scorecards?.Units != null && scorecards.Units.Count > 0;
+
+    private static string Width(int pct) => "width:" + Math.Max(2, Math.Min(100, pct)) + "%";
+    private static string Ring(int pct)
+    {
+        var p = Math.Max(2, Math.Min(100, pct));
+        return "background:conic-gradient(#0f766e 0 " + p + "%, #e6eef0 " + p + "% 100%);";
+    }
+
+    private static int KpiIndex(string code) => code switch
+    {
+        "KPI-HEAD" => 1,
+        "KPI-PAY" => 2,
+        "KPI-ATT" => 3,
+        "KPI-PRF" => 4,
+        "KPI-CASE" => 5,
+        _ => 6
+    };
+
+    private static string UnitWord(string? unit) => unit switch
+    {
+        "درصد" => "٪",
+        "ریال" => "ریال",
+        "نفر" => "نفر",
+        "ماه" => "ماه",
+        "ساعت" => "ساعت",
+        "دقیقه" => "دقیقه",
+        "امتیاز" => "امتیاز",
+        "مورد" => "مورد",
+        _ => unit ?? ""
+    };
+
+    private static string TrendIcon(string? trend) => trend switch
+    {
+        "صعودی" => "▲",
+        "نزولی" => "▼",
+        _ => "◆"
+    };
+
+    private static string DeltaText(decimal delta) => Math.Abs(delta).ToString("N1");
+
+    private static string StatusCls(string? status) => status switch
+    {
+        "در هدف" => "rpt-ok",
+        "نزدیک هدف" => "rpt-good",
+        "خارج از هدف" => "rpt-warn",
+        "بحرانی" => "rpt-bad",
+        _ => "rpt-kind"
+    };
+
+    private static string RunCls(string? status) => status switch
+    {
+        "موفق" => "rpt-ok",
+        "آماده" => "rpt-ok",
+        "ناموفق" => "rpt-bad",
+        _ => "rpt-kind"
+    };
+
+    private static string SevCls(string? severity) => severity switch
+    {
+        "بحرانی" => "rpt-bad",
+        "متوسط" => "rpt-warn",
+        _ => "rpt-kind"
+    };
+
+    private static string SparkPoints(List<PointDto> history)
+    {
+        if (history == null || history.Count == 0) return "0,32 300,32";
+        var min = history.Min(h => h.Value);
+        var max = history.Max(h => h.Value);
+        var span = max - min;
+        var step = history.Count == 1 ? 300.0 : 300.0 / (history.Count - 1);
+        var parts = new List<string>();
+        for (var i = 0; i < history.Count; i++)
+        {
+            var y = span == 0 ? 32.0 : 54.0 - (double)((history[i].Value - min) / span) * 44.0;
+            parts.Add((i * step).ToString("0") + "," + y.ToString("0"));
+        }
+        return string.Join(" ", parts);
+    }
+
+    private static string SparkArea(List<PointDto> history)
+    {
+        var line = SparkPoints(history);
+        if (history == null || history.Count == 0) return "0,64 300,64 300,58 0,58";
+        return "0,64 300,64 " + line;
+    }
+
+    public sealed record SummaryDto(bool HasData, string Period, string PeriodLabel, List<KpiRowDto> Kpis,
+        List<CategoryDto> Categories, AlertsDto Alerts, ReportsSumDto Reports, RunsSumDto Runs,
+        List<DashboardRowDto> Dashboards);
+
+    public sealed record KpiRowDto(string Code, string Title, string Unit, string Category, string Direction,
+        decimal Target, decimal Value, string DisplayValue, string TargetDisplay, string Status, string StatusClass,
+        int GoalPercent, decimal Delta, string Trend, decimal PreviousValue)
+    {
+        public string PreviousDisplay => PreviousValue.ToString("N0");
+    }
+
+    public sealed record CategoryDto(string Category, int Count, int OnTarget);
+    public sealed record AlertsDto(int Active, int Critical, List<AlertItemDto> Items);
+    public sealed record AlertItemDto(string KpiCode, string Severity, string Message, decimal Threshold, string Operator);
+    public sealed record ReportsSumDto(int Total, int System, int Custom);
+    public sealed record RunsSumDto(int Total, int Success, int Failed, int AvgMs);
+    public sealed record DashboardRowDto(int Id, string Code, string Title, string Audience, string Layout,
+        bool IsDefault, string Description, int WidgetCount);
+    public sealed record DashboardDto(int Id, string Code, string Title, string Audience, string Layout,
+        string Description, string Period, string PeriodLabel, List<WidgetDto> Widgets);
+    public sealed record WidgetDto(string Code, string Title, string Kind, int Position, int Span, string Note,
+        string KpiCode, string Unit, string DisplayValue, decimal Target, string Status, int GoalPercent,
+        List<PointDto> History);
+    public sealed record PointDto(string Period, string Label, decimal Value);
+    public sealed record ReportRowDto(int Id, string Code, string Title, string Category, string Source, string Columns,
+        string FilterText, string Format, string Access, bool IsSystem, string Description, string LastRunAt,
+        int RunCount, string LastStatus, int AvgMs);
+    public sealed record ScheduleRowDto(int Id, string Code, string ReportCode, string Frequency, string SendTime,
+        string Channel, string Recipients, bool IsActive, string LastSentAt, string ReportTitle);
+    public sealed record RunRowDto(int Id, string ReportCode, string RunAt, int DurationMs, int RowCount,
+        string Status, string RequestedBy, string ParamText, string ReportTitle);
+    public sealed record ExportRowDto(int Id, string ReportCode, string Format, string FileName, int SizeKb,
+        string ExportedAt, string Status, string By, string ReportTitle);
+    public sealed record AlertRowDto(int Id, string KpiCode, string Operator, decimal Threshold, string Severity,
+        string Message, bool IsActive, string CreatedAt, string ResolvedAt, string KpiTitle, string ThresholdDisplay);
+    public sealed record ScorecardsDto(bool HasData, string Period, string PeriodLabel, List<UnitScoreDto> Units);
+    public sealed record UnitScoreDto(string UnitName, decimal Score, int Rank, string Grade, List<UnitKpiDto> Items);
+    public sealed record UnitKpiDto(string KpiCode, string KpiTitle, decimal Score, decimal Weight, string Grade);
+    public sealed record ExecutiveDto(bool HasData, string Period, string PeriodLabel, int OverallGoalPercent,
+        string OverallGrade, int KpiCount, int OnTarget, List<RiskDto> AtRisk, int ActiveAlerts, int CriticalAlerts,
+        List<TopUnitDto> TopUnits);
+    public sealed record RiskDto(string Code, string Title, string Unit, string Value, string Status, int GoalPercent);
+    public sealed record TopUnitDto(string UnitName, decimal Score, int Rank);
+    public sealed record RunResultDto(int Id, string ReportCode, int RowCount, int DurationMs, string Status, string RunAt);
+    public sealed record ExportResultDto(int Id, string FileName, string Format, int SizeKb, string Status);
+
+    public sealed record RoadmapDto(List<RoadmapDoneDto> Done, List<RoadmapPendingDto> Pending, RoadmapTotalsDto Totals);
+    public sealed record RoadmapDoneDto(int Phase, string Title, int Tables, string Prefix, string Page, string Api, string Metric);
+    public sealed record RoadmapPendingDto(int Phase, string Title, string Prefix, string Note, string Reason);
+    public sealed record RoadmapTotalsDto(int Phases, int Tables, int Pages, int Engines, int Apis, int Remaining, int ProgressPercent);
+}

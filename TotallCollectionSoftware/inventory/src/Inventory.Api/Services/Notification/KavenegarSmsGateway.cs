@@ -86,6 +86,9 @@ public sealed class KavenegarSmsGateway : IKavenegarSmsGateway
     // verify/lookup uses the account's approved template, not the ordinary sender line.
     public bool IsLookupConfigured => !string.IsNullOrWhiteSpace(Options.ApiKey);
 
+    /// <summary>نام قالب تأییدشدهٔ اطلاع پرداخت پورسانت (فاز ۴).</summary>
+    public string CommissionTemplate => Options.CommissionPaymentTemplate;
+
     public async Task<KavenegarSmsSendResult> SendAsync(string recipient, string message)
     {
         if (!IsEnabled)

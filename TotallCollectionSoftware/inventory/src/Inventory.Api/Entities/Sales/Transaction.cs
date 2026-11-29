@@ -28,6 +28,12 @@ public class Transaction : ICompanyOwned
     public decimal? ReferrerGoodsPercentSnapshot { get; set; }
     public decimal? ReferrerServicePercentSnapshot { get; set; }
 
+    /// <summary>پورسانت این سند دستی وارد شده است (به‌جای محاسبهٔ درصدی معرف).</summary>
+    public bool CommissionIsManual { get; set; }
+
+    /// <summary>مبلغ دستیِ ثبت‌شده (پیش از محدودسازی به سود فاکتور).</summary>
+    public decimal? CommissionOverrideAmount { get; set; }
+
     public decimal Amount { get; set; }
 
     // ---------- پرداخت (فقط فروش) ----------

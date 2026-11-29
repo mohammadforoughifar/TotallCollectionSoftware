@@ -20,7 +20,11 @@ if exist "%TMP%" rmdir /s /q "%TMP%"
 dotnet publish "%CLIENT%\Inventory.Client.csproj" -c Release -o "%TMP%" --no-restore || goto err
 
 echo [3/5] کپی خروجی کلاینت به wwwroot سرور...
-xcopy /s /y /q "%TMP%\wwwroot\*" "%API%\wwwroot\" >nul || goto err
+REM ⚠️ «xcopy» فایل‌های قدیمیِ حذف‌شده را در wwwroot باقی می‌گذارد؛ نتیجه: index.html/css/js تازه
+REM با فایل‌های کهنه قاطی می‌شود و فرم فاکتور/خرید در مرورگر کاربر «بهم‌ریخته» بالا می‌آید.
+REM robocopy با /MIR پوشه را آینه می‌کند و «uploads» (عکس کالاها) را دست نمی‌زند.
+robocopy "%TMP%\wwwroot" "%API%\wwwroot" /MIR /XD "%API%\wwwroot\uploads" /NFL /NDL /NJH /NJS /NP >nul
+if errorlevel 8 goto err
 
 echo [4/5] بازیابی بسته‌های API (win-x64)...
 dotnet restore "%API%\Inventory.Api.csproj" -r win-x64 || goto err

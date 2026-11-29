@@ -1,4 +1,5 @@
 @page "/inv/products"
+@using Inventory.Shared.Warehousing
 @inject IInvProductService ProductSvc
 @inject IInvAttributeService AttrSvc
 @inject IInvCategoryService CategorySvc
@@ -13,6 +14,11 @@
 @inject ApiOptions ApiCfg
 
 <PageTitle>تعریف کالا</PageTitle>
+
+<style>
+    /* قاب تصویر پیش‌فرض کالا: نشانهٔ بصری «عکس ندارد» بدون شلوغی */
+    .product-thumb-default { border-style: dashed !important; border-color: #cbd5e1 !important; opacity: .95; }
+</style>
 
 <div class="page-head">
     <div>
@@ -103,10 +109,11 @@
                                 <td class="doc-number text-muted">@p.Code.FaDigits()</td>
                                 <td>
                                     <div class="d-flex align-items-center gap-2">
-                                        @if (!string.IsNullOrWhiteSpace(p.ImageUrl))
-                                        {
-                                            <img src="@ResolveThumbnailUrl(p.ImageUrl)" alt="" class="rounded border" style="width:36px;height:36px;object-fit:cover;flex-shrink:0" onerror="this.style.display='none'" />
-                                        }
+                                        <img src="@ResolveThumbnailUrl(p.ImageUrlResolved)" alt="@p.Name"
+                                             title="@(p.HasImage ? "تصویر کالا" : "تصویر پیش‌فرض کالا")"
+                                             class="rounded border bg-white @ThumbClass(p)"
+                                             style="width:36px;height:36px;object-fit:cover;flex-shrink:0"
+                                             onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
                                         <div>
                                             <div class="fw-500">@p.Name</div>
                                             @if (!string.IsNullOrWhiteSpace(p.Brand))
@@ -158,14 +165,11 @@
                 {
                     <div class="m-card @(p.BelowReorder ? "st-cancelled" : "st-ready")">
                         <div class="m-card-head">
-                            @if (!string.IsNullOrWhiteSpace(p.ImageUrl))
-                            {
-                                <img src="@ResolveThumbnailUrl(p.ImageUrl)" alt="" class="rounded border" style="width:40px;height:40px;object-fit:cover;flex-shrink:0" onerror="this.style.display='none'" />
-                            }
-                            else
-                            {
-                                <div class="m-card-icon"><i class="bi bi-box-seam"></i></div>
-                            }
+                            <img src="@ResolveThumbnailUrl(p.ImageUrlResolved)" alt="@p.Name"
+                                 title="@(p.HasImage ? "تصویر کالا" : "تصویر پیش‌فرض کالا")"
+                                 class="rounded border bg-white @ThumbClass(p)"
+                                 style="width:40px;height:40px;object-fit:cover;flex-shrink:0"
+                                 onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
                             <div class="flex-grow-1 min-w-0">
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                     <span class="doc-number text-muted fs-8">@p.Code.FaDigits()</span>
@@ -818,39 +822,45 @@
                                 <span class="spinner-border spinner-border-sm me-1"></span> در حال بارگذاری تصویر…
                             </span>
                         }
+                        else if (!HasProductImage)
+                        {
+                            <span class="badge badge-soft-secondary fs-8"><i class="bi bi-image me-1"></i> تصویر پیش‌فرض</span>
+                        }
                     </label>
 
-                    @if (!string.IsNullOrWhiteSpace(ImagePreviewSrc))
-                    {
-                        <div class="p-3 border rounded-3 bg-light d-flex flex-column align-items-center justify-content-center text-center">
-                            <div class="mb-3 position-relative">
-                                <img src="@ImagePreviewSrc" alt="پیش‌نمایش تصویر کالا" class="rounded shadow-sm border bg-white" style="max-height: 200px; max-width: 100%; object-fit: contain;" />
-                            </div>
-                            <div class="d-flex gap-2">
-                                <label class="btn btn-sm btn-outline-primary mb-0" style="cursor:pointer">
-                                    <InputFile OnChange="OnImagePicked" accept="image/*" style="display:none" disabled="@uploadingImage" />
-                                    <i class="bi bi-arrow-repeat me-1"></i> تغییر تصویر
-                                </label>
-                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="RemoveImage" disabled="@uploadingImage">
-                                    <i class="bi bi-trash me-1"></i> حذف تصویر
-                                </button>
-                            </div>
+                    <div class="p-3 border rounded-3 bg-light text-center">
+                        <div class="mb-3">
+                            <img src="@ImagePreviewSrc" alt="تصویر کالا" class="rounded shadow-sm border bg-white"
+                                 style="max-height: 200px; max-width: 100%; object-fit: contain;"
+                                 onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
                         </div>
-                    }
-                    else
-                    {
-                        <div class="p-4 border rounded-3 bg-light text-center" style="border-style: dashed !important; border-width: 2px !important;">
-                            <div class="text-muted mb-2">
-                                <i class="bi bi-cloud-arrow-up text-primary" style="font-size: 2.5rem;"></i>
+
+                        @if (!HasProductImage)
+                        {
+                            <div class="fs-8 text-muted mb-3">
+                                <i class="bi bi-info-circle me-1"></i>
+                                این کالا عکس ندارد؛ تا وقتی تصویری بارگذاری نشود همین تصویر پیش‌فرض در فهرست کالاها، فاکتور و گزارش‌ها نمایش داده می‌شود.
                             </div>
-                            <div class="fw-600 mb-1">بارگذاری تصویر کالا</div>
-                            <div class="text-muted fs-8 mb-3">فرمت‌های مجاز: JPG، PNG، WEBP (حداکثر ۱۰ مگابایت)</div>
-                            <label class="btn btn-primary btn-sm mb-0" style="cursor:pointer">
-                                <InputFile OnChange="OnImagePicked" accept="image/*" style="display:none" disabled="@uploadingImage" />
-                                <i class="bi bi-cloud-arrow-up me-1"></i> انتخاب تصویر از سیستم
+                        }
+
+                        <div class="d-flex flex-wrap gap-2 justify-content-center">
+                            <label class="btn btn-sm @UploadBtnClass mb-0" style="cursor:pointer">
+                                <InputFile OnChange="OnImagePicked" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" style="display:none" disabled="@uploadingImage" />
+                                <i class="bi bi-cloud-arrow-up me-1"></i>
+                                @(HasProductImage ? "تغییر تصویر" : "انتخاب تصویر از سیستم")
                             </label>
+                            @if (HasProductImage)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="RemoveImage" disabled="@uploadingImage">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> حذف تصویر (بازگشت به پیش‌فرض)
+                                </button>
+                            }
                         </div>
-                    }
+
+                        <div class="fs-8 text-muted mt-2">
+                            فرمت‌های مجاز: JPG، PNG، WEBP، GIF، BMP — حداکثر ۵ مگابایت. تصویر به‌صورت خودکار فشرده‌سازی و متناسب نمایش داده می‌شود.
+                        </div>
+                    </div>
 
                     @if (!string.IsNullOrWhiteSpace(uploadError))
                     {
@@ -1609,6 +1619,12 @@
     private bool uploadingImage;
     private string? uploadError;
 
+    /// <summary>آیا کالا تصویر اختصاصی دارد؟ (اگر نه، تصویر پیش‌فرض نمایش داده می‌شود)</summary>
+    private bool HasProductImage => !string.IsNullOrWhiteSpace(form.ImageUrl);
+
+    /// <summary>کلاس دکمهٔ بارگذاری: برای کالای بی‌عکس پررنگ‌تر تا کاربر آن را ببیند.</summary>
+    private string UploadBtnClass => HasProductImage ? "btn-outline-primary" : "btn-primary";
+
     private string? ImagePreviewSrc
     {
         get
@@ -1625,9 +1641,13 @@
                 var baseUri = (ApiCfg?.BaseUrl ?? "").TrimEnd('/');
                 return $"{baseUri}/{form.ImageUrl.TrimStart('/')}";
             }
-            return null;
+            // کالای بدون عکس: تصویر پیش‌فرض سیستم
+            return ProductImageDefaults.Url;
         }
     }
+
+    /// <summary>کلاس قاب تصویر: کالای بی‌عکس با قاب نقطه‌چین مشخص می‌شود.</summary>
+    private static string ThumbClass(InvProduct p) => p.HasImage ? "" : "product-thumb-default";
 
     private string ResolveThumbnailUrl(string? url)
     {
@@ -1646,9 +1666,9 @@
         var file = e.File;
         if (file is null) return;
 
-        if (file.Size > 10 * 1024 * 1024)
+        if (file.Size > ProductImageDefaults.MaxBytes)
         {
-            uploadError = "حداکثر حجم مجاز تصویر ۱۰ مگابایت است.";
+            uploadError = $"حداکثر حجم مجاز تصویر کالا {ProductImageDefaults.MaxBytes / (1024 * 1024)} مگابایت است.";
             Toast.Error(uploadError);
             return;
         }
@@ -1660,7 +1680,18 @@
         {
             var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
 
-            await using var stream = file.OpenReadStream(10 * 1024 * 1024);
+            // بررسی سریع سمت کلاینت (سرور مستقل از این هم اعتبارسنجی می‌کند)
+            var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+            if (!ProductImageDefaults.AllowedExtensions.Contains(ext))
+            {
+                uploadError = "فرمت این فایل مجاز نیست؛ تصویر کالا باید JPG، PNG، WEBP، GIF یا BMP باشد.";
+                Toast.Error(uploadError);
+                uploadingImage = false;
+                StateHasChanged();
+                return;
+            }
+
+            await using var stream = file.OpenReadStream(ProductImageDefaults.MaxBytes);
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             var bytes = ms.ToArray();
@@ -1671,16 +1702,20 @@
 
             // آپلود از طریق IApiClient که هدر توکن Bearer را به‌طور خودکار ارسال می‌کند
             using var uploadMs = new MemoryStream(bytes);
-            var uploadRes = await Api.PostFileAsync<FileUploadResult>("api/files/upload/products", uploadMs, file.Name, "file", contentType);
+            // endpoint اختصاصی کالا: فقط تصویر واقعی را می‌پذیرد (بررسی امضای بایتی در سرور)
+            var endpoint = form.Id > 0 ? $"api/inv/products/image?productId={form.Id}" : "api/inv/products/image";
+            var uploadRes = await Api.PostFileAsync<FileUploadResult>(endpoint, uploadMs, file.Name, "file", contentType);
             if (uploadRes != null && !string.IsNullOrWhiteSpace(uploadRes.Url))
             {
                 form.ImageUrl = uploadRes.Url;
-                Toast.Success("تصویر با موفقیت بارگذاری شد.");
+                Toast.Success("تصویر کالا با موفقیت بارگذاری شد.");
+                StateHasChanged();
             }
         }
         catch (Exception ex)
         {
-            uploadError = "خطا در بارگذاری تصویر: " + ex.Message;
+            // پیام فارسی سرور (نوع/حجم/محتوای فایل) همان‌جا نمایش داده می‌شود
+            uploadError = ex.Message;
             Toast.Error(uploadError);
         }
         finally
@@ -1695,6 +1730,7 @@
         form.ImageUrl = null;
         imagePreviewData = null;
         uploadError = null;
+        Toast.Info("تصویر حذف شد؛ تصویر پیش‌فرض نمایش داده می‌شود. (با ذخیرهٔ کالا نهایی می‌شود)");
     }
 
     private class FileUploadResult
@@ -1703,5 +1739,6 @@
         public string FileName { get; set; } = "";
         public long Size { get; set; }
         public string ContentType { get; set; } = "";
+        public string Format { get; set; } = "";
     }
 }

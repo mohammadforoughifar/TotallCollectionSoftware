@@ -168,3 +168,78 @@ window.downloadBase64 = function (fileName, dataBase64, mime) {
     }
   };
 })();
+
+// ============================================================
+//  سازگاری با «شناسنامهٔ سیستم» (Pages/ItAssets/SystemId.razor)
+//  آن صفحه امضا را با sigInit("sigCanvas", dotNetRef) شروع می‌کند و انتظار دارد
+//  خروجی به‌صورت base64 به متد [JSInvokable] SigChanged برگردد. این دو تابع پیش‌تر
+//  وجود نداشتند و خطای «تابع پیدا نشد» با catch خورده می‌شد؛ یعنی امضا بی‌صدا کار نمی‌کرد.
+// ============================================================
+window.sigInit = function (canvasId, dotNetRef) {
+    var canvas = document.getElementById(canvasId);
+    if (!canvas) return false;
+    if (canvas.dataset.sigBound === '1') return true;
+    canvas.dataset.sigBound = '1';
+
+    var ctx = canvas.getContext('2d');
+    var drawing = false;
+    // بوم باید تراز و اندازهٔ واقعی داشته باشد، وگرنه مختصات لمس/ماوس جابه‌جا می‌شود
+    canvas.style.touchAction = 'none';
+    canvas.style.cursor = 'crosshair';
+
+    function pos(e) {
+        var r = canvas.getBoundingClientRect();
+        var scaleX = r.width ? canvas.width / r.width : 1;
+        var scaleY = r.height ? canvas.height / r.height : 1;
+        return { x: (e.clientX - r.left) * scaleX, y: (e.clientY - r.top) * scaleY };
+    }
+
+    var notifyTimer = null;
+    function notify() {
+        if (!dotNetRef) return;
+        if (notifyTimer) clearTimeout(notifyTimer);
+        notifyTimer = setTimeout(function () {
+            try {
+                dotNetRef.invokeMethodAsync('SigChanged', canvas.toDataURL('image/png'));
+            } catch (e) { /* قطع ارتباط با .NET نباید کشیدن امضا را بشکند */ }
+        }, 120);
+    }
+
+    canvas.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        drawing = true;
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+        var p = pos(e);
+        ctx.strokeStyle = '#1e3a8a';
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + 0.1, p.y + 0.1);
+        ctx.stroke();
+    });
+
+    canvas.addEventListener('pointermove', function (e) {
+        if (!drawing) return;
+        e.preventDefault();
+        var p = pos(e);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+    });
+
+    function stop() { if (!drawing) return; drawing = false; notify(); }
+    canvas.addEventListener('pointerup', stop);
+    canvas.addEventListener('pointercancel', stop);
+    canvas.addEventListener('pointerleave', stop);
+
+    return true;
+};
+
+window.sigClear = function (canvasId) {
+    var canvas = document.getElementById(canvasId);
+    if (!canvas) return false;
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    return true;
+};

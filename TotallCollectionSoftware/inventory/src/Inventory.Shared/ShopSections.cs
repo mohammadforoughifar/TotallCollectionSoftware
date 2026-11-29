@@ -115,6 +115,11 @@ public static class ShopSections
         new("Referrers",       "معرف‌ها",                                  "bi-person-badge",   true,
             Array.Empty<string>(), ["referrers"]),
 
+        // مدیریت پورسانت: دفتر قطعی پورسانت معرف‌ها، ثبت پرداخت از صندوق/بانک با سند حسابداری
+        // خودکار و گزارش دوره‌ای. مخصوص واحد مالی است؛ معرف‌ها آن را نمی‌بینند.
+        new("Commission",      "مدیریت پورسانت",                            "bi-cash-coin",      true,
+            Array.Empty<string>(), ["shop/commissions"]),
+
         new("Banks",           "بانک، صندوق و کارتخوان (POS)",             "bi-wallet2",        true,
             Array.Empty<string>(), ["trs/accounts"]),
 

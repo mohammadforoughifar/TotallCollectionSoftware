@@ -98,7 +98,7 @@ public class ApiClient : IApiClient
         }
         catch (Exception ex)
         {
-            throw new Exception("ارتباط با سرور برقرار نشد: " + ex.Message);
+            throw new Exception($"ارتباط با سرور برقرار نشد. آدرس تلاش‌شده: {_opts.BaseUrl} — {ex.Message}");
         }
 
         using (resp)
@@ -152,7 +152,7 @@ public class ApiClient : IApiClient
         }
         catch (Exception ex)
         {
-            throw new ApiException($"ارتباط با سرور برقرار نشد. ({ex.Message})");
+            throw new ApiException($"ارتباط با سرور برقرار نشد. آدرس تلاش‌شده: {_opts.BaseUrl} — {ex.Message}");
         }
 
         using var response = resp;
@@ -237,7 +237,7 @@ public class ApiClient : IApiClient
         }
         catch (Exception ex)
         {
-            throw new ApiException($"ارتباط با سرور برقرار نشد. ({ex.Message})");
+            throw new ApiException($"ارتباط با سرور برقرار نشد. آدرس تلاش‌شده: {_opts.BaseUrl} — {ex.Message}");
         }
 
         string text;

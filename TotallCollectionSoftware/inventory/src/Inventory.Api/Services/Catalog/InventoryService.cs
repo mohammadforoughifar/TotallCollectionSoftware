@@ -624,6 +624,83 @@ public class InventoryService : IInventoryService
         sale.ReferrerServicePercentSnapshot = referrer.ServiceCommissionPercent;
     }
 
+    /// <summary>
+    /// مبلغ پورسانت دستی را از دستور ثبت روی سند می‌نشاند.
+    /// نبودِ مقدار در دستور یعنی «دست نزن» (در ویرایش، مقدار قبلی حفظ می‌شود)؛
+    /// پاک‌کردن آگاهانه با ClearCommissionOverride انجام می‌شود.
+    /// </summary>
+    private static void ApplyManualCommission(Db.Transaction txn, OrderCommand cmd)
+    {
+        if (txn.Type != TransactionType.Sale)
+        {
+            txn.CommissionIsManual = false;
+            txn.CommissionOverrideAmount = null;
+            return;
+        }
+        if (cmd.ClearCommissionOverride)
+        {
+            txn.CommissionIsManual = false;
+            txn.CommissionOverrideAmount = null;
+            return;
+        }
+        if (cmd.CommissionOverride is not decimal amount) return;
+
+        if (amount < 0)
+            throw new InvalidOperationException("مبلغ پورسانت نمی‌تواند منفی باشد.");
+        if (amount != decimal.Round(amount, 2))
+            throw new InvalidOperationException("مبلغ پورسانت حداکثر می‌تواند دو رقم اعشار داشته باشد.");
+        if (txn.ReferrerId is not > 0)
+            throw new InvalidOperationException("برای ثبت پورسانت، ابتدا معرف سند فروش را انتخاب کنید.");
+
+        txn.CommissionIsManual = true;
+        txn.CommissionOverrideAmount = decimal.Round(amount, 2);
+    }
+
+    /// <summary>
+    /// نگهبان سود: پورسانت دستی نباید سود خالص سند را منفی کند.
+    /// (سود نامشخص — کالای بدون بهای تمام‌شده — قابل داوری نیست و رد نمی‌شود.)
+    /// </summary>
+    private static void EnsureCommissionWithinProfit(Order order)
+    {
+        if (order.Type != TransactionType.Sale) return;
+        if (!order.CommissionIsManual || order.CommissionOverrideAmount is not decimal manual) return;
+        if (order.TotalProfit is not decimal profit) return;
+
+        var cap = Math.Max(0m, profit);
+        if (manual <= cap) return;
+
+        throw new InvalidOperationException(profit <= 0m
+            ? $"پورسانت {manual:N0} ریال مجاز نیست: سود این سند {profit:N0} ریال است و سود خالص منفی می‌شود."
+            : $"پورسانت {manual:N0} ریال از سود سند ({profit:N0} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {cap:N0} ریال است.");
+    }
+
+    /// <summary>تقسیم مبلغ پورسانت دستی روی سطرها به نسبت پورسانت محاسباتی، برای گزارش‌های سطری.</summary>
+    private static void DistributeManualCommission(Order order, decimal amount)
+    {
+        if (order.Lines.Count == 0) return;
+        var total = amount < 0m ? 0m : amount;
+        var basis = order.Lines.Sum(l => Math.Max(0m, l.Commission ?? 0m));
+        if (basis <= 0m)
+        {
+            foreach (var l in order.Lines) l.Commission = 0m;
+            order.Lines[0].Commission = total;
+            return;
+        }
+
+        decimal assigned = 0m;
+        for (var i = 0; i < order.Lines.Count; i++)
+        {
+            var line = order.Lines[i];
+            decimal part;
+            if (i == order.Lines.Count - 1)
+                part = Math.Max(0m, total - assigned);
+            else
+                part = decimal.Round(total * Math.Max(0m, line.Commission ?? 0m) / basis, 2);
+            assigned += part;
+            line.Commission = part;
+        }
+    }
+
     /// <summary>محاسبه سود سطرهای فروش یک سند + پورسانت معرف.</summary>
     private async Task EnrichSaleProfitAsync(Order order)
     {
@@ -750,6 +827,19 @@ public class InventoryService : IInventoryService
                     : SaleReferrerCommission.Goods(profit, l.IsService ? serviceRate : goodsRate);
             }
             order.CommissionAmount = order.Lines.Sum(l => l.Commission ?? 0m);
+        }
+
+        // پورسانت دستی (توافقی): کاربر مبلغ را در فرم سند فروش وارد کرده است.
+        // این مبلغ جای محاسبهٔ درصدی معرف را می‌گیرد، ولی سود خالص هرگز منفی نمی‌شود:
+        // مبلغ بیشتر از سود سند به سود سند محدود می‌شود (CommissionClamped) تا نمایش
+        // هیچ‌گاه سود منفی نشان ندهد؛ در مسیر ثبت، سرور چنین سندی را با خطای فارسی رد می‌کند.
+        if (order.Type == TransactionType.Sale && order.CommissionIsManual &&
+            order.CommissionOverrideAmount is decimal manualCommission)
+        {
+            var cap = Math.Max(0m, order.TotalProfit ?? 0m);
+            order.CommissionClamped = manualCommission > cap;
+            order.CommissionAmount = order.CommissionClamped ? cap : manualCommission;
+            DistributeManualCommission(order, order.CommissionAmount.Value);
         }
 
         // نرخ تاریخی اسناد قدیمی بازسازی نمی‌شود؛ سیاست قبلی آن‌ها تغییر نمی‌کند.
@@ -1036,7 +1126,9 @@ public class InventoryService : IInventoryService
         ("initialQty", new[] { "تعداد اولیه", "موجودی اولیه", "تعداد اول دوره", "موجودی اول دوره", "موجودی" }),
         ("vat", new[] { "ارزش افزوده", "مالیات بر ارزش افزوده", "VAT" }),
         ("status", new[] { "وضعیت کالا", "وضعیت خدمت", "وضعیت" }),
-        ("taxCode", new[] { "شناسه مالیاتی", "کد مالیاتی" })
+        ("taxCode", new[] { "شناسه مالیاتی", "کد مالیاتی" }),
+        // موجودی اول دوره (فقط کالا): مقدار مثبت یک سند خرید افتتاحیه در انبار انتخاب‌شده می‌سازد.
+        ("stock", new[] { "موجودی", "موجودی اولیه", "تعداد موجودی", "موجودی افتتاحیه", "مانده اولیه", "افتتاحیه" })
     };
 
     private static string NormalizeImportHeader(string? value) =>
@@ -1125,14 +1217,23 @@ public class InventoryService : IInventoryService
                 var taxCode = Text(row, "taxCode");
                 var vat = Vat(row);
                 var active = Active(row);
-                var initialQty = isService ? 0m : Number(row, "initialQty");
+                // «موجودی» (نام‌های قدیمی «تعداد اولیه / موجودی اول دوره» هم پذیرفته می‌شوند)
+                // = موجودی اول دورهٔ همان سطر؛ هم روی کالا و هم به‌صورت سند خرید افتتاحیه ثبت می‌شود.
+                var openingQty = isService ? 0m : Number(row, "initialQty");
+                var initialQty = openingQty;
 
                 if (string.IsNullOrWhiteSpace(name))
                     throw new InvalidOperationException(isService ? "نام خدمت خالی است." : "نام کالا خالی است.");
                 if (purchase < 0 || sale < 0 || reorder < 0 || maxStock < 0 || initialQty < 0)
                     throw new InvalidOperationException("مقادیر عددی نمیتوانند منفی باشند.");
+                if (openingQty < 0)
+                    throw new InvalidOperationException("موجودی نمی‌تواند منفی باشد.");
+                if (openingQty != decimal.Round(openingQty, 2))
+                    throw new InvalidOperationException("موجودی حداکثر تا دو رقم اعشار قابل ثبت است.");
+                if (openingQty > 0 && warehouseId is null or <= 0)
+                    throw new InvalidOperationException("برای ثبت موجودی، انبار مقصد را در پنجرهٔ ورود اکسل انتخاب کنید.");
 
-                await SaveProductAsync(new Product
+                var savedProduct = await SaveProductAsync(new Product
                 {
                     Code = code,
                     Name = name,
@@ -1153,6 +1254,45 @@ public class InventoryService : IInventoryService
                     InitialQuantity = initialQty > 0 ? initialQty : null
                 });
 
+                // موجودی اول دوره: همان مکانیزم ثبت دستی در «افتتاح حساب و مانده اولیه»
+                // (سند خرید با توضیح [OPENING:STOCK]) تا کاردکس و بهای تمام‌شده یکدست بماند.
+                if (!isService && openingQty > 0)
+                {
+                    try
+                    {
+                        var partyId = await ResolveOpeningStockPartyAsync();
+                        if (partyId == 0)
+                            throw new InvalidOperationException("هیچ طرف حسابی وجود ندارد؛ ابتدا یک تأمین‌کننده در اطلاعات پایه ثبت کنید.");
+
+                        await CreateOrderAsync(new OrderCommand
+                        {
+                            Type = TransactionType.Purchase,
+                            PartyId = partyId,
+                            WarehouseId = warehouseId!.Value,
+                            Date = DateTime.Now,
+                            PaymentMethod = PaymentMethod.Cash,
+                            Description = "[OPENING:STOCK] موجودی اول دوره — ورود گروهی از اکسل",
+                            Lines = new List<OrderLineInput>
+                            {
+                                new() { ProductId = savedProduct.Id, Quantity = openingQty, Price = purchase }
+                            }
+                        },
+                        // سند افتتاحیه پول نقد جابه‌جا نمی‌کند؛ بنابراین گردش صندوق/خزانه برایش
+                        // بررسی نمی‌شود (وگرنه روی دیتابیس تازه بدون حساب صندوقِ فروشگاه خطا می‌داد).
+                        user: "ورود اکسل", trackShopCash: false);
+
+                        result.StockImported++;
+                    }
+                    catch (Exception stockEx)
+                    {
+                        // کالا ثبت شده است؛ خطا فقط مربوط به سند موجودی است تا کاربر بداند چه کاری ناتمام ماند.
+                        result.StockFailed++;
+                        result.Errors.Add($"سطر {r}: کالا ثبت شد ولی موجودی اولیه ثبت نشد — {stockEx.Message}");
+                        _db.ChangeTracker.Clear();
+                    }
+                }
+
+
                 result.Imported++;
             }
             catch (Exception ex)
@@ -1168,6 +1308,33 @@ public class InventoryService : IInventoryService
         // SaveProductAsync creates each missing unit for that product's own company.
         return result;
     }
+
+    /// <summary>
+    /// طرف حساب سند موجودی اول دوره: ترجیح با تأمین‌کننده است؛ اگر تأمین‌کننده‌ای نبود،
+    /// اولین طرف حساب موجود. صفر = هیچ طرف حسابی تعریف نشده است.
+    /// </summary>
+    private async Task<int> ResolveOpeningStockPartyAsync()
+    {
+        var supplier = await _db.Parties.Where(p => p.Type == PartyType.Supplier)
+            .OrderBy(p => p.Id).Select(p => p.Id).FirstOrDefaultAsync();
+        if (supplier > 0) return supplier;
+
+        // روی دیتابیس تازه (اولین روز راه‌اندازی) هنوز هیچ طرف حسابی تعریف نشده است؛ ولی سند
+        // موجودی اول دوره بدون طرف حساب ثبت نمی‌شود. در این حالت یک تأمین‌کنندهٔ سیستمی ساخته
+        // می‌شود تا «افتتاح حساب و مانده اولیه» در همان گام اول قفل نشود؛ نامش گویاست و
+        // کاربر می‌تواند بعداً ویرایش/غیرفعالش کند.
+        var placeholder = new Db.Party
+        {
+            Type = PartyType.Supplier,
+            Name = "تأمین‌کننده افتتاحیه (سیستمی)",
+            Note = "ساختهٔ خودکار برای ثبت موجودی اول دوره از اکسل",
+            IsActive = true
+        };
+        _db.Parties.Add(placeholder);
+        await _db.SaveChangesAsync();
+        return placeholder.Id;
+    }
+
 
     /// <summary>ارزش افزوده اختیاری: خالی = پیشفرض، ۰..۱۰۰ = درصد، بالای ۱۰۰ = مبلغ ریالی.</summary>
     private static decimal? ReadOptionalVat(ClosedXML.Excel.IXLCell cell)
@@ -1425,6 +1592,7 @@ public class InventoryService : IInventoryService
             ReorderPoint = p.ReorderPoint,
             MaxStock = p.MaxStock,
             Description = p.Description,
+            ImageUrl = p.ImageUrl,
             IsActive = p.IsActive,
             IsService = p.IsService,
             WarehouseId = p.WarehouseId,
@@ -1557,6 +1725,10 @@ public class InventoryService : IInventoryService
             }
 
             entity.Description = NullIfEmpty(dto.Description);
+            // تصویر کالا فقط از مسیر آپلود اختصاصی ست می‌شود (و با endpoint حذف پاک می‌شود)؛
+            // ایمپورت اکسل و کلاینت‌های قدیمی که فیلد تصویر نمی‌فرستند، عکس موجود را پاک نکنند.
+            if (!string.IsNullOrWhiteSpace(dto.ImageUrl))
+                entity.ImageUrl = dto.ImageUrl.Trim();
             var taxCode = NullIfEmpty(dto.TaxCode)?.Trim();
             if (taxCode is { Length: < 5 or > 20 })
                 throw new InvalidOperationException("شناسه مالیاتی کالا باید بین ۵ تا ۲۰ نویسه باشد.");
@@ -2144,6 +2316,13 @@ public class InventoryService : IInventoryService
 
     public async Task<Order> CreateOrderAsync(OrderCommand cmd, string? user = null, bool trackShopCash = true)
     {
+        // اسناد افتتاحیه ([OPENING:STOCK] / [OPENING:PARTY] / [OPENING:INSTALLMENT]) پول نقد
+        // جابه‌جا نمی‌کنند؛ حتی اگر با روش پرداخت نقدی ثبت شوند، گردش نقدی/خزانه برایشان ساخته
+        // نمی‌شود. وگرنه سرور برای فاکتور نقدی، حساب صندوق/بانک می‌خواهد و ثبت موجودی اول دوره
+        // با خطای «حساب صندوق/بانک» متوقف می‌شود.
+        if (IsOpeningDocument(cmd.Description))
+            trackShopCash = false;
+
         // A repair/warranty owner may already hold the serializable transaction. Do not
         // commit, roll back or clear its tracked state here; propagate failures to it.
         var current = _db.Database.CurrentTransaction;
@@ -2271,6 +2450,8 @@ public class InventoryService : IInventoryService
                 CreatedAt = DateTime.Now
             };
             await SnapshotReferrerRatesAsync(txn);
+            // پورسانت دستی (توافقی) — اختیاری؛ اگر نیامده باشد سیستمی محاسبه می‌شود.
+            ApplyManualCommission(txn, cmd);
 
             // در این مسیر، کل قابل پرداخت شامل سود محاسبه‌شده در سرور است؛
             // مبلغ چک‌ها را تغییر نمی‌دهیم و ثبت نهایی دوباره کنترل می‌شود.
@@ -2378,6 +2559,11 @@ public class InventoryService : IInventoryService
             if (trackShopCash && txn.Type == TransactionType.Purchase)
                 await ShopPricingService.RecordPurchasePricesAsync(_db, txn, cmd, user);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();
+            // پورسانتی که سود سند را منفی کند ثبت نمی‌شود.
+            EnsureCommissionWithinProfit(savedOrder);
+            // قفل پورسانت در لحظهٔ ثبت: نرخ و سود همین سند، دیگر با تغییر بهای تمام‌شده جابه‌جا نمی‌شود.
+            if (txn.Type == TransactionType.Sale)
+                await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);
             if (ownsTransaction) await ownedTransaction!.CommitAsync();
             return savedOrder;
         }
@@ -2912,6 +3098,8 @@ public class InventoryService : IInventoryService
             ReferrerServiceCommissionPercent = serviceRate,
             CommissionRatesAreHistorical = hasCommissionRateSnapshot && goodsRate.HasValue && serviceRate.HasValue,
             UsesLegacyCommissionPolicy = t.ReferrerId is > 0 && !hasAnyCommissionRateSnapshot,
+            CommissionIsManual = t.CommissionIsManual,
+            CommissionOverrideAmount = t.CommissionOverrideAmount,
             Type = t.Type,
             Number = t.Number,
             Date = t.Date,
@@ -3081,7 +3269,6 @@ public class InventoryService : IInventoryService
                 throw new InvalidOperationException("فاکتور دارای وصول یا تغییر وضعیت است؛ ابتدا گردش پرداخت آن را بررسی و اصلاح کنید.");
             var previousCash = await ShopOrderCashLedger.VerifyCurrentAsync(_db, txn);
             var hasCashHistory = await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == txn.Id);
-            var originalAmount = txn.Amount;
             if (hasCashHistory && (cmd.PartyId != txn.PartyId || (cmd.Date != default && cmd.Date.Date != txn.Date.Date) ||
                 ((cmd.Description?.Contains("افتتاح") == true) != (txn.Description?.Contains("افتتاح") == true))))
                 throw new InvalidOperationException("تغییر طرف حساب، تاریخ یا نوع افتتاحِ فاکتور دارای گردش نقدی مجاز نیست؛ تاریخچه باید حفظ شود.");
@@ -3127,7 +3314,7 @@ public class InventoryService : IInventoryService
                 if (storedBase > goodsOnlyTotal)
                     throw new InvalidOperationException("مبلغ کالا از مبنای محاسبهٔ سود چک کمتر است؛ سود چک را دوباره محاسبه کنید.");
             }
-            if (!txn.ShopCashLedgerEnabled &&
+            if (!txn.ShopCashLedgerEnabled && !IsOpeningDocument(txn.Description) && !IsOpeningDocument(cmd.Description) &&
                 (txn.CashAmount != oldCash.CashAmount || ((oldCash.CashAmount > 0 || txn.CashAmount > 0) &&
                     (txn.CashType != oldCash.CashType || txn.TrsAccountId != oldCash.TrsAccountId ||
                      txn.CashTrackingNumber != oldCash.CashTrackingNumber || cmd.PartyId != oldCash.PartyId ||
@@ -3239,6 +3426,8 @@ public class InventoryService : IInventoryService
                 txn.ReferrerId = updReferrerId;
                 await SnapshotReferrerRatesAsync(txn);
             }
+            // پورسانت دستی ویرایش‌شده؛ اگر کاربر مقدار نفرستاده باشد، مقدار قبلی سند حفظ می‌شود.
+            ApplyManualCommission(txn, cmd);
             // An unchanged old referrer retains its original snapshot, including
             // null for a legacy document whose historical rates are unknown.
             txn.Date = cmd.Date == default ? txn.Date : cmd.Date;
@@ -3264,8 +3453,13 @@ public class InventoryService : IInventoryService
                 });
                 txn.Amount += amounts.Total;
             }
-            if (hasCashHistory && txn.Amount != originalAmount)
-                throw new InvalidOperationException("تغییر مبلغ کالای فاکتور دارای گردش نقدی مستقیم مجاز نیست؛ تاریخچه باید حفظ شود.");
+            // ⚠️ ریشهٔ «ویرایش سند خرید کار نمی‌کند»: هر خرید نقدی یک گردش نقدی دارد؛ با تغییر
+            // مقدار/فی، مبلغ فاکتور عوض می‌شد و همین گارد ویرایش را با پیام
+            // «تغییر مبلغ کالای فاکتور دارای گردش نقدی مستقیم مجاز نیست» رد می‌کرد.
+            // این کار لازم نیست: ShopOrderCashLedger.SyncAfterEditAsync پایین‌تر، گردش قبلی را
+            // با سند معکوس بایگانی می‌کند و گردش جدید را با مبلغ/حساب جدید می‌سازد و کفایت
+            // ماندهٔ صندوق/بانک را هم بررسی می‌کند. پس فقط تغییرهایی که تاریخچه را بی‌مبنا
+            // می‌کنند (طرف حساب/تاریخ — بالا) قفل می‌شوند و تغییر مبلغ آزاد است.
             await _db.SaveChangesAsync();
 
             // بازمحاسبه موجودی همه جفت‌های متأثر
@@ -3300,6 +3494,11 @@ public class InventoryService : IInventoryService
             if (txn.ShopCashLedgerEnabled)
                 await ShopOrderCashLedger.SyncAfterEditAsync(_db, txn, previousCash, user);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();
+            // پورسانتی که سود سند را منفی کند ثبت نمی‌شود.
+            EnsureCommissionWithinProfit(savedOrder);
+            // ویرایش فاکتور: سطر پورسانت قبلی معکوس و سطر تازه با مقادیر جدید قفل می‌شود.
+            if (txn.Type == TransactionType.Sale)
+                await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);
             await trx.CommitAsync();
             return savedOrder;
         }
@@ -3331,17 +3530,23 @@ public class InventoryService : IInventoryService
                 throw new InvalidOperationException("این خرید منبع سابقه قیمت فروش است و حذف مستقیم آن مجاز نیست.");
             if (await _db.SaleChequeReceipts.AnyAsync(r => r.TransactionId == t.Id))
                 throw new InvalidOperationException("فاکتور دارای تاریخچه وصول چک است و حذف مستقیم آن مجاز نیست.");
-            if (t.Cheques.Any(c => c.IsCleared || c.Status != ChequeStatus.InHand) || t.Installments.Any(i => i.IsPaid) || t.SettledAmount != t.CashAmount)
+            // سند افتتاحیه گردش پرداخت واقعی ندارد (نه چک، نه قسط، نه تسویهٔ نقدی ثبت‌شده)؛
+            // وضعیت تسویهٔ نقدی برای آن معنا ندارد و حذفش را نباید قفل کند.
+            var openingDoc = IsOpeningDocument(t.Description);
+            if (t.Cheques.Any(c => c.IsCleared || c.Status != ChequeStatus.InHand) || t.Installments.Any(i => i.IsPaid) ||
+                (!openingDoc && t.SettledAmount != t.CashAmount))
                 throw new InvalidOperationException("فاکتور دارای گردش پرداخت یا تغییر وضعیت است و حذف مستقیم آن مجاز نیست.");
             var previousCash = await ShopOrderCashLedger.VerifyCurrentAsync(_db, t);
             if (await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == t.Id))
                 throw new InvalidOperationException("فاکتور دارای تاریخچه نقدی است؛ حذف مستقیم آن برای حفظ صورت‌حساب دوره‌های قبل مجاز نیست.");
-            if (!t.ShopCashLedgerEnabled && t.CashAmount > 0 && !allowUntrackedRollback)
+            if (!t.ShopCashLedgerEnabled && t.CashAmount > 0 && !allowUntrackedRollback && !IsOpeningDocument(t.Description))
                 throw new InvalidOperationException("نقد فاکتور قدیمی تطبیق نشده است؛ حذف آن پیش از بررسی سوابق مالی مجاز نیست.");
             var productIds = t.Lines.Select(l => l.ProductId).Distinct().ToList();
             var wh = t.WarehouseId;
 
             await ShopOrderCashLedger.ReverseForDeleteAsync(_db, t, previousCash, user);
+            // حذف سند فروش: پورسانت قفل‌شده‌اش با سطر معکوس بایگانی می‌شود (ماندهٔ معرف برمی‌گردد).
+            await ShopCommissionLedger.ReverseForOrderAsync(_db, t.Id, "حذف فاکتور فروش", user);
             _db.Transactions.Remove(t);
             await _db.SaveChangesAsync();  // ابتدا حذف اعمال می‌شود تا از بازمحاسبه خارج شود
 
@@ -3688,6 +3893,15 @@ public class InventoryService : IInventoryService
         }
     }
 
+    /// <summary>
+    /// آیا این سند، سند «افتتاحیه» است؟ اسناد افتتاحیه ([OPENING:STOCK] / [OPENING:PARTY] /
+    /// [OPENING:INSTALLMENT]) فقط برای ثبت ماندهٔ اول دوره‌اند و پول نقد جابه‌جا نمی‌کنند؛
+    /// بنابراین نه گردش نقدی/خزانه دارند و نه در بررسی «تطبیق نقدی» گرفتار می‌شوند.
+    /// </summary>
+    private static bool IsOpeningDocument(string? description)
+        => !string.IsNullOrWhiteSpace(description)
+           && description.TrimStart().StartsWith("[OPENING:", StringComparison.Ordinal);
+
     private static void ApplyPayment(Db.Transaction txn, OrderCommand cmd, decimal? paymentTotal = null)
     {
         var total = paymentTotal ?? cmd.Lines.Sum(l => OrderLineAmounts.Total(l.Quantity, l.Price, l.DiscountPercent, l.DiscountAmount, l.DiscountIsAmount, l.VatValue ?? 0));
@@ -3705,6 +3919,9 @@ public class InventoryService : IInventoryService
 
         // ---------- ۱) جزء نقدی ----------
         // انتخاب صریح «نقدی» یعنی تمام مبلغ نقد است؛ در بقیهٔ روش‌ها نقد یک جزء اختیاری است.
+        // جزء نقدی مثل قبل محاسبه می‌شود؛ برای سند افتتاحیه فقط «گردش نقدی/خزانه» ساخته
+        // نمی‌شود (trackShopCash=false) و در بررسی تطبیق نقدی هم مستثناست، وگرنه مبلغ
+        // پرداخت از مبلغ سند کمتر می‌شد و سرور نسیه می‌خواست.
         var cash = cmd.PaymentMethod == PaymentMethod.Cash ? total : Math.Max(0, cmd.CashAmount);
         if (cmd.PaymentMethod != PaymentMethod.Cash && cash > 0 && cash >= total && total > 0)
             throw new InvalidOperationException("پیش‌دریافت نقدی نمی‌تواند برابر یا بیشتر از مبلغ فاکتور باشد؛ در این صورت روش پرداخت را «نقدی» انتخاب کنید.");

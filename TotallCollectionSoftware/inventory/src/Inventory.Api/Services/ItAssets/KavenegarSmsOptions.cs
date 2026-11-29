@@ -24,6 +24,9 @@ public sealed class KavenegarSmsOptions
     public string WorkOrderReferralTemplate { get; set; } = "WorkOrderReferral";
     public string WorkOrderReplyTemplate { get; set; } = "WorkOrderReply";
 
+    // فاز ۴ پورسانت: قالب تأییدشدهٔ اطلاع پرداخت. توکن‌ها: %token مبلغ، %token10 شرکت، %token20 شمارهٔ سند.
+    public string CommissionPaymentTemplate { get; set; } = "CommissionPayment";
+
     // Shared switch for integrated SDK senders. The independent profile OTP is unchanged.
     public bool SdkSendEnabled { get; set; }
 }
