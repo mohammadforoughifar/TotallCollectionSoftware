@@ -35,7 +35,7 @@ public static class ForoughAryaHrSeparationSchemaV1
             if (conn is SqliteConnection sqlite)
                 await EnsureSqliteAsync(sqlite.ConnectionString);
             else if (conn is SqlConnection sqlServer)
-                await EnsureSqlServerAsync(sqlServer.ConnectionString);
+                await EnsureSqlServerAsync(SchemaConnectionString.For(db));
         }
         catch (Exception ex)
         {

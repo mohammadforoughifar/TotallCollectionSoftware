@@ -12,12 +12,13 @@ namespace Inventory.Api.Data;
 /// </summary>
 public static class NotificationCompanySchemaV1
 {
+    // Defer index binding until the nullable column exists, also in a single EF migration batch.
     public const string SqlServer = @"
 IF OBJECT_ID(N'dbo.AppNotifications', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppNotifications', 'CompanyId') IS NULL
     ALTER TABLE [dbo].[AppNotifications] ADD [CompanyId] int NULL;
 IF OBJECT_ID(N'dbo.AppNotifications', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_AppNotifications_UserId_CompanyId' AND object_id = OBJECT_ID(N'dbo.AppNotifications'))
-    CREATE INDEX [IX_AppNotifications_UserId_CompanyId] ON [dbo].[AppNotifications] ([UserId], [CompanyId], [IsRead]);";
+    EXEC(N'CREATE INDEX [IX_AppNotifications_UserId_CompanyId] ON [dbo].[AppNotifications] ([UserId], [CompanyId], [IsRead]);');";
 
     public static async Task EnsureAsync(AppDbContext db)
     {

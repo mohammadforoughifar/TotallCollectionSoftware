@@ -13,7 +13,34 @@ public static class DevTeamSchemaV1
         if (db.Database.IsSqlite()) await EnsureSqliteAsync(db);
         else await EnsureSqlServerAsync(db);
 
+        // Current entities include WipLimit; upgrade BEFORE the first seed SaveChanges.
+        await EnsureWorkflowWipColumnAsync(db);
         await SeedDefaultsAsync(db);
+    }
+
+    private static async Task EnsureWorkflowWipColumnAsync(AppDbContext db)
+    {
+        if (!db.Database.IsSqlite())
+        {
+            await db.Database.ExecuteSqlRawAsync(@"
+IF OBJECT_ID(N'dbo.DtWorkflowStatuses', N'U') IS NULL
+    THROW 51003, 'DevTeam workflow table creation failed. Seed was not attempted.', 1;
+IF COL_LENGTH(N'dbo.DtWorkflowStatuses', N'WipLimit') IS NULL
+    ALTER TABLE [dbo].[DtWorkflowStatuses] ADD [WipLimit] int NULL;");
+            return;
+        }
+        var connection = db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open) await connection.OpenAsync();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "PRAGMA table_info('DtWorkflowStatuses');";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync()) names.Add(reader.GetString(1));
+        }
+        if (names.Count == 0) throw new InvalidOperationException("DevTeam workflow table missing. Seed was not attempted.");
+        if (!names.Contains("WipLimit"))
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE [DtWorkflowStatuses] ADD COLUMN [WipLimit] INTEGER NULL;");
     }
 
     // ==================== SQL Server ====================

@@ -22,7 +22,8 @@ class ModuleBranding(unittest.TestCase):
         self.assertIn('Layout.SetTitle("دستورکار رایکا")', work)
         self.assertIn('پیام رسان میها', source('Pages/Chat/ChatPage.razor'))
         self.assertIn('<PageTitle>مودیان تیسا — نمای کلی</PageTitle>', source('Pages/Moadian/MoadianDashboard.razor'))
-        self.assertIn('<PageTitle>فروشگاهی کایر — راهنمای کاربری</PageTitle>', source('Pages/Shop/ShopGuide.razor'))
+        self.assertIn('<PageTitle>راهنمای سامانه</PageTitle>', source('Pages/Shop/ShopGuide.razor'))
+        self.assertIn('فروشگاهی کایر / راهنمای کاربری', source('Pages/Shop/ShopGuide.razor'))
         tabs = source('Services/TabService.cs')
         self.assertIn('"دستورکار رایکا"', tabs)
         self.assertIn('"مودیان تیسا — نمای کلی"', tabs)
@@ -34,14 +35,15 @@ class ModuleBranding(unittest.TestCase):
         for key in ['WorkOrders', 'Moadian', 'Chat', 'InnerLetters', 'OutgoingLetters']:
             self.assertIn(f'"{key}"', roles)
 
-    def test_module_route_and_license_ids_stay_stable(self):
-        text = source('Services/LicenseMenuMap.cs')
-        for route, code, title in [('work-orders', 'workorders', 'دستورکار رایکا'), ('moadian', 'moadian', 'مودیان تیسا'), ('letters', 'letters', 'اتوماسیون اداری توکا'), ('chat', 'chat', 'پیام رسان میها')]:
-            self.assertIn(f'new("{route}", "{code}", "{title}")', text)
-        codes = (ROOT / 'src/Inventory.Licensing/Modules/ModuleCodes.cs').read_text(encoding='utf-8')
-        for key, code, title in [('WorkOrders', 'workorders', 'دستورکار رایکا'), ('Letters', 'letters', 'اتوماسیون اداری توکا'), ('Chat', 'chat', 'پیام رسان میها'), ('Moadian', 'moadian', 'مودیان تیسا')]:
-            self.assertIn(f'public const string {key} = "{code}";', codes)
-            self.assertRegex(codes, rf'new\({key},\s+"{title}"\)')
+    def test_removed_license_subsystem_is_not_reintroduced(self):
+        # Current upstream deliberately removed the old map/library. Keep the
+        # six branding checks, but assert removal rather than reading deleted files.
+        self.assertFalse((CLIENT / 'Services/LicenseMenuMap.cs').exists())
+        self.assertFalse((ROOT / 'src/Inventory.Licensing').exists())
+        self.assertNotIn('href="settings/license"', source('Layout/NavMenu.razor'))
+        for page, route in [('Pages/ItAssets/WorkOrders.razor', '/work-orders'),
+                            ('Pages/Moadian/MoadianDashboard.razor', '/moadian')]:
+            self.assertIn(f'@page "{route}"', source(page))
 
     def test_saved_incoming_letter_source_value_stays_compatible(self):
         text = source('Pages/Office/Letters/Incoming/ComposeIncomingModal.razor')

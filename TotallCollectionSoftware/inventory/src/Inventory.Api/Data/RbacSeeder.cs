@@ -1,5 +1,6 @@
 ﻿using Inventory.Shared.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Inventory.Api.Data;
 
@@ -265,11 +266,23 @@ public static class RbacSeeder
         // مجوزهای قدیمی (RadisHr.Access، RadisHr.Employees، RadisHr.EmployeeEntry، …)
         // برای سازگاری با نقش‌های موجود معتبر می‌مانند.
         [Inventory.Shared.BonHrSections.Module] = Inventory.Shared.BonHrSections.AllActions
+            .Select(permission => permission[(Inventory.Shared.BonHrSections.Module.Length + 1)..]).ToArray()
     };
 
     public static async Task SeedAsync(AppDbContext db)
     {
         var firstSeed = !await db.Roles.AnyAsync();
+
+        // Detect a pre-upgrade database BEFORE synchronizing the new permission keys.
+        // If all keys already exist, do not overwrite an administrator's prior restrictions.
+        var sectionKeys = new[] { "Summary", "Orders", "MindFlow", "Members", "Activity" };
+        var mapKeys = new[] { "View", "Create", "Update", "Delete", "Members" };
+        var sectionsAlreadyIntroduced =
+            await db.Permissions.Where(p => p.Module == "WorkProjects" && sectionKeys.Contains(p.Action))
+                .Select(p => p.Action).Distinct().CountAsync() == sectionKeys.Length
+            && await db.Permissions.Where(p => p.Module == "MindFlow" && mapKeys.Contains(p.Action))
+                .Select(p => p.Action).Distinct().CountAsync() == mapKeys.Length;
+
 
         if (firstSeed)
         {
@@ -362,58 +375,8 @@ public static class RbacSeeder
             }
         }
 
-        // ================== مهاجرت «پروژه‌های کاری / نگار ذهنی» به مجوزهای بخشی ==================
-        // مجوزهای بخشی تازه (Summary/Orders/MindFlow/Members/Activity و کل ماژول MindFlow)
-        // «الزامی» هستند؛ اگر برای نقش‌های موجود اعطا نشوند، کاربرانی که امروز به این
-        // بخش‌ها دسترسی دارند بعد از به‌روزرسانی دسترسی‌شان را از دست می‌دهند.
-        // قاعدهٔ ارتقا: هر نقشی که «مشاهدهٔ پروژه‌های کاری» دارد، مجوزهای بخشی پروژه و
-        // همهٔ مجوزهای نگار ذهنی را هم می‌گیرد؛ پس رفتار فعلی حفظ می‌شود و مدیر از این
-        // پس می‌تواند تک‌تک بخش‌ها را بردارد.
-        {
-            var projViewPerm = await db.Permissions
-                .Where(p => p.Module == "WorkProjects" && p.Action == "View")
-                .Select(p => p.Id).FirstOrDefaultAsync();
-            if (projViewPerm > 0)
-            {
-                var sectionActions = new[] { "Summary", "Orders", "MindFlow", "Members", "Activity" };
-                var sectionPermIds = await db.Permissions
-                    .Where(p => p.Module == "WorkProjects" && sectionActions.Contains(p.Action))
-                    .Select(p => p.Id).ToListAsync();
-                var mindFlowPermIds = await db.Permissions
-                    .Where(p => p.Module == "MindFlow")
-                    .Select(p => p.Id).ToListAsync();
-
-                var rolesWithView = await db.RolePermissions
-                    .Where(rp => rp.PermissionId == projViewPerm)
-                    .Select(rp => rp.RoleId).Distinct().ToListAsync();
-
-                var grantPermIds = sectionPermIds.Concat(mindFlowPermIds).Distinct().ToList();
-                if (rolesWithView.Count > 0 && grantPermIds.Count > 0)
-                {
-                    // نام متغیر عمداً «existingGrants» است: در همین متد یک «existing» سطح‌متد
-                    // برای همگام‌سازی مجوزها وجود دارد و اعلان دوباره در بلوک تودرتو
-                    // خطای CS0136 می‌داد.
-                    var existingGrants = await db.RolePermissions
-                        .Where(rp => rolesWithView.Contains(rp.RoleId) && grantPermIds.Contains(rp.PermissionId))
-                        .Select(rp => new { rp.RoleId, rp.PermissionId })
-                        .ToListAsync();
-                    var have = existingGrants.Select(x => (x.RoleId, x.PermissionId)).ToHashSet();
-
-                    var toGrant = new List<RolePermission>();
-                    foreach (var roleId in rolesWithView)
-                        foreach (var permId in grantPermIds)
-                            if (!have.Contains((roleId, permId)))
-                                toGrant.Add(new RolePermission { RoleId = roleId, PermissionId = permId });
-
-                    if (toGrant.Count > 0)
-                    {
-                        await db.RolePermissions.AddRangeAsync(toGrant);
-                        await db.SaveChangesAsync();
-                        Console.WriteLine($"[RBAC] {toGrant.Count} دسترسی بخشی «پروژه‌های کاری / نگار ذهنی» به {rolesWithView.Count} نقش اعطا شد (حفظ دسترسی فعلی).");
-                    }
-                }
-            }
-        }
+        // Durable, transactional one-time migration. Never regrant removed keys at restart.
+        await MigrateProjectMindFlowPermissionsOnceAsync(db, !sectionsAlreadyIntroduced);
 
         // ================== نقش «معرف» (Referrer) — برای کاربران لاگین معرف ==================
         var referrerRole = await db.Roles.FirstOrDefaultAsync(r => r.Name == "Referrer");
@@ -506,6 +469,7 @@ public static class RbacSeeder
         // به همهٔ نقش‌های فعال تزریق می‌کردند، بی‌آنکه مدیر تیکی زده باشد؛ نتیجه، دیده‌شدن
         // «داشبورد من» در منوی همهٔ نقش‌ها بود.
         await RemoveFormerImplicitPersonalPermissionsAsync(db);
+
 
 // ================== نقش‌های ماژول ویزیتوری ==================
         // SalesVisitor: ویزیتور میدانی — ثبت و ارسال سفارش، مشاهدهٔ سفارش‌های خودش
@@ -784,6 +748,69 @@ public static class RbacSeeder
         await db.SaveChangesAsync();
 
         Console.WriteLine($"[RBAC] پاک‌سازی یک‌بارهٔ {toRemove.Count} مجوز تزریقی از نقش‌های صرفاً مودیان انجام شد.");
+    }
+    private static async Task MigrateProjectMindFlowPermissionsOnceAsync(AppDbContext db, bool needsLegacyBackfill)
+    {
+        const string migrationKey = "WorkProjectsMindFlowSectionsV1";
+        var sqlite = db.Database.IsSqlite();
+        if (!sqlite && !db.Database.IsSqlServer())
+            throw new NotSupportedException("RBAC one-time migration supports SQLite and SQL Server.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        if (sqlite)
+        {
+            await db.Database.ExecuteSqlRawAsync(@"CREATE TABLE IF NOT EXISTS [RbacMigrationMarks] (
+                [MigrationKey] TEXT NOT NULL PRIMARY KEY,
+                [AppliedAtUtc] TEXT NOT NULL);");
+        }
+        else
+        {
+            // Serialize first-time table creation and grants across concurrent application instances.
+            await db.Database.ExecuteSqlRawAsync(@"
+DECLARE @lockResult int;
+EXEC @lockResult = sys.sp_getapplock @Resource=N'Totall.Rbac.ProjectMindFlowSectionsV1',
+    @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=60000;
+IF @lockResult < 0 THROW 51001, 'Could not acquire the RBAC migration lock.', 1;
+IF OBJECT_ID(N'dbo.RbacMigrationMarks', N'U') IS NULL
+    CREATE TABLE dbo.RbacMigrationMarks (
+        MigrationKey nvarchar(128) NOT NULL CONSTRAINT PK_RbacMigrationMarks PRIMARY KEY,
+        AppliedAtUtc datetime2 NOT NULL);");
+        }
+
+        await using var check = db.Database.GetDbConnection().CreateCommand();
+        check.Transaction = tx.GetDbTransaction();
+        check.CommandText = "SELECT COUNT(*) FROM [RbacMigrationMarks] WHERE [MigrationKey]=@key";
+        var key = check.CreateParameter(); key.ParameterName = "@key"; key.Value = migrationKey;
+        check.Parameters.Add(key);
+        var applied = Convert.ToInt64(await check.ExecuteScalarAsync()) != 0;
+        if (!applied)
+        {
+            if (needsLegacyBackfill)
+            {
+                var viewId = await db.Permissions.Where(p => p.Module == "WorkProjects" && p.Action == "View")
+                    .Select(p => p.Id).FirstOrDefaultAsync();
+                var sectionActions = new[] { "Summary", "Orders", "MindFlow", "Members", "Activity" };
+                var targetIds = await db.Permissions
+                    .Where(p => (p.Module == "WorkProjects" && sectionActions.Contains(p.Action)) || p.Module == "MindFlow")
+                    .Select(p => p.Id).ToListAsync();
+                var roleIds = await db.RolePermissions.Where(rp => rp.PermissionId == viewId)
+                    .Select(rp => rp.RoleId).Distinct().ToListAsync();
+                var existingProjectGrants = await db.RolePermissions
+                    .Where(rp => roleIds.Contains(rp.RoleId) && targetIds.Contains(rp.PermissionId))
+                    .Select(rp => new { rp.RoleId, rp.PermissionId }).ToListAsync();
+                var have = existingProjectGrants.Select(x => (x.RoleId, x.PermissionId)).ToHashSet();
+                foreach (var roleId in roleIds)
+                    foreach (var permissionId in targetIds)
+                        if (have.Add((roleId, permissionId)))
+                            db.RolePermissions.Add(new RolePermission { RoleId = roleId, PermissionId = permissionId });
+                await db.SaveChangesAsync();
+            }
+            // The durable marker and the initial backfill commit together; no audit-log retention dependency.
+            var at = DateTime.UtcNow;
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO [RbacMigrationMarks] ([MigrationKey],[AppliedAtUtc]) VALUES ({migrationKey},{at})");
+        }
+        await tx.CommitAsync();
     }
 
     /// <summary>

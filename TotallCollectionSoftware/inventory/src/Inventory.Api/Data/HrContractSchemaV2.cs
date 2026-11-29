@@ -21,7 +21,7 @@ public static class HrContractSchemaV2
             if (db.Database.GetDbConnection() is SqliteConnection sqlConn)
                 await EnsureSqliteAsync(sqlConn.ConnectionString);
             else if (db.Database.GetDbConnection() is SqlConnection sqlServerConn)
-                await EnsureSqlServerAsync(sqlServerConn.ConnectionString);
+                await EnsureSqlServerAsync(SchemaConnectionString.For(db));
         }
         catch (Exception ex)
         {

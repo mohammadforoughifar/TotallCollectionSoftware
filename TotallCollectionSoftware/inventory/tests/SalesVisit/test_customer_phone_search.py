@@ -242,7 +242,11 @@ class ServerSearchTests(unittest.TestCase):
 
     def test_shop_credit_dtos_and_filters_include_landline(self):
         dtos = read(SHARED / "Dtos/OperationDtos.cs")
-        self.assertEqual(dtos.count("public string? PartyPhone { get; set; }"), 2)
+        # Assert the two credit DTOs explicitly; Order now also exposes PartyPhone.
+        for dto in ("ShopChequeItem", "ShopInstallmentItem"):
+            body = re.search(r"public class " + dto + r"\s*\{([\s\S]*?)\n\}", dtos)
+            self.assertIsNotNone(body)
+            self.assertIn("public string? PartyPhone { get; set; }", body.group(1))
         self.assertEqual(self.inv.count("PartyPhone = party?.Phone,"), 2)
         self.assertEqual(self.inv.count("PhoneSearch.Matches(s, item.PartyMobile, item.PartyPhone)"), 2)
         self.assertIn("PhoneSearch.Matches(s, c.PartyMobile, c.PartyPhone)", self.credit)

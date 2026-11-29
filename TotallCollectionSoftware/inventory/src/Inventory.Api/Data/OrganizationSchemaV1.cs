@@ -48,7 +48,7 @@ public static class OrganizationSchemaV1
         {
             // These columns are required by the EF model; do not continue into misleading query errors.
             throw new InvalidOperationException(
-                "ارتقای جدول‌های سازمانی ناموفق بود؛ مجوز ALTER و ساختار Organizations/SystemUsers را بررسی کنید.", ex);
+                "ارتقای جدول‌های سازمانی ناموفق بود؛ مجوز ALTER و ساختار Organizations/Users/SystemUsers را بررسی کنید.", ex);
         }
     }
 
@@ -74,6 +74,9 @@ public static class OrganizationSchemaV1
 IF OBJECT_ID(N'dbo.Organizations', N'U') IS NOT NULL
    AND COL_LENGTH(N'dbo.Organizations', N'CompanyId') IS NULL
     ALTER TABLE [dbo].[Organizations] ADD [CompanyId] int NULL;
+IF OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.Users', N'OrganizationId') IS NULL
+    ALTER TABLE [dbo].[Users] ADD [OrganizationId] int NULL;
 IF OBJECT_ID(N'dbo.SystemUsers', N'U') IS NOT NULL
    AND COL_LENGTH(N'dbo.SystemUsers', N'OrganizationId') IS NULL
     ALTER TABLE [dbo].[SystemUsers] ADD [OrganizationId] int NULL;
@@ -165,6 +168,9 @@ END;
 
         EnsureColumn("Organizations", "CompanyId", "INTEGER NULL REFERENCES SystemCompanies(Id)");
         Exec("CREATE INDEX IF NOT EXISTS IX_Organizations_CompanyId ON Organizations (CompanyId);");
+        // Core login/AI users are stored separately from SystemUsers.
+        if (TableExists("Users"))
+            EnsureColumn("Users", "OrganizationId", "INTEGER NULL");
         if (TableExists("SystemUsers"))
         {
             EnsureColumn("SystemUsers", "OrganizationId", "INTEGER NULL REFERENCES Organizations(OrganizationId)");
