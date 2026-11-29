@@ -1,5 +1,7 @@
+using System.Reflection;
 using Inventory.Api.Services.Core;
 using Inventory.Api.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -79,6 +81,15 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
         if (context.ActionDescriptor is not ControllerActionDescriptor descriptor)
         {
             context.Result = Denied("کنترل دسترسی این عملیات قابل تشخیص نیست.");
+            return;
+        }
+
+        // اکشن‌هایی که صریحاً [AllowAnonymous] هستند (مثل دانلود فایل نمونهٔ اکسل)
+        // نباید با فیلتر مجوز ماژول مسدود شوند؛ وگرنه لینک بدون هدر توکن ۴۰۳ می‌گیرد.
+        if (descriptor.MethodInfo.GetCustomAttribute<AllowAnonymousAttribute>() is not null
+            || descriptor.ControllerTypeInfo.GetCustomAttribute<AllowAnonymousAttribute>() is not null)
+        {
+            await next();
             return;
         }
 

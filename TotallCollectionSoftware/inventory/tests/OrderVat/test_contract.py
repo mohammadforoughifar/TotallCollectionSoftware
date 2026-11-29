@@ -40,8 +40,12 @@ class VatContract(unittest.TestCase):
             service = read(path)
             self.assertIn('p.InvoiceVatValue ?? (p.IsVatIncluded && p.VatRate >= 0 && p.VatRate <= 100 ? p.VatRate : 0)', service)
             self.assertIn('entity.InvoiceVatValue = dto.InvoiceVatValue.Value', service)
-        for path in ['Inventory.Client/Pages/Catalog/Products.razor', 'Inventory.Client/Pages/Warehousing/InvProducts.razor']:
-            self.assertIn('@bind="form.InvoiceVatValue"', read(path))
+        self.assertIn('@bind="form.InvoiceVatValue"', read('Inventory.Client/Pages/Warehousing/InvProducts.razor'))
+        # فرم کالای کایر عدد را با قالب‌بندی هزارگان می‌گیرد اما همان فیلد DTO را پر می‌کند
+        shop_form = read('Inventory.Client/Pages/Catalog/Products.razor')
+        self.assertIn('value="@fVat"', shop_form)
+        self.assertIn('form.InvoiceVatValue = string.IsNullOrWhiteSpace(fVat) ? 0 : Fa.ParseDecimal(fVat);', shop_form)
+        self.assertIn('OrderLineAmounts.IsValidVatValue(form.InvoiceVatValue.Value)', shop_form)
 
     def test_schema_upgrade_and_print(self):
         schema = read('Inventory.Api/Data/OrderVatSchemaV1.cs')

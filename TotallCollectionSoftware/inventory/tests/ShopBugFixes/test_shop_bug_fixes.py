@@ -200,7 +200,8 @@ class InitialQuantityOnProductCreate(unittest.TestCase):
 
     def test_shop_form_asks_for_initial_quantity(self):
         self.assertIn('تعداد اولیه', PRODUCTS)
-        self.assertIn('private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "";', PRODUCTS)
+        self.assertIn('fInitial = ""', PRODUCTS)
+        self.assertIn('private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = ""', PRODUCTS)
         self.assertIn('if (!editing)', PRODUCTS)
         self.assertIn('form.InitialQuantity = initial > 0 ? initial : null;', PRODUCTS)
         # ویرایش کالا موجودی را تغییر نمی‌دهد
@@ -223,17 +224,24 @@ class InitialQuantityOnProductCreate(unittest.TestCase):
         self.assertIn('await RebuildManyAsync(new[] { (product.Id, warehouseId) }.ToList());', self.WAREOUS)
 
     def test_excel_template_and_reader_carry_the_column(self):
-        self.assertIn('("initialQty", new[] { "تعداد اولیه"', SERVICE)
+        # ستون «موجودی اول دوره» با نام صریحش در نمونه می‌آید و نام‌های قدیمی
+        # («تعداد اولیه»، «موجودی» و …) هم برای سازگاری با فایل‌های قبلی پذیرفته می‌شوند.
+        self.assertIn('("initialQty", new[] { "موجودی اول دوره", "تعداد اولیه"', SERVICE)
         self.assertIn('["initialQty"] = 0', SERVICE)
-        self.assertIn('var initialQty = isService ? 0m : Number(row, "initialQty");', SERVICE)
-        self.assertIn('InitialQuantity = initialQty > 0 ? initialQty : null', SERVICE)
-        self.assertIn('"تعداد اولیه"\n        };', SERVICE)
+        self.assertIn('var openingQty = isService ? 0m : Number(row, "initialQty");', SERVICE)
+        self.assertIn('isService ? "تعداد اولیه" : "موجودی اول دوره"', SERVICE)
+        # موجودی از مسیر «سند خرید افتتاحیه» ثبت می‌شود؛ داده‌دادن هم‌زمان
+        # InitialQuantity باعث دو بار جمع‌شدن موجودی می‌شد.
+        self.assertIn('InitialQuantity = null', SERVICE)
         # فایل نمونهٔ مخزن هم همان ستون را دارد (بررسی متنی xlsx)
         import zipfile
+        from xml.sax.saxutils import unescape
         sample = zipfile.ZipFile(ROOT.parent / 'docs' / 'samples' / 'Products-Template.xlsx')
-        sheet = sample.read('xl/worksheets/sheet1.xml').decode('utf-8')
-        self.assertIn('<t>تعداد اولیه</t>', sheet)
-        self.assertIn('r="K1"', sheet)
+        sheet = unescape(sample.read('xl/worksheets/sheet1.xml').decode('utf-8'))
+        strings = unescape(sample.read('xl/sharedStrings.xml').decode('utf-8'))
+        # فایل تولیدشده با ClosedXML عنوان‌ها را در sharedStrings نگه می‌دارد
+        self.assertIn('موجودی اول دوره', sheet + strings)
+        self.assertRegex(sheet, r'r="N1"')
 
 
 class Bug9DatedStock(unittest.TestCase):

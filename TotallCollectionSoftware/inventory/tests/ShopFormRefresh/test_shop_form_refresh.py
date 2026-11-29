@@ -115,7 +115,14 @@ class PriceAndDeclutterContracts(unittest.TestCase):
         self.assertIn('فاکتور دارای گردش بعدی', FORM)
         self.assertIn('سود همین محاسبه، یک‌بار', FORM)
         self.assertIn('۱۰٬۰۰۰ ریال', FORM)
-        self.assertIn('بالاتر از ۱۰۰ مبلغ ریالی است', products)
+        # فرم کالا: طبق درخواست کاربر، متن‌های راهنمای اضافی حذف و فرم بازطراحی شده است؛
+        # در عوض ساختار تازه (قاب عکس، تعریف درجای گروه/واحد) تضمین می‌شود.
+        self.assertNotIn('بالاتر از ۱۰۰ مبلغ ریالی است', products)
+        self.assertNotIn('فقط زیرگروه‌های بدون فرزند قابل انتخاب‌اند', products)
+        self.assertNotIn('خدمت: بدون موجودی، فقط فروش', products)
+        self.assertIn('data-product-form', products)
+        self.assertIn('data-inline-category', products)
+        self.assertIn('data-inline-unit', products)
         self.assertIn('بر مبنای <b>سود</b>', referrers)
         self.assertIn('بر مبنای <b>کل مبلغ</b>', referrers)
         self.assertIn('مبلغ این چک در زمان وصول از موجودی این حساب بانکی کسر', opening)

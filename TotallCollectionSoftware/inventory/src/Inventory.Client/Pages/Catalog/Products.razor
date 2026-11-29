@@ -7,7 +7,9 @@
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject IJSRuntime JS
+@inject ApiOptions ApiCfg
 @using Inventory.Client.Pages.Orders
+@using Inventory.Shared.Warehousing
 
 <PageTitle>کالاها</PageTitle>
 
@@ -94,11 +96,17 @@
                             <tr>
                                 <td class="doc-number text-muted">@p.Code</td>
                                 <td>
-                                    <div class="fw-500">@p.Name</div>
-                                    @if (!p.IsActive)
-                                    {
-                                        <span class="badge badge-soft-muted fs-8">غیرفعال</span>
-                                    }
+                                    <div class="d-flex align-items-center gap-2">
+                                        <img class="pf-thumb @(p.HasImage ? "" : "is-empty")" src="@ThumbUrl(p)" alt="@p.Name"
+                                             onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
+                                        <div class="min-w-0">
+                                            <div class="fw-500 text-truncate">@p.Name</div>
+                                            @if (!p.IsActive)
+                                            {
+                                                <span class="badge badge-soft-muted fs-8">غیرفعال</span>
+                                            }
+                                        </div>
+                                    </div>
                                 </td>
                                 <td>@(p.Category ?? "—")</td>
                                 <td>
@@ -147,7 +155,10 @@
                 {
                     <div class="m-card @(p.BelowReorder ? "st-cancelled" : "st-ready")">
                         <div class="m-card-head">
-                            <div class="m-card-icon"><i class="bi @(p.IsService ? "bi-wrench-adjustable" : "bi-box-seam")"></i></div>
+                            <div class="m-card-icon m-card-thumb @(p.HasImage ? "" : "is-empty")">
+                                <img src="@ThumbUrl(p)" alt="@p.Name"
+                                     onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
+                            </div>
                             <div class="flex-grow-1 min-w-0">
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                     <span class="doc-number text-muted fs-8">@p.Code</span>
@@ -195,170 +206,221 @@
 
 <Modal Visible="showModal" Title="@ModalTitle" Size="modal-lg" OnClose="CloseModal">
     <ChildContent>
-    <div class="row g-3">
-        <div class="col-md-4">
-            <label class="form-label d-block">نوع</label>
-            <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="prodKind" id="prodGoods"
-                       checked="@(!form.IsService)" @onchange="@(() => form.IsService = false)" />
-                <label class="form-check-label" for="prodGoods">کالا</label>
+    <div class="pf" data-product-form>
+        <aside class="pf-media">
+            <label class="pf-photo @(HasImage ? "" : "is-empty")" title="انتخاب تصویر کالا">
+                @if (uploadingImage)
+                {
+                    <span class="pf-photo-busy"><span class="spinner-border spinner-border-sm"></span></span>
+                }
+                else
+                {
+                    <img src="@ImagePreviewSrc" alt="تصویر کالا"
+                         onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
+                }
+                <InputFile class="pf-file" OnChange="OnImagePicked"
+                           accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                           disabled="@uploadingImage" />
+            </label>
+            <div class="pf-media-bar">
+                <span class="pf-media-hint">@(uploadingImage ? "در حال بارگذاری…" : (HasImage ? "برای تغییر کلیک کنید" : "افزودن عکس"))</span>
+                @if (HasImage && !uploadingImage)
+                {
+                    <button type="button" class="pf-media-del" title="حذف عکس" @onclick="RemoveImage">
+                        <i class="bi bi-trash3"></i>
+                    </button>
+                }
             </div>
-            <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="prodKind" id="prodService"
-                       checked="@form.IsService" @onchange="@(() => form.IsService = true)" />
-                <label class="form-check-label" for="prodService">خدمات</label>
-            </div>
-            <div class="fs-8 text-muted">خدمت: بدون موجودی، فقط فروش</div>
-        </div>
-        <div class="col-md-5">
-            <label class="form-label">@(form.IsService ? "نام خدمت" : "نام کالا") <span class="text-danger">*</span></label>
-            <input class="form-control" @bind="form.Name" />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label">@(form.IsService ? "کد خدمت" : "کد کالا")</label>
-            <input class="form-control" @bind="form.Code" placeholder="خودکار" />
-        </div>
-        @if (!form.IsService)
-        {
-            <div class="col-md-3">
-                <label class="form-label">بارکد</label>
-                <input class="form-control" @bind="form.Barcode" />
-            </div>
-            <div class="col-md-4">
-                <label class="form-label">گروه / دسته‌بندی</label>
-                @* گروهی که زیرمجموعه دارد فقط سرشاخه است؛ کالا حتماً روی یکی از
-                   زیرگروهها (برگ درخت) ثبت میشود و نمیتواند روی والد بماند. *@
-                <select class="form-select" @bind="form.Category">
-                    <option value="">— بدون گروه —</option>
-                    @foreach (var c in categories)
-                    {
-                        <option value="@c.Name" disabled="@(HasChildren(c))">@(new string('\u00A0', c.Depth * 4))@(c.Depth > 0 ? "└ " : "")@c.Name@(HasChildren(c) ? " — دارای زیرگروه" : "")</option>
-                    }
-                </select>
-                <div class="fs-8 text-muted mt-1">
-                    فقط زیرگروههای بدون فرزند قابل انتخاباند.
-                    <a href="categories" target="_blank">مدیریت گروه‌ها <i class="bi bi-box-arrow-up-left"></i></a>
-                </div>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label">واحد شمارش</label>
-                <select class="form-select" @bind="form.Unit">
-                    @if (!string.IsNullOrWhiteSpace(form.Unit) && !units.Any(u => u.Name == form.Unit))
-                    {
-                        <option value="@form.Unit">@form.Unit</option>
-                    }
-                    @foreach (var u in units)
-                    {
-                        <option value="@u.Name">@u.Name</option>
-                    }
-                </select>
-                <div class="fs-8 text-muted mt-1">
-                    <a href="units" target="_blank">مدیریت واحدها <i class="bi bi-box-arrow-up-left"></i></a>
-                </div>
-            </div>
-            @if (!editing)
+            @if (!string.IsNullOrWhiteSpace(uploadError))
             {
-                <div class="col-md-3">
-                    <label class="form-label">تعداد اولیه (موجودی اول دوره)</label>
-                    <input class="form-control num" value="@fInitial" @oninput="@(e => fInitial = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" placeholder="۰" />
-                    <div class="fs-8 text-muted mt-1">
-                        @if (!string.IsNullOrEmpty(WarehouseLabel))
+                <div class="pf-media-err">@uploadError</div>
+            }
+        </aside>
+
+        <div class="pf-body">
+            <div class="pf-kind">
+                <button type="button" class="pf-kind-btn @(!form.IsService ? "is-on" : "")" @onclick="() => SetKind(false)">کالا</button>
+                <button type="button" class="pf-kind-btn @(form.IsService ? "is-on" : "")" @onclick="() => SetKind(true)">خدمات</button>
+            </div>
+
+            <div class="pf-row">
+                <div class="pf-field w2">
+                    <label class="form-label">@(form.IsService ? "نام خدمت" : "نام کالا") <span class="text-danger">*</span></label>
+                    <input class="form-control" @bind="form.Name" @bind:event="oninput"
+                           placeholder="@(form.IsService ? "مثلاً سرویس دورهای" : "مثلاً روغن ترمز DOT4")" />
+                </div>
+                <div class="pf-field">
+                    <label class="form-label">@(form.IsService ? "کد خدمت" : "کد کالا")</label>
+                    <input class="form-control" @bind="form.Code" placeholder="خودکار" dir="ltr" />
+                </div>
+            </div>
+
+            @if (!form.IsService)
+            {
+                <div class="pf-row">
+                    <div class="pf-field w2">
+                        <label class="form-label">گروه کالا <span class="text-danger">*</span></label>
+                        <div class="pf-inline">
+                            <select class="form-select" @bind="form.Category" data-product-category>
+                                <option value="">— انتخاب گروه —</option>
+                                @foreach (var c in categories)
+                                {
+                                    <option value="@c.Name" disabled="@(HasChildren(c))">@(new string('\u00A0', c.Depth * 4))@(c.Depth > 0 ? "└ " : "")@c.Name</option>
+                                }
+                            </select>
+                            <button type="button" class="pf-plus" title="تعریف گروه جدید" data-inline-category
+                                    @onclick="() => inlineCatOpen = !inlineCatOpen">+</button>
+                        </div>
+                        @if (inlineCatOpen)
                         {
-                            <span>در انبار «@WarehouseLabel» ثبت می‌شود؛ </span>
+                            <div class="pf-pop" data-inline-category-panel>
+                                <div class="pf-field">
+                                    <label class="form-label">نام گروه</label>
+                                    <input class="form-control form-control-sm" @bind="newCatName" @bind:event="oninput"
+                                           placeholder="نام گروه جدید" data-new-category-name />
+                                </div>
+                                <div class="pf-field">
+                                    <label class="form-label">والد</label>
+                                    <select class="form-select form-select-sm" @bind="newCatParentId" data-new-category-parent>
+                                        <option value="0">— بدون والد —</option>
+                                        @foreach (var c in categories)
+                                        {
+                                            <option value="@c.Id">@(c.Depth > 0 ? "└ " : "")@c.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="pf-pop-actions">
+                                    <button type="button" class="btn btn-sm btn-primary" @onclick="CreateCategory" disabled="@savingInlineCat" data-save-category>
+                                        @if (savingInlineCat) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+                                        ثبت
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-light" @onclick="ResetInlineCat">انصراف</button>
+                                </div>
+                            </div>
                         }
-                        else
+                    </div>
+                    <div class="pf-field">
+                        <label class="form-label">واحد شمارش</label>
+                        <div class="pf-inline">
+                            <select class="form-select" @bind="form.Unit" data-product-unit>
+                                @if (!string.IsNullOrWhiteSpace(form.Unit) && !units.Any(u => u.Name == form.Unit))
+                                {
+                                    <option value="@form.Unit">@form.Unit</option>
+                                }
+                                @foreach (var u in units)
+                                {
+                                    <option value="@u.Name">@u.Name</option>
+                                }
+                            </select>
+                            <button type="button" class="pf-plus" title="تعریف واحد جدید" data-inline-unit
+                                    @onclick="() => inlineUnitOpen = !inlineUnitOpen">+</button>
+                        </div>
+                        @if (inlineUnitOpen)
                         {
-                            <span>در انبار پیش‌فرض ثبت می‌شود؛ </span>
+                            <div class="pf-pop" data-inline-unit-panel>
+                                <div class="pf-field">
+                                    <label class="form-label">نام واحد</label>
+                                    <input class="form-control form-control-sm" @bind="newUnitName" @bind:event="oninput"
+                                           placeholder="مثلاً بسته" data-new-unit-name />
+                                </div>
+                                <div class="pf-pop-actions">
+                                    <button type="button" class="btn btn-sm btn-primary" @onclick="CreateUnit" disabled="@savingInlineUnit" data-save-unit>
+                                        @if (savingInlineUnit) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+                                        ثبت
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-light" @onclick="ResetInlineUnit">انصراف</button>
+                                </div>
+                            </div>
                         }
-                        خالی یا صفر = بدون موجودی اولیه.
+                    </div>
+                    <div class="pf-field">
+                        <label class="form-label">بارکد</label>
+                        <input class="form-control" @bind="form.Barcode" dir="ltr" />
                     </div>
                 </div>
             }
-            <div class="col-md-3">
-                <label class="form-label">قیمت خرید (ریال)</label>
-                <input class="form-control num" value="@fPurchase" @oninput="@(e => fPurchase = PurchaseSalePriceInput.Format(e.Value?.ToString()))" inputmode="numeric" title="قیمت به ریال صحیح و بدون اعشار" dir="ltr" />
-            </div>
-            <div class="col-md-3">
-                <label class="form-label">قیمت فروش (ریال)</label>
-                <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString()))" inputmode="numeric" title="قیمت به ریال صحیح و بدون اعشار" dir="ltr" />
-            </div>
-            <div class="col-md-4">
-                <label class="form-label">نقطه سفارش (حداقل موجودی)</label>
-                <input class="form-control num" value="@fReorder" @oninput="@(e => fReorder = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" />
-                @if (!UnitAllowsFraction())
+
+            <div class="pf-sec"><span>قیمت</span></div>
+            <div class="pf-row">
+                @if (!form.IsService)
                 {
-                    <div class="fs-8 text-muted mt-1">واحد «@form.Unit» فقط مقدار صحیح میپذیرد (بدون اعشار).</div>
+                    <div class="pf-field">
+                        <label class="form-label">قیمت خرید <span class="pf-unit-tag">ریال</span></label>
+                        <input class="form-control num" value="@fPurchase" @oninput="@(e => fPurchase = PurchaseSalePriceInput.Format(e.Value?.ToString()))" inputmode="numeric" dir="ltr" placeholder="۰" />
+                    </div>
                 }
+                <div class="pf-field">
+                    <label class="form-label">@(form.IsService ? "قیمت خدمت" : "قیمت فروش") <span class="pf-unit-tag">ریال</span> <span class="text-danger">@(form.IsService ? "*" : "")</span></label>
+                    <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString()))" inputmode="numeric" dir="ltr" placeholder="۰" />
+                </div>
+                <div class="pf-field">
+                    <label class="form-label">ارزش افزوده <span class="pf-unit-tag">٪</span></label>
+                    <input class="form-control num" value="@fVat" @oninput="@(e => fVat = FormatMoney(e.Value))"
+                           inputmode="decimal" dir="ltr" placeholder="۰" />
+                </div>
             </div>
-            <div class="col-md-4">
-                <label class="form-label">حداکثر موجودی مطلوب</label>
-                <input class="form-control num" value="@fMax" @oninput="@(e => fMax = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" />
-                @if (!UnitAllowsFraction())
-                {
-                    <div class="fs-8 text-muted mt-1">واحد «@form.Unit» فقط مقدار صحیح میپذیرد (بدون اعشار).</div>
-                }
-            </div>
-        }
-        else
-        {
-            <div class="col-md-4">
-                <label class="form-label">قیمت خدمات (ریال) <span class="text-danger">*</span></label>
-                <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString()))" inputmode="numeric" title="قیمت به ریال صحیح و بدون اعشار" dir="ltr" />
-            </div>
-        }
-        <div class="col-md-4">
-            <label class="form-label">ارزش افزوده پیش‌فرض فاکتور</label>
-            <input type="number" min="0" step="0.01" class="form-control num" @bind="form.InvoiceVatValue" dir="ltr" />
-            <div class="fs-8 text-muted mt-1">صفر تا ۱۰۰ درصد؛ بالاتر از ۱۰۰ مبلغ ریالی است.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="form-label">شناسه مالیاتی @(form.IsService ? "خدمت" : "کالا")</label>
-            <input class="form-control font-monospace" @bind="form.TaxCode" dir="ltr" maxlength="20" placeholder="شناسه رسمی کالا/خدمت" />
-            <div class="fs-8 text-muted mt-1">برای استفاده در پیش‌نویس‌های سامانه مودیان؛ شناسه را با مرجع مالیاتی معتبر تطبیق دهید.</div>
-        </div>
-        <div class="col-md-4">
-            <label class="form-label d-block">وضعیت</label>
-            <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="prodStatus" id="prodActive"
-                       checked="@form.IsActive" @onchange="@(() => form.IsActive = true)" />
-                <label class="form-check-label" for="prodActive">فعال</label>
-            </div>
-            <div class="form-check form-check-inline">
-                <input class="form-check-input" type="radio" name="prodStatus" id="prodInactive"
-                       checked="@(!form.IsActive)" @onchange="@(() => form.IsActive = false)" />
-                <label class="form-check-label" for="prodInactive">غیرفعال</label>
-            </div>
-        </div>
-        @if (!form.IsService)
-        {
-            <div class="col-md-4">
-                <label class="form-label">انبار اختصاصی</label>
-                <select class="form-select" @bind="prodWarehouseIdStr">
-                    <option value="0">— همه انبارها —</option>
-                    @foreach (var w in whLookup)
+
+            @if (!form.IsService)
+            {
+                <div class="pf-sec"><span>موجودی</span></div>
+                <div class="pf-row">
+                    @if (!editing)
                     {
-                        <option value="@w.Id">@w.Name</option>
+                        <div class="pf-field">
+                            <label class="form-label">موجودی اول دوره</label>
+                            <input class="form-control num" value="@fInitial" @oninput="@(e => fInitial = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" placeholder="۰" data-initial-quantity />
+                        </div>
                     }
-                </select>
-                <div class="fs-8 text-muted mt-1">خرید و فروش فقط در انبار انتخابی.</div>
+                    <div class="pf-field">
+                        <label class="form-label">نقطه سفارش</label>
+                        <input class="form-control num" value="@fReorder" @oninput="@(e => fReorder = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" placeholder="۰" />
+                    </div>
+                    <div class="pf-field">
+                        <label class="form-label">حداکثر موجودی</label>
+                        <input class="form-control num" value="@fMax" @oninput="@(e => fMax = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" placeholder="۰" />
+                    </div>
+                </div>
+            }
+
+            <div class="pf-sec"><span>سایر</span></div>
+            <div class="pf-row">
+                <div class="pf-field">
+                    <label class="form-label">شناسه مالیاتی</label>
+                    <input class="form-control font-monospace" @bind="form.TaxCode" dir="ltr" maxlength="20" />
+                </div>
+                @if (!form.IsService)
+                {
+                    <div class="pf-field">
+                        <label class="form-label">انبار اختصاصی</label>
+                        <select class="form-select" @bind="prodWarehouseIdStr">
+                            <option value="0">— همه انبارها —</option>
+                            @foreach (var w in whLookup)
+                            {
+                                <option value="@w.Id">@w.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div class="pf-field">
+                    <label class="form-label">وضعیت</label>
+                    <div class="pf-status">
+                        <button type="button" class="pf-status-btn @(form.IsActive ? "is-on-ok" : "")" @onclick="() => form.IsActive = true">فعال</button>
+                        <button type="button" class="pf-status-btn @(!form.IsActive ? "is-on-off" : "")" @onclick="() => form.IsActive = false">غیرفعال</button>
+                    </div>
+                </div>
             </div>
-        }
-        @if (editing)
-        {
-            <div class="col-12 fs-8 text-muted">
-                <i class="bi bi-clock-history"></i>
-                زمان ورود کالا: @form.CreatedAt.ToFaDateTime()
+            <div class="pf-row">
+                <div class="pf-field">
+                    <label class="form-label">توضیحات</label>
+                    <textarea class="form-control" rows="2" @bind="form.Description"></textarea>
+                </div>
             </div>
-        }
-        <div class="col-12">
-            <label class="form-label">توضیحات</label>
-            <textarea class="form-control" rows="2" @bind="form.Description"></textarea>
         </div>
     </div>
     </ChildContent>
     <Footer>
         <button class="btn btn-light" @onclick="CloseModal">انصراف (Esc)</button>
-        <button class="btn btn-primary" data-hotkey="f1" title="کلید میانبر: F1" @onclick="Save" disabled="@saving">
+        <button class="btn btn-primary" data-hotkey="f1" title="کلید میانبر: F1" @onclick="Save" disabled="@(saving || uploadingImage)" data-save-product>
             @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
             ذخیره
         </button>
@@ -464,7 +526,7 @@
 
     private Product form = new();
     private bool showModal, saving;
-    private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "";
+    private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "", fVat = "0";
     private bool editing => form.Id != 0;
 
     private string ModalTitle => form.IsService
@@ -474,6 +536,46 @@
     private List<MeasureUnit> units = new();
     private List<LookupItem> whLookup = new();
     private string prodWarehouseIdStr = "0";
+
+    // ---------- تصویر کالا ----------
+    private string? imagePreviewData;
+    private bool uploadingImage;
+    private string? uploadError;
+
+    /// <summary>آیا کالا تصویر اختصاصی دارد؟</summary>
+    private bool HasImage => !string.IsNullOrWhiteSpace(form.ImageUrl);
+
+    /// <summary>آدرس نمایش تصویر: پیش‌نمایش فوری، تصویر ذخیره‌شده یا تصویر پیش‌فرض.</summary>
+    private string ImagePreviewSrc
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(imagePreviewData)) return imagePreviewData;
+            if (string.IsNullOrWhiteSpace(form.ImageUrl)) return ProductImageDefaults.DataUri;
+            if (form.ImageUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                form.ImageUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                form.ImageUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                return form.ImageUrl;
+            return $"{ApiCfg.BaseUrl.TrimEnd('/')}/{form.ImageUrl.TrimStart('/')}";
+        }
+    }
+
+    /// <summary>آدرس تصویر در فهرست کالاها (تصویر کالا یا پیش‌فرض).</summary>
+    private string ThumbUrl(Product p)
+    {
+        if (string.IsNullOrWhiteSpace(p.ImageUrl)) return ProductImageDefaults.DataUri;
+        if (p.ImageUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            p.ImageUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            p.ImageUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            return p.ImageUrl;
+        return $"{ApiCfg.BaseUrl.TrimEnd('/')}/{p.ImageUrl.TrimStart('/')}";
+    }
+
+    // ---------- تعریف درجای گروه و واحد ----------
+    private bool inlineCatOpen, inlineUnitOpen, savingInlineCat, savingInlineUnit;
+    private string newCatName = "";
+    private string newCatParentId = "0";
+    private string newUnitName = "";
 
     // ---------- ورود اکسل ----------
     private bool showImport, importing, downloadingTemplate;
@@ -632,7 +734,10 @@
         await LoadLookups();
         form = new Product { IsActive = true, Unit = "عدد", InvoiceVatValue = 0 };
         fSale = fPurchase = fReorder = fMax = fInitial = "";
+        fVat = "0";
         prodWarehouseIdStr = "0";
+        imagePreviewData = null; uploadError = null; uploadingImage = false;
+        ResetInlineCat(); ResetInlineUnit();
         showModal = true;
     }
 
@@ -643,7 +748,8 @@
             Id = p.Id, Code = p.Code, Name = p.Name, Category = p.Category, Barcode = p.Barcode,
             Unit = p.Unit, SalePrice = p.SalePrice, PurchasePrice = p.PurchasePrice,
             InvoiceVatValue = p.InvoiceVatValue ?? 0, TaxCode = p.TaxCode, ReorderPoint = p.ReorderPoint, MaxStock = p.MaxStock, Description = p.Description,
-            IsActive = p.IsActive, IsService = p.IsService, WarehouseId = p.WarehouseId, CreatedAt = p.CreatedAt
+            IsActive = p.IsActive, IsService = p.IsService, WarehouseId = p.WarehouseId, CreatedAt = p.CreatedAt,
+            ImageUrl = p.ImageUrl
         };
         prodWarehouseIdStr = (p.WarehouseId ?? 0).ToString();
 
@@ -655,10 +761,158 @@
         fReorder = Fa.Digits(p.ReorderPoint.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
         fMax = Fa.Digits(p.MaxStock.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
         fInitial = ""; // تعداد اولیه فقط در تعریف کالای تازه گرفته می‌شود
+        fVat = (p.InvoiceVatValue ?? 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        imagePreviewData = null; uploadError = null; uploadingImage = false;
+        ResetInlineCat(); ResetInlineUnit();
         showModal = true;
     }
 
     private void CloseModal() => showModal = false;
+
+    // ---------- تصویر ----------
+    private async Task OnImagePicked(InputFileChangeEventArgs e)
+    {
+        uploadError = null;
+        var file = e.File;
+        if (file is null) return;
+
+        if (file.Size > ProductImageDefaults.MaxBytes)
+        {
+            uploadError = $"حجم تصویر باید کمتر از {ProductImageDefaults.MaxBytes / (1024 * 1024)} مگابایت باشد.";
+            Toast.Error(uploadError);
+            return;
+        }
+
+        var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (!ProductImageDefaults.AllowedExtensions.Contains(ext))
+        {
+            uploadError = "فقط تصویر JPG، PNG، WEBP، GIF یا BMP مجاز است.";
+            Toast.Error(uploadError);
+            return;
+        }
+
+        uploadingImage = true;
+        StateHasChanged();
+        try
+        {
+            var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+            await using var stream = file.OpenReadStream(ProductImageDefaults.MaxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+
+            // پیش‌نمایش فوری پیش از پایان آپلود
+            imagePreviewData = $"data:{contentType};base64,{Convert.ToBase64String(bytes)}";
+            StateHasChanged();
+
+            using var uploadMs = new MemoryStream(bytes);
+            var res = await ProductSvc.UploadImageAsync(uploadMs, file.Name, form.Id, contentType);
+            if (res is not null && !string.IsNullOrWhiteSpace(res.Url))
+            {
+                form.ImageUrl = res.Url;
+                imagePreviewData = null;
+                Toast.Success("عکس کالا ثبت شد.");
+            }
+            else
+            {
+                uploadError = "بارگذاری تصویر انجام نشد.";
+                Toast.Error(uploadError);
+            }
+        }
+        catch (Exception ex)
+        {
+            uploadError = ex.Message;
+            imagePreviewData = null;
+            Toast.Error(uploadError);
+        }
+        finally
+        {
+            uploadingImage = false;
+            StateHasChanged();
+        }
+    }
+
+    private void RemoveImage()
+    {
+        form.ImageUrl = null;
+        imagePreviewData = null;
+        uploadError = null;
+        Toast.Info("عکس حذف شد؛ با ذخیره نهایی می‌شود.");
+    }
+
+    private void SetKind(bool isService)
+    {
+        if (form.IsService == isService) return;
+        form.IsService = isService;
+        if (isService) { inlineCatOpen = false; inlineUnitOpen = false; }
+    }
+
+    // ---------- تعریف گروه از داخل فرم ----------
+    private void ResetInlineCat()
+    {
+        inlineCatOpen = false;
+        newCatName = "";
+        newCatParentId = "0";
+    }
+
+    private async Task CreateCategory()
+    {
+        if (savingInlineCat) return;
+        var name = (newCatName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            Toast.Error("نام گروه را وارد کنید.");
+            return;
+        }
+
+        savingInlineCat = true;
+        try
+        {
+            var saved = await CategorySvc.SaveAsync(new ProductCategory
+            {
+                Name = name,
+                ParentId = int.TryParse(newCatParentId, out var pid) && pid > 0 ? pid : null,
+                IsActive = true
+            });
+            categories = await CategorySvc.GetAllAsync(activeOnly: true);
+            form.Category = saved?.Name ?? name;   // کمبو بلافاصله روی گروه تازه می‌رود
+            ResetInlineCat();
+            Toast.Success($"گروه «{name}» ثبت شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { savingInlineCat = false; }
+    }
+
+    // ---------- تعریف واحد از داخل فرم ----------
+    private void ResetInlineUnit()
+    {
+        inlineUnitOpen = false;
+        newUnitName = "";
+    }
+
+    private async Task CreateUnit()
+    {
+        if (savingInlineUnit) return;
+        var name = (newUnitName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            Toast.Error("نام واحد را وارد کنید.");
+            return;
+        }
+
+        savingInlineUnit = true;
+        try
+        {
+            var saved = await UnitSvc.SaveAsync(new MeasureUnit { Name = name, IsActive = true });
+            units = await UnitSvc.GetAllAsync(activeOnly: true);
+            form.Unit = saved?.Name ?? name;       // کمبو بلافاصله روی واحد تازه می‌رود
+            ResetInlineUnit();
+            Toast.Success($"واحد «{name}» ثبت شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { savingInlineUnit = false; }
+    }
+
 
     /// <summary>آیا این گروه زیرگروه دارد؟ (کالا نباید روی گروه والد ثبت شود)</summary>
     private bool HasChildren(ProductCategory c) => categories.Any(x => x.ParentId == c.Id);
@@ -689,6 +943,11 @@
     private async Task Save()
     {
         if (saving) return;
+        if (uploadingImage)
+        {
+            Toast.Error("تصویر در حال بارگذاری است؛ چند لحظه صبر کنید.");
+            return;
+        }
         if (string.IsNullOrWhiteSpace(form.Name))
         {
             Toast.Error(form.IsService ? "نام خدمت را وارد کنید." : "نام کالا را وارد کنید.");
@@ -773,7 +1032,7 @@
             else form.InitialQuantity = null;
         }
 
-        form.InvoiceVatValue ??= 0;
+        form.InvoiceVatValue = string.IsNullOrWhiteSpace(fVat) ? 0 : Fa.ParseDecimal(fVat);
         if (!OrderLineAmounts.IsValidVatValue(form.InvoiceVatValue.Value))
         {
             Toast.Error("ارزش افزوده باید عددی غیرمنفی با حداکثر دو رقم اعشار باشد.");

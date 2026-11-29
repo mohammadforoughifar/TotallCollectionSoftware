@@ -944,7 +944,7 @@
                             @if (downloadingTemplate) { <span class="spinner-border spinner-border-sm me-1"></span> }
                             فایل اکسل نمونه استاندارد
                         </button>
-                        را دانلود فرمایید، ستون‌های نام، بارکد و موجودی را تکمیل کرده و سپس فایل را در زیر بارگذاری نمایید.
+                        را دانلود فرمایید، ستون‌های «نام کالا»، «گروه»، «واحد»، قیمت‌ها و <b>«موجودی اول دوره»</b> را تکمیل کرده و سپس فایل را در زیر بارگذاری نمایید.
                     </div>
                 </div>
             </div>
@@ -1836,12 +1836,27 @@ select.op-input,
 
     private async Task DownloadTemplate()
     {
+        if (downloadingTemplate) return;
         downloadingTemplate = true;
         try
         {
             var tpl = await ProductSvc.DownloadTemplateAsync();
-            using var streamRef = new DotNetStreamReference(new MemoryStream(tpl.Data));
-            await JS.InvokeVoidAsync("downloadFileFromStream", tpl.FileName, streamRef);
+            if (tpl.Data is null || tpl.Data.Length == 0)
+            {
+                Toast.Error("فایل نمونهٔ اکسل خالی برگشت.");
+                return;
+            }
+
+            var fileName = string.IsNullOrWhiteSpace(tpl.FileName) || !tpl.FileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase)
+                ? "Products-Template.xlsx"
+                : tpl.FileName;
+
+            // همان تابع دانلود سراسری برنامه (بدون نیاز به جریان DotNetStreamReference)
+            var ok = await JS.InvokeAsync<bool>("downloadBlob",
+                fileName, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(tpl.Data));
+            if (ok) Toast.Success("فایل نمونهٔ اکسل کالا و موجودی اول دوره دانلود شد.");
+            else Toast.Error("دانلود فایل انجام نشد؛ مسدودکنندهٔ پاپ‌آپ مرورگر را بررسی کنید.");
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { downloadingTemplate = false; }
