@@ -505,6 +505,20 @@ public class VisProductLite
     /// </summary>
     public bool? AllowsFractionalQuantity { get; set; }
 
+    /// <summary>گروه کالا (برای فیلتر چیپ‌های کاتالوگ عکسی).</summary>
+    public string? Category { get; set; }
+
+    /// <summary>آدرس تصویر کالا؛ خالی یعنی عکسی ثبت نشده است.</summary>
+    public string? ImageUrl { get; set; }
+
+    /// <summary>آیا عکس واقعی برای این کالا ثبت شده است؟ (تصویر پیش‌فرض به‌حساب نمی‌آید)</summary>
+    public bool HasRealImage =>
+        !string.IsNullOrWhiteSpace(ImageUrl)
+        && !Inventory.Shared.Warehousing.ProductImageDefaults.IsDefault(ImageUrl);
+
+    /// <summary>آدرس قابل‌نمایش تصویر: عکس کالا یا تصویر پیش‌فرض.</summary>
+    public string ImageUrlResolved => Inventory.Shared.Warehousing.ProductImageDefaults.Resolve(ImageUrl);
+
     /// <summary>متن فارسی نوع مقدار برای نمایش در فرم سفارش.</summary>
     public string QuantityKindText => AllowsFractionalQuantity switch
     {

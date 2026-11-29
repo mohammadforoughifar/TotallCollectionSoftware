@@ -1854,7 +1854,9 @@ public class VisOrderService : IVisOrderService
                 Name = p.Name,
                 Unit = p.Unit,
                 SalePrice = p.SalePrice,
-                IsService = p.IsService
+                IsService = p.IsService,
+                Category = p.Category,
+                ImageUrl = p.ImageUrl
             })
             .ToListAsync();
 
