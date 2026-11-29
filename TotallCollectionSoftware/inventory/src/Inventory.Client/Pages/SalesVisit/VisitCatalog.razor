@@ -298,14 +298,50 @@
                         <div class="catord-sum disc"><span>تخفیف</span><b class="num">− @TotalDiscount.Num() <small>ریال</small></b></div>
                     }
                     <div class="catord-sum total"><span>مبلغ نهایی</span><b class="num">@Net.Num() <small>ریال</small></b></div>
+
+                    @* ---------- روش پرداخت (نقدی: نوع دریافت + صندوق/بانک) ---------- *@
+                    <div class="catord-pay" data-catord-payment>
+                        <div class="catord-pay-head">
+                            <span class="catord-pay-title"><i class="bi bi-credit-card-2-front"></i> روش پرداخت</span>
+                            <span class="catord-pay-chip"><i class="bi bi-cash-coin"></i> نقدی · @Net.Num() ریال</span>
+                        </div>
+                        <div class="catord-pay-kinds" role="group" aria-label="نوع دریافت نقدی">
+                            @foreach (var k in CashKindOptions)
+                            {
+                                <button type="button" class="catord-pay-kind @(cashKind == k.Kind ? "is-on" : "")"
+                                        data-catord-kind="@k.Kind" @onclick="() => PickCashKind(k.Kind)">
+                                    <i class="bi @k.Icon"></i> @k.Label
+                                </button>
+                            }
+                        </div>
+                        <div class="catord-pay-acct">
+                            <select class="form-select form-select-sm @(trsAccountId <= 0 ? "border-danger" : "")"
+                                    @bind="trsAccountId" @bind:after="EnsureAccountValid" data-catord-account>
+                                <option value="0">— صندوق / بانک —</option>
+                                @foreach (var a in CashAccountOptions)
+                                {
+                                    <option value="@a.Id">@a.Name</option>
+                                }
+                            </select>
+                            <button type="button" class="catord-pay-add" title="تعریف صندوق/بانک جدید"
+                                    data-catord-add-account @onclick="OpenQuickAccount">
+                                <i class="bi bi-plus-lg"></i>
+                            </button>
+                        </div>
+                        @if (trsAccountId <= 0)
+                        {
+                            <div class="catord-pay-warn"><i class="bi bi-exclamation-triangle"></i> صندوق یا بانک دریافت را انتخاب کنید.</div>
+                        }
+                        <div class="catord-pay-note">
+                            <i class="bi bi-info-circle"></i>
+                            چک و اقساط در «سبک سطری» ثبت می‌شوند.
+                        </div>
+                    </div>
+
                     <button class="btn btn-primary catord-submit" disabled="@(cart.Count == 0 || customerId == 0 || saving)" @onclick="OpenReview">
                         @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
                         <i class="bi bi-bag-check"></i> ثبت سفارش
                     </button>
-                    <div class="catord-hint">
-                        <i class="bi bi-info-circle"></i>
-                        پرداخت نقدی از صندوق/بانک انتخابی در مرحلهٔ بازبینی ثبت می‌شود.
-                    </div>
                 </div>
             </aside>
         </div>
@@ -330,15 +366,26 @@
             <div class="catord-rv-row"><span>اقلام</span><b class="num">@cart.Count.Num() قلم · @TotalQty.Num() عدد</b></div>
             <div class="catord-rv-row"><span>مبلغ نهایی</span><b class="num">@Net.Num() ریال</b></div>
 
-            <div class="mt-2">
-                <label class="catord-mini-label">دریافت نقدی به <span class="text-danger">*</span></label>
-                <select class="form-select form-select-sm" @bind="trsAccountId">
-                    <option value="0">— صندوق / بانک —</option>
-                    @foreach (var a in accounts)
-                    {
-                        <option value="@a.Id">@a.Name</option>
-                    }
-                </select>
+            <div class="catord-rv-pay" data-catord-review-payment>
+                <div class="catord-rv-row">
+                    <span>روش پرداخت</span>
+                    <b><i class="bi bi-cash-coin ms-1"></i> نقدی — @CashKindLabel</b>
+                </div>
+                <div class="catord-rv-row">
+                    <span>دریافت به <span class="text-danger">*</span></span>
+                    <select class="form-select form-select-sm catord-rv-select @(trsAccountId <= 0 ? "border-danger" : "")"
+                            @bind="trsAccountId" data-catord-review-account>
+                        <option value="0">— صندوق / بانک —</option>
+                        @foreach (var a in CashAccountOptions)
+                        {
+                            <option value="@a.Id">@a.Name</option>
+                        }
+                    </select>
+                </div>
+                @if (trsAccountId <= 0)
+                {
+                    <div class="catord-pay-warn mt-1"><i class="bi bi-exclamation-triangle"></i> صندوق یا بانک دریافت را انتخاب کنید.</div>
+                }
             </div>
 
             @if (ShortLines.Count > 0)
@@ -368,6 +415,10 @@
     </Footer>
 </Modal>
 
+<QuickBankModal @bind-Visible="showQuickAccount"
+                DefaultKind="@(cashKind == CashType.Cash ? TreasuryAccountKind.Cash : TreasuryAccountKind.Bank)"
+                InvoiceFormKey="@($"vis-catalog-{me?.UserId}")" OnAccountCreated="OnQuickAccountCreated" />
+
 @code {
     private sealed class Line
     {
@@ -395,6 +446,53 @@
     private VisOrderDto? lastSaved;
 
     private bool loading = true, saving, onlyInStock, cartOpen, showReview, lastSubmitted;
+
+    // ---------- روش پرداخت (سبک عکسی: فقط نقدی، چک/اقساط در سبک سطری) ----------
+    private CashType cashKind = CashType.Cash;
+    private bool showQuickAccount;
+
+    /// <summary>اجزای دریافت نقدی — همان سه گزینهٔ فرم سطری.</summary>
+    private static readonly (CashType Kind, string Label, string Icon)[] CashKindOptions =
+    {
+        (CashType.Cash, "وجه نقد", "bi-cash-coin"),
+        (CashType.CardReader, "کارت‌خوان", "bi-credit-card"),
+        (CashType.CardTransfer, "کارت به کارت", "bi-arrow-left-right")
+    };
+
+    private string CashKindLabel =>
+        CashKindOptions.FirstOrDefault(k => k.Kind == cashKind).Label ?? "وجه نقد";
+
+    /// <summary>حساب‌های متناسب با نوع دریافت (صندوق/تنخواه یا بانک/کارت‌خوان).</summary>
+    private List<TrsAccount> CashAccountOptions => cashKind switch
+    {
+        CashType.Cash => accounts.Where(a => a.Kind is TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash).ToList(),
+        CashType.CardReader => accounts.Where(a => a.Kind is TreasuryAccountKind.Pos or TreasuryAccountKind.Bank).ToList(),
+        CashType.CardTransfer => accounts.Where(a => a.Kind is TreasuryAccountKind.Bank or TreasuryAccountKind.Pos).ToList(),
+        _ => accounts
+    };
+
+    private void PickCashKind(CashType kind)
+    {
+        cashKind = kind;
+        EnsureAccountValid();
+    }
+
+    /// <summary>اگر حساب انتخابی با نوع دریافت تازه سازگار نبود، پیش‌فرض همان نوع انتخاب می‌شود.</summary>
+    private void EnsureAccountValid()
+    {
+        var valid = CashAccountOptions;
+        if (trsAccountId > 0 && valid.Any(a => a.Id == trsAccountId)) return;
+        trsAccountId = valid.FirstOrDefault(a => a.IsDefault)?.Id ?? valid.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private void OpenQuickAccount() => showQuickAccount = true;
+
+    private void OnQuickAccountCreated(TrsAccount account)
+    {
+        if (accounts.All(a => a.Id != account.Id)) accounts.Add(account);
+        if (CashAccountOptions.Any(a => a.Id == account.Id)) trsAccountId = account.Id;
+        StateHasChanged();
+    }
     private int lastSavedLines;
     private decimal lastSavedTotal;
     private string? blocked;
@@ -586,7 +684,7 @@
         if (saving) return;
         var problem = ValidateOrder();
         if (problem is not null) { Toast.Error(problem); return; }
-        if (trsAccountId <= 0) { Toast.Error("صندوق یا بانک دریافت نقدی را انتخاب کنید."); return; }
+        if (trsAccountId <= 0) { Toast.Error($"صندوق یا بانک دریافت {CashKindLabel} را انتخاب کنید."); return; }
 
         saving = true;
         try
@@ -599,7 +697,7 @@
                 WarehouseId = warehouseId,
                 PaymentMethod = PaymentMethod.Cash,
                 CashAmount = Net,
-                CashType = CashType.Cash,
+                CashType = cashKind,
                 TrsAccountId = trsAccountId,
                 Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
                 SubmitAfterSave = submit,
@@ -673,7 +771,8 @@
             try
             {
                 accounts = (await AccountSvc.GetAllAsync(activeOnly: true)) ?? new();
-                trsAccountId = accounts.FirstOrDefault(a => a.IsDefault)?.Id ?? accounts.FirstOrDefault()?.Id ?? 0;
+                trsAccountId = 0;
+                EnsureAccountValid();
             }
             catch { accounts = new(); }
 

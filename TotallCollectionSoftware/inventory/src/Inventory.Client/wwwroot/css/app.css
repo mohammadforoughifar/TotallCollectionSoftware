@@ -5130,3 +5130,51 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
     .pf { grid-template-columns: 1fr; }
     .pf-media { max-width: 168px; margin: 0 auto; }
 }
+
+/* ============================================================
+   روش پرداخت سبک عکسی ویزیتور (نقدی: نوع دریافت + صندوق/بانک)
+   ============================================================ */
+.catord-pay {
+    display: flex; flex-direction: column; gap: .4rem;
+    margin-top: .5rem; padding: .55rem .6rem;
+    border: 1px solid var(--primary-100); border-radius: 12px;
+    background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%);
+}
+.catord-pay-head { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
+.catord-pay-title {
+    display: inline-flex; align-items: center; gap: .3rem;
+    font-size: .74rem; font-weight: 800; color: var(--primary-600);
+}
+.catord-pay-title i { font-size: .85rem; }
+.catord-pay-chip {
+    display: inline-flex; align-items: center; gap: .2rem;
+    font-size: .66rem; font-weight: 800; color: #047857;
+    background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px;
+    padding: .05rem .5rem; white-space: nowrap;
+}
+.catord-pay-kinds { display: flex; gap: .25rem; }
+.catord-pay-kind {
+    flex: 1 1 0; border: 1px solid var(--border); background: #fff; color: #64748b;
+    border-radius: 9px; padding: .26rem .2rem; font-size: .68rem; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; gap: .2rem;
+    transition: background .15s, border-color .15s, color .15s;
+}
+.catord-pay-kind i { font-size: .78rem; }
+.catord-pay-kind:hover { border-color: var(--primary-100); color: var(--primary); }
+.catord-pay-kind.is-on {
+    background: var(--primary-50); border-color: var(--primary); color: var(--primary-600);
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, .1);
+}
+.catord-pay-acct { display: flex; gap: .3rem; align-items: stretch; }
+.catord-pay-acct .form-select { flex: 1 1 auto; min-width: 0; border-radius: 9px; font-size: .78rem; }
+.catord-pay-add {
+    flex: 0 0 32px; width: 32px; border-radius: 9px; line-height: 1;
+    border: 1px solid var(--primary-100); background: var(--primary-50); color: var(--primary);
+    display: grid; place-items: center;
+}
+.catord-pay-add:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+.catord-pay-warn { font-size: .68rem; font-weight: 700; color: #b91c1c; display: flex; gap: .25rem; align-items: center; }
+.catord-pay-note { font-size: .66rem; color: var(--text-soft); display: flex; gap: .25rem; align-items: flex-start; line-height: 1.6; }
+.catord-rv-pay { margin-top: .35rem; }
+.catord-rv-pay .catord-rv-row:last-of-type { border-bottom: 0; }
+.catord-rv-select { max-width: 62%; font-size: .8rem; border-radius: 8px; }
