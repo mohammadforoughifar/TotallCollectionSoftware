@@ -298,13 +298,18 @@
                 var vw = window.innerWidth, vh = window.innerHeight, m = 8;
                 var top = r.bottom + 6;
                 if (top + ph > vh - m) top = Math.max(m, r.top - ph - 6);
-                var right = vw - r.right;
-                if (right < m) right = m;
-                if (right + pw > vw - m) right = m + 4;
+                // راست‌چین با همان فیلد: لبهٔ راست تقویم روی لبهٔ راست فیلد می‌نشیند
+                // (قبلاً با محاسبهٔ right نسبت به viewport، در ستون‌های سمت چپِ صفحه
+                //  تقویم به انتهای صفحه پرت می‌شد).
+                var left = r.right - pw;                      // راست‌چین با فیلد
+                if (left < m) left = Math.max(m, Math.min(r.left, vw - pw - m));  // لبهٔ چپ: هم‌تراز با خود فیلد
+                if (left + pw > vw - m) left = Math.max(m, vw - pw - m);          // لبهٔ راست: داخل صفحه
+                if (pw > vw - m * 2) { left = m; pw = vw - m * 2; pop.style.width = pw + 'px'; }
                 pop.style.position = 'fixed';
                 pop.style.top = Math.round(top) + 'px';
-                pop.style.right = Math.round(right) + 'px';
-                pop.style.left = 'auto';
+                pop.style.left = Math.round(left) + 'px';
+                pop.style.right = 'auto';
+                pop._dpLeft = left;
                 pop.style.visibility = 'visible';
                 pop._dpAnchor = anchor;
                 return true;

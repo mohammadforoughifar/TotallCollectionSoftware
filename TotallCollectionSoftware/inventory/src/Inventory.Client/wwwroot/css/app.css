@@ -5178,3 +5178,74 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-rv-pay { margin-top: .35rem; }
 .catord-rv-pay .catord-rv-row:last-of-type { border-bottom: 0; }
 .catord-rv-select { max-width: 62%; font-size: .8rem; border-radius: 8px; }
+
+/* ---------- کارت روش پرداخت ترکیبی در سبک عکسی (نقدی/چک/اقساطی/نسیه) ---------- */
+.catord-pay-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .22rem; }
+.catord-pay-tab {
+    border: 1px solid var(--border); background: #fff; color: #64748b;
+    border-radius: 9px; padding: .3rem .15rem; font-size: .66rem; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center; gap: .18rem;
+    transition: background .15s, border-color .15s, color .15s, box-shadow .15s;
+}
+.catord-pay-tab i { font-size: .74rem; }
+.catord-pay-tab:hover { border-color: var(--primary-100); color: var(--primary); }
+.catord-pay-tab.is-on {
+    background: var(--primary-50); border-color: var(--primary); color: var(--primary-600);
+    box-shadow: 0 0 0 2px rgba(79, 70, 229, .1);
+}
+.catord-pay-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .2rem; }
+.catord-pay-sum-cell {
+    display: flex; flex-direction: column; align-items: center; gap: .05rem;
+    padding: .22rem .1rem; border-radius: 8px; background: #f8fafc; border: 1px solid #eef2f7;
+    font-size: .58rem; color: var(--text-soft); line-height: 1.25;
+}
+.catord-pay-sum-cell b { font-weight: 800; color: var(--text); font-size: .66rem; direction: ltr; }
+.catord-pay-sum-cell.is-cash b { color: #047857; }
+.catord-pay-sum-cell.is-cheque b { color: #1d4ed8; }
+.catord-pay-sum-cell.is-inst b { color: #7c3aed; }
+.catord-pay-sum-cell.is-credit b { color: #b91c1c; }
+.catord-pay-part { display: flex; flex-direction: column; gap: .35rem; padding-top: .1rem; }
+.catord-pay-row { display: flex; flex-direction: column; gap: .18rem; }
+.catord-pay-hint { font-size: .62rem; color: var(--text-soft); display: flex; gap: .2rem; align-items: center; flex-wrap: wrap; }
+.catord-pay-hint b { font-weight: 800; color: var(--primary-600); }
+.catord-pay-chip.is-ok { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
+.catord-pay-chip.is-remain { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+.catord-pay-chip.is-over { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+
+/* چک و اقساط: کارت‌های کوچک در ستون باریک سبد */
+.catord-pay-addbtn {
+    border: 1px dashed var(--primary-100); background: var(--primary-50); color: var(--primary-600);
+    border-radius: 9px; padding: .28rem .5rem; font-size: .68rem; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center; gap: .25rem; width: 100%;
+}
+.catord-pay-addbtn:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+.catord-pay-addbtn.is-primary { background: var(--primary); border-style: solid; border-color: var(--primary); color: #fff; }
+.catord-pay-addbtn.is-primary:hover { filter: brightness(1.06); }
+.catord-chq {
+    border: 1px solid var(--border); border-radius: 10px; padding: .35rem .4rem;
+    background: #fff; display: flex; flex-direction: column; gap: .28rem;
+}
+.catord-chq-head { display: flex; align-items: center; justify-content: space-between; }
+.catord-chq-no { font-size: .64rem; font-weight: 800; color: var(--primary-600); }
+.catord-chq-del {
+    border: 0; background: #fef2f2; color: #b91c1c; width: 20px; height: 20px;
+    border-radius: 6px; display: grid; place-items: center; font-size: .6rem;
+}
+.catord-chq-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; }
+.catord-chq-grid .form-control, .catord-chq-grid .form-select { font-size: .7rem; border-radius: 8px; }
+.catord-inst-setup { display: grid; grid-template-columns: 1fr 1fr; gap: .28rem; }
+.catord-inst-setup-due { grid-column: 1 / -1; }
+.catord-inst-setup .form-control { font-size: .72rem; }
+
+/* ردیف جمع‌شدهٔ جزء پرداخت (اجزای فعالِ غیرجاری) */
+.catord-pay-fold {
+    display: flex; align-items: center; gap: .35rem; width: 100%;
+    border: 1px solid var(--border); background: #fff; border-radius: 10px;
+    padding: .3rem .45rem; font-size: .68rem; color: var(--text-muted); text-align: start;
+    transition: border-color .15s, background .15s;
+}
+.catord-pay-fold:hover { border-color: var(--primary-100); background: #fafbff; }
+.catord-pay-fold-title { display: inline-flex; align-items: center; gap: .22rem; font-weight: 800; color: var(--primary-600); }
+.catord-pay-fold-hint { font-size: .6rem; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catord-pay-fold-amt { margin-inline-start: auto; font-weight: 800; color: var(--text); white-space: nowrap; }
+.catord-pay-fold-caret { font-size: .6rem; color: var(--text-soft); }

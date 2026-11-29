@@ -1,9 +1,8 @@
 """قرارداد «روش پرداخت» در سبک عکسی سفارش ویزیتور.
 
-خواستهٔ کارفرما: در سبک سطری روش پرداخت وجود دارد ولی در سبک عکسی دیده نمی‌شد.
-قاعدهٔ ثابت (تصمیم قبلی کارفرما): پرداخت سبک عکسی فقط **نقدی** است (وجه نقد /
-کارت‌خوان / کارت به کارت) با انتخاب صندوق یا بانک و تأیید در مرحلهٔ بازبینی؛
-چک و اقساط همچنان فقط در «سبک سطری» ثبت می‌شوند.
+خواستهٔ کارفرما: سبک سطری روش پرداخت کامل دارد (نقدی/چک/اقساط/نسیه) ولی سبک عکسی
+نداشت. الان هر دو سبک **هم‌ارز** هستند و ظاهر سبک عکسی هم حفظ شده است.
+همچنین تقویم شمسی باید در جای خودِ فیلد باز شود، نه پرت‌شده به لبهٔ صفحه.
 
 اجرا (بدون .NET SDK):
     python3 -m unittest discover -s inventory/tests/SalesVisit -p 'test_visitor_photo_style_payment.py' -v
@@ -14,81 +13,148 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2] / "src"
 CATALOG = ROOT / "Inventory.Client/Pages/SalesVisit/VisitCatalog.razor"
 ROW_FORM = ROOT / "Inventory.Client/Pages/SalesVisit/VisitForm.razor"
+DATE_PICKER = ROOT / "Inventory.Client/Shared/DatePicker.razor"
 CSS = ROOT / "Inventory.Client/wwwroot/css/app.css"
+SERVICE = ROOT / "Inventory.Api/Services/SalesVisit/VisOrderService.cs"
+PLAN = ROOT / "Inventory.Shared/SalesVisitPaymentPlan.cs"
 
 
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-class PhotoStylePaymentSection(unittest.TestCase):
-    """بخش روش پرداخت باید در خودِ سبد سبک عکسی باشد، نه فقط در پنجرهٔ بازبینی."""
+class PhotoStylePaymentParity(unittest.TestCase):
+    """چهار جزء پرداخت سبک سطری باید در سبک عکسی هم باشد."""
 
     @classmethod
     def setUpClass(cls):
         cls.catalog = read(CATALOG)
         cls.css = read(CSS)
+        cls.row = read(ROW_FORM)
 
-    def test_payment_card_exists_in_cart(self):
+    def test_all_four_parts_exist_like_row_style(self):
+        for part in ("cash", "cheque", "installment", "credit"):
+            self.assertIn(f'data-catord-part="{part}"', self.catalog, part)
+            self.assertIn(f'data-vis-pay-comp="{part}"', self.row, part)
+
+    def test_payment_card_sits_in_cart_before_submit(self):
         self.assertIn("data-catord-payment", self.catalog)
         self.assertIn('class="catord-pay"', self.catalog)
-        self.assertIn("روش پرداخت", self.catalog)
-        # پیش از دکمهٔ ثبت قرار می‌گیرد تا کاربر بدون باز کردن بازبینی هم آن را ببیند
         self.assertLess(self.catalog.index("data-catord-payment"), self.catalog.index("catord-submit"))
 
-    def test_cash_kinds_cover_three_options(self):
+    def test_folded_focus_keeps_cart_compact(self):
+        # اجزای فعالِ غیرجاری جمع‌شده می‌مانند تا کارت بی‌جهت بلند نشود (حفظ زیبایی)
+        self.assertIn("private VisPaymentPart payFocus", self.catalog)
+        self.assertIn("data-catord-fold=", self.catalog)
+        self.assertIn(".catord-pay-fold", self.css)
+
+    # ---------- نقدی ----------
+    def test_cash_kinds_and_account_filters(self):
         for kind in ("CashType.Cash", "CashType.CardReader", "CashType.CardTransfer"):
             self.assertIn(kind, self.catalog)
-        for label in ("وجه نقد", "کارت‌خوان", "کارت به کارت"):
-            self.assertIn(label, self.catalog)
-        self.assertIn('data-catord-kind="@k.Kind"', self.catalog)
-
-    def test_account_list_follows_payment_kind(self):
-        # صندوق/تنخواه برای وجه نقد، بانک/کارت‌خوان برای کارت‌خوان و کارت به کارت
         self.assertIn("TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash", self.catalog)
         self.assertIn("TreasuryAccountKind.Pos or TreasuryAccountKind.Bank", self.catalog)
-        self.assertIn("private void EnsureAccountValid()", self.catalog)
-        self.assertIn("CashAccountOptions", self.catalog)
-
-    def test_quick_add_account_reuses_shared_modal(self):
-        self.assertIn("<QuickBankModal @bind-Visible=\"showQuickAccount\"", self.catalog)
-        self.assertIn("OnAccountCreated=\"OnQuickAccountCreated\"", self.catalog)
-        self.assertIn("data-catord-add-account", self.catalog)
-
-    def test_saved_order_carries_selected_cash_kind_and_account(self):
-        # قبلاً CashType همیشه Cash بود؛ حالا انتخاب کاربر ذخیره می‌شود
-        self.assertIn("CashType = cashKind,", self.catalog)
-        self.assertNotIn("CashType = CashType.Cash,", self.catalog)
-        self.assertIn("TrsAccountId = trsAccountId,", self.catalog)
-        self.assertIn("PaymentMethod = PaymentMethod.Cash,", self.catalog)
-
-    def test_account_is_required_before_saving(self):
-        self.assertIn("if (trsAccountId <= 0)", self.catalog)
-        self.assertIn("صندوق یا بانک دریافت", self.catalog)
+        self.assertIn('data-catord-cash-input', self.catalog)
         self.assertIn("data-catord-account", self.catalog)
 
-    def test_review_step_shows_payment_summary(self):
-        self.assertIn("data-catord-review-payment", self.catalog)
-        self.assertIn("نقدی — @CashKindLabel", self.catalog)
-        self.assertIn("data-catord-review-account", self.catalog)
+    def test_quick_add_account_reuses_shared_modal(self):
+        self.assertIn('<QuickBankModal @bind-Visible="showQuickAccount"', self.catalog)
+        self.assertIn('OnAccountCreated="OnQuickAccountCreated"', self.catalog)
 
-    def test_cheque_and_installments_stay_in_row_style_only(self):
-        # قاعدهٔ محصول: سبک عکسی نقدی است و کاربر برای چک/اقساط به سبک سطری هدایت می‌شود
-        self.assertIn("چک و اقساط در «سبک سطری» ثبت می‌شوند.", self.catalog)
-        self.assertNotIn("PaymentMethod.Cheque", self.catalog)
-        self.assertNotIn("PaymentMethod.Installment", self.catalog)
-        row = read(ROW_FORM)
-        self.assertIn("data-vis-pay-comp=\"cheque\"", row)
-        self.assertIn("data-vis-pay-comp=\"installment\"", row)
+    # ---------- چک ----------
+    def test_cheque_part_matches_row_style_fields(self):
+        for attr in ("data-catord-add-cheque", "data-catord-cheque-number", "data-catord-cheque-amount",
+                     "data-catord-cheque-bank", "data-catord-remove-cheque"):
+            self.assertIn(attr, self.catalog, attr)
+        # عکس چک همان کامپوننت مشترک فرم سطری است (مالی همان‌ها را تأیید می‌کند)
+        self.assertIn("<VisChequePhotos", self.catalog)
+        self.assertIn("OnLoaded=\"OnChequePhotosLoaded\"", self.catalog)
+        self.assertIn("عکس چک را در بخش «عکس چک‌ها» بارگذاری کنید.", self.catalog)
 
-    def test_no_design_regression_in_cart(self):
-        # کلاس‌های ظاهری بخش تازه در CSS تعریف شده‌اند و ظاهر سبد دست‌نخورده می‌ماند
-        for cls in ("catord-pay", "catord-pay-head", "catord-pay-kind", "catord-pay-acct", "catord-pay-note"):
-            self.assertIn(f".{cls}", self.css)
+    # ---------- اقساط ----------
+    def test_installment_part_builds_booklet(self):
+        for attr in ("data-catord-inst-count", "data-catord-inst-interval", "data-catord-build-inst",
+                     "data-catord-inst-row", "data-catord-inst-amount", "data-catord-remove-inst"):
+            self.assertIn(attr, self.catalog, attr)
+        self.assertIn("private void BuildInstallments(bool silent = false)", self.catalog)
+        self.assertIn("instIntervalDays", self.catalog)
+
+    # ---------- نسیه ----------
+    def test_credit_part_keeps_remainder_and_due_date(self):
+        self.assertIn("data-catord-credit-box", self.catalog)
+        self.assertIn("data-catord-credit-amount", self.catalog)
+        self.assertIn("تاریخ سررسید نسیه", self.catalog)
+        self.assertIn("private void ToggleCredit()", self.catalog)
+
+    # ---------- مدل ارسالی ----------
+    def test_command_carries_every_payment_part(self):
+        for field in ("PaymentMethod = DeclaredMethod", "CashAmount = CashPart",
+                      "CashType = CashPart > 0 ? cashKind : null",
+                      "TrsAccountId = CashPart > 0 ? trsAccountId : null",
+                      "DueDate =", "Cheques = useCheque ? BuildChequeList()",
+                      "Installments = useInstallment ? BuildInstallmentList()",
+                      "ChequeAttachmentIds = chequePhotos"):
+            self.assertIn(field, self.catalog, field)
+        self.assertNotIn("PaymentMethod = PaymentMethod.Cash,\n                CashAmount = Net,", self.catalog)
+
+    def test_client_validation_matches_shared_rules(self):
+        for call in ("SalesVisitPaymentPlan.ValidateCheques", "SalesVisitPaymentPlan.ValidateInstallments",
+                     "SalesVisitPaymentPlan.ValidateRemainder", "SalesVisitPaymentPlan.MethodOf"):
+            self.assertIn(call, self.catalog, call)
+
+    def test_review_shows_every_part(self):
+        for attr in ("data-catord-review-method", "data-catord-review-cash", "data-catord-review-cheque",
+                     "data-catord-review-inst", "data-catord-review-credit"):
+            self.assertIn(attr, self.catalog, attr)
+
+    # ---------- طراحی ----------
+    def test_no_design_regression(self):
+        for cls in ("catord-pay", "catord-pay-tabs", "catord-pay-tab", "catord-pay-sum-cell",
+                    "catord-chq", "catord-pay-fold", "catord-inst-setup"):
+            self.assertIn(f".{cls}", self.css, cls)
         self.assertIn(".catord-submit", self.css)
         self.assertIn(".catord-sum.total", self.css)
-        # راهنمای قدیمیِ «در مرحلهٔ بازبینی ثبت می‌شود» جای خود را به بخش واقعی پرداخت داد
-        self.assertNotIn("پرداخت نقدی از صندوق/بانک انتخابی در مرحلهٔ بازبینی ثبت می‌شود.", self.catalog)
+        self.assertIn("grid-template-columns: repeat(4, minmax(0, 1fr))", self.css)
+
+
+class DatePickerPositioning(unittest.TestCase):
+    """تقویم شمسی باید در جای خودِ فیلد باز شود (نه پرت‌شده به لبهٔ راست صفحه)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dp = read(DATE_PICKER)
+
+    def test_anchor_is_input_group_not_viewport_corner(self):
+        self.assertIn("var left = r.right - pw;", self.dp)
+        self.assertIn("pop.style.left = Math.round(left) + 'px';", self.dp)
+        self.assertIn("pop.style.right = 'auto';", self.dp)
+
+    def test_old_viewport_right_jump_is_gone(self):
+        self.assertNotIn("var right = vw - r.right;", self.dp)
+        self.assertNotIn("if (right + pw > vw - m) right = m + 4;", self.dp)
+
+    def test_stays_inside_viewport(self):
+        self.assertIn("if (left < m) left = Math.max(m, Math.min(r.left, vw - pw - m));", self.dp)
+        self.assertIn("if (left + pw > vw - m) left = Math.max(m, vw - pw - m);", self.dp)
+
+
+class MixedPaymentWithoutCheque(unittest.TestCase):
+    """«ترکیبی» همیشه به معنی داشتن چک نیست: نقد + نسیه باید ذخیره شود."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.service = read(SERVICE)
+
+    def test_save_derives_parts_from_real_amounts(self):
+        self.assertIn("var useCheque = declared is PaymentMethod.Cheque || cheques.Count > 0;", self.service)
+        self.assertIn("var useInstallment = declared is PaymentMethod.Installment || installments.Count > 0;",
+                      self.service)
+        self.assertNotIn("declared is PaymentMethod.Cheque or PaymentMethod.Mixed", self.service)
+
+    def test_submit_does_not_force_cheque_for_mixed(self):
+        self.assertIn("order.PaymentMethod is PaymentMethod.Cheque ||", self.service)
+        self.assertNotIn("order.PaymentMethod is PaymentMethod.Cheque or PaymentMethod.Mixed", self.service)
+        self.assertIn("order.PaymentMethod is PaymentMethod.Installment || installments.Count > 0", self.service)
 
 
 if __name__ == "__main__":

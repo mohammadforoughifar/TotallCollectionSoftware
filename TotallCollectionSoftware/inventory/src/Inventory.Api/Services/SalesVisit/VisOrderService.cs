@@ -680,12 +680,12 @@ public class VisOrderService : IVisOrderService
         // این کنترل در سرور هم اعمال می‌شود تا ارسال مستقیم API از آن عبور نکند.
         var cheques = ParseJson<List<ChequeDto>>(order.ChequesJson) ?? new();
         var installments = ParseJson<List<InstallmentDto>>(order.InstallmentsJson) ?? new();
-        var hasChequePart = order.PaymentMethod is PaymentMethod.Cheque or PaymentMethod.Mixed ||
+        var hasChequePart = order.PaymentMethod is PaymentMethod.Cheque ||
                             order.PaymentChequeSum > PaymentMix.Tolerance / 2 || cheques.Count > 0;
         var chequeProblem = SalesVisitPaymentPlan.ValidateCheques(hasChequePart, cheques);
         if (chequeProblem is not null) throw new InvalidOperationException(chequeProblem);
         var installmentProblem = SalesVisitPaymentPlan.ValidateInstallments(
-            order.PaymentMethod is PaymentMethod.Installment or PaymentMethod.Mixed, installments);
+            order.PaymentMethod is PaymentMethod.Installment || installments.Count > 0, installments);
         if (installmentProblem is not null) throw new InvalidOperationException(installmentProblem);
         if (hasChequePart && _attachments is not null)
         {
@@ -2119,8 +2119,11 @@ public class VisOrderService : IVisOrderService
             .ToList();
 
         var declared = cmd.PaymentMethod;
-        var useCheque = declared is PaymentMethod.Cheque or PaymentMethod.Mixed || cheques.Count > 0;
-        var useInstallment = declared is PaymentMethod.Installment or PaymentMethod.Mixed || installments.Count > 0;
+        // جزءِ واقعی مهم است، نه فقط عنوان اعلامی: «ترکیبی» می‌تواند نقد+نسیه باشد و
+        // چک نداشته باشد؛ پیش‌تر هر سفارش Mixed را مجبور به داشتن چک می‌کرد و
+        // نقد+نسیه با خطای «حداقل یک چک…» رد می‌شد.
+        var useCheque = declared is PaymentMethod.Cheque || cheques.Count > 0;
+        var useInstallment = declared is PaymentMethod.Installment || installments.Count > 0;
 
         // اعتبارسنجی اجزا — همان پیام‌های فرم فاکتور، تا کلاینت و سرور یکسان بگویند.
         var chequeProblem = SalesVisitPaymentPlan.ValidateCheques(useCheque, cheques);

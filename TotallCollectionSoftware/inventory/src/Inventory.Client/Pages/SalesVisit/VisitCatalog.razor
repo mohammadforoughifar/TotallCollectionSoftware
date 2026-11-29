@@ -284,6 +284,259 @@
                                 }
                             </div>
                         }
+
+                        @* ================= روش پرداخت ترکیبی =================
+                           همان چهار جزء فرم سطری: نقدی / چک / اقساطی / نسیه.
+                           هر جزء را می‌توان هم‌زمان فعال کرد؛ باقی‌مانده از مبلغ سفارش
+                           و اجزای قبلی حساب می‌شود و اگر جزء «نسیه» فعال باشد به آن می‌رود. *@
+                        <div class="catord-pay" data-catord-payment>
+                            <div class="catord-pay-head">
+                                <span class="catord-pay-title"><i class="bi bi-credit-card-2-front"></i> روش پرداخت</span>
+                                <span class="catord-pay-chip @(PaymentRemaining < -1 ? "is-over" : PaymentRemaining > 1 ? "is-remain" : "is-ok")" data-catord-method>
+                                    @(PaymentRemaining < -1 ? "مازاد" : PaymentRemaining > 1 ? "باقی‌مانده" : "تسویه")
+                                    · @Fa.Money(Math.Abs(PaymentRemaining)) ریال
+                                </span>
+                            </div>
+
+                            @* ---- کلید چهار جزء ---- *@
+                            <div class="catord-pay-tabs" role="group" aria-label="اجزای پرداخت">
+                                <button type="button" class="catord-pay-tab @(useCash ? "is-on" : "")" data-catord-part="cash"
+                                        aria-pressed="@(useCash ? "true" : "false")" @onclick="ToggleCash">
+                                    <i class="bi bi-cash-coin"></i> نقدی
+                                </button>
+                                <button type="button" class="catord-pay-tab @(useCheque ? "is-on" : "")" data-catord-part="cheque"
+                                        aria-pressed="@(useCheque ? "true" : "false")" @onclick="ToggleCheque">
+                                    <i class="bi bi-bank"></i> چک
+                                </button>
+                                <button type="button" class="catord-pay-tab @(useInstallment ? "is-on" : "")" data-catord-part="installment"
+                                        aria-pressed="@(useInstallment ? "true" : "false")" @onclick="ToggleInstallment">
+                                    <i class="bi bi-journal-check"></i> اقساطی
+                                </button>
+                                <button type="button" class="catord-pay-tab @(useCredit ? "is-on" : "")" data-catord-part="credit"
+                                        aria-pressed="@(useCredit ? "true" : "false")" @onclick="ToggleCredit">
+                                    <i class="bi bi-hourglass-split"></i> نسیه
+                                </button>
+                            </div>
+
+                            @* ---- نوار جمع اجزا ---- *@
+                            <div class="catord-pay-sum" data-catord-pay-summary>
+                                <div class="catord-pay-sum-cell is-cash">
+                                    <span>نقد</span><b class="num" data-catord-cash-sum>@Fa.Money(CashPart)</b>
+                                </div>
+                                <div class="catord-pay-sum-cell is-cheque">
+                                    <span>چک</span><b class="num" data-catord-cheque-sum>@Fa.Money(ChequeSum)</b>
+                                </div>
+                                <div class="catord-pay-sum-cell is-inst">
+                                    <span>اقساط</span><b class="num" data-catord-inst-sum>@Fa.Money(InstSum)</b>
+                                </div>
+                                <div class="catord-pay-sum-cell is-credit">
+                                    <span>نسیه</span><b class="num" data-catord-credit-sum>@Fa.Money(Math.Max(0, PaymentRemaining))</b>
+                                </div>
+                            </div>
+
+                            @* ---- جزء نقدی ---- *@
+                            @if (useCash && payFocus != VisPaymentPart.Cash)
+                            {
+                                @FoldRow(VisPaymentPart.Cash, "نقدی", Fa.Money(CashPart) + " ریال", CashKindLabel)
+                            }
+                            else if (useCash)
+                            {
+                                <div class="catord-pay-part" data-catord-cash-box>
+                                    <div class="catord-pay-row">
+                                        <label class="catord-mini-label">نوع دریافت نقدی</label>
+                                        <div class="catord-pay-kinds" role="group" aria-label="نوع دریافت نقدی">
+                                            @foreach (var k in CashKindOptions)
+                                            {
+                                                <button type="button" class="catord-pay-kind @(cashKind == k.Kind ? "is-on" : "")"
+                                                        data-catord-kind="@k.Kind" @onclick="() => PickCashKind(k.Kind)">
+                                                    <i class="bi @k.Icon"></i> @k.Label
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="catord-pay-row">
+                                        <label class="catord-mini-label">
+                                            صندوق/بانک @if (CashPart > 0) { <span class="text-danger">*</span> }
+                                        </label>
+                                        <div class="catord-pay-acct">
+                                            <select class="form-select form-select-sm @(CashPart > 0 && trsAccountId <= 0 ? "border-danger" : "")"
+                                                    @bind="trsAccountId" @bind:after="EnsureAccountValid" data-catord-account>
+                                                <option value="0">— صندوق / بانک —</option>
+                                                @foreach (var a in CashAccountOptions)
+                                                {
+                                                    <option value="@a.Id">@a.Name</option>
+                                                }
+                                            </select>
+                                            <button type="button" class="catord-pay-add" title="تعریف صندوق/بانک جدید"
+                                                    data-catord-add-account @onclick="OpenQuickAccount">
+                                                <i class="bi bi-plus-lg"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    @if (HasNonCash)
+                                    {
+                                        <div class="catord-pay-row">
+                                            <label class="catord-mini-label">مبلغ نقدی (بخشی از سفارش)</label>
+                                            <div class="catord-pay-acct">
+                                                <input class="form-control form-control-sm num" value="@cashAmountText"
+                                                       @oninput="OnCashAmountInput" inputmode="numeric" dir="ltr"
+                                                       placeholder="0" data-catord-cash-input />
+                                                <button type="button" class="catord-pay-add" title="کل مبلغ"
+                                                        @onclick="CashFillRemaining"><i class="bi bi-magic"></i></button>
+                                            </div>
+                                            <div class="catord-pay-hint">
+                                                باقی‌مانده پس از نقد: <b class="num" data-catord-remain-cash>@Fa.Money(Math.Max(0, RemainingAfterCash))</b> ریال
+                                            </div>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="catord-pay-hint"><i class="bi bi-info-circle"></i> تمام مبلغ نقدی است.</div>
+                                    }
+                                    @if (CashPart > 0 && trsAccountId <= 0)
+                                    {
+                                        <div class="catord-pay-warn"><i class="bi bi-exclamation-triangle"></i> صندوق یا بانک دریافت را انتخاب کنید.</div>
+                                    }
+                                </div>
+                            }
+
+                            @* ---- جزء چک ---- *@
+                            @if (useCheque && payFocus != VisPaymentPart.Cheque)
+                            {
+                                @FoldRow(VisPaymentPart.Cheque, "چک", Fa.Money(ChequeSum) + " ریال",
+                                    $"{Fa.Digits(cheques.Count)} فقره" + (chequePhotos.Count > 0 ? $" · {Fa.Digits(chequePhotos.Count)} عکس" : ""))
+                            }
+                            else if (useCheque)
+                            {
+                                <div class="catord-pay-part" data-catord-cheque-box>
+                                    <button type="button" class="catord-pay-addbtn" data-catord-add-cheque @onclick="AddCheque">
+                                        <i class="bi bi-plus-lg"></i> افزودن چک
+                                    </button>
+                                    @for (var ci = 0; ci < cheques.Count; ci++)
+                                    {
+                                        var i = ci;
+                                        <div class="catord-chq" data-catord-cheque-row="@i">
+                                            <div class="catord-chq-head">
+                                                <span class="catord-chq-no">چک @Fa.Digits(i + 1)</span>
+                                                <button type="button" class="catord-chq-del" title="حذف چک"
+                                                        data-catord-remove-cheque="@i" @onclick="() => RemoveCheque(i)">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                            <div class="catord-chq-grid">
+                                                <input class="form-control form-control-sm" placeholder="شماره چک/صیاد *"
+                                                       @bind="cheques[i].Number" dir="ltr" data-catord-cheque-number="@i" />
+                                                <input class="form-control form-control-sm num" placeholder="مبلغ (ریال) *"
+                                                       value="@chequeAmounts[i]" inputmode="numeric" dir="ltr"
+                                                       @oninput="e => SetChequeAmount(i, e.Value?.ToString())"
+                                                       data-catord-cheque-amount="@i" />
+                                                <input class="form-control form-control-sm" placeholder="بانک"
+                                                       @bind="cheques[i].BankName" data-catord-cheque-bank="@i" />
+                                                <DatePicker @bind-Value="chequeDates[i]" Placeholder="سررسید *" />
+                                            </div>
+                                            <div class="catord-pay-hint">
+                                                @(RemainingAfterCheque(i) < 0 ? "مازاد این چک:" : "باقی‌مانده پس از این چک:")
+                                                <b class="num" data-catord-rem-cheque="@i">@Fa.Money(Math.Abs(RemainingAfterCheque(i)))</b> ریال
+                                            </div>
+                                        </div>
+                                    }
+                                    @if (cheques.Count == 0)
+                                    {
+                                        <div class="catord-pay-hint"><i class="bi bi-info-circle"></i> هنوز چکی اضافه نشده است.</div>
+                                    }
+                                    <VisChequePhotos @key="photoKey" OrderId="@VisAttachmentCategories.DraftRefId"
+                                                     CanUpload="true" OnLoaded="OnChequePhotosLoaded" />
+                                </div>
+                            }
+
+                            @* ---- جزء اقساطی ---- *@
+                            @if (useInstallment && payFocus != VisPaymentPart.Installment)
+                            {
+                                @FoldRow(VisPaymentPart.Installment, "اقساطی", Fa.Money(InstSum) + " ریال",
+                                    $"{Fa.Digits(installments.Count)} قسط")
+                            }
+                            else if (useInstallment)
+                            {
+                                <div class="catord-pay-part" data-catord-inst-box>
+                                    <div class="catord-inst-setup">
+                                        <div>
+                                            <label class="catord-mini-label">تعداد قسط</label>
+                                            <input class="form-control form-control-sm num" type="number" min="1" max="60"
+                                                   @bind="instCount" dir="ltr" data-catord-inst-count />
+                                        </div>
+                                        <div>
+                                            <label class="catord-mini-label">فاصله (روز)</label>
+                                            <input class="form-control form-control-sm num" type="number" min="1"
+                                                   @bind="instIntervalDays" dir="ltr" data-catord-inst-interval />
+                                        </div>
+                                        <div class="catord-inst-setup-due">
+                                            <label class="catord-mini-label">تاریخ اولین قسط</label>
+                                            <DatePicker @bind-Value="instFirstDue" />
+                                        </div>
+                                        <button type="button" class="catord-pay-addbtn is-primary" data-catord-build-inst
+                                                @onclick="() => BuildInstallments()">
+                                            <i class="bi bi-journal-plus"></i> ساخت دفترچه
+                                        </button>
+                                    </div>
+                                    @for (var ii = 0; ii < installments.Count; ii++)
+                                    {
+                                        var i = ii;
+                                        <div class="catord-chq" data-catord-inst-row="@i">
+                                            <div class="catord-chq-head">
+                                                <span class="catord-chq-no">قسط @Fa.Digits(i + 1)</span>
+                                                <button type="button" class="catord-chq-del" title="حذف قسط"
+                                                        data-catord-remove-inst="@i" @onclick="() => RemoveInstallment(i)">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                            <div class="catord-chq-grid">
+                                                <input class="form-control form-control-sm num" placeholder="مبلغ (ریال)"
+                                                       value="@instAmounts[i]" inputmode="numeric" dir="ltr"
+                                                       @oninput="e => SetInstAmount(i, e.Value?.ToString())"
+                                                       data-catord-inst-amount="@i" />
+                                                <DatePicker @bind-Value="instDates[i]" Placeholder="سررسید" />
+                                            </div>
+                                            <div class="catord-pay-hint">
+                                                باقی‌مانده پس از این قسط:
+                                                <b class="num" data-catord-rem-inst="@i">@Fa.Money(Math.Abs(RemainingAfterInstallment(i)))</b> ریال
+                                            </div>
+                                        </div>
+                                    }
+                                    @if (installments.Count > 0)
+                                    {
+                                        <div class="catord-pay-hint">
+                                            جمع اقساط: <b class="num">@Fa.Money(InstSum)</b> —
+                                            باقی‌ماندهٔ تجمعی: <b class="num text-primary" data-catord-remain-inst>@Fa.Money(Math.Abs(PaymentRemaining))</b> ریال
+                                        </div>
+                                    }
+                                </div>
+                            }
+
+                            @* ---- جزء نسیه ---- *@
+                            @if (useCredit && payFocus != VisPaymentPart.Credit)
+                            {
+                                @FoldRow(VisPaymentPart.Credit, "نسیه", Fa.Money(Math.Max(0, PaymentRemaining)) + " ریال",
+                                    "سررسید " + (creditDue?.ToFa() ?? "—"))
+                            }
+                            else if (useCredit)
+                            {
+                                <div class="catord-pay-part" data-catord-credit-box>
+                                    <div class="catord-pay-row">
+                                        <label class="catord-mini-label">تاریخ سررسید نسیه <span class="text-danger">*</span></label>
+                                        <DatePicker @bind-Value="creditDue" Placeholder="سررسید نسیه" />
+                                    </div>
+                                    <div class="catord-pay-hint">
+                                        مبلغ نسیه (باقی‌ماندهٔ نهایی):
+                                        <b class="num text-danger" data-catord-credit-amount>@Fa.Money(Math.Max(0, PaymentRemaining))</b> ریال
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="catord-pay-note">
+                                <i class="bi bi-shield-check"></i>
+                                چک و اقساط پس از تأیید مالی ثبت می‌شوند؛ برای پرداخت چکی، عکس چک الزامی است.
+                            </div>
+                        </div>
                     }
                 </div>
 
@@ -298,45 +551,6 @@
                         <div class="catord-sum disc"><span>تخفیف</span><b class="num">− @TotalDiscount.Num() <small>ریال</small></b></div>
                     }
                     <div class="catord-sum total"><span>مبلغ نهایی</span><b class="num">@Net.Num() <small>ریال</small></b></div>
-
-                    @* ---------- روش پرداخت (نقدی: نوع دریافت + صندوق/بانک) ---------- *@
-                    <div class="catord-pay" data-catord-payment>
-                        <div class="catord-pay-head">
-                            <span class="catord-pay-title"><i class="bi bi-credit-card-2-front"></i> روش پرداخت</span>
-                            <span class="catord-pay-chip"><i class="bi bi-cash-coin"></i> نقدی · @Net.Num() ریال</span>
-                        </div>
-                        <div class="catord-pay-kinds" role="group" aria-label="نوع دریافت نقدی">
-                            @foreach (var k in CashKindOptions)
-                            {
-                                <button type="button" class="catord-pay-kind @(cashKind == k.Kind ? "is-on" : "")"
-                                        data-catord-kind="@k.Kind" @onclick="() => PickCashKind(k.Kind)">
-                                    <i class="bi @k.Icon"></i> @k.Label
-                                </button>
-                            }
-                        </div>
-                        <div class="catord-pay-acct">
-                            <select class="form-select form-select-sm @(trsAccountId <= 0 ? "border-danger" : "")"
-                                    @bind="trsAccountId" @bind:after="EnsureAccountValid" data-catord-account>
-                                <option value="0">— صندوق / بانک —</option>
-                                @foreach (var a in CashAccountOptions)
-                                {
-                                    <option value="@a.Id">@a.Name</option>
-                                }
-                            </select>
-                            <button type="button" class="catord-pay-add" title="تعریف صندوق/بانک جدید"
-                                    data-catord-add-account @onclick="OpenQuickAccount">
-                                <i class="bi bi-plus-lg"></i>
-                            </button>
-                        </div>
-                        @if (trsAccountId <= 0)
-                        {
-                            <div class="catord-pay-warn"><i class="bi bi-exclamation-triangle"></i> صندوق یا بانک دریافت را انتخاب کنید.</div>
-                        }
-                        <div class="catord-pay-note">
-                            <i class="bi bi-info-circle"></i>
-                            چک و اقساط در «سبک سطری» ثبت می‌شوند.
-                        </div>
-                    </div>
 
                     <button class="btn btn-primary catord-submit" disabled="@(cart.Count == 0 || customerId == 0 || saving)" @onclick="OpenReview">
                         @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
@@ -369,38 +583,51 @@
             <div class="catord-rv-pay" data-catord-review-payment>
                 <div class="catord-rv-row">
                     <span>روش پرداخت</span>
-                    <b><i class="bi bi-cash-coin ms-1"></i> نقدی — @CashKindLabel</b>
+                    <b data-catord-review-method><i class="bi @MethodIcon ms-1"></i> @MethodTitle</b>
                 </div>
-                <div class="catord-rv-row">
-                    <span>دریافت به <span class="text-danger">*</span></span>
-                    <select class="form-select form-select-sm catord-rv-select @(trsAccountId <= 0 ? "border-danger" : "")"
-                            @bind="trsAccountId" data-catord-review-account>
-                        <option value="0">— صندوق / بانک —</option>
-                        @foreach (var a in CashAccountOptions)
-                        {
-                            <option value="@a.Id">@a.Name</option>
-                        }
-                    </select>
-                </div>
-                @if (trsAccountId <= 0)
+                @if (CashPart > 0)
                 {
-                    <div class="catord-pay-warn mt-1"><i class="bi bi-exclamation-triangle"></i> صندوق یا بانک دریافت را انتخاب کنید.</div>
+                    <div class="catord-rv-row">
+                        <span>نقدی — @CashKindLabel</span>
+                        <b class="num" data-catord-review-cash>@Fa.Money(CashPart)</b>
+                    </div>
+                }
+                @if (ChequeSum > 0)
+                {
+                    <div class="catord-rv-row">
+                        <span>چک (@Fa.Digits(cheques.Count) فقره)</span>
+                        <b class="num" data-catord-review-cheque>@Fa.Money(ChequeSum)</b>
+                    </div>
+                }
+                @if (InstSum > 0)
+                {
+                    <div class="catord-rv-row">
+                        <span>اقساط (@Fa.Digits(installments.Count) قسط)</span>
+                        <b class="num" data-catord-review-inst>@Fa.Money(InstSum)</b>
+                    </div>
+                }
+                @if (Math.Max(0, PaymentRemaining) > 0)
+                {
+                    <div class="catord-rv-row">
+                        <span>نسیه — سررسید @(creditDue?.ToFa() ?? "—")</span>
+                        <b class="num text-danger" data-catord-review-credit>@Fa.Money(Math.Max(0, PaymentRemaining))</b>
+                    </div>
+                }
+                @if (CashPart > 0)
+                {
+                    <div class="catord-rv-row">
+                        <span>دریافت به <span class="text-danger">*</span></span>
+                        <select class="form-select form-select-sm catord-rv-select @(trsAccountId <= 0 ? "border-danger" : "")"
+                                @bind="trsAccountId" @bind:after="EnsureAccountValid" data-catord-review-account>
+                            <option value="0">— صندوق / بانک —</option>
+                            @foreach (var a in CashAccountOptions)
+                            {
+                                <option value="@a.Id">@a.Name</option>
+                            }
+                        </select>
+                    </div>
                 }
             </div>
-
-            @if (ShortLines.Count > 0)
-            {
-                <div class="alert alert-warning py-2 px-2 fs-8 mt-2 mb-0" data-short-warning>
-                    <i class="bi bi-exclamation-triangle"></i>
-                    <b>@ShortLines.Count.Num() قلم کسری موجودی دارد</b> — ثبت ادامه پیدا می‌کند ولی مدیر فروش آن را می‌بیند.
-                    <div class="mt-1">
-                        @foreach (var l in ShortLines)
-                        {
-                            <div>• @l.P.Name — موجودی @l.P.Stock.Num() / سفارش @l.Qty.Num()</div>
-                        }
-                    </div>
-                </div>
-            }
         </div>
     </ChildContent>
     <Footer>
@@ -447,9 +674,197 @@
 
     private bool loading = true, saving, onlyInStock, cartOpen, showReview, lastSubmitted;
 
-    // ---------- روش پرداخت (سبک عکسی: فقط نقدی، چک/اقساط در سبک سطری) ----------
+    // ---------- روش پرداخت ترکیبی (هم‌ارز فرم سطری: نقدی / چک / اقساطی / نسیه) ----------
+    private bool useCash = true, useCheque, useInstallment, useCredit;
+    private string cashAmountText = "";
+    private DateTime? creditDue;
+    private List<ChequeDto> cheques = new();
+    private List<string> chequeAmounts = new();
+    private List<DateTime?> chequeDates = new();
+    private List<InstallmentDto> installments = new();
+    private List<string> instAmounts = new();
+    private List<DateTime?> instDates = new();
+    private List<VisOrderAttachmentDto> chequePhotos = new();
+    private int instCount = 3, instIntervalDays = 30;
+    private DateTime? instFirstDue;
+    private int photoKey;
+
+    /// <summary>جزئی که ویرایشگرش باز است (بقیهٔ اجزای فعال، جمع‌شده نمایش داده می‌شوند تا سبد کوتاه بماند).</summary>
+    private VisPaymentPart payFocus = VisPaymentPart.Cash;
     private CashType cashKind = CashType.Cash;
     private bool showQuickAccount;
+
+    // ---------- محاسبات اجزای پرداخت ----------
+
+    /// <summary>آیا جزء غیرنقدی فعال است؟ (اگر نه، تمام مبلغ نقدی است)</summary>
+    private bool HasNonCash => useCheque || useInstallment || useCredit;
+
+    /// <summary>جزء نقدی — اگر تنها جزء باشد تمام مبلغ سفارش است (قاعدهٔ مشترک سرور).</summary>
+    private decimal CashPart => !HasNonCash ? Net : useCash ? Fa.ParseDecimal(cashAmountText) : 0;
+
+    private decimal ChequeSum => useCheque
+        ? cheques.Select((c, i) => Fa.ParseDecimal(chequeAmounts.ElementAtOrDefault(i))).Sum() : 0;
+
+    private decimal InstSum => useInstallment
+        ? installments.Select((c, i) => Fa.ParseDecimal(instAmounts.ElementAtOrDefault(i))).Sum() : 0;
+
+    /// <summary>باقی‌ماندهٔ سفارش پس از اجزای پرداخت؛ مثبت = نسیه، منفی = مازاد پرداخت.</summary>
+    private decimal PaymentRemaining => Net - CashPart - ChequeSum - InstSum;
+
+    private decimal RemainingAfterCash => Net - CashPart;
+
+    private decimal RemainingAfterCheque(int i)
+    {
+        if (cheques.Count == 0) return RemainingAfterCash;
+        var upto = Math.Min(i, chequeAmounts.Count - 1);
+        var sum = CashPart;
+        for (var k = 0; k <= upto; k++) sum += Fa.ParseDecimal(chequeAmounts[k]);
+        return Net - sum;
+    }
+
+    private decimal RemainingAfterInstallment(int i)
+    {
+        if (installments.Count == 0) return RemainingAfterCash - ChequeSum;
+        var upto = Math.Min(i, instAmounts.Count - 1);
+        var sum = CashPart + ChequeSum;
+        for (var k = 0; k <= upto; k++) sum += Fa.ParseDecimal(instAmounts[k]);
+        return Net - sum;
+    }
+
+    /// <summary>روش پرداخت اعلامی از اجزای فعال.</summary>
+    private PaymentMethod DeclaredMethod =>
+        SalesVisitPaymentPlan.MethodOf(useCash && CashPart > 0, ChequeSum > 0, InstSum > 0,
+            Math.Max(0, PaymentRemaining) > PaymentMix.Tolerance / 2);
+
+    private string MethodTitle => DeclaredMethod switch
+    {
+        PaymentMethod.Mixed => "ترکیبی",
+        PaymentMethod.Cheque => "چک",
+        PaymentMethod.Installment => "اقساطی",
+        PaymentMethod.Credit => "نسیه",
+        _ => "نقدی"
+    };
+
+    private string MethodIcon => DeclaredMethod switch
+    {
+        PaymentMethod.Mixed => "bi-shuffle",
+        PaymentMethod.Cheque => "bi-bank",
+        PaymentMethod.Installment => "bi-journal-check",
+        PaymentMethod.Credit => "bi-hourglass-split",
+        _ => "bi-cash-coin"
+    };
+
+    // ---------- اجزای پرداخت: رفتار ----------
+
+    private void ToggleCash()
+    {
+        useCash = !useCash;
+        if (!useCash && !HasNonCash) useCash = true;   // حداقل یک جزء باید بماند
+        payFocus = VisPaymentPart.Cash;
+    }
+
+    private void ToggleCheque()
+    {
+        useCheque = !useCheque;
+        payFocus = VisPaymentPart.Cheque;
+        if (useCheque && cheques.Count == 0) AddCheque();
+        if (!useCheque) { cheques.Clear(); chequeAmounts.Clear(); chequeDates.Clear(); chequePhotos = new(); photoKey++; }
+    }
+
+    private void ToggleInstallment()
+    {
+        useInstallment = !useInstallment;
+        payFocus = VisPaymentPart.Installment;
+        if (useInstallment && installments.Count == 0) BuildInstallments(silent: true);
+        if (!useInstallment) { installments.Clear(); instAmounts.Clear(); instDates.Clear(); }
+    }
+
+    private void ToggleCredit()
+    {
+        useCredit = !useCredit;
+        payFocus = VisPaymentPart.Credit;
+        if (useCredit && creditDue is null) creditDue = DateTime.Today.AddMonths(1);
+    }
+
+    private void OnCashAmountInput(ChangeEventArgs e) => cashAmountText = Fa.FormatTyping(e.Value?.ToString());
+
+    /// <summary>ردیف جمع‌شدهٔ یک جزء پرداخت (کلیک = باز کردن ویرایشگر همان جزء).</summary>
+    private RenderFragment FoldRow(VisPaymentPart part, string title, string amount, string hint) => __builder =>
+    {
+        <button type="button" class="catord-pay-fold @(payFocus == part ? "is-open" : "")"
+                data-catord-fold="@part" @onclick="() => payFocus = part">
+            <span class="catord-pay-fold-title"><i class="bi @(part switch
+                { VisPaymentPart.Cheque => "bi-bank", VisPaymentPart.Installment => "bi-journal-check",
+                  VisPaymentPart.Credit => "bi-hourglass-split", _ => "bi-cash-coin" })"></i> @title</span>
+            <span class="catord-pay-fold-hint">@hint</span>
+            <b class="catord-pay-fold-amt num">@amount</b>
+            <i class="bi bi-chevron-down catord-pay-fold-caret"></i>
+        </button>
+    };
+
+    /// <summary>پرکردن نقدی با باقی‌ماندهٔ فعلی.</summary>
+    private void CashFillRemaining()
+    {
+        var rest = Net - ChequeSum - InstSum;
+        cashAmountText = rest > 0 ? Fa.FormatTyping(rest.ToString("0")) : "";
+    }
+
+    private void SetChequeAmount(int i, string? value)
+    {
+        while (chequeAmounts.Count <= i) chequeAmounts.Add("");
+        chequeAmounts[i] = Fa.FormatTyping(value);
+    }
+
+    private void SetInstAmount(int i, string? value)
+    {
+        while (instAmounts.Count <= i) instAmounts.Add("");
+        instAmounts[i] = Fa.FormatTyping(value);
+    }
+
+    private void AddCheque()
+    {
+        var rest = PaymentRemaining;
+        cheques.Add(new ChequeDto { Number = "", DueDate = DateTime.Today.AddMonths(2) });
+        chequeAmounts.Add(rest > 0 ? Fa.FormatTyping(rest.ToString("0")) : "");
+        chequeDates.Add(DateTime.Today.AddMonths(2));
+    }
+
+    private void RemoveCheque(int i)
+    {
+        if (i < 0 || i >= cheques.Count) return;
+        cheques.RemoveAt(i); chequeAmounts.RemoveAt(i); chequeDates.RemoveAt(i);
+    }
+
+    private void RemoveInstallment(int i)
+    {
+        if (i < 0 || i >= installments.Count) return;
+        installments.RemoveAt(i); instAmounts.RemoveAt(i); instDates.RemoveAt(i);
+    }
+
+    /// <summary>ساخت دفترچهٔ اقساط از مبلغ باقی‌مانده (پس از نقد و چک).</summary>
+    private void BuildInstallments(bool silent = false)
+    {
+        if (instCount < 1) { if (!silent) Toast.Error("تعداد قسط را وارد کنید."); return; }
+        instIntervalDays = Math.Clamp(instIntervalDays <= 0 ? 30 : instIntervalDays, 1, 365);
+        var payable = Math.Max(0, Net - CashPart - ChequeSum);
+        if (payable <= 0 && !silent) { Toast.Error("مبلغی برای اقساط باقی نمانده است."); return; }
+
+        var first = instFirstDue ?? DateTime.Today.AddMonths(1);
+        installments.Clear(); instAmounts.Clear(); instDates.Clear();
+        var per = Math.Round(payable / instCount);
+        for (var i = 0; i < instCount; i++)
+        {
+            var amount = i == instCount - 1 ? payable - per * (instCount - 1) : per;
+            var due = first.AddDays(instIntervalDays * i);
+            installments.Add(new InstallmentDto { No = i + 1, Amount = amount, DueDate = due.Date });
+            instAmounts.Add(Fa.FormatTyping(amount.ToString("0")));
+            instDates.Add(due);
+        }
+        if (!silent) Toast.Info($"{Fa.Digits(instCount)} قسط ساخته شد.");
+    }
+
+    private void OnChequePhotosLoaded(List<VisOrderAttachmentDto> list) => chequePhotos = list ?? new();
+
 
     /// <summary>اجزای دریافت نقدی — همان سه گزینهٔ فرم سطری.</summary>
     private static readonly (CashType Kind, string Label, string Icon)[] CashKindOptions =
@@ -646,7 +1061,67 @@
     {
         var problem = ValidateOrder();
         if (problem is not null) { Toast.Error(problem); return; }
+        problem = ValidatePayment();
+        if (problem is not null) { Toast.Error(problem); return; }
         showReview = true;
+    }
+
+    /// <summary>
+    /// اعتبارسنجی اجزای پرداخت — همان قواعد فرم سطری و سرور
+    /// (<see cref="SalesVisitPaymentPlan"/>): کامل بودن چک/اقساط، سقف مبلغ و سررسید نسیه.
+    /// </summary>
+    private string? ValidatePayment()
+    {
+        var total = Net;
+        if (HasNonCash && CashPart > 0 && total > 0 && CashPart >= total)
+            return "دریافت نقدی نمی‌تواند برابر یا بیشتر از مبلغ سفارش باشد؛ اگر تمام مبلغ نقدی است، جزء نقدی را تنها بگذارید.";
+
+        var problem = SalesVisitPaymentPlan.ValidateCheques(useCheque, BuildChequeList());
+        if (problem is not null) return problem;
+        problem = SalesVisitPaymentPlan.ValidateInstallments(useInstallment, BuildInstallmentList());
+        if (problem is not null) return problem;
+        problem = SalesVisitPaymentPlan.ValidateRemainder(total, CashPart, ChequeSum, InstSum, useCredit, creditDue);
+        if (problem is not null) return problem;
+
+        // عکس چک برای پرداخت چکی الزامی است (قاعدهٔ کارفرما؛ سرور هم کنترل می‌کند).
+        if ((useCheque || ChequeSum > 0) && chequePhotos.Count == 0)
+            return "نوع پرداخت چکی است؛ عکس چک را در بخش «عکس چک‌ها» بارگذاری کنید.";
+        return null;
+    }
+
+    private List<ChequeDto> BuildChequeList()
+    {
+        var list = new List<ChequeDto>();
+        for (var i = 0; i < cheques.Count; i++)
+        {
+            var amount = Fa.ParseDecimal(chequeAmounts.ElementAtOrDefault(i));
+            var due = chequeDates.ElementAtOrDefault(i);
+            if (string.IsNullOrWhiteSpace(cheques[i].Number) && amount <= 0) continue;   // سطر خالی نادیده گرفته می‌شود
+            list.Add(new ChequeDto
+            {
+                Number = (cheques[i].Number ?? "").Trim(),
+                BankName = cheques[i].BankName,
+                OwnerName = cheques[i].OwnerName,
+                AccountInfo = cheques[i].AccountInfo,
+                TrsAccountId = cheques[i].TrsAccountId,
+                Amount = amount,
+                DueDate = due?.Date ?? default
+            });
+        }
+        return list;
+    }
+
+    private List<InstallmentDto> BuildInstallmentList()
+    {
+        var list = new List<InstallmentDto>();
+        for (var i = 0; i < installments.Count; i++)
+        {
+            var amount = Fa.ParseDecimal(instAmounts.ElementAtOrDefault(i));
+            var due = instDates.ElementAtOrDefault(i);
+            if (amount <= 0) continue;
+            list.Add(new InstallmentDto { No = i + 1, Amount = amount, DueDate = due?.Date ?? default });
+        }
+        return list;
     }
 
     private void OpenLastSaved()
@@ -684,7 +1159,10 @@
         if (saving) return;
         var problem = ValidateOrder();
         if (problem is not null) { Toast.Error(problem); return; }
-        if (trsAccountId <= 0) { Toast.Error($"صندوق یا بانک دریافت {CashKindLabel} را انتخاب کنید."); return; }
+        problem = ValidatePayment();
+        if (problem is not null) { Toast.Error(problem); return; }
+        if (HasNonCash && CashPart > 0 && trsAccountId <= 0)
+        { Toast.Error($"صندوق یا بانک دریافت {CashKindLabel} را انتخاب کنید."); return; }
 
         saving = true;
         try
@@ -695,10 +1173,14 @@
                 DeliveryDate = deliveryDate!.Value.Date,
                 PartyId = customerId,
                 WarehouseId = warehouseId,
-                PaymentMethod = PaymentMethod.Cash,
-                CashAmount = Net,
-                CashType = cashKind,
-                TrsAccountId = trsAccountId,
+                PaymentMethod = DeclaredMethod,
+                CashAmount = CashPart,
+                CashType = CashPart > 0 ? cashKind : null,
+                TrsAccountId = CashPart > 0 ? trsAccountId : null,
+                DueDate = Math.Max(0, PaymentRemaining) > PaymentMix.Tolerance / 2 ? creditDue?.Date : null,
+                Cheques = useCheque ? BuildChequeList() : new List<ChequeDto>(),
+                Installments = useInstallment ? BuildInstallmentList() : new List<InstallmentDto>(),
+                ChequeAttachmentIds = chequePhotos.Select(p => p.Id).ToList(),
                 Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
                 SubmitAfterSave = submit,
                 Lines = cart.Select(l => new VisOrderLineDto
@@ -731,16 +1213,33 @@
             showReview = false;
             Toast.Success(submit ? $"سفارش {saved.Number} برای تأیید ارسال شد." : $"پیش‌نویس {saved.Number} ذخیره شد.");
 
-            // آماده برای سفارش بعدی: سبد و مشتری پاک، انبار و تاریخ می‌مانند.
+            // آماده برای سفارش بعدی: سبد، مشتری و اجزای پرداخت پاک، انبار و تاریخ می‌مانند.
             cart.Clear();
             customerId = 0;
             note = "";
             openDiscountId = null;
             cartOpen = false;
+            ResetPaymentPlan();
             await LoadProductsAsync(); // موجودی‌ها تازه شوند
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { saving = false; }
+    }
+
+    /// <summary>بازگشت اجزای پرداخت به حالت پیش‌فرض «تمام نقدی» برای سفارش بعدی.</summary>
+    private void ResetPaymentPlan()
+    {
+        useCash = true; useCheque = useInstallment = useCredit = false;
+        cashAmountText = "";
+        creditDue = null;
+        cheques.Clear(); chequeAmounts.Clear(); chequeDates.Clear();
+        installments.Clear(); instAmounts.Clear(); instDates.Clear();
+        chequePhotos = new();
+        instFirstDue = null;
+        instCount = 3; instIntervalDays = 30;
+        photoKey++;
+        payFocus = VisPaymentPart.Cash;
+        EnsureAccountValid();
     }
 
     // ---------------- سبک نمایش ----------------
