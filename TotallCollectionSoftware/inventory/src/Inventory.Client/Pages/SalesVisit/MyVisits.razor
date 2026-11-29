@@ -5,596 +5,326 @@
 @inject LayoutState Layout
 @inject NavigationManager Nav
 @inject IAuthState Auth
+@inject IJSRuntime JS
 
-<PageTitle>سفارش‌های ویزیتوری و فروش میدانی</PageTitle>
+<PageTitle>سفارش‌های من</PageTitle>
 
 @* با بازگشت به این تب داده از نو خوانده می‌شود (تب‌ها در DOM می‌مانند). *@
 <TabAutoRefresh OnRefresh="ReloadAsync" />
 
-<div class="fin-page-container fade-in">
-    <!-- ================== سربرگ ================== -->
-    <div class="fin-header mb-4">
-        <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3">
-            <div class="d-flex align-items-center gap-3">
-                <div class="fin-header-icon bg-indigo-gradient">
-                    <i class="bi bi-briefcase-fill"></i>
-                </div>
-                <div>
-                    <div class="d-flex align-items-center gap-2">
-                        <h1 class="h4 fw-800 text-dark mb-0">سفارش‌های ویزیتوری و فروش میدانی</h1>
-                        <span class="badge rounded-pill fin-badge-indigo">سامانه ویزیتوری</span>
-                    </div>
-                    <div class="text-secondary fs-8 mt-1">
-                        ثبت سفارش‌های میدانی، پایش گردش تأیید مدیر فروش و ارجاع به صدور فاکتور مالی
-                    </div>
-                </div>
-            </div>
+<div class="vmo fade-in">
 
-            <div class="d-flex gap-2 align-items-center flex-wrap">
+    @* ============================ سربرگ ============================ *@
+    <header class="vmo-hero">
+        <span class="vmo-hero-glow"></span>
+        <div class="vmo-hero-body">
+            <span class="vmo-hero-ic"><i class="bi bi-journal-text"></i></span>
+            <div class="vmo-hero-txt">
+                <div class="vmo-hero-title">
+                    <h1>سفارش‌های من</h1>
+                    <span class="vmo-tag"><i class="bi bi-person-badge"></i> فروش میدانی</span>
+                </div>
+                <p>هر سفارش با یک نگاه: مرحلهٔ تأیید، اجزای پرداخت و تاریخ تحویل — بدون باز کردن پرونده.</p>
+            </div>
+            <div class="vmo-hero-actions">
                 @if (me?.CanCreate == true)
                 {
-                    <button class="btn btn-primary fin-btn-pill" data-new-order @onclick="@(() => Nav.NavigateTo("/sales/visits/new"))">
-                        <i class="bi bi-plus-lg me-1"></i> ثبت سفارش جدید
+                    <button class="vmo-btn is-primary" data-new-order @onclick="@(() => Nav.NavigateTo("/sales/visits/new"))">
+                        <i class="bi bi-plus-lg"></i> ثبت سفارش
+                    </button>
+                    <button class="vmo-btn is-soft" data-photo-order title="ثبت سفارش با کاتالوگ عکس‌دار"
+                            @onclick="@(() => Nav.NavigateTo("/sales/visits/catalog"))">
+                        <i class="bi bi-grid-3x3-gap"></i> <span class="d-none d-sm-inline">کاتالوگ عکسی</span>
                     </button>
                 }
-                <button class="btn btn-outline-secondary fin-btn-pill" @onclick="ReloadAsync">
-                    <i class="bi bi-arrow-clockwise me-1"></i> به‌روزرسانی
+                <button class="vmo-btn is-ghost" title="به‌روزرسانی فهرست" @onclick="ReloadAsync">
+                    <i class="bi bi-arrow-clockwise"></i>
                 </button>
             </div>
         </div>
-    </div>
+    </header>
 
-    <!-- ================== آمار سریع با استایل KPI ================== -->
-    <div class="row g-3 mb-4">
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="fin-kpi-card border-slate">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <span class="fin-kpi-title text-slate">پیش‌نویس‌های شخصی</span>
-                        <div class="fin-kpi-value text-dark num mt-1">@Fa.Digits(stats?.Draft ?? 0)</div>
-                        <div class="fin-kpi-unit">سفارش ذخیره‌شده</div>
-                    </div>
-                    <div class="fin-kpi-icon-box bg-slate-subtle text-slate">
-                        <i class="bi bi-pencil-square"></i>
-                    </div>
-                </div>
-                <div class="fin-kpi-footer mt-3 pt-2">
-                    <span class="text-secondary fs-9">در انتظار تکمیل و ارسال</span>
-                </div>
-            </div>
-        </div>
+    @* ============================ کارت‌های شاخص (هم‌زمان فیلتر) ============================ *@
+    <div class="vmo-stats">
+        <button class="vmo-stat is-draft @(statusFilter == "0" ? "is-on" : "")" data-vmo-stat="draft"
+                @onclick='() => PickStatus("0")'>
+            <span class="vmo-stat-ic"><i class="bi bi-pencil-square"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">پیش‌نویس</span>
+                <b class="vmo-stat-value num">@Fa.Digits(stats?.Draft ?? 0)</b>
+            </span>
+            <span class="vmo-stat-hint">در انتظار تکمیل و ارسال</span>
+        </button>
 
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="fin-kpi-card border-amber">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <span class="fin-kpi-title text-amber">در انتظار تأیید سرپرست</span>
-                        <div class="fin-kpi-value text-amber num mt-1">@Fa.Digits(stats?.Submitted ?? 0)</div>
-                        <div class="fin-kpi-unit">سفارش ارسالی</div>
-                    </div>
-                    <div class="fin-kpi-icon-box bg-amber-subtle text-amber">
-                        <i class="bi bi-hourglass-split"></i>
-                    </div>
-                </div>
-                <div class="fin-kpi-footer mt-3 pt-2">
-                    <span class="badge bg-amber-subtle text-amber rounded-pill px-2.5">بررسی سقف تخفیف و اعتبار</span>
-                </div>
-            </div>
-        </div>
+        <button class="vmo-stat is-submitted @(statusFilter == "1" ? "is-on" : "")" data-vmo-stat="submitted"
+                @onclick='() => PickStatus("1")'>
+            <span class="vmo-stat-ic"><i class="bi bi-hourglass-split"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">در انتظار تأیید</span>
+                <b class="vmo-stat-value num">@Fa.Digits(stats?.Submitted ?? 0)</b>
+            </span>
+            <span class="vmo-stat-hint">بررسی سقف تخفیف و اعتبار</span>
+        </button>
 
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="fin-kpi-card border-indigo">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <span class="fin-kpi-title text-indigo">تأییدشده / در کارتابل مالی</span>
-                        <div class="fin-kpi-value text-indigo num mt-1">@Fa.Digits(stats?.Approved ?? 0)</div>
-                        <div class="fin-kpi-unit">سفارش آماده صدور فاکتور</div>
-                    </div>
-                    <div class="fin-kpi-icon-box bg-indigo-subtle text-indigo">
-                        <i class="bi bi-check-circle"></i>
-                    </div>
-                </div>
-                <div class="fin-kpi-footer mt-3 pt-2">
-                    <span class="badge bg-indigo-subtle text-indigo rounded-pill px-2.5">در انتظار تسویه مالی</span>
-                </div>
-            </div>
-        </div>
+        <button class="vmo-stat is-approved @(statusFilter == "2" ? "is-on" : "")" data-vmo-stat="approved"
+                @onclick='() => PickStatus("2")'>
+            <span class="vmo-stat-ic"><i class="bi bi-patch-check"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">تأییدشده</span>
+                <b class="vmo-stat-value num">@Fa.Digits(stats?.Approved ?? 0)</b>
+            </span>
+            <span class="vmo-stat-hint">در انتظار تسویهٔ مالی</span>
+        </button>
 
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="fin-kpi-card border-emerald">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <span class="fin-kpi-title text-emerald">مبلغ تأییدشده دوره</span>
-                        <div class="fin-kpi-value text-emerald num mt-1">@Fa.Money(stats?.ApprovedAmount ?? 0)</div>
-                        <div class="fin-kpi-unit">ریال ناخالص</div>
-                    </div>
-                    <div class="fin-kpi-icon-box bg-emerald-subtle text-emerald">
-                        <i class="bi bi-cash-coin"></i>
-                    </div>
-                </div>
-                <div class="fin-kpi-footer mt-3 pt-2">
-                    <span class="badge bg-emerald-subtle text-emerald rounded-pill px-2.5">فروش‌های موثر ویزیتوری</span>
-                </div>
-            </div>
+        <div class="vmo-stat is-amount" data-vmo-stat="amount">
+            <span class="vmo-stat-ic"><i class="bi bi-cash-coin"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">مبلغ تأییدشدهٔ دوره</span>
+                <b class="vmo-stat-value num">@Fa.Money(stats?.ApprovedAmount ?? 0)<small> ریال</small></b>
+            </span>
+            <span class="vmo-stat-hint">فروش مؤثر ویزیتوری</span>
         </div>
     </div>
 
-    <!-- ================== نوار فیلتر ================== -->
-    <div class="fin-filter-card mb-4">
-        <div class="row g-2.5 align-items-end">
-            <div class="col-12 col-md-4 col-xl-3">
-                <label class="fin-label">وضعیت سفارش</label>
-                <select class="form-select form-select-sm fin-input" @bind="statusFilter" @bind:after="ReloadAsync">
-                    <option value="">همهٔ وضعیت‌ها</option>
-                    <option value="0">پیش‌نویس</option>
-                    <option value="1">در انتظار تأیید</option>
-                    <option value="2">تأییدشده</option>
-                    <option value="3">برگشتی برای اصلاح</option>
-                    <option value="5">فاکتورشده</option>
-                    <option value="7">ابطال‌شده</option>
-                </select>
-            </div>
+    @* ============================ نوار ابزار: فیلتر و جستجو ============================ *@
+    <div class="vmo-toolbar">
+        <div class="vmo-pills" role="group" aria-label="فیلتر وضعیت سفارش">
+            @foreach (var f in Filters)
+            {
+                <button type="button" class="vmo-pill @(statusFilter == f.Key ? "is-on" : "")"
+                        data-vmo-filter="@(string.IsNullOrEmpty(f.Key) ? "all" : f.Key)"
+                        @onclick="() => PickStatus(f.Key)">
+                    @if (!string.IsNullOrEmpty(f.Key))
+                    {
+                        <span class="vmo-dot @ToneOf(int.Parse(f.Key))"></span>
+                    }
+                    @f.Label
+                </button>
+            }
+        </div>
 
-            <div class="col-12 col-md-5 col-xl-5">
-                <label class="fin-label">جستجوی هوشمند</label>
-                <div class="input-group input-group-sm">
-                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                    <input class="form-control border-start-0 fin-input" placeholder="شماره سفارش، نام/تلفن مشتری یا ویزیتور…"
-                           @bind="search" @bind:event="oninput" @bind:after="SearchChanged" />
-                </div>
-            </div>
+        @* موبایل: همان فیلتر با انتخابگر بومی (لمس‌پذیرتر) *@
+        <select class="form-select form-select-sm vmo-status-native d-md-none"
+                @bind="statusFilter" @bind:after="ReloadAsync" aria-label="وضعیت سفارش">
+            <option value="">همهٔ وضعیت‌ها</option>
+            @foreach (var f in Filters.Where(x => !string.IsNullOrEmpty(x.Key)))
+            {
+                <option value="@f.Key">@f.Label</option>
+            }
+        </select>
 
-            <div class="col-12 col-md-3 col-xl-4 text-md-end pb-1">
-                <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3 num fs-8">
-                    @Fa.Digits(items.Count) سفارش ثبت‌شده
-                </span>
+        <div class="vmo-tool-side">
+            <div class="vmo-search">
+                <i class="bi bi-search"></i>
+                <input placeholder="شماره سفارش، نام یا تلفن مشتری…"
+                       @bind="search" @bind:event="oninput" @bind:after="SearchChanged" data-vmo-search />
+                @if (!string.IsNullOrWhiteSpace(search))
+                {
+                    <button type="button" class="vmo-search-clear" title="پاک کردن جستجو" @onclick="ClearSearch">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                }
             </div>
+            <select class="form-select form-select-sm vmo-sort" @bind="sort" aria-label="ترتیب نمایش" data-vmo-sort>
+                <option value="new">جدیدترین</option>
+                <option value="amount">بیشترین مبلغ</option>
+                <option value="delivery">نزدیک‌ترین تحویل</option>
+            </select>
+            <span class="vmo-count"><i class="bi bi-collection"></i> @Fa.Digits(items.Count) سفارش</span>
         </div>
     </div>
 
-    <!-- ================== جدول سفارش‌ها ================== -->
-    <div class="fin-table-card">
-        <div class="fin-table-header">
-            <div class="d-flex align-items-center gap-2">
-                <div class="fin-table-header-icon bg-indigo-subtle text-indigo">
-                    <i class="bi bi-journal-text"></i>
+    @* ============================ فهرست سفارش‌ها ============================ *@
+    @if (loading)
+    {
+        <div class="vmo-list" data-vmo-loading>
+            @for (var s = 0; s < 4; s++)
+            {
+                <div class="vmo-card is-skeleton">
+                    <span class="vmo-skel w-25"></span>
+                    <span class="vmo-skel w-50"></span>
+                    <span class="vmo-skel w-75"></span>
                 </div>
-                <div>
-                    <h3 class="fin-table-title">فهرست سفارش‌های ثبت‌شده ویزیتوری</h3>
-                    <p class="fin-table-sub">کلیک روی هر سطر برای ورود به پرونده سفارش</p>
-                </div>
+            }
+        </div>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="vmo-empty" data-vmo-empty>
+            <span class="vmo-empty-ic"><i class="bi bi-journal-x"></i></span>
+            <h3>@(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(statusFilter) ? "هنوز سفارشی ثبت نکرده‌اید" : "سفارشی با این فیلتر پیدا نشد")</h3>
+            <p>@(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(statusFilter)
+                ? "اولین سفارش میدانی را ثبت کنید؛ همین‌جا وضعیت تأیید و پرداخت را می‌بینید."
+                : "فیلتر وضعیت یا عبارت جستجو را تغییر دهید.")</p>
+            <div class="d-flex gap-2 justify-content-center flex-wrap">
+                @if (!string.IsNullOrWhiteSpace(search) || !string.IsNullOrEmpty(statusFilter))
+                {
+                    <button class="vmo-btn is-soft" @onclick="ResetFilters"><i class="bi bi-arrow-counterclockwise"></i> پاک کردن فیلترها</button>
+                }
+                @if (me?.CanCreate == true)
+                {
+                    <button class="vmo-btn is-primary" @onclick="@(() => Nav.NavigateTo("/sales/visits/new"))">
+                        <i class="bi bi-plus-lg"></i> ثبت سفارش جدید
+                    </button>
+                }
             </div>
         </div>
+    }
+    else
+    {
+        <div class="vmo-list">
+            @foreach (var o in SortedItems)
+            {
+                <article class="vmo-card @ToneOf((int)o.Status) @(IsDead(o.Status) ? "is-dead" : "")"
+                         data-vmo-order="@o.Number" @onclick="() => Open(o.Id)">
+                    <span class="vmo-rail"></span>
 
-        @if (loading)
-        {
-            <div class="text-center py-5">
-                <div class="spinner-border text-primary mb-3" style="width: 2.8rem; height: 2.8rem;"></div>
-                <div class="text-secondary fs-8">در حال فراخوانی سفارش‌های ویزیتور...</div>
-            </div>
-        }
-        else if (items.Count == 0)
-        {
-            <div class="fin-empty-state text-center py-5">
-                <i class="bi bi-journal-x fs-1 text-muted opacity-50"></i>
-                <div class="fw-bold text-secondary mt-2">سفارشی یافت نشد</div>
-            </div>
-        }
-        else
-        {
-            <div class="table-responsive">
-                <table class="table fin-table align-middle">
-                    <thead>
-                        <tr>
-                            <th>شماره سفارش</th>
-                            <th>تاریخ ثبت</th>
-                            <th>تاریخ تحویل</th>
-                            <th>نام مشتری</th>
-                            @if (me?.CanApprove == true || me?.CanFinance == true)
+                    @* ---------- سطر اصلی: مشتری/شماره • مبلغ • اقدام‌ها ---------- *@
+                    <div class="vmo-card-main">
+                        <div class="vmo-card-id">
+                            <span class="vmo-avatar" data-vmo-avatar>@InitialOf(o.PartyName)</span>
+                            <div class="min-w-0">
+                                <div class="vmo-party">
+                                    <b title="@o.PartyName">@o.PartyName</b>
+                                    <span class="vmo-num num" title="شماره سفارش">@o.Number</span>
+                                </div>
+                                <div class="vmo-meta">
+                                    <span class="num" title="تاریخ ثبت"><i class="bi bi-calendar3"></i> @o.Date.ToFa()</span>
+                                    <span class="vmo-sep">•</span>
+                                    <span class="num" title="تعداد اقلام">@o.LineCount.Num() قلم</span>
+                                    @if (!string.IsNullOrWhiteSpace(o.PartyMobile))
+                                    {
+                                        <span class="vmo-sep">•</span>
+                                        <span class="num" title="تلفن مشتری"><i class="bi bi-telephone"></i> @Fa.Digits(o.PartyMobile)</span>
+                                    }
+                                    @if (me?.CanApprove == true || me?.CanFinance == true)
+                                    {
+                                        <span class="vmo-sep">•</span>
+                                        <span title="ثبت‌کننده"><i class="bi bi-person"></i> @(string.IsNullOrWhiteSpace(o.CreatedByName) ? "ثبت‌کننده نامشخص" : o.CreatedByName)</span>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        <span class="vmo-pay" data-vmo-payment>
+                            <span class="vmo-pay-title"><i class="bi bi-credit-card-2-front"></i> @o.EffectivePaymentTitle</span>
+                            @if (PaymentParts(o) is { Count: > 0 } parts)
                             {
-                                <th>ویزیتور مسئول</th>
-                            }
-                            <th class="text-start">مبلغ خالص (ریال)</th>
-                            <th class="text-center">وضعیت سفارش</th>
-                            <th>شماره فاکتور</th>
-                            <th class="text-center" style="width: 100px;">اقدام</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var o in items)
-                        {
-                            <tr class="fin-table-row" @onclick="@(() => Open(o.Id))" style="cursor:pointer">
-                                <td>
-                                    <span class="num fw-800 text-indigo">@o.Number</span>
-                                </td>
-                                <td class="num text-secondary fs-8">@o.Date.ToFa()</td>
-                                <td class="num fs-8">
-                                    @if (o.FinalDeliveryDate is not null)
-                                    {
-                                        <span class="@(o.FinalDateChanged ? "text-amber fw-800" : "text-dark fw-600")"
-                                              title="@(o.FinalDateChanged ? $"تاریخ ویزیتور: {o.DeliveryDate?.ToFa()}" : "همان تاریخ ویزیتور")">
-                                            @o.FinalDeliveryDate.Value.ToFa()
-                                        </span>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted">@(o.DeliveryDate?.ToFa() ?? "—")</span>
-                                    }
-                                </td>
-                                <td>
-                                    <div class="fw-800 text-dark">@o.PartyName</div>
-                                    <div class="fs-9 text-muted num">@o.LineCount.Num() قلم کالا — @o.EffectivePaymentTitle</div>
-                                </td>
-                                @if (me?.CanApprove == true || me?.CanFinance == true)
+                                @foreach (var p in parts)
                                 {
-                                    <td class="text-dark fs-8 fw-500">@(string.IsNullOrWhiteSpace(o.CreatedByName) ? "ثبت‌کننده نامشخص" : o.CreatedByName)</td>
-                                }
-                                <td class="text-start num fw-900 fs-7.5 text-dark">
-                                    @Fa.Money(o.TotalNet)
-                                </td>
-                                <td class="text-center">
-                                    <span class="badge @VisUi.BadgeCss(o.Status) rounded-pill px-2.5">
-                                        @VisUi.StatusText(o.Status)
+                                    <span class="vmo-pay-chip @p.Tone">
+                                        <i class="bi @p.Icon"></i> @p.Label
+                                        <b class="num">@Fa.Money(p.Amount)</b>
                                     </span>
-                                </td>
-                                <td>
-                                    @if (!string.IsNullOrWhiteSpace(o.SaleNumber))
-                                    {
-                                        <span class="badge bg-emerald-subtle text-emerald border border-emerald-subtle rounded-pill num px-2.5">
-                                            فاکتور @o.SaleNumber
-                                        </span>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted fs-8">—</span>
-                                    }
-                                </td>
-                                <td class="text-center" @onclick:stopPropagation="true">
-                                    <button class="btn btn-sm btn-outline-primary fin-btn-pill fs-8 py-1 px-3" @onclick="@(() => Open(o.Id))">
-                                        مشاهده
-                                    </button>
-                                </td>
-                            </tr>
+                                }
+                            }
+                        </span>
+
+                        <div class="vmo-card-money">
+                            <b class="num" data-vmo-amount>@Fa.Money(o.TotalNet)<small> ریال</small></b>
+                            @if (o.TotalDiscount > 0)
+                            {
+                                <span class="vmo-disc" title="تخفیف سفارش"><i class="bi bi-percent"></i> @Fa.Money(o.TotalDiscount)</span>
+                            }
+                        </div>
+
+                        <div class="vmo-actions" @onclick:stopPropagation="true">
+                            @if (CanEdit(o) && o.Status != VisOrderStatus.Submitted)
+                            {
+                                <button class="vmo-act is-ghost" data-vmo-edit="@o.Number" title="ادامهٔ ویرایش"
+                                        @onclick="() => Edit(o.Id)">
+                                    <i class="bi bi-pencil"></i><span class="d-none d-xl-inline"> ویرایش</span>
+                                </button>
+                            }
+                            @if (CanEdit(o) && o.Status is VisOrderStatus.Draft or VisOrderStatus.Returned)
+                            {
+                                <button class="vmo-act is-primary" data-vmo-submit="@o.Number" title="ارسال برای تأیید مدیر"
+                                        @onclick="() => SubmitAsync(o)">
+                                    <i class="bi bi-send-check"></i> ارسال
+                                </button>
+                            }
+                            @if (CanCancel(o))
+                            {
+                                <button class="vmo-act is-danger" data-vmo-cancel="@o.Number" title="ابطال سفارش"
+                                        @onclick="() => CancelAskAsync(o)">
+                                    <i class="bi bi-x-octagon"></i>
+                                </button>
+                            }
+                            <button class="vmo-act is-primary-ghost" data-vmo-open="@o.Number" @onclick="() => Open(o.Id)">
+                                مشاهده <i class="bi bi-chevron-left"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    @* ---------- سطر دوم: وضعیت • پرداخت • تحویل و نشان‌ها • گام‌ها ---------- *@
+                    <div class="vmo-card-sub">
+                        <span class="vmo-badge @BadgeTone(o.Status)" data-vmo-status="@o.Status">
+                            <i class="bi @StatusIcon(o.Status)"></i> @VisUi.StatusText(o.Status)
+                        </span>
+
+                        <span class="vmo-badge is-ghost" title="تاریخ تحویل محصول">
+                            <i class="bi bi-truck"></i>
+                            @if (o.FinalDeliveryDate is not null)
+                            {
+                                <b class="num @(o.FinalDateChanged ? "text-amber" : "")">@o.FinalDeliveryDate.Value.ToFa()</b>
+                                @if (o.FinalDateChanged)
+                                {
+                                    <span class="vmo-was num" title="تاریخ درخواستی ویزیتور">(@o.DeliveryDate?.ToFa())</span>
+                                }
+                            }
+                            else
+                            {
+                                <b class="num">@(o.DeliveryDate?.ToFa() ?? "—")</b>
+                            }
+                        </span>
+
+                        @if (!string.IsNullOrWhiteSpace(o.SaleNumber))
+                        {
+                            <span class="vmo-badge is-invoiced" data-vmo-invoice title="شماره فاکتور فروش">
+                                <i class="bi bi-receipt"></i> @o.SaleNumber
+                            </span>
                         }
-                    </tbody>
-                </table>
-            </div>
-        }
-    </div>
+                        @if (o.ChequeCount > 0)
+                        {
+                            <span class="vmo-badge is-cheque" title="تعداد چک دریافتی">
+                                <i class="bi bi-bank"></i> @Fa.Digits(o.ChequeCount) چک
+                            </span>
+                        }
+                        @if (o.ReturnCount > 0)
+                        {
+                            <span class="vmo-badge is-warn" title="تعداد بار برگشت برای اصلاح">
+                                <i class="bi bi-arrow-return-left"></i> @Fa.Digits(o.ReturnCount) بار برگشتی
+                            </span>
+                        }
+                        @if (o.DiscountOverLimit)
+                        {
+                            <span class="vmo-badge is-danger" title="تخفیف بیش از سقف ویزیتور">
+                                <i class="bi bi-shield-exclamation"></i> تخفیف بیش از سقف
+                            </span>
+                        }
+
+                        <span class="vmo-steps" data-vmo-steps>
+                            @for (var idx = 0; idx < StepTitles.Length; idx++)
+                            {
+                                <span class="vmo-step @StepClass(o.Status, idx)" title="گام @(idx + 1) از @StepTitles.Length">
+                                    <i class="bi @StepTitles[idx].Icon"></i><span class="d-none d-lg-inline"> @StepTitles[idx].Title</span>
+                                </span>
+                            }
+                        </span>
+                    </div>
+
+                    @if (o.Status == VisOrderStatus.Returned && !string.IsNullOrWhiteSpace(o.DecisionNote))
+                    {
+                        <div class="vmo-note is-warn" data-vmo-return-note @onclick:stopPropagation="true">
+                            <i class="bi bi-chat-left-text"></i>
+                            <span><b>دلیل برگشت:</b> @o.DecisionNote</span>
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    }
 </div>
-
-
-<style>
-/* ========================================================
-   استایل‌های مدرن و چشم‌نواز FinTech برای گزارش طلب و بدهی
-   ======================================================== */
-.fin-page-container {
-    max-width: 1440px;
-    margin: 0 auto;
-}
-
-/* سربرگ */
-.fin-header {
-    background: #ffffff;
-    border-radius: 18px;
-    padding: 1.3rem 1.6rem;
-    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
-    border: 1px solid #e2e8f0;
-}
-.fin-header-icon {
-    width: 50px;
-    height: 50px;
-    border-radius: 14px;
-    background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
-    color: #ffffff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.5rem;
-    box-shadow: 0 6px 16px -2px rgba(79, 70, 229, 0.35);
-    flex-shrink: 0;
-}
-.fin-badge-status {
-    background: #eef2ff;
-    color: #4338ca;
-    font-weight: 700;
-    font-size: 0.72rem;
-    padding: 0.3rem 0.75rem;
-    border: 1px solid #c7d2fe;
-}
-.fin-btn-pill {
-    border-radius: 20px;
-    padding: 0.45rem 1rem;
-    font-weight: 700;
-    font-size: 0.8rem;
-    transition: all 0.2s;
-}
-
-/* کارت‌های شاخص KPI لوکس */
-.fin-kpi-card {
-    background: #ffffff;
-    border-radius: 16px;
-    padding: 1.25rem 1.4rem;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.03);
-    transition: transform 0.2s, box-shadow 0.2s;
-    position: relative;
-    overflow: hidden;
-}
-.fin-kpi-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08);
-}
-.fin-kpi-card.border-rose { border-top: 4px solid #ef4444; }
-.fin-kpi-card.border-emerald { border-top: 4px solid #10b981; }
-.fin-kpi-card.border-indigo { border-top: 4px solid #4f46e5; }
-.fin-kpi-card.border-slate { border-top: 4px solid #64748b; }
-
-.fin-kpi-title {
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-}
-.fin-kpi-value {
-    font-size: 1.5rem;
-    font-weight: 900;
-    line-height: 1.2;
-}
-.fin-kpi-unit {
-    font-size: 0.72rem;
-    color: #94a3b8;
-    margin-top: 0.1rem;
-}
-.fin-kpi-icon-box {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.35rem;
-    flex-shrink: 0;
-}
-.fin-kpi-footer {
-    border-top: 1px dashed #f1f5f9;
-}
-
-/* کارت فیلتر */
-.fin-filter-card {
-    background: #ffffff;
-    border-radius: 16px;
-    padding: 1.1rem 1.4rem;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.03);
-}
-.fin-label {
-    font-size: 0.74rem;
-    font-weight: 700;
-    color: #475569;
-    margin-bottom: 0.35rem;
-    display: block;
-}
-.fin-input {
-    border-radius: 10px;
-    border: 1px solid #cbd5e1;
-    font-size: 0.82rem;
-}
-.fin-btn-submit {
-    border-radius: 10px;
-    height: 33px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.88rem;
-    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
-}
-
-/* جدول داده‌ها */
-.fin-table-card {
-    background: #ffffff;
-    border-radius: 18px;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
-    overflow: hidden;
-}
-.fin-table-header {
-    padding: 1.1rem 1.4rem;
-    border-bottom: 1px solid #f1f5f9;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: #fbfcfe;
-}
-.fin-table-header-icon {
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.1rem;
-}
-.fin-table-title {
-    font-size: 0.95rem;
-    font-weight: 800;
-    color: #0f172a;
-    margin-bottom: 0.1rem;
-}
-.fin-table-sub {
-    font-size: 0.72rem;
-    color: #64748b;
-    margin-bottom: 0;
-}
-
-.fin-table {
-    margin-bottom: 0;
-    font-size: 0.82rem;
-}
-.fin-table thead th {
-    background: #f8fafc;
-    color: #475569;
-    font-weight: 700;
-    font-size: 0.74rem;
-    padding: 0.85rem 0.9rem;
-    border-bottom: 1.5px solid #e2e8f0;
-    white-space: nowrap;
-}
-.fin-table tbody td {
-    padding: 0.85rem 0.9rem;
-    border-bottom: 1px solid #f1f5f9;
-}
-.fin-table-row:hover {
-    background: #f8fafc;
-}
-.fin-table-total-row {
-    background: #f8fafc;
-    border-top: 2px solid #cbd5e1;
-}
-.fin-table-total-row td {
-    padding: 1rem 0.9rem;
-}
-
-.fin-avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    background: #eef2ff;
-    color: #4f46e5;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 800;
-    font-size: 0.82rem;
-    flex-shrink: 0;
-}
-.fin-avatar-lg {
-    width: 52px;
-    height: 52px;
-    border-radius: 14px;
-    background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
-    color: #ffffff;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 800;
-    font-size: 1.4rem;
-    flex-shrink: 0;
-}
-
-/* صفحه صورت‌حساب شخص */
-.fin-statement-header-card {
-    background: #ffffff;
-    border-radius: 18px;
-    padding: 1.3rem 1.6rem;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.04);
-}
-.fin-statement-kpi-badge {
-    padding: 0.85rem 1.4rem;
-    border-radius: 14px;
-    text-align: left;
-    min-width: 220px;
-}
-.fin-statement-kpi-badge.badge-debtor {
-    background: #fef2f2;
-    border: 1.5px solid #fecaca;
-    color: #b91c1c;
-}
-.fin-statement-kpi-badge.badge-creditor {
-    background: #f0fdf4;
-    border: 1.5px solid #bbf7d0;
-    color: #15803d;
-}
-.fin-statement-kpi-badge.badge-settled {
-    background: #f8fafc;
-    border: 1.5px solid #e2e8f0;
-    color: #475569;
-}
-.fin-statement-kpi-sub {
-    font-size: 0.72rem;
-    font-weight: 600;
-    opacity: 0.85;
-}
-.fin-statement-kpi-val {
-    font-size: 1.45rem;
-    font-weight: 900;
-    line-height: 1.2;
-    margin: 0.15rem 0;
-}
-.fin-statement-kpi-status {
-    font-size: 0.74rem;
-    font-weight: 700;
-}
-
-.fin-opening-row {
-    background: #fffbeb !important;
-}
-.fin-opening-row:hover {
-    background: #fef3c7 !important;
-}
-
-.text-rose { color: #e11d48 !important; }
-.bg-rose-subtle { background-color: #ffe4e6 !important; }
-.text-emerald { color: #059669 !important; }
-.bg-emerald-subtle { background-color: #d1fae5 !important; }
-.text-indigo { color: #4f46e5 !important; }
-.bg-indigo-subtle { background-color: #eef2ff !important; }
-.text-amber { color: #d97706 !important; }
-.bg-amber-subtle { background-color: #fef3c7 !important; }
-.text-slate { color: #475569 !important; }
-.bg-slate-subtle { background-color: #f1f5f9 !important; }
-.text-purple { color: #7c3aed !important; }
-.bg-purple-subtle { background-color: #ede9fe !important; }
-
-.spin {
-    animation: finSpin 0.7s linear infinite;
-}
-@@keyframes finSpin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-}
-
-.fade-in {
-    animation: finFadeIn 0.25s ease-in-out;
-}
-@@keyframes finFadeIn {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-</style>
-
-<style>
-/* ========================================================
-   استایل‌های مدرن گزارش خرید و فروش
-   ======================================================== */
-.bg-indigo-gradient {
-    background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%) !important;
-    color: #ffffff !important;
-}
-.bg-emerald-gradient {
-    background: linear-gradient(135deg, #10b981 0%, #047857 100%) !important;
-    color: #ffffff !important;
-}
-.fin-badge-indigo {
-    background: #eef2ff;
-    color: #4338ca;
-    font-weight: 700;
-    font-size: 0.72rem;
-    padding: 0.3rem 0.75rem;
-    border: 1px solid #c7d2fe;
-}
-.fin-badge-emerald {
-    background: #d1fae5;
-    color: #065f46;
-    font-weight: 700;
-    font-size: 0.72rem;
-    padding: 0.3rem 0.75rem;
-    border: 1px solid #a7f3d0;
-}
-.border-purple { border-top: 4px solid #7c3aed !important; }
-.border-amber { border-top: 4px solid #f59e0b !important; }
-</style>
-
 
 @code {
     private bool loading = true;
@@ -603,10 +333,32 @@
     private List<VisOrderDto> items = new();
     private string? statusFilter;
     private string? search;
+    private string sort = "new";
     private System.Threading.CancellationTokenSource? _debounce;
 
     [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(Name = "status")]
     public string? StatusParam { get; set; }
+
+    /// <summary>فیلترهای وضعیت — کلید خالی یعنی «همه».</summary>
+    private static readonly (string Key, string Label)[] Filters =
+    {
+        ("", "همه"),
+        ("0", "پیش‌نویس"),
+        ("1", "در انتظار تأیید"),
+        ("2", "تأییدشده"),
+        ("3", "برگشتی"),
+        ("5", "فروش‌شده"),
+        ("7", "ابطال‌شده")
+    };
+
+    /// <summary>چهار گام گردش سفارش — همان مسیر واقعی سامانه.</summary>
+    private static readonly (string Title, string Icon)[] StepTitles =
+    {
+        ("ثبت", "bi-pencil-square"),
+        ("تأیید مدیر", "bi-shield-check"),
+        ("مالی و فاکتور", "bi-receipt"),
+        ("تحویل", "bi-truck")
+    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -652,6 +404,104 @@
         catch (TaskCanceledException) { }
     }
 
+    private async Task ClearSearch()
+    {
+        search = null;
+        await ReloadAsync();
+    }
+
+    private async Task ResetFilters()
+    {
+        search = null;
+        statusFilter = null;
+        await ReloadAsync();
+    }
+
+    /// <summary>کلیک روی پیل/کارت شاخص = فیلتر همان وضعیت (کلیک دوباره = برداشتن فیلتر).</summary>
+    private async Task PickStatus(string key)
+    {
+        statusFilter = statusFilter == key ? null : key;
+        await ReloadAsync();
+    }
+
+    // ---------------- نمایش ----------------
+    private IEnumerable<VisOrderDto> SortedItems => sort switch
+    {
+        "amount" => items.OrderByDescending(o => o.TotalNet),
+        "delivery" => items.OrderBy(o => o.EffectiveDeliveryDate ?? DateTime.MaxValue),
+        _ => items.OrderByDescending(o => o.Date).ThenByDescending(o => o.Id)
+    };
+
+    private static string InitialOf(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? "؟" : name.Trim()[..1];
+
+    private static bool IsDead(VisOrderStatus s) => s is VisOrderStatus.Rejected or VisOrderStatus.Canceled;
+
+    /// <summary>رنگ وضعیت — هم برای ریل کارت و هم برای نشان آن.</summary>
+    private static string ToneOf(int status) => (VisOrderStatus)status switch
+    {
+        VisOrderStatus.Draft => "is-draft",
+        VisOrderStatus.Submitted => "is-submitted",
+        VisOrderStatus.Approved => "is-approved",
+        VisOrderStatus.Returned => "is-returned",
+        VisOrderStatus.Rejected => "is-rejected",
+        VisOrderStatus.Invoiced => "is-invoiced",
+        VisOrderStatus.Closed => "is-closed",
+        _ => "is-canceled"
+    };
+
+    private static string BadgeTone(VisOrderStatus s) => $"vmo-badge-status {ToneOf((int)s)}";
+
+    private static string StatusIcon(VisOrderStatus s) => s switch
+    {
+        VisOrderStatus.Draft => "bi-pencil-square",
+        VisOrderStatus.Submitted => "bi-hourglass-split",
+        VisOrderStatus.Approved => "bi-patch-check",
+        VisOrderStatus.Returned => "bi-arrow-return-left",
+        VisOrderStatus.Rejected => "bi-slash-circle",
+        VisOrderStatus.Invoiced => "bi-receipt",
+        VisOrderStatus.Closed => "bi-check2-circle",
+        _ => "bi-x-octagon"
+    };
+
+    /// <summary>گام جاری گردش سفارش (۰=ثبت، ۱=تأیید، ۲=مالی، ۳=تحویل).</summary>
+    private static int StepIndex(VisOrderStatus s) => s switch
+    {
+        VisOrderStatus.Draft => 0,
+        VisOrderStatus.Submitted => 1,
+        VisOrderStatus.Returned => 1,
+        VisOrderStatus.Approved => 2,
+        VisOrderStatus.Invoiced => 3,
+        VisOrderStatus.Closed => 4,
+        _ => 0
+    };
+
+    private static string StepClass(VisOrderStatus s, int index)
+    {
+        if (IsDead(s)) return index == 0 ? "is-done is-muted" : "is-muted";
+        var cur = StepIndex(s);
+        if (index < cur) return "is-done";
+        if (index == cur) return s == VisOrderStatus.Returned ? "is-now is-warn" : "is-now";
+        return "";
+    }
+
+    /// <summary>اجزای پرداخت با مبلغ — برای نشان‌های ریز روی کارت.</summary>
+    private static List<(string Label, decimal Amount, string Icon, string Tone)> PaymentParts(VisOrderDto o)
+    {
+        var list = new List<(string, decimal, string, string)>();
+        if (!o.HasPaymentPlan)
+        {
+            // سفارش قدیمی: فقط روش کلی را می‌دانیم
+            return list;
+        }
+        if (o.CashAmount > 0) list.Add(("نقد", o.CashAmount, "bi-cash-coin", "is-cash"));
+        if (o.ChequeSum > 0) list.Add(("چک", o.ChequeSum, "bi-bank", "is-cheque"));
+        if (o.InstallmentSum > 0) list.Add(("اقساط", o.InstallmentSum, "bi-journal-check", "is-inst"));
+        if (o.CreditRemainder > 0) list.Add(("نسیه", o.CreditRemainder, "bi-hourglass-split", "is-credit"));
+        return list;
+    }
+
+    // ---------------- اقدام‌ها ----------------
     private void Open(int id) => Nav.NavigateTo($"/sales/visits/{id}");
 
     private void Edit(int id) => Nav.NavigateTo($"/sales/visits/{id}/edit");
@@ -673,6 +523,16 @@
             await LoadAsync();
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    /// <summary>ابطال با تأیید کاربر — ابطال بی‌بازگشت است.</summary>
+    private async Task CancelAskAsync(VisOrderDto o)
+    {
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("confirm", $"سفارش {o.Number} ابطال شود؟ این کار بازگشت‌پذیر نیست."); }
+        catch { ok = false; }
+        if (!ok) return;
+        await CancelAsync(o);
     }
 
     private async Task CancelAsync(VisOrderDto o)

@@ -5249,3 +5249,342 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-pay-fold-hint { font-size: .6rem; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .catord-pay-fold-amt { margin-inline-start: auto; font-weight: 800; color: var(--text); white-space: nowrap; }
 .catord-pay-fold-caret { font-size: .6rem; color: var(--text-soft); }
+
+/* ============================================================
+   سفارش‌های من (ویزیتوری) — چیدمان کارتی تازه
+   ============================================================ */
+.vmo { display: flex; flex-direction: column; gap: 1rem; max-width: 1240px; margin: 0 auto; }
+
+/* ---------- سربرگ ---------- */
+.vmo-hero {
+    position: relative; overflow: hidden;
+    background: linear-gradient(120deg, #312e81 0%, #4338ca 45%, #6366f1 100%);
+    border-radius: 20px; padding: 1.1rem 1.3rem;
+    box-shadow: 0 14px 34px -18px rgba(49, 46, 129, .75);
+}
+.vmo-hero-glow {
+    position: absolute; inset-block-start: -60%; inset-inline-start: -10%;
+    width: 380px; height: 380px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,.28) 0%, rgba(255,255,255,0) 70%);
+    pointer-events: none;
+}
+.vmo-hero-body {
+    position: relative; display: flex; align-items: center; gap: .9rem; flex-wrap: wrap;
+}
+.vmo-hero-ic {
+    width: 46px; height: 46px; flex: 0 0 46px; border-radius: 14px;
+    background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28);
+    display: grid; place-items: center; color: #fff; font-size: 1.25rem;
+    backdrop-filter: blur(4px);
+}
+.vmo-hero-txt { min-width: 0; flex: 1 1 240px; }
+.vmo-hero-title { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.vmo-hero-title h1 { font-size: 1.08rem; font-weight: 800; color: #fff; margin: 0; }
+.vmo-tag {
+    display: inline-flex; align-items: center; gap: .25rem;
+    font-size: .64rem; font-weight: 800; color: #e0e7ff;
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.24);
+    border-radius: 999px; padding: .12rem .5rem;
+}
+.vmo-hero-txt p { margin: .2rem 0 0; font-size: .72rem; color: #c7d2fe; line-height: 1.7; }
+.vmo-hero-actions { display: flex; align-items: center; gap: .4rem; margin-inline-start: auto; flex-wrap: wrap; }
+.vmo-btn {
+    display: inline-flex; align-items: center; gap: .3rem;
+    border-radius: 11px; border: 1px solid transparent; padding: .42rem .8rem;
+    font-size: .74rem; font-weight: 800; transition: transform .15s, box-shadow .15s, background .15s;
+    white-space: nowrap;
+}
+.vmo-btn.is-primary { background: #fff; color: #3730a3; box-shadow: 0 8px 20px -10px rgba(0,0,0,.5); }
+.vmo-btn.is-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 24px -10px rgba(0,0,0,.55); }
+.vmo-btn.is-soft { background: rgba(255,255,255,.16); color: #fff; border-color: rgba(255,255,255,.3); }
+.vmo-btn.is-soft:hover { background: rgba(255,255,255,.26); }
+.vmo-btn.is-ghost { background: rgba(255,255,255,.1); color: #e0e7ff; border-color: rgba(255,255,255,.22); padding: .42rem .55rem; }
+.vmo-btn.is-ghost:hover { background: rgba(255,255,255,.22); }
+
+/* ---------- کارت‌های شاخص ---------- */
+.vmo-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; }
+.vmo-stat {
+    display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
+    text-align: start; background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: .7rem .8rem; position: relative; overflow: hidden;
+    box-shadow: 0 6px 18px -14px rgba(15,23,42,.5); transition: transform .16s, box-shadow .16s, border-color .16s;
+}
+button.vmo-stat { cursor: pointer; }
+button.vmo-stat:hover { transform: translateY(-2px); box-shadow: 0 12px 24px -16px rgba(15,23,42,.6); }
+.vmo-stat.is-on { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,.14); }
+.vmo-stat-ic {
+    width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: .95rem;
+}
+.vmo-stat-body { display: flex; flex-direction: column; min-width: 0; }
+.vmo-stat-label { font-size: .64rem; font-weight: 700; color: var(--text-muted); }
+.vmo-stat-value { font-size: 1.05rem; font-weight: 900; line-height: 1.25; color: var(--text); }
+.vmo-stat-value small { font-size: .6rem; font-weight: 600; color: var(--text-soft); }
+.vmo-stat-hint {
+    flex: 1 1 100%; font-size: .58rem; color: var(--text-soft);
+    border-top: 1px dashed var(--border); padding-top: .3rem; margin-top: .1rem;
+}
+.vmo-stat.is-draft .vmo-stat-ic { background: #f1f5f9; color: #475569; }
+.vmo-stat.is-draft .vmo-stat-value { color: #334155; }
+.vmo-stat.is-submitted .vmo-stat-ic { background: #fef3c7; color: #b45309; }
+.vmo-stat.is-submitted .vmo-stat-value { color: #b45309; }
+.vmo-stat.is-approved .vmo-stat-ic { background: #eef2ff; color: #4338ca; }
+.vmo-stat.is-approved .vmo-stat-value { color: #4338ca; }
+.vmo-stat.is-amount { background: linear-gradient(160deg, #ecfdf5 0%, #ffffff 60%); }
+.vmo-stat.is-amount .vmo-stat-ic { background: #d1fae5; color: #047857; }
+.vmo-stat.is-amount .vmo-stat-value { color: #047857; }
+
+/* ---------- نوار ابزار ---------- */
+.vmo-toolbar {
+    display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: .55rem .7rem; box-shadow: 0 6px 18px -16px rgba(15,23,42,.6);
+}
+.vmo-pills { display: none; gap: .25rem; flex-wrap: wrap; }
+.vmo-pill {
+    display: inline-flex; align-items: center; gap: .28rem;
+    border: 1px solid var(--border); background: #fff; color: var(--text-muted);
+    border-radius: 999px; padding: .28rem .62rem; font-size: .68rem; font-weight: 800;
+    transition: background .15s, border-color .15s, color .15s;
+}
+.vmo-pill:hover { border-color: var(--primary-100); color: var(--primary-600); background: #f8faff; }
+.vmo-pill.is-on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.vmo-pill.is-on .vmo-dot { background: #fff; }
+.vmo-dot { width: 6px; height: 6px; border-radius: 50%; background: #cbd5e1; }
+.vmo-dot.is-draft { background: #94a3b8; }
+.vmo-dot.is-submitted { background: #f59e0b; }
+.vmo-dot.is-approved { background: #4f46e5; }
+.vmo-dot.is-returned { background: #f97316; }
+.vmo-dot.is-invoiced { background: #10b981; }
+.vmo-dot.is-canceled { background: #94a3b8; }
+.vmo-status-native { max-width: 170px; border-radius: 10px; font-size: .72rem; }
+.vmo-tool-side { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-inline-start: auto; }
+@media (min-width: 992px) { .vmo-tool-side { flex-wrap: nowrap; } }
+.vmo-search {
+    display: flex; align-items: center; gap: .35rem;
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 11px;
+    padding: .28rem .55rem; min-width: 200px; flex: 1 1 200px; max-width: 340px;
+}
+.vmo-search i { color: var(--text-soft); font-size: .8rem; }
+.vmo-search input { border: 0; background: transparent; outline: none; font-size: .74rem; width: 100%; color: var(--text); }
+.vmo-search input::placeholder { color: var(--text-soft); }
+.vmo-search-clear { border: 0; background: #eef2f7; color: var(--text-muted); width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: .58rem; }
+.vmo-sort { max-width: 132px; border-radius: 10px; font-size: .72rem; }
+.vmo-count {
+    display: inline-flex; align-items: center; gap: .25rem;
+    font-size: .66rem; font-weight: 800; color: var(--primary-600);
+    background: var(--primary-50); border: 1px solid var(--primary-100);
+    border-radius: 999px; padding: .2rem .55rem; white-space: nowrap;
+}
+
+/* ---------- کارت سفارش ---------- */
+.vmo-list { display: flex; flex-direction: column; gap: .5rem; }
+.vmo-card {
+    position: relative; background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: .62rem .85rem .55rem .85rem; cursor: pointer;
+    box-shadow: 0 4px 16px -16px rgba(15,23,42,.8);
+    transition: transform .16s, box-shadow .16s, border-color .16s;
+}
+.vmo-card:hover { transform: translateY(-1px); border-color: var(--primary-100); box-shadow: 0 12px 26px -20px rgba(15,23,42,.6); }
+.vmo-rail {
+    position: absolute; inset-block: .55rem; inset-inline-start: 0; width: 3px; border-radius: 999px;
+    background: #cbd5e1;
+}
+.vmo-card.is-draft .vmo-rail { background: #94a3b8; }
+.vmo-card.is-submitted .vmo-rail { background: #f59e0b; }
+.vmo-card.is-approved .vmo-rail { background: #4f46e5; }
+.vmo-card.is-returned .vmo-rail { background: #f97316; }
+.vmo-card.is-rejected .vmo-rail { background: #ef4444; }
+.vmo-card.is-invoiced .vmo-rail { background: #10b981; }
+.vmo-card.is-closed .vmo-rail { background: #0d9488; }
+.vmo-card.is-canceled .vmo-rail { background: #cbd5e1; }
+.vmo-card.is-dead { opacity: .8; }
+
+/* چیدمان افقی و فشرده؛ هر بلوک ستون خودش را دارد تا فضای خالی نماند */
+.vmo-card-main {
+    display: grid; align-items: center; gap: .4rem .9rem;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.5fr) auto auto;
+    grid-template-areas: "id pay money actions";
+}
+.vmo-card-main .vmo-pay { grid-area: pay; }
+.vmo-card-id { grid-area: id; display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.vmo-card-money { grid-area: money; text-align: end; white-space: nowrap; display: flex; flex-direction: column; gap: .05rem; }
+.vmo-actions { grid-area: actions; display: flex; align-items: center; gap: .25rem; justify-content: flex-end; }
+
+/* سطر دوم: وضعیت • پرداخت • تحویل و نشان‌ها • گام‌های گردش */
+.vmo-card-sub {
+    display: flex; align-items: center; gap: .28rem; flex-wrap: wrap;
+    margin-top: .42rem; padding-top: .38rem; border-top: 1px dashed #eef2f7;
+}
+.vmo-pay { display: inline-flex; align-items: center; gap: .22rem; flex-wrap: wrap; }
+
+.vmo-avatar {
+    width: 34px; height: 34px; flex: 0 0 34px; border-radius: 11px;
+    display: grid; place-items: center; font-weight: 900; font-size: .9rem;
+    background: linear-gradient(150deg, #eef2ff, #e0e7ff); color: #4338ca; border: 1px solid #e0e7ff;
+}
+.vmo-party { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.vmo-party b { font-size: .8rem; font-weight: 800; color: var(--text); }
+.vmo-num { font-size: .66rem; font-weight: 800; color: var(--primary-600); }
+.vmo-meta {
+    display: flex; align-items: center; gap: .28rem; flex-wrap: wrap;
+    font-size: .63rem; color: var(--text-soft); margin-top: .08rem;
+}
+.vmo-meta i { font-size: .64rem; opacity: .8; }
+.vmo-sep { opacity: .45; }
+.vmo-card-money b { font-size: .95rem; font-weight: 900; color: var(--text); }
+.vmo-card-money b small { font-size: .58rem; font-weight: 600; color: var(--text-soft); }
+.vmo-disc { font-size: .6rem; color: #b91c1c; font-weight: 700; }
+
+/* ---------- نشان‌ها ---------- */
+.vmo-badge {
+    display: inline-flex; align-items: center; gap: .2rem;
+    font-size: .6rem; font-weight: 700; border-radius: 999px; padding: .13rem .45rem;
+    border: 1px solid var(--border); background: #f8fafc; color: var(--text-muted); white-space: nowrap;
+}
+.vmo-badge i { font-size: .64rem; }
+.vmo-badge.is-ghost { background: #fff; }
+.vmo-badge.is-invoiced { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.vmo-badge.is-warn { background: #fff7ed; border-color: #fed7aa; color: #c2410c; }
+.vmo-badge.is-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.vmo-badge.is-cheque { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.vmo-badge-status { font-weight: 800; font-size: .66rem; padding: .2rem .55rem; }
+.vmo-badge-status.is-draft { background: #f1f5f9; border-color: #e2e8f0; color: #475569; }
+.vmo-badge-status.is-submitted { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.vmo-badge-status.is-approved { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
+.vmo-badge-status.is-returned { background: #fff7ed; border-color: #fed7aa; color: #c2410c; }
+.vmo-badge-status.is-rejected { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.vmo-badge-status.is-invoiced { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.vmo-badge-status.is-closed { background: #f0fdfa; border-color: #99f6e4; color: #0f766e; }
+.vmo-badge-status.is-canceled { background: #f8fafc; border-color: #e2e8f0; color: #64748b; text-decoration: line-through; }
+.vmo-was { font-size: .56rem; color: var(--text-soft); }
+
+/* ---------- اجزای پرداخت ---------- */
+.vmo-pay-title {
+    display: inline-flex; align-items: center; gap: .2rem;
+    font-size: .6rem; font-weight: 800; color: var(--primary-600); white-space: nowrap;
+}
+.vmo-pay-chip {
+    display: inline-flex; align-items: center; gap: .18rem;
+    font-size: .58rem; font-weight: 700; border-radius: 7px; padding: .1rem .35rem;
+    background: #f8fafc; border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap;
+}
+.vmo-pay-chip b { font-weight: 900; }
+.vmo-pay-chip.is-cash { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.vmo-pay-chip.is-cheque { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.vmo-pay-chip.is-inst { background: #f5f3ff; border-color: #ddd6fe; color: #6d28d9; }
+.vmo-pay-chip.is-credit { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+.vmo-note {
+    display: flex; align-items: flex-start; gap: .3rem;
+    font-size: .63rem; border-radius: 9px; padding: .3rem .45rem; line-height: 1.7; margin-top: .35rem;
+}
+.vmo-note.is-warn { background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; }
+
+/* ---------- گام‌های گردش ---------- */
+.vmo-steps { display: inline-flex; align-items: center; gap: .16rem; flex-wrap: wrap; margin-inline-start: auto; }
+.vmo-step {
+    display: inline-flex; align-items: center; gap: .18rem;
+    font-size: .57rem; font-weight: 700; color: var(--text-soft);
+    background: #f8fafc; border: 1px solid #eef2f7; border-radius: 999px; padding: .1rem .38rem;
+}
+.vmo-step i { font-size: .6rem; }
+.vmo-step.is-done { background: #ecfdf5; border-color: #bbf7d0; color: #047857; }
+.vmo-step.is-now { background: var(--primary-50); border-color: var(--primary); color: var(--primary-600); font-weight: 800; }
+.vmo-step.is-now.is-warn { background: #fff7ed; border-color: #fdba74; color: #c2410c; }
+.vmo-step.is-muted { opacity: .5; text-decoration: line-through; }
+
+/* ---------- اقدام‌ها ---------- */
+.vmo-act {
+    display: inline-flex; align-items: center; gap: .22rem;
+    border-radius: 9px; border: 1px solid var(--border); background: #fff;
+    padding: .26rem .5rem; font-size: .64rem; font-weight: 800; color: var(--text-muted);
+    transition: background .15s, border-color .15s, color .15s, transform .15s;
+}
+.vmo-act:hover { transform: translateY(-1px); }
+.vmo-act.is-ghost:hover { border-color: var(--primary-100); color: var(--primary-600); background: #f8faff; }
+.vmo-act.is-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.vmo-act.is-primary:hover { filter: brightness(1.06); }
+.vmo-act.is-primary-ghost { border-color: var(--primary-100); background: var(--primary-50); color: var(--primary-600); }
+.vmo-act.is-primary-ghost:hover { background: var(--primary); color: #fff; }
+.vmo-act.is-danger { border-color: #fecaca; background: #fef2f2; color: #b91c1c; padding: .26rem .38rem; }
+.vmo-act.is-danger:hover { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+
+/* ---------- خالی و بارگذاری ---------- */
+.vmo-empty {
+    background: var(--card); border: 1px dashed var(--border); border-radius: 18px;
+    padding: 2.4rem 1rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .4rem;
+}
+.vmo-empty-ic {
+    width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center;
+    background: #eef2ff; color: #4338ca; font-size: 1.5rem;
+}
+.vmo-empty h3 { font-size: .92rem; font-weight: 800; margin: .3rem 0 0; color: var(--text); }
+.vmo-empty p { font-size: .72rem; color: var(--text-muted); margin: 0 0 .5rem; max-width: 34rem; line-height: 1.8; }
+.vmo-card.is-skeleton { cursor: default; gap: .5rem; padding: .9rem; }
+.vmo-skel {
+    display: block; height: 12px; border-radius: 8px;
+    background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 37%, #eef2f7 63%);
+    background-size: 400% 100%; animation: vmoShimmer 1.4s ease infinite;
+}
+.vmo-skel.w-25 { width: 25%; }
+.vmo-skel.w-50 { width: 50%; }
+.vmo-skel.w-75 { width: 75%; }
+@keyframes vmoShimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+
+/* ---------- واکنش‌گرا ---------- */
+@media (min-width: 768px) { .vmo-pills { display: flex; } }
+
+@media (max-width: 1199.98px) {
+    .vmo-card-main {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            "id money actions"
+            "pay pay pay";
+        gap: .35rem .6rem;
+    }
+}
+
+@media (max-width: 991.98px) {
+    .vmo-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 767.98px) {
+    .vmo-card { padding: .6rem .7rem .55rem .7rem; }
+    .vmo-card-main {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "id money"
+            "pay pay"
+            "actions actions";
+        gap: .4rem .5rem;
+    }
+    .vmo-card-main > .vmo-pay { grid-area: pay; }
+    .vmo-actions { justify-content: stretch; }
+    .vmo-actions .vmo-act { flex: 1 1 auto; justify-content: center; }
+    .vmo-actions .vmo-act.is-danger { flex: 0 0 40px; }
+    .vmo-party b { font-size: .78rem; }
+    .vmo-num { font-size: .62rem; }
+    .vmo-card-money b { font-size: .88rem; }
+    .vmo-card-sub { gap: .22rem; }
+    .vmo-steps { margin-inline-start: 0; }
+}
+
+@media (max-width: 575.98px) {
+    .vmo { gap: .7rem; }
+    .vmo-hero { padding: .9rem 1rem; border-radius: 16px; }
+    .vmo-hero-actions { margin-inline-start: 0; width: 100%; }
+    .vmo-hero-actions .vmo-btn.is-primary { flex: 1 1 auto; justify-content: center; }
+    .vmo-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+    .vmo-stat { padding: .5rem .55rem; gap: .4rem; }
+    .vmo-stat-hint { display: none; }
+    .vmo-stat-value { font-size: .95rem; }
+    .vmo-stat-ic { width: 28px; height: 28px; border-radius: 9px; font-size: .82rem; }
+    .vmo-stat-label { font-size: .6rem; }
+    .vmo-toolbar { padding: .5rem; gap: .4rem; }
+    .vmo-tool-side { margin-inline-start: 0; width: 100%; }
+    .vmo-search { min-width: 0; flex: 1 1 100%; }
+    .vmo-sort { max-width: none; flex: 1 1 auto; }
+    .vmo-count { flex: 0 0 auto; }
+    .vmo-avatar { width: 30px; height: 30px; flex-basis: 30px; border-radius: 9px; font-size: .8rem; }
+    .vmo-empty { padding: 1.6rem .8rem; }
+}
