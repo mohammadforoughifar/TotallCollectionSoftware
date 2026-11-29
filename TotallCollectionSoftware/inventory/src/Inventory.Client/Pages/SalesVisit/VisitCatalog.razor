@@ -1,0 +1,419 @@
+@namespace Inventory.Client.Pages
+@page "/sales/visits/catalog"
+@using Inventory.Shared
+@using Inventory.Shared.Dtos
+@inject ISalesVisitApi Api
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject NavigationManager Nav
+
+<PageTitle>سفارش‌گیری عکسی — پیش‌نمایش</PageTitle>
+
+<div class="catord">
+    @* ---------- نوار پیش‌نمایش ---------- *@
+    <div class="catord-preview-bar">
+        <i class="bi bi-eye"></i>
+        <div>
+            <b>پیش‌نمایش ایدهٔ «سفارش‌گیری عکسی»</b>
+            <span>چیدمان و رفتار را ببینید و امتحان کنید؛ در این صفحه هیچ سفارشی ثبت نمی‌شود.</span>
+        </div>
+        <a class="btn btn-sm btn-light ms-auto" href="/sales/visits/new">
+            <i class="bi bi-arrow-left-right"></i> فرم فعلی (سبک سطری)
+        </a>
+    </div>
+
+    @* ---------- سرصفحه ---------- *@
+    <div class="catord-head">
+        <div class="catord-head-ic"><i class="bi bi-grid-3x3-gap"></i></div>
+        <div class="min-w-0">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <h1>سفارش‌گیری از کاتالوگ کالا</h1>
+                <span class="badge rounded-pill catord-badge">سبک دوم · عکس‌محور</span>
+            </div>
+            <p class="lead mb-0">کالا را ببین، لمس کن، تعداد بزن — سبد کنارِ دستت پر می‌شود.</p>
+        </div>
+        @if (warehouses.Count > 0)
+        {
+            <div class="catord-head-side">
+                <label class="catord-mini-label">انبار</label>
+                <select class="form-select form-select-sm" @bind="warehouseId" @bind:after="LoadProductsAsync">
+                    @foreach (var w in warehouses)
+                    {
+                        <option value="@w.Id">@w.Name</option>
+                    }
+                </select>
+            </div>
+        }
+    </div>
+
+    @if (loading)
+    {
+        <div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></div>
+    }
+    else
+    {
+        <div class="catord-layout">
+            @* ================= ستون کاتالوگ ================= *@
+            <section class="catord-main">
+                <div class="catord-toolbar">
+                    <div class="catord-search">
+                        <i class="bi bi-search"></i>
+                        <input placeholder="جستجوی کالا، کد یا گروه…" @bind="search" @bind:event="oninput" />
+                        @if (!string.IsNullOrWhiteSpace(search))
+                        {
+                            <button class="catord-search-x" @onclick="ClearSearch" title="پاک کردن"><i class="bi bi-x-lg"></i></button>
+                        }
+                    </div>
+                    <div class="catord-toolbar-side">
+                        <label class="catord-switch" title="فقط کالاهای موجود در انبار">
+                            <input type="checkbox" checked="@onlyInStock" @onchange="e => onlyInStock = e.Value is bool b && b" />
+                            <span class="catord-switch-track"><span class="catord-switch-dot"></span></span>
+                            <span class="fs-8">فقط موجود</span>
+                        </label>
+                        <select class="form-select form-select-sm catord-sort" @bind="sort">
+                            <option value="name">ترتیب: نام</option>
+                            <option value="price-asc">ارزان‌ترین</option>
+                            <option value="price-desc">گران‌ترین</option>
+                            <option value="stock">بیشترین موجودی</option>
+                        </select>
+                    </div>
+                </div>
+
+                @* چیپ‌های گروه کالا *@
+                @if (categories.Count > 1)
+                {
+                    <div class="catord-chips">
+                        <button class="catord-chip @(category.Length == 0 ? "is-on" : "")" @onclick="AllCategories">
+                            همه <span class="catord-chip-n">@products.Count.Num()</span>
+                        </button>
+                        @foreach (var c in categories)
+                        {
+                            <button class="catord-chip @(category == c ? "is-on" : "")" @onclick="() => PickCategory(c)">
+                                @c <span class="catord-chip-n">@CountOf(c).Num()</span>
+                            </button>
+                        }
+                    </div>
+                }
+
+                @if (visible.Count == 0)
+                {
+                    <div class="empty-state catord-empty">
+                        <i class="bi bi-search"></i>
+                        <h5>کالایی با این مشخصات پیدا نشد</h5>
+                        <div class="text-muted fs-8">عبارت جستجو یا فیلترها را تغییر دهید.</div>
+                    </div>
+                }
+                else
+                {
+                    <div class="catord-grid">
+                        @foreach (var p in visible)
+                        {
+                            var qty = QtyOf(p.Id);
+                            <div class="catord-card @(qty > 0 ? "is-in-cart" : "") @(justAdded == p.Id ? "is-flash" : "")" @key="p.Id">
+                                <div class="catord-thumb">
+                                    @if (p.HasRealImage)
+                                    {
+                                        <img src="@p.ImageUrlResolved" alt="@p.Name" loading="lazy" />
+                                    }
+                                    else
+                                    {
+                                        <div class="catord-thumb-fb" data-cat="@TintOf(p)">
+                                            <span>@InitialOf(p)</span>
+                                            <i class="bi @(p.IsService ? "bi-tools" : "bi-box-seam")"></i>
+                                        </div>
+                                    }
+                                    @if (p.IsService)
+                                    {
+                                        <span class="catord-tag tag-svc">خدمت</span>
+                                    }
+                                    else if (p.Stock <= 0)
+                                    {
+                                        <span class="catord-tag tag-out">ناموجود</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="catord-tag tag-stock">موجودی @p.Stock.Num()</span>
+                                    }
+                                    @if (qty > 0)
+                                    {
+                                        <span class="catord-in-cart"><i class="bi bi-check-lg"></i> @qty.Num()</span>
+                                    }
+                                </div>
+
+                                <div class="catord-info">
+                                    <div class="catord-name" title="@p.Name">@p.Name</div>
+                                    <div class="catord-sub">
+                                        @if (!string.IsNullOrWhiteSpace(p.Code)) { <span>@p.Code</span> }
+                                        @if (!string.IsNullOrWhiteSpace(p.Unit)) { <span>· @p.Unit</span> }
+                                    </div>
+                                    <div class="catord-price num">@p.SalePrice.Num() <span>ریال</span></div>
+                                </div>
+
+                                <div class="catord-cta">
+                                    @if (qty <= 0)
+                                    {
+                                        <button class="catord-add @(p.Stock <= 0 && !p.IsService ? "is-out" : "")"
+                                                disabled="@(p.Stock <= 0 && !p.IsService)"
+                                                @onclick="() => Add(p)">
+                                            <i class="bi bi-plus-lg"></i> افزودن
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <div class="catord-step">
+                                            <button class="catord-step-btn" @onclick="() => Dec(p)"><i class="bi bi-dash-lg"></i></button>
+                                            <input class="catord-step-input num" value="@qty.Num()" inputmode="decimal"
+                                                   @onchange="e => SetQty(p, e.Value?.ToString())" />
+                                            <button class="catord-step-btn" @onclick="() => Add(p)"><i class="bi bi-plus-lg"></i></button>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            @* ================= سبد سفارش ================= *@
+            <aside class="catord-cart @(cartOpen ? "is-open" : "")">
+                <div class="catord-cart-head">
+                    <div>
+                        <b><i class="bi bi-basket2"></i> سبد سفارش</b>
+                        <span class="fs-8">@cart.Count.Num() قلم · @TotalQty.Num() عدد</span>
+                    </div>
+                    @if (cart.Count > 0)
+                    {
+                        <button class="catord-cart-clear" @onclick="ClearCart" title="خالی کردن سبد"><i class="bi bi-trash"></i></button>
+                    }
+                    <button class="catord-cart-close d-lg-none" @onclick="() => cartOpen = false"><i class="bi bi-x-lg"></i></button>
+                </div>
+
+                <div class="catord-cart-meta">
+                    <div class="catord-field">
+                        <label class="catord-mini-label">مشتری</label>
+                        <select class="form-select form-select-sm" @bind="customerId">
+                            <option value="0">— انتخاب مشتری —</option>
+                            @foreach (var c in customers)
+                            {
+                                <option value="@c.Id">@c.Name@(string.IsNullOrWhiteSpace(c.Mobile) ? "" : " — " + c.Mobile)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="catord-field">
+                        <label class="catord-mini-label">تاریخ تحویل</label>
+                        <DatePicker @bind-Value="deliveryDate" />
+                    </div>
+                </div>
+
+                <div class="catord-cart-body">
+                    @if (cart.Count == 0)
+                    {
+                        <div class="catord-cart-empty">
+                            <i class="bi bi-hand-index-thumb"></i>
+                            <b>سبد خالی است</b>
+                            <span>روی کالاها بزنید تا به سبد اضافه شوند.</span>
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var l in cart)
+                        {
+                            <div class="catord-line" @key="l.ProductId">
+                                <div class="catord-line-thumb">
+                                    @if (l.P.HasRealImage)
+                                    {
+                                        <img src="@l.P.ImageUrlResolved" alt="@l.P.Name" />
+                                    }
+                                    else
+                                    {
+                                        <span data-cat="@TintOf(l.P)">@InitialOf(l.P)</span>
+                                    }
+                                </div>
+                                <div class="catord-line-mid">
+                                    <div class="catord-line-name" title="@l.P.Name">@l.P.Name</div>
+                                    <div class="catord-line-sub num">@l.P.SalePrice.Num() × @l.Qty.Num()</div>
+                                </div>
+                                <div class="catord-line-end">
+                                    <div class="catord-step sm">
+                                        <button class="catord-step-btn" @onclick="() => Dec(l.P)"><i class="bi bi-dash-lg"></i></button>
+                                        <input class="catord-step-input num" value="@l.Qty.Num()"
+                                               @onchange="e => SetQty(l.P, e.Value?.ToString())" />
+                                        <button class="catord-step-btn" @onclick="() => Add(l.P)"><i class="bi bi-plus-lg"></i></button>
+                                    </div>
+                                    <div class="catord-line-total num">@((l.P.SalePrice * l.Qty).Num())</div>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <div class="catord-cart-foot">
+                    <div class="catord-sum"><span>جمع اقلام</span><b class="num">@Subtotal.Num() <small>ریال</small></b></div>
+                    <div class="catord-sum muted"><span>تخفیف / مالیات</span><b class="fs-8">در فرم نهایی</b></div>
+                    <button class="btn btn-primary catord-submit" disabled="@(cart.Count == 0 || customerId == 0)" @onclick="PreviewSubmit">
+                        <i class="bi bi-bag-check"></i> ادامه و ثبت سفارش
+                    </button>
+                    <div class="catord-hint">
+                        <i class="bi bi-info-circle"></i>
+                        پیش‌نمایش: با تأیید شما، همین دکمه به فرم واقعی سفارش ویزیتوری وصل می‌شود.
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        @* ---------- نوار پایین موبایل ---------- *@
+        <button class="catord-mobilebar @(cart.Count > 0 ? "is-on" : "")" @onclick="() => cartOpen = true">
+            <span class="catord-mb-count">@cart.Count.Num()</span>
+            <span class="catord-mb-label">سبد سفارش</span>
+            <span class="catord-mb-total num">@Subtotal.Num() <small>ریال</small></span>
+            <i class="bi bi-chevron-up"></i>
+        </button>
+    }
+</div>
+
+@code {
+    private sealed class Line
+    {
+        public int ProductId;
+        public VisProductLite P = new();
+        public decimal Qty;
+    }
+
+    private List<VisProductLite> products = new();
+    private List<VisWarehouseLite> warehouses = new();
+    private List<VisCustomerLite> customers = new();
+    private readonly List<Line> cart = new();
+    private bool loading = true, onlyInStock, cartOpen;
+    private string search = "", category = "", sort = "name";
+    private int warehouseId, customerId;
+    private int? justAdded;
+    private DateTime? deliveryDate = DateTime.Today.AddDays(3);
+
+    private int CartCount => cart.Count;
+    private decimal TotalQty => cart.Sum(l => l.Qty);
+    private decimal Subtotal => cart.Sum(l => l.P.SalePrice * l.Qty);
+
+    private decimal QtyOf(int id) => cart.FirstOrDefault(l => l.ProductId == id)?.Qty ?? 0m;
+
+    // ---------------- فیلتر و مرتب‌سازی ----------------
+    private List<string> categories =>
+        products.Select(p => p.Category ?? "").Where(c => c != "").Distinct().OrderBy(c => c).ToList();
+
+    private int CountOf(string c) => products.Count(p => (p.Category ?? "") == c);
+
+    private List<VisProductLite> visible
+    {
+        get
+        {
+            IEnumerable<VisProductLite> q = products;
+            var s = search.Trim();
+            if (s.Length > 0)
+                q = q.Where(p => p.Name.Contains(s, StringComparison.CurrentCultureIgnoreCase)
+                                 || (p.Code ?? "").Contains(s, StringComparison.CurrentCultureIgnoreCase)
+                                 || (p.Category ?? "").Contains(s, StringComparison.CurrentCultureIgnoreCase));
+            if (category.Length > 0) q = q.Where(p => (p.Category ?? "") == category);
+            if (onlyInStock) q = q.Where(p => p.IsService || p.Stock > 0);
+            q = sort switch
+            {
+                "price-asc" => q.OrderBy(p => p.SalePrice),
+                "price-desc" => q.OrderByDescending(p => p.SalePrice),
+                "stock" => q.OrderByDescending(p => p.Stock),
+                _ => q.OrderBy(p => p.Name, StringComparer.CurrentCulture)
+            };
+            return q.ToList();
+        }
+    }
+
+    // ---------------- ظاهر کارت ----------------
+    private static string InitialOf(VisProductLite p)
+    {
+        var n = (p.Name ?? "").Trim();
+        return n.Length == 0 ? "؟" : n[..1];
+    }
+
+    /// <summary>تُن کارت‌های بدون عکس — ثابت و تکرارپذیر بر اساس نام کالا.</summary>
+    private static string TintOf(VisProductLite p)
+    {
+        var key = (p.Category ?? "") + "|" + p.Name;
+        var h = 0;
+        foreach (var ch in key) h = (h * 31 + ch) & 0x7fffffff;
+        return (h % 6).ToString();
+    }
+
+    // ---------------- سبد ----------------
+    private void Add(VisProductLite p)
+    {
+        var l = cart.FirstOrDefault(x => x.ProductId == p.Id);
+        if (l is null) { cart.Add(new Line { ProductId = p.Id, P = p, Qty = 1m }); }
+        else { l.Qty += 1m; }
+        Flash(p.Id);
+        if (cart.Count == 1) Toast.Success("اولین کالا به سبد اضافه شد.");
+    }
+
+    private void Dec(VisProductLite p)
+    {
+        var l = cart.FirstOrDefault(x => x.ProductId == p.Id);
+        if (l is null) return;
+        l.Qty -= 1m;
+        if (l.Qty <= 0) cart.Remove(l);
+    }
+
+    private void SetQty(VisProductLite p, string? raw)
+    {
+        var l = cart.FirstOrDefault(x => x.ProductId == p.Id);
+        if (l is null) return;
+        var txt = (raw ?? "").Replace("٬", "").Replace(",", "").Replace("٫", ".").Trim();
+        if (!decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var q) || q <= 0)
+        {
+            cart.Remove(l);
+            return;
+        }
+        l.Qty = Math.Round(q, 2);
+    }
+
+    private void ClearSearch() => search = "";
+
+    private void AllCategories() => category = "";
+
+    private void PickCategory(string c) => category = c;
+
+    private void ClearCart() { cart.Clear(); Toast.Success("سبد خالی شد."); }
+
+    private async void Flash(int id)
+    {
+        justAdded = id;
+        StateHasChanged();
+        await Task.Delay(700);
+        if (justAdded == id) { justAdded = null; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task PreviewSubmit()
+    {
+        var name = customers.FirstOrDefault(c => c.Id == customerId)?.Name ?? "—";
+        Toast.Success($"پیش‌نمایش: سفارش «{name}» با {cart.Count.Num()} قلم و جمع {Subtotal.Num()} ریال آمادهٔ ثبت است (ثبت انجام نشد).");
+        await Task.CompletedTask;
+    }
+
+    // ---------------- بارگذاری ----------------
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle("سفارش‌گیری عکسی (پیش‌نمایش)");
+        try
+        {
+            warehouses = await Api.WarehousesAsync() ?? new();
+            warehouseId = warehouses.FirstOrDefault()?.Id ?? 0;
+            customers = await Api.CustomersAsync(null) ?? new();
+            await LoadProductsAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private async Task LoadProductsAsync()
+    {
+        loading = true;
+        try { products = await Api.ProductsAsync(warehouseId, null) ?? new(); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+}
