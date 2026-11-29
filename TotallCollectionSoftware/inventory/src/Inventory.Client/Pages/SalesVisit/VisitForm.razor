@@ -63,6 +63,15 @@
             </div>
 
             <div class="d-flex gap-2 align-items-center flex-wrap">
+                @* کلید دو سبک سفارش‌گیری: همین فرم سطری ⇄ کاتالوگ عکسی *@
+                <div class="catord-style-switch" data-order-style-switch>
+                    <button type="button" class="catord-style-btn is-on" aria-current="true">
+                        <i class="bi bi-list-ul"></i> سبک سطری
+                    </button>
+                    <button type="button" class="catord-style-btn" @onclick="GoCatalogStyle">
+                        <i class="bi bi-grid-3x3-gap"></i> سبک عکسی
+                    </button>
+                </div>
                 <button class="btn btn-outline-secondary fin-btn-pill" data-hotkey="esc" @onclick="@(() => Nav.NavigateTo("/sales/visits"))">
                     <i class="bi bi-arrow-right me-1"></i> بازگشت به سفارش‌ها
                 </button>
@@ -2142,6 +2151,14 @@ else
                 return;
             }
 
+            // سلیقهٔ سبک نمایش: اگر ویزیتور «عکسی» را انتخاب کرده باشد،
+            // سفارش جدید مستقیم در کاتالوگ باز می‌شود (ویرایش سفارش موجود دست‌نخورده است).
+            if (Id == 0 && await WantsCatalogStyleAsync())
+            {
+                Nav.NavigateTo("/sales/visits/catalog");
+                return;
+            }
+
             warehouses = await Api.WarehousesAsync() ?? new List<VisWarehouseLite>();
             await EnsureAccountsAsync();
             if (model.WarehouseId == 0) model.WarehouseId = me.DefaultWarehouseId;
@@ -2492,6 +2509,20 @@ else
     {
         showStockConfirm = false;
         await DoSaveAsync(pendingSubmit);
+    }
+
+    /// <summary>سلیقهٔ ذخیره‌شدهٔ کاربر برای سبک سفارش‌گیری (روی همین دستگاه/مرورگر).</summary>
+    private async Task<bool> WantsCatalogStyleAsync()
+    {
+        try { return await JS.InvokeAsync<string>("localStorage.getItem", "vis.orderStyle") == "catalog"; }
+        catch { return false; }
+    }
+
+    /// <summary>رفتن به سبک عکسی و ثبت سلیقه.</summary>
+    private async Task GoCatalogStyle()
+    {
+        try { await JS.InvokeVoidAsync("localStorage.setItem", "vis.orderStyle", "catalog"); } catch { }
+        Nav.NavigateTo("/sales/visits/catalog");
     }
 
     private async Task SaveAsync(bool submit)

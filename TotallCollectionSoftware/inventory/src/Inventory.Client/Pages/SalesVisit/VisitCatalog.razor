@@ -3,32 +3,29 @@
 @using Inventory.Shared
 @using Inventory.Shared.Dtos
 @inject ISalesVisitApi Api
+@inject ITrsAccountService AccountSvc
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
-<PageTitle>سفارش‌گیری عکسی — پیش‌نمایش</PageTitle>
+<PageTitle>ثبت سفارش ویزیتوری — کاتالوگ کالا</PageTitle>
 
 <div class="catord">
-    @* ---------- نوار پیش‌نمایش ---------- *@
-    <div class="catord-preview-bar">
-        <i class="bi bi-eye"></i>
-        <div>
-            <b>پیش‌نمایش ایدهٔ «سفارش‌گیری عکسی»</b>
-            <span>چیدمان و رفتار را ببینید و امتحان کنید؛ در این صفحه هیچ سفارشی ثبت نمی‌شود.</span>
-        </div>
-        <a class="btn btn-sm btn-light ms-auto" href="/sales/visits/new">
-            <i class="bi bi-arrow-left-right"></i> فرم فعلی (سبک سطری)
-        </a>
-    </div>
-
-    @* ---------- سرصفحه ---------- *@
+    @* ---------- سرصفحه + کلید دو سبک ---------- *@
     <div class="catord-head">
         <div class="catord-head-ic"><i class="bi bi-grid-3x3-gap"></i></div>
         <div class="min-w-0">
             <div class="d-flex align-items-center gap-2 flex-wrap">
-                <h1>سفارش‌گیری از کاتالوگ کالا</h1>
-                <span class="badge rounded-pill catord-badge">سبک دوم · عکس‌محور</span>
+                <h1>ثبت سفارش ویزیتوری</h1>
+                <div class="catord-style-switch" data-order-style-switch>
+                    <button type="button" class="catord-style-btn" @onclick="GoRowStyle">
+                        <i class="bi bi-list-ul"></i> سبک سطری
+                    </button>
+                    <button type="button" class="catord-style-btn is-on" aria-current="true">
+                        <i class="bi bi-grid-3x3-gap"></i> سبک عکسی
+                    </button>
+                </div>
             </div>
             <p class="lead mb-0">کالا را ببین، لمس کن، تعداد بزن — سبد کنارِ دستت پر می‌شود.</p>
         </div>
@@ -36,7 +33,7 @@
         {
             <div class="catord-head-side">
                 <label class="catord-mini-label">انبار</label>
-                <select class="form-select form-select-sm" @bind="warehouseId" @bind:after="LoadProductsAsync">
+                <select class="form-select form-select-sm" @bind="warehouseId" @bind:after="OnWarehouseChanged">
                     @foreach (var w in warehouses)
                     {
                         <option value="@w.Id">@w.Name</option>
@@ -46,7 +43,34 @@
         }
     </div>
 
-    @if (loading)
+    @if (lastSaved is not null)
+    {
+        <div class="catord-saved" data-last-saved>
+            <div class="d-flex align-items-center gap-2">
+                <span class="catord-saved-ic"><i class="bi bi-check-lg"></i></span>
+                <div>
+                    <b>سفارش @lastSaved.Number @(lastSubmitted ? "برای تأیید ارسال شد" : "به‌صورت پیش‌نویس ذخیره شد")</b>
+                    <div class="fs-8 text-muted">جمع نهایی: @lastSavedTotal.Num() ریال · @lastSavedLines قلم</div>
+                </div>
+            </div>
+            <div class="d-flex gap-2 ms-auto">
+                <button class="btn btn-sm btn-light" @onclick="OpenLastSaved">
+                    <i class="bi bi-receipt"></i> مشاهدهٔ سفارش
+                </button>
+                <button class="btn btn-sm btn-light" @onclick="() => lastSaved = null"><i class="bi bi-x-lg"></i></button>
+            </div>
+        </div>
+    }
+
+    @if (blocked is not null)
+    {
+        <div class="empty-state">
+            <i class="bi bi-shield-lock"></i>
+            <h5>ثبت سفارش برای شما مجاز نیست</h5>
+            <div class="text-muted fs-8">@blocked</div>
+        </div>
+    }
+    else if (loading)
     {
         <div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></div>
     }
@@ -79,7 +103,6 @@
                     </div>
                 </div>
 
-                @* چیپ‌های گروه کالا *@
                 @if (categories.Count > 1)
                 {
                     <div class="catord-chips">
@@ -153,7 +176,6 @@
                                     @if (qty <= 0)
                                     {
                                         <button class="catord-add @(p.Stock <= 0 && !p.IsService ? "is-out" : "")"
-                                                disabled="@(p.Stock <= 0 && !p.IsService)"
                                                 @onclick="() => Add(p)">
                                             <i class="bi bi-plus-lg"></i> افزودن
                                         </button>
@@ -190,7 +212,7 @@
 
                 <div class="catord-cart-meta">
                     <div class="catord-field">
-                        <label class="catord-mini-label">مشتری</label>
+                        <label class="catord-mini-label">مشتری <span class="text-danger">*</span></label>
                         <select class="form-select form-select-sm" @bind="customerId">
                             <option value="0">— انتخاب مشتری —</option>
                             @foreach (var c in customers)
@@ -200,7 +222,7 @@
                         </select>
                     </div>
                     <div class="catord-field">
-                        <label class="catord-mini-label">تاریخ تحویل</label>
+                        <label class="catord-mini-label">تاریخ دریافت محصول <span class="text-danger">*</span></label>
                         <DatePicker @bind-Value="deliveryDate" />
                     </div>
                 </div>
@@ -218,7 +240,7 @@
                     {
                         @foreach (var l in cart)
                         {
-                            <div class="catord-line" @key="l.ProductId">
+                            <div class="catord-line @(l.DiscountPercent > 0 ? "has-disc" : "") @(IsShort(l) ? "is-short" : "")" @key="l.ProductId">
                                 <div class="catord-line-thumb">
                                     @if (l.P.HasRealImage)
                                     {
@@ -232,6 +254,10 @@
                                 <div class="catord-line-mid">
                                     <div class="catord-line-name" title="@l.P.Name">@l.P.Name</div>
                                     <div class="catord-line-sub num">@l.P.SalePrice.Num() × @l.Qty.Num()</div>
+                                    @if (IsShort(l))
+                                    {
+                                        <div class="catord-line-warn"><i class="bi bi-exclamation-triangle"></i> موجودی @l.P.Stock.Num() — کسری دارد</div>
+                                    }
                                 </div>
                                 <div class="catord-line-end">
                                     <div class="catord-step sm">
@@ -240,22 +266,45 @@
                                                @onchange="e => SetQty(l.P, e.Value?.ToString())" />
                                         <button class="catord-step-btn" @onclick="() => Add(l.P)"><i class="bi bi-plus-lg"></i></button>
                                     </div>
-                                    <div class="catord-line-total num">@((l.P.SalePrice * l.Qty).Num())</div>
+                                    <div class="catord-line-total num">@LineNet(l).Num()</div>
+                                    <button class="catord-line-disc" title="تخفیف سطر (درصد)"
+                                            @onclick="() => toggleDiscount(l.ProductId)">
+                                        <i class="bi bi-percent"></i>
+                                        @(l.DiscountPercent > 0 ? l.DiscountPercent.Num() + "٪" : "تخفیف")
+                                    </button>
                                 </div>
+                                @if (openDiscountId == l.ProductId)
+                                {
+                                    <div class="catord-disc-pop">
+                                        <label class="catord-mini-label">تخفیف سطر (درصد)</label>
+                                        <input class="form-control form-control-sm num" inputmode="decimal"
+                                               value="@l.DiscountPercent.Num()" @onchange="e => SetDiscount(l, e.Value?.ToString())" />
+                                        <span class="fs-9 text-muted">سقف مجاز شما: @CapText</span>
+                                    </div>
+                                }
                             </div>
                         }
                     }
                 </div>
 
                 <div class="catord-cart-foot">
-                    <div class="catord-sum"><span>جمع اقلام</span><b class="num">@Subtotal.Num() <small>ریال</small></b></div>
-                    <div class="catord-sum muted"><span>تخفیف / مالیات</span><b class="fs-8">در فرم نهایی</b></div>
-                    <button class="btn btn-primary catord-submit" disabled="@(cart.Count == 0 || customerId == 0)" @onclick="PreviewSubmit">
-                        <i class="bi bi-bag-check"></i> ادامه و ثبت سفارش
+                    <div class="catord-field">
+                        <label class="catord-mini-label">توضیحات سفارش</label>
+                        <input class="form-control form-control-sm" placeholder="اختیاری…" @bind="note" />
+                    </div>
+                    <div class="catord-sum"><span>جمع اقلام</span><b class="num">@Gross.Num() <small>ریال</small></b></div>
+                    @if (TotalDiscount > 0)
+                    {
+                        <div class="catord-sum disc"><span>تخفیف</span><b class="num">− @TotalDiscount.Num() <small>ریال</small></b></div>
+                    }
+                    <div class="catord-sum total"><span>مبلغ نهایی</span><b class="num">@Net.Num() <small>ریال</small></b></div>
+                    <button class="btn btn-primary catord-submit" disabled="@(cart.Count == 0 || customerId == 0 || saving)" @onclick="OpenReview">
+                        @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+                        <i class="bi bi-bag-check"></i> ثبت سفارش
                     </button>
                     <div class="catord-hint">
                         <i class="bi bi-info-circle"></i>
-                        پیش‌نمایش: با تأیید شما، همین دکمه به فرم واقعی سفارش ویزیتوری وصل می‌شود.
+                        پرداخت نقدی از صندوق/بانک انتخابی در مرحلهٔ بازبینی ثبت می‌شود.
                     </div>
                 </div>
             </aside>
@@ -265,11 +314,59 @@
         <button class="catord-mobilebar @(cart.Count > 0 ? "is-on" : "")" @onclick="() => cartOpen = true">
             <span class="catord-mb-count">@cart.Count.Num()</span>
             <span class="catord-mb-label">سبد سفارش</span>
-            <span class="catord-mb-total num">@Subtotal.Num() <small>ریال</small></span>
+            <span class="catord-mb-total num">@Net.Num() <small>ریال</small></span>
             <i class="bi bi-chevron-up"></i>
         </button>
     }
 </div>
+
+@* ---------- بازبینی و ثبت ---------- *@
+<Modal Visible="showReview" Title="بازبینی و ثبت سفارش" OnClose="() => showReview = false">
+    <ChildContent>
+        <div class="catord-review">
+            <div class="catord-rv-row"><span>مشتری</span><b>@CustomerName</b></div>
+            <div class="catord-rv-row"><span>انبار</span><b>@WarehouseName</b></div>
+            <div class="catord-rv-row"><span>تاریخ دریافت محصول</span><b class="num">@(deliveryDate?.ToFa() ?? "—")</b></div>
+            <div class="catord-rv-row"><span>اقلام</span><b class="num">@cart.Count.Num() قلم · @TotalQty.Num() عدد</b></div>
+            <div class="catord-rv-row"><span>مبلغ نهایی</span><b class="num">@Net.Num() ریال</b></div>
+
+            <div class="mt-2">
+                <label class="catord-mini-label">دریافت نقدی به <span class="text-danger">*</span></label>
+                <select class="form-select form-select-sm" @bind="trsAccountId">
+                    <option value="0">— صندوق / بانک —</option>
+                    @foreach (var a in accounts)
+                    {
+                        <option value="@a.Id">@a.Name</option>
+                    }
+                </select>
+            </div>
+
+            @if (ShortLines.Count > 0)
+            {
+                <div class="alert alert-warning py-2 px-2 fs-8 mt-2 mb-0" data-short-warning>
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <b>@ShortLines.Count.Num() قلم کسری موجودی دارد</b> — ثبت ادامه پیدا می‌کند ولی مدیر فروش آن را می‌بیند.
+                    <div class="mt-1">
+                        @foreach (var l in ShortLines)
+                        {
+                            <div>• @l.P.Name — موجودی @l.P.Stock.Num() / سفارش @l.Qty.Num()</div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-light" @onclick="() => showReview = false">انصراف</button>
+        <button class="btn btn-outline-primary" disabled="@saving" @onclick="() => SaveAsync(false)">
+            <i class="bi bi-save"></i> ذخیرهٔ پیش‌نویس
+        </button>
+        <button class="btn btn-primary" disabled="@saving" @onclick="() => SaveAsync(true)">
+            @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+            <i class="bi bi-send-check"></i> ثبت و ارسال برای تأیید
+        </button>
+    </Footer>
+</Modal>
 
 @code {
     private sealed class Line
@@ -277,30 +374,66 @@
         public int ProductId;
         public VisProductLite P = new();
         public decimal Qty;
+        public decimal UnitPrice;
+        public decimal DiscountPercent;
+        public decimal Discount(decimal cap, out bool capped)
+        {
+            capped = false;
+            var pct = DiscountPercent;
+            if (pct > cap) { pct = cap; capped = true; }
+            if (pct <= 0) return 0;
+            return Math.Round(UnitPrice * Qty * pct / 100m, 0);
+        }
     }
 
     private List<VisProductLite> products = new();
     private List<VisWarehouseLite> warehouses = new();
     private List<VisCustomerLite> customers = new();
+    private List<TrsAccount> accounts = new();
     private readonly List<Line> cart = new();
-    private bool loading = true, onlyInStock, cartOpen;
-    private string search = "", category = "", sort = "name";
-    private int warehouseId, customerId;
-    private int? justAdded;
+    private VisActorInfo? me;
+    private VisOrderDto? lastSaved;
+
+    private bool loading = true, saving, onlyInStock, cartOpen, showReview, lastSubmitted;
+    private int lastSavedLines;
+    private decimal lastSavedTotal;
+    private string? blocked;
+    private string search = "", category = "", sort = "name", note = "";
+    private int warehouseId, customerId, trsAccountId;
+    private int? justAdded, openDiscountId;
     private DateTime? deliveryDate = DateTime.Today.AddDays(3);
 
-    private int CartCount => cart.Count;
+    // ---------------- محاسبات ----------------
+    private decimal CapPercent => me?.IsSalesManager == true ? 100m : Math.Max(0m, me?.MaxDiscountPercent ?? 0m);
+    private string CapText => me?.IsSalesManager == true ? "بدون محدودیت (مدیر فروش)" : $"{CapPercent.Num()}٪";
+
     private decimal TotalQty => cart.Sum(l => l.Qty);
-    private decimal Subtotal => cart.Sum(l => l.P.SalePrice * l.Qty);
+
+    private decimal DiscOf(Line l) => l.Discount(CapPercent, out _);
+
+    private decimal Gross => cart.Sum(l => l.UnitPrice * l.Qty);
+    private decimal TotalDiscount => cart.Sum(DiscOf);
+    private decimal Net => Math.Max(0m, Gross - TotalDiscount);
+
+    private decimal LineNet(Line l) => Math.Max(0m, l.UnitPrice * l.Qty - DiscOf(l));
 
     private decimal QtyOf(int id) => cart.FirstOrDefault(l => l.ProductId == id)?.Qty ?? 0m;
 
-    // ---------------- فیلتر و مرتب‌سازی ----------------
+    private List<Line> ShortLines => cart
+        .Where(l => !l.P.IsService && l.Qty > l.P.Stock)
+        .ToList();
+
+    private bool IsShort(Line l) => !l.P.IsService && l.Qty > l.P.Stock;
+
+    private string CustomerName => customers.FirstOrDefault(c => c.Id == customerId)?.Name ?? "—";
+    private string WarehouseName => warehouses.FirstOrDefault(w => w.Id == warehouseId)?.Name ?? "—";
+
     private List<string> categories =>
         products.Select(p => p.Category ?? "").Where(c => c != "").Distinct().OrderBy(c => c).ToList();
 
     private int CountOf(string c) => products.Count(p => (p.Category ?? "") == c);
 
+    // ---------------- فهرست ----------------
     private List<VisProductLite> visible
     {
         get
@@ -324,14 +457,13 @@
         }
     }
 
-    // ---------------- ظاهر کارت ----------------
     private static string InitialOf(VisProductLite p)
     {
         var n = (p.Name ?? "").Trim();
         return n.Length == 0 ? "؟" : n[..1];
     }
 
-    /// <summary>تُن کارت‌های بدون عکس — ثابت و تکرارپذیر بر اساس نام کالا.</summary>
+    /// <summary>تُن کارت‌های بدون عکس — ثابت و تکرارپذیر بر اساس نام/گروه کالا.</summary>
     private static string TintOf(VisProductLite p)
     {
         var key = (p.Category ?? "") + "|" + p.Name;
@@ -344,10 +476,16 @@
     private void Add(VisProductLite p)
     {
         var l = cart.FirstOrDefault(x => x.ProductId == p.Id);
-        if (l is null) { cart.Add(new Line { ProductId = p.Id, P = p, Qty = 1m }); }
-        else { l.Qty += 1m; }
+        if (l is null)
+        {
+            cart.Add(new Line { ProductId = p.Id, P = p, Qty = 1m, UnitPrice = p.SalePrice });
+        }
+        else
+        {
+            l.Qty += 1m;
+            l.P = p; // موجودی/قیمت تازه
+        }
         Flash(p.Id);
-        if (cart.Count == 1) Toast.Success("اولین کالا به سبد اضافه شد.");
     }
 
     private void Dec(VisProductLite p)
@@ -362,22 +500,40 @@
     {
         var l = cart.FirstOrDefault(x => x.ProductId == p.Id);
         if (l is null) return;
+        var q = ParseQty(raw);
+        if (q <= 0) { cart.Remove(l); return; }
+        l.Qty = q;
+    }
+
+    private static decimal ParseQty(string? raw)
+    {
         var txt = (raw ?? "").Replace("٬", "").Replace(",", "").Replace("٫", ".").Trim();
-        if (!decimal.TryParse(txt, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var q) || q <= 0)
-        {
-            cart.Remove(l);
-            return;
-        }
-        l.Qty = Math.Round(q, 2);
+        return decimal.TryParse(txt, System.Globalization.NumberStyles.Any,
+                   System.Globalization.CultureInfo.InvariantCulture, out var q) ? q : 0m;
+    }
+
+    private void toggleDiscount(int productId) =>
+        openDiscountId = openDiscountId == productId ? null : productId;
+
+    private void SetDiscount(Line l, string? raw)
+    {
+        var pct = ParseQty(raw);
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        l.DiscountPercent = Math.Round(pct, 2);
+        openDiscountId = null;
     }
 
     private void ClearSearch() => search = "";
-
     private void AllCategories() => category = "";
-
     private void PickCategory(string c) => category = c;
 
-    private void ClearCart() { cart.Clear(); Toast.Success("سبد خالی شد."); }
+    private void ClearCart()
+    {
+        cart.Clear();
+        openDiscountId = null;
+        Toast.Success("سبد خالی شد.");
+    }
 
     private async void Flash(int id)
     {
@@ -387,26 +543,150 @@
         if (justAdded == id) { justAdded = null; await InvokeAsync(StateHasChanged); }
     }
 
-    private async Task PreviewSubmit()
+    // ---------------- ثبت ----------------
+    private void OpenReview()
     {
-        var name = customers.FirstOrDefault(c => c.Id == customerId)?.Name ?? "—";
-        Toast.Success($"پیش‌نمایش: سفارش «{name}» با {cart.Count.Num()} قلم و جمع {Subtotal.Num()} ریال آمادهٔ ثبت است (ثبت انجام نشد).");
-        await Task.CompletedTask;
+        var problem = ValidateOrder();
+        if (problem is not null) { Toast.Error(problem); return; }
+        showReview = true;
+    }
+
+    private void OpenLastSaved()
+    {
+        if (lastSaved is not null) Nav.NavigateTo($"/sales/visits/{lastSaved.Id}");
+    }
+
+    private string? ValidateOrder()
+    {
+        if (customerId <= 0) return "مشتری را انتخاب کنید.";
+        if (warehouseId <= 0) return "انبار را انتخاب کنید.";
+        if (cart.Count == 0) return "حداقل یک کالا به سبد اضافه کنید.";
+        if (deliveryDate is null) return "تاریخ دریافت محصول را انتخاب کنید.";
+        if (deliveryDate.Value.Date < DateTime.Today) return "تاریخ دریافت محصول نمی‌تواند پیش از امروز باشد.";
+
+        // واحدِ «فقط صحیح» مقدار اعشاری نمی‌پذیرد.
+        foreach (var l in cart)
+        {
+            if (l.P.AllowsFractionalQuantity == false && !ShopQuantityRules.IsWhole(l.Qty))
+                return $"مقدار «{l.P.Name}» با واحد «{l.P.Unit}» باید عدد صحیح باشد.";
+        }
+
+        // سقف تخفیف ویزیتور (مدیر فروش مستثنی است).
+        if (me?.IsSalesManager != true && me is not null)
+        {
+            var over = cart.FirstOrDefault(l => l.DiscountPercent > CapPercent);
+            if (over is not null)
+                return $"تخفیف سطر «{over.P.Name}» ({over.DiscountPercent.Num()}٪) بیش از سقف مجاز شما ({CapPercent.Num()}٪) است.";
+        }
+        return null;
+    }
+
+    private async Task SaveAsync(bool submit)
+    {
+        if (saving) return;
+        var problem = ValidateOrder();
+        if (problem is not null) { Toast.Error(problem); return; }
+        if (trsAccountId <= 0) { Toast.Error("صندوق یا بانک دریافت نقدی را انتخاب کنید."); return; }
+
+        saving = true;
+        try
+        {
+            var cmd = new VisOrderCommand
+            {
+                Date = DateTime.Today,
+                DeliveryDate = deliveryDate!.Value.Date,
+                PartyId = customerId,
+                WarehouseId = warehouseId,
+                PaymentMethod = PaymentMethod.Cash,
+                CashAmount = Net,
+                CashType = CashType.Cash,
+                TrsAccountId = trsAccountId,
+                Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                SubmitAfterSave = submit,
+                Lines = cart.Select(l => new VisOrderLineDto
+                {
+                    ProductId = l.ProductId,
+                    ProductCode = l.P.Code ?? "",
+                    ProductName = l.P.Name,
+                    Unit = l.P.Unit,
+                    Quantity = l.Qty,
+                    UnitPrice = l.UnitPrice,
+                    DiscountPercent = l.DiscountPercent,
+                    DiscountAmount = DiscOf(l),
+                    DiscountIsAmount = false,
+                    LineTotal = LineNet(l),
+                    Note = null
+                }).ToList()
+            };
+
+            var saved = await Api.SaveAsync(cmd);
+            if (saved is null)
+            {
+                Toast.Error("نتیجهٔ ثبت از سرور دریافت نشد؛ فهرست سفارش‌ها را بازخوانی کنید (ممکن است ثبت شده باشد).");
+                return;
+            }
+
+            lastSaved = saved;
+            lastSubmitted = submit;
+            lastSavedLines = cart.Count;
+            lastSavedTotal = Net;
+            showReview = false;
+            Toast.Success(submit ? $"سفارش {saved.Number} برای تأیید ارسال شد." : $"پیش‌نویس {saved.Number} ذخیره شد.");
+
+            // آماده برای سفارش بعدی: سبد و مشتری پاک، انبار و تاریخ می‌مانند.
+            cart.Clear();
+            customerId = 0;
+            note = "";
+            openDiscountId = null;
+            cartOpen = false;
+            await LoadProductsAsync(); // موجودی‌ها تازه شوند
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+
+    // ---------------- سبک نمایش ----------------
+    private async Task GoRowStyle()
+    {
+        try { await JS.InvokeVoidAsync("localStorage.setItem", "vis.orderStyle", "rows"); } catch { }
+        Nav.NavigateTo("/sales/visits/new");
     }
 
     // ---------------- بارگذاری ----------------
     protected override async Task OnInitializedAsync()
     {
-        Layout.SetTitle("سفارش‌گیری عکسی (پیش‌نمایش)");
+        Layout.SetTitle("ثبت سفارش ویزیتوری — کاتالوگ");
         try
         {
+            me = await Api.MeAsync();
+            if (me is null) { blocked = "اطلاعات کاربری ویزیتور دریافت نشد."; return; }
+            if (!me.CanCreate)
+            {
+                blocked = "برای شما مجوز «ثبت سفارش ویزیتوری» فعال نیست؛ از مدیر سیستم بخواهید دسترسی SalesVisit.Create را بدهد.";
+                return;
+            }
+
             warehouses = await Api.WarehousesAsync() ?? new();
             warehouseId = warehouses.FirstOrDefault()?.Id ?? 0;
             customers = await Api.CustomersAsync(null) ?? new();
+
+            try
+            {
+                accounts = (await AccountSvc.GetAllAsync(activeOnly: true)) ?? new();
+                trsAccountId = accounts.FirstOrDefault(a => a.IsDefault)?.Id ?? accounts.FirstOrDefault()?.Id ?? 0;
+            }
+            catch { accounts = new(); }
+
             await LoadProductsAsync();
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { loading = false; }
+    }
+
+    private async Task OnWarehouseChanged()
+    {
+        cart.Clear();
+        await LoadProductsAsync();
     }
 
     private async Task LoadProductsAsync()
