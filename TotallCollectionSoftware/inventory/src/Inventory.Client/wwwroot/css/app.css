@@ -4353,3 +4353,246 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .px-2\.5 { padding-inline: .625rem !important; }
 .g-2\.5 { --bs-gutter-x: .625rem; --bs-gutter-y: .625rem; }
 .g-3\.5 { --bs-gutter-x: 1rem; --bs-gutter-y: 1rem; }
+
+/* ============================================================
+   درخت گروه‌های کالا — صفحهٔ Categories.razor
+   ============================================================ */
+
+/* ---------- آمار بالای صفحه ---------- */
+.cat-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .7rem;
+    margin-top: 1rem;
+}
+@media (max-width: 991.98px) { .cat-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.cat-stat {
+    display: flex; align-items: center; gap: .6rem;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: .6rem .75rem;
+    box-shadow: var(--shadow-sm);
+    min-width: 0;
+}
+.cat-stat .ic {
+    width: 36px; height: 36px; flex: 0 0 auto;
+    border-radius: 11px; display: grid; place-items: center;
+    font-size: 1rem;
+}
+.cat-stat .ic.v1 { background: var(--primary-50); color: var(--primary); }
+.cat-stat .ic.v2 { background: #ecfdf5; color: #059669; }
+.cat-stat .ic.v3 { background: #eff6ff; color: #2563eb; }
+.cat-stat .ic.v4 { background: #fef2f2; color: #dc2626; }
+.cat-stat .lbl { font-size: .72rem; color: var(--text-muted); line-height: 1.4; }
+.cat-stat .val { font-size: 1.05rem; font-weight: 800; color: var(--text); }
+
+/* ---------- قالب کلی درخت ---------- */
+.cat-tree { padding: .85rem 1rem 1.1rem; }
+
+
+.cat-tree-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* شاخهٔ فرزندان: خط راهنمای عمودی + تورفتگی (RTL-aware) */
+.cat-tree-list .cat-children {
+    margin-inline-start: 1.05rem;
+    padding-inline-start: .85rem;
+    border-inline-start: 1px dashed #cbd5e1;
+    margin-block: .1rem 0;
+}
+
+.cat-node { position: relative; }
+.cat-tree-root > .cat-node + .cat-node { margin-top: .15rem; }
+
+/* خط افقی اتصال هر فرزند به خط عمودی شاخه */
+.cat-children > .cat-node::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -.85rem;
+    top: 1.2rem;
+    width: .62rem;
+    height: 1px;
+    background: #cbd5e1;
+}
+
+/* ---------- ردیف هر گروه ---------- */
+.cat-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    padding: .32rem .5rem;
+    border-radius: 11px;
+    border: 1px solid transparent;
+    transition: background .15s ease, border-color .15s ease;
+    cursor: pointer;
+    min-height: 44px;
+}
+.cat-row:hover { background: #f8fafc; border-color: var(--border); }
+.cat-row:focus-within { background: #f8fafc; border-color: var(--primary-100); }
+
+/* ---------- دکمهٔ باز/بسته ---------- */
+.cat-toggle {
+    flex: 0 0 auto;
+    width: 24px; height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-soft);
+    display: grid; place-items: center;
+    font-size: .78rem;
+    transition: background .15s ease, color .15s ease;
+}
+.cat-toggle:hover { background: var(--primary-50); color: var(--primary); }
+.cat-toggle.is-leaf { opacity: .28; cursor: default; background: transparent; color: var(--text-soft); }
+.cat-toggle i { transition: transform .18s ease; }
+.cat-node.is-collapsed > .cat-row .cat-toggle i { transform: rotate(-90deg); }
+
+/* ---------- آیکون ---------- */
+.cat-ic {
+    flex: 0 0 auto;
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    display: grid; place-items: center;
+    background: var(--primary-50);
+    color: var(--primary);
+    font-size: .92rem;
+}
+.cat-node[data-depth="0"] > .cat-row .cat-ic {
+    background: linear-gradient(135deg, var(--primary) 0%, #7c3aed 100%);
+    color: #fff;
+}
+.cat-node.is-inactive > .cat-row .cat-ic { background: #f1f5f9; color: var(--text-soft); }
+.cat-node[data-depth="0"].is-inactive > .cat-row .cat-ic { background: #cbd5e1; color: #fff; }
+
+/* ---------- نام و شرح ---------- */
+.cat-main { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; line-height: 1.35; }
+.cat-name {
+    font-weight: 600;
+    font-size: .9rem;
+    color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 34rem;
+}
+.cat-node[data-depth="0"] > .cat-row .cat-name { font-weight: 800; font-size: .96rem; }
+.cat-node.is-inactive > .cat-row .cat-name { color: var(--text-muted); font-weight: 500; }
+.cat-meta { display: flex; align-items: center; gap: .4rem; min-height: 1em; }
+.cat-desc {
+    font-size: .74rem;
+    color: var(--text-muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cat-desc.muted { color: var(--text-soft); }
+.cat-hl {
+    background: #fef08a;
+    color: inherit;
+    padding: 0 .12rem;
+    border-radius: 4px;
+}
+
+/* ---------- نشانه‌ها ---------- */
+.cat-badges { display: flex; align-items: center; gap: .3rem; flex: 0 0 auto; margin-inline-start: auto; }
+.cat-chip {
+    display: inline-flex; align-items: center; gap: .22rem;
+    font-size: .71rem; font-weight: 700;
+    padding: .14rem .45rem;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: var(--text-muted);
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+.cat-chip i { font-size: .72rem; line-height: 1; }
+.cat-chip.count { background: var(--primary-50); color: var(--primary-600); }
+.cat-chip.count.zero { background: #f8fafc; color: var(--text-soft); }
+.cat-chip.kids { background: #fff; border-color: var(--border); color: var(--text-muted); }
+.cat-chip.total { background: #ecfdf5; color: #047857; }
+.cat-chip.off { background: #fef2f2; color: #b91c1c; }
+
+/* ---------- عملیات (در هاور) ---------- */
+.cat-actions {
+    display: flex; align-items: center; gap: .18rem;
+    flex: 0 0 auto;
+    margin-inline-start: .4rem;
+    opacity: 0;
+    transition: opacity .15s ease;
+}
+.cat-row:hover .cat-actions,
+.cat-row:focus-within .cat-actions { opacity: 1; }
+@media (hover: none) { .cat-actions { opacity: 1; } }
+
+.cat-act {
+    width: 28px; height: 28px;
+    padding: 0;
+    display: grid; place-items: center;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: .82rem;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.cat-act:hover { background: var(--primary-50); color: var(--primary); border-color: var(--primary-100); }
+.cat-act.danger:hover { background: #fef2f2; color: var(--danger); border-color: #fecaca; }
+
+
+/* ---------- چیدمان دوستونی: درخت + پنل جزئیات ---------- */
+.cat-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 328px;
+    gap: 1rem;
+    align-items: start;
+}
+.cat-side { position: sticky; top: .75rem; overflow: hidden; }
+.cat-side .card-body { padding: .95rem 1rem; }
+.cat-side-head { display: flex; align-items: center; gap: .6rem; padding-bottom: .8rem; border-bottom: 1px dashed var(--border); }
+.cat-side-ic {
+    width: 40px; height: 40px; flex: 0 0 auto;
+    border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--primary) 0%, #7c3aed 100%);
+    color: #fff; font-size: 1.05rem;
+}
+.cat-side-name { font-weight: 800; font-size: .96rem; color: var(--text); line-height: 1.4; }
+.cat-side-path { font-size: .72rem; color: var(--text-muted); line-height: 1.5; }
+.cat-side-kv { display: flex; flex-direction: column; gap: .1rem; padding: .7rem 0; }
+.cat-side-kv > div {
+    display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+    font-size: .8rem; padding: .34rem 0; border-bottom: 1px solid #f1f5f9;
+}
+.cat-side-kv > div:last-child { border-bottom: 0; }
+.cat-side-kv span { color: var(--text-muted); }
+.cat-side-kv b { color: var(--text); font-weight: 700; }
+.cat-side-desc {
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 10px;
+    padding: .5rem .6rem; font-size: .78rem; color: var(--text-muted);
+    line-height: 1.7; margin-bottom: .7rem;
+}
+.cat-side-actions { display: flex; gap: .35rem; }
+.cat-side-actions .btn { flex: 1 1 auto; }
+.cat-side-actions .btn:last-child { flex: 0 0 auto; }
+
+@media (max-width: 1199.98px) {
+    .cat-layout { grid-template-columns: minmax(0, 1fr); }
+    .cat-side { display: none; }
+}
+
+/* ---------- موبایل ---------- */
+@media (max-width: 767.98px) {
+    .cat-tree { padding: .6rem .55rem .8rem; }
+    .cat-tree-list .cat-children { margin-inline-start: .55rem; padding-inline-start: .6rem; }
+    .cat-children > .cat-node::before { inset-inline-start: -.6rem; width: .45rem; }
+    .cat-row { gap: .35rem; padding: .3rem .35rem; }
+    .cat-chip.kids, .cat-chip.total { display: none; }
+    .cat-chip.count.zero { display: none; }
+    .cat-desc { display: none; }
+    .cat-actions { gap: 0; margin-inline-start: .2rem; }
+    .cat-act { width: 24px; height: 24px; font-size: .76rem; }
+    .cat-name { font-size: .86rem; }
+    .cat-ic { width: 27px; height: 27px; font-size: .84rem; }
+}
