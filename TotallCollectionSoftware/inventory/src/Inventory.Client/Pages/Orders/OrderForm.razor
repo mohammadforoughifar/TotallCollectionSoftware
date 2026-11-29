@@ -784,10 +784,25 @@
                     }
                     @if (referrerId > 0)
                     {
-                        <div class="d-flex align-items-center gap-2" data-order-commission>
+                        <div class="d-flex align-items-center gap-2 flex-wrap" data-order-commission>
                             <label class="text-muted ms-1 mb-0" for="orderCommissionInput">پورسانت معرف:</label>
+                            @* نشانگر منبع پورسانت: دستی یا محاسبهٔ سیستمی (درصد معرف) *@
+                            <span class="pcm-mode @(HasManualCommission ? "is-manual" : "is-auto")"
+                                  data-commission-mode="@(HasManualCommission ? "manual" : "auto")"
+                                  title="@(HasManualCommission
+                                            ? "پورسانت به‌صورت دستی وارد شده؛ با دکمهٔ «سیستمی» به محاسبهٔ خودکار برمی‌گردد."
+                                            : "پورسانت خودکار از درصد معرف محاسبه می‌شود.")">
+                                @if (HasManualCommission)
+                                {
+                                    <i class="bi bi-pencil-square"></i><span>دستی</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-cpu"></i><span>سیستمی@(AutoRateText)</span>
+                                }
+                            </span>
                             <input id="orderCommissionInput" type="text" inputmode="decimal" dir="ltr"
-                                   class="form-control form-control-sm num text-primary text-center @(CommissionExceedsProfit ? "border-danger is-invalid" : "")"
+                                   class="form-control form-control-sm num text-primary text-center @(CommissionExceedsProfit || CommissionInputInvalid ? "border-danger is-invalid" : "")"
                                    style="max-width: 13rem;"
                                    value="@CommissionInputText"
                                    placeholder="@(CommissionRatesKnown ? totalCommission.ToString("0.##") : "مبلغ پورسانت")"
@@ -800,6 +815,12 @@
                                         @onclick="ResetCommission" data-order-commission-reset>
                                     <i class="bi bi-arrow-counterclockwise"></i> سیستمی
                                 </button>
+                                @if (CommissionRatesKnown && ManualCommissionValue is not null)
+                                {
+                                    <span class="text-muted fs-9" data-commission-suggest>
+                                        پیشنهاد سیستم: @SystemTotalCommission.MoneyExact()
+                                    </span>
+                                }
                             }
                         </div>
                         @if (CanSeeProfit)
@@ -811,6 +832,13 @@
                         }
                     }
                 </div>
+                @if (referrerId > 0 && CommissionInputInvalid)
+                {
+                    <div class="alert alert-warning py-2 px-3 fs-8 mt-2 mb-0" role="alert" data-commission-invalid>
+                        <i class="bi bi-exclamation-triangle ms-1"></i>
+                        مبلغ پورسانت واردشده معتبر نیست (منفی یا غیرعددی). یک مبلغ صفر یا مثبت وارد کنید، یا دکمهٔ «سیستمی» را بزنید تا خودکار محاسبه شود.
+                    </div>
+                }
                 @if (referrerId > 0 && CommissionExceedsProfit)
                 {
                     <div class="alert alert-danger py-2 px-3 fs-8 mt-2 mb-0" role="alert" data-order-commission-warning>
@@ -2110,6 +2138,27 @@
 
     /// <summary>سود خالص پیش‌بینی‌شده با پورسانت فعلی تک‌باکس.</summary>
     private decimal effectiveNetProfit => totalProfit - effectiveCommission;
+
+    /// <summary>جمع پورسانت به‌روش سیستمی (درصد معرف) — مستقل از مبلغ دستی، برای نمایش «پیشنهاد سیستم».</summary>
+    private decimal SystemTotalCommission =>
+        lines.Where(l => l.ProductId > 0 && l.Qty > 0).Sum(SystemLineCommission);
+
+    /// <summary>ورودی دستی نامعتبر است (منفی/غیرعددی) — تا اصلاح، ثبت سند ممکن نیست.</summary>
+    private bool CommissionInputInvalid => HasManualCommission && ManualCommissionValue is null;
+
+    /// <summary>درصد معرف برای نمایش کنار نشانگر «سیستمی».</summary>
+    private string AutoRateText
+    {
+        get
+        {
+            if (!CommissionRatesKnown) return "";
+            var (g, s) = PreviewCommissionRates;
+            if (g is not decimal goods || s is not decimal service) return "";
+            return goods == service
+                ? $" · {goods.Num()}٪"
+                : $" · {goods.Num()}٪/{service.Num()}٪";
+        }
+    }
 
     /// <summary>پورسانت وارد‌شده سود سند را منفی می‌کند ← ثبت ممنوع.</summary>
     private bool CommissionExceedsProfit => HasManualCommission && effectiveCommission > Math.Max(0m, totalProfit);

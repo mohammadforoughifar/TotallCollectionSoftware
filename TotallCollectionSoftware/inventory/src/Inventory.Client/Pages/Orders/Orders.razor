@@ -429,6 +429,12 @@
                     <div>
                         <span class="text-muted ms-1 fs-8">پورسانت معرف:</span>
                         <span class="fw-700 num text-primary">@viewing.CommissionAmount.Value.Money()</span>
+                        <span class="pcm-mode @(viewing.CommissionIsManual ? "is-manual" : "is-auto") ms-1"
+                              data-commission-mode="@(viewing.CommissionIsManual ? "manual" : "auto")"
+                              title="@(viewing.CommissionIsManual ? "این سند پورسانت دستی دارد" : "پورسانت از درصد معرف محاسبه شده است")">
+                            <i class="bi @(viewing.CommissionIsManual ? "bi-pencil-square" : "bi-cpu")"></i>
+                            <span>@(viewing.CommissionIsManual ? "دستی" : "سیستمی")</span>
+                        </span>
                     </div>
                     @if (CanSeeProfit)
                     {

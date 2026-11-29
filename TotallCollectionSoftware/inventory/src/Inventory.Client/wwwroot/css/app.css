@@ -5032,3 +5032,16 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 }
 .catord-rv-row span { color: var(--text-muted); }
 .catord-rv-row b { font-weight: 700; }
+
+/* ============================================================
+   نشانگر منبع پورسانت (دستی / سیستمی) — فرم فروش و مشاهدهٔ سند
+   ============================================================ */
+.pcm-mode {
+    display: inline-flex; align-items: center; gap: .2rem;
+    font-size: .66rem; font-weight: 800; line-height: 1.6;
+    border-radius: 999px; padding: .04rem .5rem;
+    border: 1px solid transparent; white-space: nowrap;
+}
+.pcm-mode i { font-size: .68rem; line-height: 1; }
+.pcm-mode.is-auto { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.pcm-mode.is-manual { background: #fffbeb; color: #b45309; border-color: #fde68a; }
