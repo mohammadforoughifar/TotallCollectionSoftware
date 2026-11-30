@@ -138,25 +138,33 @@
                     @foreach (var l in Paged)
                     {
                         var ll = l;
-                        // نشان‌شده‌ها ترکیبی از ارسالی/دریافتی‌اند؛ کنار نام سازمان بیرونی عکس کاربر نگذاریم.
-                        var showExternalRecipient = FolderIsSent || (folder == "starred" && ll.ErjaId is null && !ll.IsSigner && string.IsNullOrWhiteSpace(ll.Sender));
+                        // نشان‌شده‌ها ترکیبی‌اند؛ عکس گیرندگان اصلی فقط برای سمت ارسالی است.
+                        var isSentRow = FolderIsSent || (folder == "starred" && ll.ErjaId is null && !ll.IsSigner && string.IsNullOrWhiteSpace(ll.Sender));
+                        var primaryRecipients = isSentRow ? SentRecipients(ll) : Array.Empty<LetterRecipientAvatarDto>();
+                        var hasPrimaryRecipients = primaryRecipients.Length > 0;
+                        var externalRecipient = ExternalRecipientLabel(ll);
                         var day = ll.Date.ToFaLong();
                         @if (day != lastDay)
                         {
                             lastDay = day;
                             <div class="day">@day</div>
                         }
-                        <div class="mail @( (folder=="inbox"||folder=="signing") && (!ll.IsRead && !ll.IsSigned) ? "unread" : "") @(ll.IsNeshan ? "starred" : "") @(selected?.LetterId == ll.LetterId ? "sel" : "")"
+                        <div class="mail @(isSentRow ? "mail-sent-recipients mail-outgoing-sent-recipients" : "") @( (folder=="inbox"||folder=="signing") && (!ll.IsRead && !ll.IsSigned) ? "unread" : "") @(ll.IsNeshan ? "starred" : "") @(selected?.LetterId == ll.LetterId ? "sel" : "")"
                              @onclick="() => OpenLetter(ll)">
                             @if (ll.LetterId > 0 && (ll.ErjaId.HasValue || FolderIsSent))
                             {
-                                <div class="me-2 d-flex align-items-center" @onclick:stopPropagation="true">
+                                <div class="me-2 d-flex align-items-center @(isSentRow ? "outgoing-sent-select" : "")" @onclick:stopPropagation="true">
                                     <input type="checkbox" checked="@(selectedLetterIds.Contains(ll.LetterId))" @onchange="() => ToggleSelectLetter(ll.LetterId)" style="width:16px;height:16px;cursor:pointer;" />
                                 </div>
                             }
-                            @if (showExternalRecipient)
+                            @if (hasPrimaryRecipients)
                             {
-                                <div class="avt" title="@ll.ReceiverOrganization">@AvatarText(ll.ReceiverOrganization)</div>
+                                <LetterRecipientAvatars Recipients="primaryRecipients" />
+                            }
+                            else if (isSentRow)
+                            {
+                                @* مقصد بیرونی شناسهٔ عکس کاربری ندارد؛ عکس فرستنده/امضاکننده را جای آن نگذاریم. *@
+                                <div class="avt" role="img" aria-label="@externalRecipient" title="@externalRecipient">@AvatarText(ll.ReceiverOrganization)</div>
                             }
                             else
                             {
@@ -165,7 +173,7 @@
                             <div class="mail-b">
                                 <div class="mail-r1">
                                     <span class="who">
-                                        <span class="who-val">@(showExternalRecipient ? "به: " + ll.ReceiverOrganization + (ll.ReceiverName != null ? " (" + ll.ReceiverName + ")" : "") : (string.IsNullOrWhiteSpace(ll.Sender) ? "فرستنده نامشخص" : ll.Sender))</span>
+                                        <span class="who-val">@(hasPrimaryRecipients ? SentRecipientLabel(primaryRecipients) : isSentRow ? "به: " + externalRecipient : (string.IsNullOrWhiteSpace(ll.Sender) ? "فرستنده نامشخص" : ll.Sender))</span>
                                         <i class="bi bi-star-fill star-ico"></i>
                                     </span>
                                     <span class="tm num">@ll.Date.ToFaDateTime()</span>
@@ -180,6 +188,10 @@
                                         </span>
                                     }
                                 </div>
+                                @if (hasPrimaryRecipients)
+                                {
+                                    <div class="mail-pv outgoing-external-recipient" title="@externalRecipient">مقصد بیرونی: @externalRecipient</div>
+                                }
                                 <div class="tags">
                                     @* لیبل «خوانده‌نشده» — همان شرطی که ردیف را بولد می‌کند *@
                                     @if ((folder == "inbox" || folder == "signing") && !ll.IsRead && !ll.IsSigned)
@@ -1075,6 +1087,28 @@
         openMenuId = 0;
         printMenuOpen = false;
         printMenuLetterId = null;
+    }
+
+    private static LetterRecipientAvatarDto[] SentRecipients(OutgoingLetterListItemDto letter) =>
+        (letter.PrimaryRecipients ?? new()).Where(person => person is not null && person.UserId > 0)
+            .DistinctBy(person => person.UserId).ToArray();
+
+    private static string SentRecipientLabel(IReadOnlyList<LetterRecipientAvatarDto> people)
+    {
+        var name = people.FirstOrDefault()?.FullName;
+        if (string.IsNullOrWhiteSpace(name)) name = "کاربر نامشخص";
+        var remaining = Math.Max(0, people.Count - 1);
+        // ReciverCount includes action/CC roots; signer counts describe another role.
+        return (people.Count == 1 ? "گیرندهٔ داخلی: " : "گیرندگان داخلی: ") + name
+            + (remaining > 0 ? " +" + remaining.FaDigits() : "");
+    }
+
+    private static string ExternalRecipientLabel(OutgoingLetterListItemDto letter)
+    {
+        var organization = letter.ReceiverOrganization?.Trim();
+        var name = letter.ReceiverName?.Trim();
+        if (string.IsNullOrWhiteSpace(organization)) return string.IsNullOrWhiteSpace(name) ? "مقصد بیرونی نامشخص" : name;
+        return organization + (string.IsNullOrWhiteSpace(name) ? "" : " (" + name + ")");
     }
 
     private static string AvatarText(string name)

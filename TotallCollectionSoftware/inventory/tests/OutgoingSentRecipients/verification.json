@@ -1,0 +1,88 @@
+{
+  "verified_local_date": "2026-11-21",
+  "baseline_commit": "394b1927b833b0006a2d32fa887a57e685c5bebf",
+  "approved_scope": "outgoing_sent_avatar_identity=internal_primary; original primary internal recipients only; external destination remains separate; exclude action/CC/later circulation and signer-only users",
+  "focused_build": {
+    "sdk": "8.0.428",
+    "project_count": 7,
+    "warnings": 0,
+    "errors": 0,
+    "analyzers_enabled": false,
+    "actual_main_outgoing_service_file_compiled": true,
+    "actual_email_registration_partial_compiled": false,
+    "actual_shared_dtos_entities_and_razor_compiled": true
+  },
+  "dedicated_checks_passed": 46,
+  "existing_regression_checks": {
+    "InternalSentRecipients": 35,
+    "LetterDetailsPerformance": 97,
+    "InnerLetterAvatars": 45,
+    "OutgoingLetterAvatars": 51,
+    "IncomingLetterAvatars": 73,
+    "UnifiedSecretariatAvatars": 64,
+    "detail_route_contracts": 6,
+    "total": 371
+  },
+  "all_behavior_and_route_checks_passed": 417,
+  "relational_verification": {
+    "provider": "SQLite in-memory",
+    "restricted_test_DbContext": true,
+    "real_GetSentAsync_and_batch_query": true,
+    "nonempty_page_read_queries": 3,
+    "empty_page_read_queries": 2,
+    "page_sizes_tested": [
+      1,
+      20,
+      50
+    ],
+    "per_row_detail_fetches": 0,
+    "production_sql_server_verified": false
+  },
+  "browser_verification": {
+    "engine": "Chromium headless",
+    "viewport_widths": [
+      320,
+      360,
+      390,
+      480,
+      481,
+      600,
+      768,
+      1024,
+      1440
+    ],
+    "rendered_outgoing_rows_checked": 72,
+    "actual_rendered_razor": true,
+    "production_bootstrap_app_letters_icons_and_font_weights": true,
+    "synthetic_avatar_fixtures": true,
+    "horizontal_overflow": false,
+    "avatar_text_or_control_overlap": false,
+    "counter_text_overflow": false,
+    "min_text_width_exceeds_css_px": 100,
+    "max_photo_elements_per_row": 3,
+    "max_group_width_css_px": 96,
+    "reduced_motion": true,
+    "final_top_and_overflow_screenshots_visually_reviewed": [
+      390,
+      1440
+    ],
+    "internal_regression_viewports": 7,
+    "internal_regression_rows": 56,
+    "live_blazor_wasm_verified": false
+  },
+  "scope_audit": {
+    "existing_files_changed": 5,
+    "existing_tracked_files_unchanged": 2780,
+    "new_production_files": 1,
+    "new_test_files": 7,
+    "new_documentation_files": 1,
+    "shared_avatar_components_unchanged": true,
+    "all_original_letter_css_rules_preserved": true,
+    "stored_photos_or_letter_bodies_changed": false,
+    "incoming_internal_detail_readers_quick_product_sms_email_and_print_assets_unchanged": true
+  },
+  "full_client_api_publish_verified": false,
+  "production_http_verified": false,
+  "database_migration_required": false,
+  "deployment_performed": false
+}

@@ -813,6 +813,8 @@ public partial class OutgoingLetterService : IOutgoingLetterService
                 SignersSigned = l.Source.OutgoingSigners.Count(x => !x.IsDelete && x.IsSigned)
             }).ToListAsync();
 
+        await OutgoingSentRecipientReader.PopulateAsync(_db.Erjas, items);
+
         return new PagedResult<OutgoingLetterListItemDto>
         {
             Items = items,

@@ -168,6 +168,10 @@ public class OutgoingLetterListItemDto
     public bool HasAttachment { get; set; }
     public bool IsRead { get; set; }
     public int ReciverCount { get; set; }
+
+    /// <summary>گیرندگان اصلیِ ارسال اولیه در گردش داخلی؛ مستقل از مقصد بیرونی، ارجاع/هامش و صرفاً امضاکنندگان.</summary>
+    public List<LetterRecipientAvatarDto> PrimaryRecipients { get; set; } = new();
+
     public int TypeTaeed { get; set; }
     public bool HasAnswer { get; set; }
     public int Status { get; set; }

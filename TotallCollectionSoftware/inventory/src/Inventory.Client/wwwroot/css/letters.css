@@ -1048,6 +1048,26 @@
 @media (prefers-reduced-motion:reduce) {
     .ltx .letter-recipient-avatars .recipient-avatar { transition:none; }
 }
+/* فقط صادرهٔ ارسالی: نام گیرنده فضای خودش را دارد و انتخاب هم‌تراز عکس است. */
+.ltx .mail-outgoing-sent-recipients .tm { flex-basis:100%; }
+.ltx .mail-outgoing-sent-recipients > .outgoing-sent-select { align-self:start; min-height:40px; }
+/* در موبایل متن زیر عکس‌هاست، بدون فشردگی کنار انتخاب/منوی ردیف. */
+@media (max-width:480px) {
+    .ltx .mail-outgoing-sent-recipients {
+        display:grid; grid-template-columns:20px minmax(0,1fr) 24px; gap:6px 8px;
+    }
+    .ltx .mail-outgoing-sent-recipients > .letter-recipient-avatars,
+    .ltx .mail-outgoing-sent-recipients > .avt {
+        grid-column:1 / 3; grid-row:1; justify-self:start;
+    }
+    .ltx .mail-outgoing-sent-recipients > .outgoing-sent-select {
+        grid-column:1; grid-row:1; margin:0 !important; justify-content:center;
+    }
+    .ltx .mail-outgoing-sent-recipients > .outgoing-sent-select + .letter-recipient-avatars,
+    .ltx .mail-outgoing-sent-recipients > .outgoing-sent-select + .avt { grid-column:2; }
+    .ltx .mail-outgoing-sent-recipients > .mail-b { grid-column:1 / -1; grid-row:2; }
+    .ltx .mail-outgoing-sent-recipients > .dd { grid-column:3; grid-row:1; align-self:center; justify-self:end; }
+}
 .ltx .letter-person {
     display:inline-flex; align-items:center; gap:5px; vertical-align:middle;
     max-width:100%; min-width:0;

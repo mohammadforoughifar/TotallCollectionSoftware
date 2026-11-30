@@ -1,0 +1,214 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Inventory.Api.Data;
+using Inventory.Api.Services.Office.Outgoing;
+using Inventory.Client.Pages.Office.Letters.Outgoing;
+using Inventory.Client.Shared;
+using Inventory.Shared.Dtos;
+using LetterDetailTests;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using OutgoingSentRecipientTests;
+using Probe = LetterDetailTests.Probe;
+
+var checks = 0;
+void Check(bool condition, string message)
+{
+    if (!condition) throw new InvalidOperationException("FAIL: " + message);
+    checks++; Console.WriteLine("PASS: " + message);
+}
+LetterRecipientAvatarDto Person(int id, string? name = null) => new() { UserId = id, FullName = name ?? $"گیرنده {id}" };
+static string ListHtml(string html) => html[html.IndexOf("<div class=\"list\">", StringComparison.Ordinal)..html.IndexOf("<main", StringComparison.Ordinal)];
+static int PhotoCount(string html) => Regex.Matches(html, "/api/auth/users/photo/").Count;
+
+// Execute the real complete GetSentAsync and batch query, not an extracted copy.
+await using var connection = new SqliteConnection("Data Source=:memory:"); await connection.OpenAsync();
+var sql = new SqlRecorder();
+await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).AddInterceptors(sql).Options);
+await db.Database.EnsureCreatedAsync();
+foreach (var id in new[] { -1, 0, 11, 12, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 41 })
+    db.Users.Add(new User
+    {
+        Id = id, Username = "login-" + id,
+        FirstName = id is 25 or 26 ? "نام" : id == 27 ? null : id == 30 ? " " : "کاربر",
+        LastName = id is 25 or 26 ? "مشترک" : id == 27 ? null : id == 30 ? " " : id.ToString(),
+        PasswordHash = "NOT-FOR-LIST-OUTPUT", PhotoPath = "NOT-FOR-LIST-OUTPUT.jpg", IsActive = id != 24
+    });
+for (var id = 1001; id <= 1011; id++)
+{
+    db.LetterSources.Add(new LetterSource { Id = id, SourceType = 2, IsDelete = id == 1005 });
+    db.OutgoingLetters.Add(new OutgoingLetter
+    {
+        Id = id, CreatorUserId = id == 1003 ? 12 : 11, CreatorId = id == 1003 ? 12 : 11,
+        Title = "نامه صادره " + id, LetterNumber = "OUT-" + id,
+        DateSabt = new DateTime(2026, 11, 1).AddDays(Math.Min(id - 1000, 10)),
+        IsDelete = id == 1004, IsNeshan = id == 1001, IsArchived = id == 1006,
+        ReceiverOrganization = "سازمان بیرونی " + id, ReceiverName = "شخص مقصد", Status = 1,
+        SadereNumber = id == 1002 ? "ISSUED-1002" : null,
+        Text = new string('X', id == 1001 ? 2 * 1024 * 1024 : 10)
+    });
+}
+var erjaId = 0;
+void Recipient(int letter, int user, string type = "گیرنده", int? parent = null, bool deleted = false, bool read = true, bool archived = false, string note = "") =>
+    db.Erjas.Add(new Erja { ErjaId = ++erjaId, SourceId = letter, SenderUserId = 11, ReciverUserId = user, Type = type, ParentErjaId = parent, IsDelete = deleted, IsRead = read, IsBayegani = archived, MatnErja = note });
+foreach (var id in new[] { 21, 22, 23, 24, 21 }) Recipient(1001, id);
+Recipient(1001, 31, "ارجاع"); Recipient(1001, 32, "هامش", read: false);
+Recipient(1001, 28, deleted: true); Recipient(1001, 29, parent: 1);
+Recipient(1001, 33, "ارجاع", note: "دسترسی به نامه از طریق دستورکار آزمایشی");
+Recipient(1002, 25); Recipient(1002, 26); Recipient(1002, 0); Recipient(1002, -1);
+Recipient(1003, 29); Recipient(1004, 29); Recipient(1005, 29); Recipient(1006, 21);
+Recipient(1007, 22, archived: true); Recipient(1008, 32, "هامش"); Recipient(1009, 27); Recipient(1010, 30);
+db.OutgoingLetterSigners.AddRange(
+    new OutgoingLetterSigner { Id = 1, SourceId = 1001, UserId = 41, Order = 1 },
+    new OutgoingLetterSigner { Id = 2, SourceId = 1001, UserId = 21, Order = 2, IsSigned = true },
+    new OutgoingLetterSigner { Id = 3, SourceId = 1001, UserId = 28, Order = 3, IsDelete = true },
+    new OutgoingLetterSigner { Id = 4, SourceId = 1008, UserId = 41 },
+    new OutgoingLetterSigner { Id = 5, SourceId = 1011, UserId = 41 });
+db.OutgoingLetterCopyToes.Add(new OutgoingLetterCopyTo { Id = 1, OutgoingLetterId = 1001, Name = "کاربر 41", RefNo = "41" });
+db.AppAttachments.Add(new AppAttachment { Id = 1, Module = "OutgoingLetters", RefId = 1002, FileName = "fixture.pdf" });
+await db.SaveChangesAsync(); db.ChangeTracker.Clear(); sql.Clear();
+var service = new OutgoingLetterService(db, null!, null!, null!, null!);
+var result = await service.GetSentAsync(11, null, 1, 50);
+Check(result.TotalCount == 8 && result.Items.Select(item => item.LetterId).SequenceEqual(new[] { 1011, 1010, 1009, 1008, 1007, 1006, 1002, 1001 }),
+    "real sent query preserves owner/deletion boundaries, date order and stable ID tie-breaker");
+Check(sql.Commands.Count == 3, "a populated page uses count + list + one batch recipient read, not one detail read per row");
+var one = result.Items.Single(item => item.LetterId == 1001);
+Check(one.PrimaryRecipients.Select(person => person.UserId).SequenceEqual(new[] { 21, 22, 23, 24 }), "initial primary login IDs are unique and retain original send order");
+Check(!one.PrimaryRecipients.Any(person => person.UserId is 31 or 32 or 28 or 29 or 33), "action/CC/deleted/later-circulation/work-order access recipients are excluded");
+Check(!one.PrimaryRecipients.Any(person => person.UserId == 41) && one.PrimaryRecipients.Any(person => person.UserId == 21),
+    "signer-only and free-text copy recipients are excluded, while a signer who is also an original primary recipient stays included");
+Check(one.PrimaryRecipients.Any(person => person.UserId == 24), "an inactive historical primary recipient is not replaced or silently removed");
+Check(one.ReciverCount == 8 && !one.IsRead && one.SignersTotal == 2 && one.SignersSigned == 1 && one.Status == 1,
+    "legacy recipient/read/signature/status fields keep their original meanings");
+Check(one.ReceiverOrganization == "سازمان بیرونی 1001" && one.ReceiverName == "شخص مقصد" && one.SenderUserId == 11,
+    "external destination and original author metadata are preserved independently");
+Check(result.Items.Single(item => item.LetterId == 1002).PrimaryRecipients.Select(person => person.UserId).SequenceEqual(new[] { 25, 26 }),
+    "same-name users retain separate identities; zero/negative login IDs are excluded");
+Check(result.Items.Single(item => item.LetterId == 1009).PrimaryRecipients.Single().FullName == "login-27"
+    && result.Items.Single(item => item.LetterId == 1010).PrimaryRecipients.Single().FullName == "login-30",
+    "null or whitespace-only names use the username fallback");
+Check(result.Items.Where(item => item.LetterId is 1008 or 1011).All(item => item.PrimaryRecipients.Count == 0),
+    "CC-only and signer-only letters do not invent primary recipients");
+Check(result.Items.Where(item => item.LetterId is 1006 or 1007).All(item => item.PrimaryRecipients.Count == 1),
+    "existing sent visibility and identities survive secretariat or recipient-side archiving");
+Check(sql.Commands.All(command => new[] { "\"Text\"", "\"PasswordHash\"", "\"PhotoPath\"", "\"SignaturePath\"", "\"Email\"" }.All(column => !command.Contains(column))),
+    "list reads never select the 2 MiB letter body, passwords, photo paths, signatures or email fields");
+Check(db.ChangeTracker.Entries().Count() == 0 && sql.Commands.All(command => command.StartsWith("SELECT")),
+    "recipient metadata loads without tracked entities or workflow writes");
+sql.Clear(); var small = await service.GetSentAsync(11, null, 1, 1);
+Check(small.Items.Single().LetterId == 1011 && small.TotalCount == 8 && sql.Commands.Count == 3,
+    "page size one and page size fifty use the same bounded number of reads");
+Check(sql.Parameters.Last().Values.Contains("[1011]"), "the batch query is limited to the already-authorized page IDs, not every outgoing letter");
+sql.Clear(); var pageTwo = await service.GetSentAsync(11, null, 2, 1);
+Check(pageTwo.Items.Single().LetterId == 1010 && pageTwo.Items[0].PrimaryRecipients.Single().UserId == 30 && sql.Parameters.Last().Values.Contains("[1010]"),
+    "changing pages hydrates only the new page's actual recipients");
+var starred = await service.GetSentAsync(11, null, 1, 20, starredOnly: true);
+Check(starred.Items.Single().LetterId == 1001 && starred.Items[0].PrimaryRecipients.Count == 4, "starred sent requests retain primary-recipient metadata");
+var attached = await service.GetSentAsync(11, null, 1, 20, attachOnly: true);
+Check(attached.Items.Single().LetterId == 1002 && attached.Items[0].PrimaryRecipients.Count == 2, "attachment filters still apply to the whole sent query");
+var searched = await service.GetSentAsync(11, "ISSUED-1002");
+Check(searched.Items.Single().LetterId == 1002, "search by issued number keeps existing semantics");
+searched = await service.GetSentAsync(11, "سازمان بیرونی 1007");
+Check(searched.Items.Single().LetterId == 1007 && searched.Items[0].PrimaryRecipients.Single().UserId == 22, "destination search and primary metadata remain independent");
+var otherOwner = await service.GetSentAsync(12, null);
+Check(otherOwner.Items.Single().LetterId == 1003 && otherOwner.Items[0].PrimaryRecipients.Single().UserId == 29,
+    "another sender receives only their own letters and corresponding identities");
+sql.Clear(); var empty = await service.GetSentAsync(11, "no-matching-letter");
+Check(empty.Items.Count == 0 && empty.TotalCount == 0 && sql.Commands.Count == 2, "empty search results add no metadata query");
+sql.Clear(); var pastEnd = await service.GetSentAsync(11, null, 99, 20);
+Check(pastEnd.Items.Count == 0 && pastEnd.TotalCount == 8 && sql.Commands.Count == 2, "an out-of-range page neither fetches all identities nor changes the total");
+sql.Clear(); await OutgoingSentRecipientReader.PopulateAsync(db.Erjas, Array.Empty<OutgoingLetterListItemDto>());
+Check(sql.Commands.Count == 0, "the batch helper is a no-op for an empty page");
+var clamped = await service.GetSentAsync(11, null, 0, 0);
+Check(clamped.Page == 1 && clamped.PageSize == 20 && clamped.TotalCount == 8, "existing page/page-size normalization is preserved");
+var roundtrip = JsonSerializer.Deserialize<OutgoingLetterListItemDto>(JsonSerializer.Serialize(one))!;
+Check(roundtrip.PrimaryRecipients.Select(person => person.UserId).SequenceEqual(new[] { 21, 22, 23, 24 })
+    && JsonSerializer.Deserialize<OutgoingLetterListItemDto>("{\"LetterId\":9}")!.PrimaryRecipients.Count == 0,
+    "the list DTO round-trips identities and remains compatible with older responses");
+
+// Actual production Razor, shared avatar and API DTOs, with fail-fast synthetic transport.
+await using var h = new Harness("outgoing-letters/sent");
+var listRoot = await h.Render<OutgoingLetterCartable>(new() { ["Tab"] = "sent" });
+var page = h.Capture.Last<OutgoingLetterCartable>();
+await h.Change(page, () => Probe.Set(page, "items", new List<OutgoingLetterListItemDto> { roundtrip }));
+var html = ListHtml(await h.Html(listRoot));
+Check(PhotoCount(html) == 3 && new[] { 21, 22, 23 }.All(id => html.Contains($"/photo/{id}?")) && !html.Contains("/photo/11?") && !html.Contains("/photo/41?"),
+    "real sent row shows primary-recipient photos, never the author or signer-only user");
+Check(html.Contains("+۱") && html.Contains("گیرندگان داخلی: کاربر 21 +۳") && !html.Contains("+۷"),
+    "row caption and overflow count use distinct primary recipients, not ReciverCount or signature totals");
+Check(html.Contains("مقصد بیرونی: سازمان بیرونی 1001 (شخص مقصد)") && html.Contains("outgoing-external-recipient"),
+    "external organization/person remain visible in their own explicitly labelled line");
+Check(html.Contains("mail-sent-recipients") && html.Contains("role=\"group\"") && html.Contains("dir=\"ltr\""),
+    "sent rows reuse the scoped responsive stack and accessible RTL overflow counter");
+Check(!h.Control.Calls.Any(call => call.Method == "GetDetailAsync"), "listing avatars never fetches per-row details or letter bodies");
+roundtrip.PrimaryRecipients = new() { Person(21, "گیرنده اول"), Person(21), Person(0), Person(-1), Person(22, "گیرنده دوم"), null! };
+await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));
+Check(PhotoCount(html) == 2 && html.Contains("گیرندگان داخلی: گیرنده اول +۱") && !html.Contains("/photo/0?"),
+    "caption and photos agree after defensive deduplication and invalid-entry filtering");
+roundtrip.PrimaryRecipients = new() { Person(21, "") };
+await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));
+Check(PhotoCount(html) == 1 && html.Contains("is-single") && html.Contains("گیرندهٔ داخلی: کاربر نامشخص") && !html.Contains("recipient-avatar-more"),
+    "a single primary recipient gets the large avatar and an honest missing-name fallback");
+Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=0") && html.Contains("onerror=") && html.Contains("/uploads/users/default.jpg"),
+    "existing API-base, login-photo endpoint and broken-photo fallback are reused unchanged");
+roundtrip.PrimaryRecipients = new();
+await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));
+Check(PhotoCount(html) == 0 && html.Contains("به: سازمان بیرونی 1001 (شخص مقصد)") && !html.Contains("letter-recipient-avatars"),
+    "no internal primaries means the named external initials fallback, not a sender/signer photo");
+roundtrip.PrimaryRecipients = null!;
+await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));
+Check(PhotoCount(html) == 0 && html.Contains("به: سازمان بیرونی"), "legacy/null metadata remains safe and does not infer a user from external text");
+roundtrip.ReceiverName = " ";
+await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));
+Check(!html.Contains("( )") && html.Contains("به: سازمان بیرونی 1001"), "blank external-person names do not leave empty parentheses");
+roundtrip.ReceiverOrganization = ""; roundtrip.ReceiverName = "";
+await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));
+Check(html.Contains("مقصد بیرونی نامشخص") && PhotoCount(html) == 0, "missing external metadata uses an explicit unknown destination");
+roundtrip.PrimaryRecipients = new() { Person(21, "<script>primary</script>") };
+roundtrip.ReceiverOrganization = "<script>external</script>"; roundtrip.ReceiverName = "\" onmouseover=\"bad";
+await h.Change(page, () => { });
+var raw = await h.Renderer.Dispatcher.InvokeAsync(listRoot.ToHtmlString);
+Check(!raw.Contains("<script>") && raw.Contains("&lt;script&gt;") && !raw.Contains(" onmouseover=\"bad"),
+    "both internal names and external destination text are HTML-encoded, not injected as markup");
+roundtrip.PrimaryRecipients = new() { Person(21), Person(22) }; roundtrip.ReceiverOrganization = "سازمان مقصد"; roundtrip.ReceiverName = "شخص مقصد";
+var received = new OutgoingLetterListItemDto { LetterId = 2001, ErjaId = 3001, SenderUserId = 31, Sender = "ارجاع‌دهنده مستقیم", IsNeshan = true, PrimaryRecipients = new() { Person(24) } };
+var signing = new OutgoingLetterListItemDto { LetterId = 2002, IsSigner = true, SenderUserId = 11, Sender = "نویسنده اصلی", IsNeshan = true, PrimaryRecipients = new() { Person(24) } };
+await h.Change(page, () => { Probe.Set(page, "folder", "starred"); Probe.Set(page, "items", new List<OutgoingLetterListItemDto> { roundtrip, received, signing }); });
+html = ListHtml(await h.Html(listRoot));
+Check(Regex.Matches(html, "letter-recipient-avatars").Count == 1 && html.Contains("/photo/21?") && html.Contains("/photo/22?")
+    && html.Contains("/photo/31?") && html.Contains("/photo/11?") && !html.Contains("/photo/24?"),
+    "mixed starred rows distinguish sent recipients from referrers and signer-inbox authors");
+foreach (var folder in new[] { "inbox", "archive", "signing" })
+{
+    await h.Change(page, () => { Probe.Set(page, "folder", folder); Probe.Set(page, "items", new List<OutgoingLetterListItemDto> { folder == "signing" ? signing : received }); });
+    html = ListHtml(await h.Html(listRoot));
+    Check(html.Contains(folder == "signing" ? "/photo/11?" : "/photo/31?") && !html.Contains("letter-recipient-avatars") && !html.Contains("outgoing-external-recipient"),
+        $"{folder}: the existing sender/referrer identity and layout are unchanged");
+}
+await h.Change(page, () => Probe.Set(page, "selected", new OutgoingLetterDetailDto { LetterId = 1001, SenderUserId = 12, SenderName = "نویسنده اصلی جزئیات" }));
+html = await h.Html(listRoot);
+var header = html[html.IndexOf("class=\"paper-h\"", StringComparison.Ordinal)..html.IndexOf("class=\"paper-body", StringComparison.Ordinal)];
+Check(header.Contains("/photo/12?") && header.Contains("نویسنده اصلی جزئیات"), "the detail reader still identifies the original author");
+
+var previewRows = new List<OutgoingLetterListItemDto>();
+foreach (var count in new[] { 1, 2, 3, 7, 15, 1000, 1005, 0 })
+{
+    var row = new OutgoingLetterListItemDto
+    {
+        LetterId = 3000 + count, Date = new DateTime(2026, 11, 21, 10, 30, 0), LetterNumber = "۱۴۰۵/ص-" + (3000 + count),
+        Title = count == 15 ? "موضوع طولانی نامهٔ صادره برای حفظ چیدمان و نمایش درست اطلاعات در نمایشگر کوچک" : "پیگیری برنامهٔ اجرایی و تأیید مکاتبه",
+        ReceiverOrganization = count == 15 ? "سازمان بیرونی با نام طولانی جهت بررسی عدم بیرون‌زدگی از محدودهٔ ردیف در کارتابل صادره" : "شرکت توسعهٔ پارس",
+        ReceiverName = "مدیر مکاتبات", Status = 1, SignersTotal = 2, SignersSigned = 1, IsNeshan = count == 7,
+        SadereNumber = count == 3 ? "۱۴۰۵/ص-۳۰۰۳" : null,
+        PrimaryRecipients = Enumerable.Range(21, count).Select(id => Person(id, id == 21 ? "سارا احمدی" : id == 22 ? "امیر رضایی" : "گیرنده " + id)).ToList()
+    };
+    previewRows.Add(row);
+}
+await h.Change(page, () => { Probe.Set(page, "folder", "sent"); Probe.Set(page, "selected", null); Probe.Set(page, "items", previewRows); });
+html = ListHtml(await h.Html(listRoot));
+Check(Regex.Matches(html, "letter-recipient-avatars").Count == 7 && PhotoCount(html) == 18 && html.Contains("۹۹۹+") && html.Contains("۱۰۰۲ گیرندهٔ اصلی دیگر"),
+    "0/1/2/3/7/15/1000/1005-recipient outgoing rows keep at most three photos and exact accessible overflow counts");
+raw = await h.Renderer.Dispatcher.InvokeAsync(listRoot.ToHtmlString);
+var output = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "artifacts"); Directory.CreateDirectory(output);
+await File.WriteAllTextAsync(Path.Combine(output, "outgoing-cartable-rendered.html"), raw);
+Console.WriteLine($"ALL {checks} OUTGOING SENT RECIPIENT CHECKS PASSED (real service/entities/query with SQLite + real Razor; no production SQL/HTTP).");
