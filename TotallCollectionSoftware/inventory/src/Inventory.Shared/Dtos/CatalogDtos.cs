@@ -227,6 +227,12 @@ public class ExcelImportResult
     /// <summary>تعداد سندهای «موجودی اول دوره» که در انبار انتخاب‌شده ثبت شد</summary>
     public int StockImported { get; set; }
 
+    /// <summary>تعداد سطرهای داده در فایل (بدون سطر عنوان).</summary>
+    public int TotalRows { get; set; }
+
+    /// <summary>سطر بعدی برای ورود دسته‌ای؛ صفر یعنی فایل تمام شده است.</summary>
+    public int NextRow { get; set; }
+
     /// <summary>تعداد سطرهایی که کالایشان ثبت شد ولی سند موجودی‌شان خطا داد</summary>
     public int StockFailed { get; set; }
 }

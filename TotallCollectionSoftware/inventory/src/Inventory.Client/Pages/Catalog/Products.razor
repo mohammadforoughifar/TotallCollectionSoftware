@@ -455,7 +455,7 @@
         {
         <div class="col-12">
             <label class="form-label fw-bold">انبار مقصد <span class="text-danger">*</span></label>
-            <select class="form-select @(importWarehouseId == 0 ? "border-danger" : "")" @bind="importWarehouseId">
+            <select class="form-select @(importWarehouseId == 0 ? "border-danger" : "")" @bind="importWarehouseId" disabled="@importing">
                 <option value="0">— انتخاب انبار جهت ورود کالاها (الزامی) —</option>
                 @foreach (var w in whLookup)
                 {
@@ -472,18 +472,35 @@
         }
         <div class="col-12">
             <label class="form-label">فایل اکسل (xlsx) <span class="text-danger">*</span></label>
-            <InputFile class="form-control" OnChange="OnFileSelected" accept=".xlsx" />
+            <InputFile class="form-control" OnChange="OnFileSelected" accept=".xlsx" disabled="@importing" />
         </div>
-        @if (importResult is not null)
+        @if (importing && importTotalRows == 0)
+        {
+            <div class="col-12 text-muted fs-8" role="status">در حال بررسی نخستین دسته از سطرهای اکسل…</div>
+        }
+        @if (importing && importTotalRows > 0)
+        {
+            <div class="col-12" role="status" aria-live="polite">
+                ورود اکسل: @importCompletedRows.Num() از @importTotalRows.Num() سطر بررسی شد.
+                <div class="progress mt-1"><div class="progress-bar" role="progressbar"
+                    style="width: @(Math.Min(100, 100 * importCompletedRows / importTotalRows))%"
+                    aria-valuenow="@importCompletedRows" aria-valuemin="0" aria-valuemax="@importTotalRows"></div></div>
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(importError))
+        {
+            <div class="col-12"><div class="alert alert-danger fs-8 mb-0" role="alert">@importError</div></div>
+        }
+        @if (importResult is not null && (importCompletedRows > 0 || importResult.Errors.Count > 0))
         {
             <div class="col-12">
-                <div class="alert @(importResult.Failed == 0 ? "alert-success" : "alert-warning") fs-8 mb-0">
+                <div class="alert @(!importing && importResult.Failed == 0 && importResult.StockFailed == 0 && importError is null ? "alert-success" : "alert-warning") fs-8 mb-0">
                     <div class="fw-500 mb-1">
                         <i class="bi bi-check-circle ms-1"></i>
                         @importResult.Imported.Num() @(importKind == ProductImportKind.Services ? "خدمت" : "کالا") ثبت شد
-                        @if (importResult.Failed > 0)
+                        @if (importResult.Failed > 0 || importResult.StockFailed > 0)
                         {
-                            <span> — @importResult.Failed.Num() سطر رد شد:</span>
+                            <span> — @importResult.Failed.Num() سطر و @importResult.StockFailed.Num() موجودی رد شد:</span>
                         }
                     </div>
                     @foreach (var err in importResult.Errors.Take(8))
@@ -500,7 +517,7 @@
     </div>
     </ChildContent>
     <Footer>
-        <button class="btn btn-light" @onclick="CloseImport">بستن</button>
+        <button class="btn btn-light" @onclick="CloseImport" disabled="@importing">بستن</button>
         <button class="btn btn-primary" data-hotkey="f1" @onclick="DoImport"
                 disabled="@(importing || importFile is null || (importKind == ProductImportKind.Goods && importWarehouseId <= 0))">
             @if (importing) { <span class="spinner-border spinner-border-sm ms-1"></span> }
@@ -579,6 +596,8 @@
 
     // ---------- ورود اکسل ----------
     private bool showImport, importing, downloadingTemplate;
+    private int importCompletedRows, importTotalRows;
+    private string? importError;
     private int importWarehouseId;
     private ProductImportKind importKind = ProductImportKind.Goods;
     private IBrowserFile? importFile;
@@ -607,6 +626,8 @@
         importKind = kind;
         importFile = null;
         importResult = null;
+        importCompletedRows = importTotalRows = 0;
+        importError = null;
         importWarehouseId = 0;
         downloadingTemplate = false;
         showImport = true;
@@ -636,12 +657,14 @@
         finally { downloadingTemplate = false; }
     }
 
-    private void CloseImport() => showImport = false;
+    private void CloseImport() { if (!importing) showImport = false; }
 
     private void OnFileSelected(InputFileChangeEventArgs e)
     {
         importFile = e.File;
         importResult = null;
+        importError = null;
+        importCompletedRows = importTotalRows = 0;
     }
 
     private async Task DoImport()
@@ -659,25 +682,54 @@
         }
 
         importing = true;
+        importError = null;
+        importResult = new ExcelImportResult();
+        importCompletedRows = importTotalRows = 0;
         try
         {
             await using var stream = importFile.OpenReadStream(long.MaxValue);
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
-            ms.Position = 0;
-
-            importResult = await ProductSvc.ImportExcelAsync(ms, importFile.Name, importWarehouseId, importKind);
+            // Each request owns and disposes its stream. Keep one copy of the file
+            // in memory, rather than reading the browser file again for every batch.
+            var bytes = ms.ToArray();
+            var nextRow = 2;
+            while (nextRow > 0)
+            {
+                using var batchStream = new MemoryStream(bytes, writable: false);
+                var batch = await ProductSvc.ImportExcelBatchAsync(batchStream, importFile.Name,
+                    importWarehouseId, importKind, nextRow);
+                if (batch.NextRow != 0 && batch.NextRow <= nextRow)
+                    throw new InvalidOperationException("پاسخ ورود اکسل معتبر نیست؛ عملیات متوقف شد.");
+                importResult.Imported += batch.Imported;
+                importResult.Failed += batch.Failed;
+                importResult.StockImported += batch.StockImported;
+                importResult.StockFailed += batch.StockFailed;
+                importResult.Errors.AddRange(batch.Errors);
+                importTotalRows = batch.TotalRows;
+                importCompletedRows = batch.NextRow == 0 ? batch.TotalRows : batch.NextRow - 2;
+                nextRow = batch.NextRow;
+                StateHasChanged();
+            }
 
             var noun = importKind == ProductImportKind.Services ? "خدمت" : "کالا";
             if (importResult.Imported > 0)
                 Toast.Success($"{importResult.Imported} {noun} با موفقیت ثبت شد.");
-            if (importResult.Failed > 0)
-                Toast.Error($"{importResult.Failed} سطر رد شد؛ جزئیات در پنجره ورود.");
+            if (importResult.Failed > 0 || importResult.StockFailed > 0)
+                Toast.Error($"{importResult.Failed} سطر و {importResult.StockFailed} موجودی رد شد؛ جزئیات در پنجره ورود.");
 
             await LoadLookups();
             await Load();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex)
+        {
+            // A timed-out batch may already have committed some rows. Never retry
+            // it automatically: reimporting the whole file could duplicate products.
+            importFile = null;
+            importError = $"ورود اکسل پس از {importCompletedRows} سطرِ تأییدشده متوقف شد. ممکن است سطرهای درخواست آخر هم ثبت شده باشند؛ پیش از تلاش دوباره کالاهای ثبت‌شده را بررسی کنید. {ex.Message}";
+            Toast.Error(importError);
+            await Load();
+        }
         finally { importing = false; }
     }
 

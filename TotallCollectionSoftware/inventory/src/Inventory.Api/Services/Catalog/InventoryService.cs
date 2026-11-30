@@ -1171,8 +1171,18 @@ public class InventoryService : IInventoryService
     /// می‌شوند؛ فایل‌های قدیمی بدون این ستون‌ها همچنان با مقادیر پیش‌فرض وارد می‌شوند.
     /// «تعداد اولیه» هر سطر به‌صورت سند موجودی اول دوره در انبار انتخابی ثبت می‌شود.
     /// </summary>
-    public async Task<ExcelImportResult> ImportProductsAsync(Stream excelStream, int? warehouseId = null,
+    public Task<ExcelImportResult> ImportProductsAsync(Stream excelStream, int? warehouseId = null,
         ProductImportKind kind = ProductImportKind.Goods)
+        => ImportProductsCoreAsync(excelStream, warehouseId, kind, 2, int.MaxValue);
+
+    // Each HTTP request processes only a bounded range. The caller sends the next row
+    // from the response, so a large spreadsheet never depends on one 15-minute request.
+    public Task<ExcelImportResult> ImportProductsBatchAsync(Stream excelStream, int? warehouseId,
+        ProductImportKind kind, int startRow, int maxRows)
+        => ImportProductsCoreAsync(excelStream, warehouseId, kind, startRow, maxRows);
+
+    private async Task<ExcelImportResult> ImportProductsCoreAsync(Stream excelStream, int? warehouseId,
+        ProductImportKind kind, int startRow, int maxRows)
     {
         var result = new ExcelImportResult();
         var isService = kind == ProductImportKind.Services;
@@ -1184,6 +1194,11 @@ public class InventoryService : IInventoryService
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 0;
         if (lastRow < 2)
             throw new InvalidOperationException("فایل اکسل خالی است؛ دادهها باید از سطر ۲ (بعد از عنوان) شروع شوند.");
+        if (startRow < 2 || maxRows < 1)
+            throw new ArgumentOutOfRangeException(nameof(startRow));
+        result.TotalRows = lastRow - 1;
+        var endRow = (int)Math.Min(lastRow, (long)startRow + maxRows - 1);
+        result.NextRow = endRow < lastRow ? endRow + 1 : 0;
 
         var cols = ResolveImportColumns(ws.Row(1));
         string Text(ClosedXML.Excel.IXLRow row, string key)
@@ -1197,7 +1212,8 @@ public class InventoryService : IInventoryService
         bool Active(ClosedXML.Excel.IXLRow row)
             => !cols.TryGetValue("status", out var c) || c <= 0 || ReadImportActive(row.Cell(c));
 
-        for (int r = 2; r <= lastRow; r++)
+        int? openingStockPartyId = null;
+        for (int r = startRow; r <= endRow; r++)
         {
             var row = ws.Row(r);
             if (row.IsEmpty()) continue;
@@ -1253,7 +1269,7 @@ public class InventoryService : IInventoryService
                     // موجودی اول دوره از مسیر «سند خرید افتتاحیه» پایین‌تر ثبت می‌شود؛
                     // اگر همین‌جا هم InitialQuantity داده شود موجودی دو بار جمع می‌شد.
                     InitialQuantity = null
-                });
+                }, idOnly: true);
 
                 // موجودی اول دوره: همان مکانیزم ثبت دستی در «افتتاح حساب و مانده اولیه»
                 // (سند خرید با توضیح [OPENING:STOCK]) تا کاردکس و بهای تمام‌شده یکدست بماند.
@@ -1261,7 +1277,8 @@ public class InventoryService : IInventoryService
                 {
                     try
                     {
-                        var partyId = await ResolveOpeningStockPartyAsync();
+                        openingStockPartyId ??= await ResolveOpeningStockPartyAsync();
+                        var partyId = openingStockPartyId.Value;
                         if (partyId == 0)
                             throw new InvalidOperationException("هیچ طرف حسابی وجود ندارد؛ ابتدا یک تأمین‌کننده در اطلاعات پایه ثبت کنید.");
 
@@ -1295,6 +1312,9 @@ public class InventoryService : IInventoryService
 
 
                 result.Imported++;
+                // Each row and its opening document are committed. Keeping the
+                // previous rows tracked makes DetectChanges increasingly expensive.
+                _db.ChangeTracker.Clear();
             }
             catch (Exception ex)
             {
@@ -1617,7 +1637,12 @@ public class InventoryService : IInventoryService
         return dto;
     }
 
-    public async Task<Product> SaveProductAsync(Product dto)
+    public Task<Product> SaveProductAsync(Product dto) => SaveProductAsync(dto, idOnly: false);
+
+    // Imports need only the new ID for the opening-stock document. Rehydrating
+    // the full product (stock, warehouses, unit rules and dated price) for every
+    // one of thousands of rows adds several unnecessary database round-trips.
+    private async Task<Product> SaveProductAsync(Product dto, bool idOnly)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
@@ -1756,7 +1781,8 @@ public class InventoryService : IInventoryService
             await _db.SaveChangesAsync();
             // «تعداد اولیه» فقط هنگام تعریف کالای تازه اعمال می‌شود؛ ویرایش کالا موجودی را تغییر نمی‌دهد.
             if (dto.Id == 0) await ApplyInitialQuantityAsync(entity, dto);
-            var result = await GetProductAsync(entity.Id) ?? throw new InvalidOperationException();
+            var result = idOnly ? new Product { Id = entity.Id }
+                : await GetProductAsync(entity.Id) ?? throw new InvalidOperationException();
             await transaction.CommitAsync();
             return result;
         }

@@ -123,9 +123,12 @@ public class ProductsController : ApiControllerBase
     [HttpPost("import")]
     [DisableRequestSizeLimit]
     public async Task<ActionResult<ExcelImportResult>> Import(IFormFile? file, [FromServices] IEffectivePermissions permissions,
-        [FromQuery] int? warehouseId = null, [FromQuery] ProductImportKind kind = ProductImportKind.Goods)
+        [FromQuery] int? warehouseId = null, [FromQuery] ProductImportKind kind = ProductImportKind.Goods,
+        [FromQuery] int? startRow = null)
     {
         if (!await CanManagePricingAsync(permissions)) return StatusCode(403, new { message = "ورود قیمت از اکسل به مجوز مدیریت قیمت‌گذاری نیاز دارد." });
+        if (startRow.HasValue && startRow.Value < 2)
+            return BadRequest(new { message = "شماره سطر شروع معتبر نیست." });
         if (file is null || file.Length == 0)
             return BadRequest(new { message = "فایل اکسل انتخاب نشده است." });
         if (!file.FileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
@@ -139,11 +142,16 @@ public class ProductsController : ApiControllerBase
         await file.CopyToAsync(ms);
         ms.Position = 0;
 
-        // ذخیره‌سازی فایل اکسل ورودی در wwwroot/uploads/catalog/imports/
-        await _store.SaveAsync("catalog", 0, ms, file.FileName, "imports");
-        ms.Position = 0;
+        // In batch mode the same file is sent repeatedly; archive it only once.
+        if (startRow is null or 2)
+        {
+            await _store.SaveAsync("catalog", 0, ms, file.FileName, "imports");
+            ms.Position = 0;
+        }
 
-        return Ok(await _service.ImportProductsAsync(ms, warehouseId, kind));
+        return Ok(startRow.HasValue
+            ? await _service.ImportProductsBatchAsync(ms, warehouseId, kind, startRow.Value, 100)
+            : await _service.ImportProductsAsync(ms, warehouseId, kind));
     }
 
     /// <summary>
