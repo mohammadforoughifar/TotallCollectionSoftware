@@ -78,11 +78,11 @@
     {
         <div class="catord-layout">
             @* ================= ستون کاتالوگ ================= *@
-            <section class="catord-main">
+            <section class="catord-main" id="catord-results">
                 <div class="catord-toolbar">
                     <div class="catord-search">
                         <i class="bi bi-search"></i>
-                        <input placeholder="جستجوی کالا، کد یا گروه…" @bind="search" @bind:event="oninput" />
+                        <input placeholder="جستجوی کالا، کد یا گروه…" @bind="search" @bind:event="oninput" @bind:after="ResetPage" />
                         @if (!string.IsNullOrWhiteSpace(search))
                         {
                             <button class="catord-search-x" @onclick="ClearSearch" title="پاک کردن"><i class="bi bi-x-lg"></i></button>
@@ -90,11 +90,11 @@
                     </div>
                     <div class="catord-toolbar-side">
                         <label class="catord-switch" title="فقط کالاهای موجود در انبار">
-                            <input type="checkbox" checked="@onlyInStock" @onchange="e => onlyInStock = e.Value is bool b && b" />
+                            <input type="checkbox" checked="@onlyInStock" @onchange="OnStockFilterChanged" />
                             <span class="catord-switch-track"><span class="catord-switch-dot"></span></span>
                             <span class="fs-8">فقط موجود</span>
                         </label>
-                        <select class="form-select form-select-sm catord-sort" @bind="sort">
+                        <select class="form-select form-select-sm catord-sort" @bind="sort" @bind:after="ResetPage">
                             <option value="name">ترتیب: نام</option>
                             <option value="price-asc">ارزان‌ترین</option>
                             <option value="price-desc">گران‌ترین</option>
@@ -118,7 +118,13 @@
                     </div>
                 }
 
-                @if (visible.Count == 0)
+                @{
+                    var filteredProducts = visible;
+                    var totalPages = Math.Max(1, (filteredProducts.Count + PageSize - 1) / PageSize);
+                    var currentPage = Math.Clamp(page, 1, totalPages);
+                    var pageProducts = filteredProducts.Skip((currentPage - 1) * PageSize).Take(PageSize).ToList();
+                }
+                @if (filteredProducts.Count == 0)
                 {
                     <div class="empty-state catord-empty">
                         <i class="bi bi-search"></i>
@@ -129,14 +135,14 @@
                 else
                 {
                     <div class="catord-grid">
-                        @foreach (var p in visible)
+                        @foreach (var p in pageProducts)
                         {
                             var qty = QtyOf(p.Id);
                             <div class="catord-card @(qty > 0 ? "is-in-cart" : "") @(justAdded == p.Id ? "is-flash" : "")" @key="p.Id">
                                 <div class="catord-thumb">
                                     @if (p.HasRealImage)
                                     {
-                                        <img src="@p.ImageUrlResolved" alt="@p.Name" loading="lazy" />
+                                        <img src="@p.ImageUrlResolved" alt="@p.Name" loading="lazy" decoding="async" />
                                     }
                                     else
                                     {
@@ -193,6 +199,25 @@
                             </div>
                         }
                     </div>
+                    <nav class="catord-pagination" aria-label="صفحه‌بندی کالاها" data-catord-pagination>
+                        <span class="catord-page-count num">
+                            @(((currentPage - 1) * PageSize + 1).Num())–@(Math.Min(currentPage * PageSize, filteredProducts.Count).Num()) از @filteredProducts.Count.Num() کالا
+                        </span>
+                        @if (totalPages > 1)
+                        {
+                            <div class="catord-page-buttons">
+                                <button type="button" disabled="@(currentPage == 1)" @onclick="() => GoToPage(currentPage - 1)" aria-label="صفحه قبل">‹</button>
+                                @for (var n = Math.Max(1, currentPage - 2); n <= Math.Min(totalPages, Math.Max(1, currentPage - 2) + 4); n++)
+                                {
+                                    var pageNumber = n;
+                                    <button type="button" class="@(n == currentPage ? "is-on" : "")" aria-current="@(n == currentPage ? "page" : null)"
+                                            @onclick="() => GoToPage(pageNumber)">@n.Num()</button>
+                                }
+                                <button type="button" disabled="@(currentPage == totalPages)" @onclick="() => GoToPage(currentPage + 1)" aria-label="صفحه بعد">›</button>
+                            </div>
+                            <span class="catord-page-status num">صفحه @currentPage.Num() از @totalPages.Num()</span>
+                        }
+                    </nav>
                 }
             </section>
 
@@ -244,7 +269,7 @@
                                 <div class="catord-line-thumb">
                                     @if (l.P.HasRealImage)
                                     {
-                                        <img src="@l.P.ImageUrlResolved" alt="@l.P.Name" />
+                                        <img src="@l.P.ImageUrlResolved" alt="@l.P.Name" loading="lazy" decoding="async" />
                                     }
                                     else
                                     {
@@ -664,6 +689,10 @@
         }
     }
 
+    private const int FetchPageSize = 100;
+    private const int PageSize = 24;
+    private int page = 1;
+    private int productLoadVersion;
     private List<VisProductLite> products = new();
     private List<VisWarehouseLite> warehouses = new();
     private List<VisCustomerLite> customers = new();
@@ -1037,9 +1066,24 @@
         openDiscountId = null;
     }
 
-    private void ClearSearch() => search = "";
-    private void AllCategories() => category = "";
-    private void PickCategory(string c) => category = c;
+    private void ResetPage() => page = 1;
+    private void ClearSearch() { search = ""; ResetPage(); }
+    private void AllCategories() { category = ""; ResetPage(); }
+    private void PickCategory(string c) { category = c; ResetPage(); }
+    private void OnStockFilterChanged(ChangeEventArgs e)
+    {
+        onlyInStock = e.Value is bool b && b;
+        ResetPage();
+    }
+
+    private async Task GoToPage(int nextPage)
+    {
+        var maxPage = Math.Max(1, (visible.Count + PageSize - 1) / PageSize);
+        page = Math.Clamp(nextPage, 1, maxPage);
+        await InvokeAsync(StateHasChanged);
+        try { await JS.InvokeVoidAsync("scrollIntoViewById", "catord-results", "start", "smooth"); }
+        catch (JSException) { }
+    }
 
     private void ClearCart()
     {
@@ -1284,14 +1328,40 @@
     private async Task OnWarehouseChanged()
     {
         cart.Clear();
+        category = "";
+        ResetPage();
         await LoadProductsAsync();
     }
 
     private async Task LoadProductsAsync()
     {
+        var version = ++productLoadVersion;
+        var selectedWarehouse = warehouseId;
         loading = true;
-        try { products = await Api.ProductsAsync(warehouseId, null) ?? new(); }
-        catch (Exception ex) { Toast.Error(ex.Message); }
-        finally { loading = false; }
+        try
+        {
+            var all = new List<VisProductLite>();
+            if (selectedWarehouse > 0)
+            {
+                // API قبلاً فقط ۵۰ کالا برمی‌گرداند. همهٔ صفحه‌های ۱۰۰تایی را
+                // می‌خوانیم؛ فقط ۲۴ کارت صفحهٔ جاری رندر و تصاویر همان کارت‌ها lazy می‌شوند.
+                for (var batch = 1; ; batch++)
+                {
+                    var chunk = await Api.ProductsPageAsync(selectedWarehouse, batch, FetchPageSize)
+                        ?? throw new InvalidOperationException("فهرست کالاهای انبار دریافت نشد؛ دوباره تلاش کنید.");
+                    if (version != productLoadVersion) return; // پاسخ انبار قبلی نباید انبار جدید را جایگزین کند
+                    all.AddRange(chunk);
+                    if (chunk.Count < FetchPageSize) break;
+                }
+            }
+            if (version != productLoadVersion) return;
+            products = all;
+            ResetPage();
+        }
+        catch (Exception ex)
+        {
+            if (version == productLoadVersion) { products = new(); Toast.Error(ex.Message); }
+        }
+        finally { if (version == productLoadVersion) loading = false; }
     }
 }

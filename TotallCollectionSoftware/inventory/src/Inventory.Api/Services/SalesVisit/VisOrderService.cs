@@ -110,7 +110,7 @@ public interface IVisOrderService
 
     Task<VisCustomerLite> CreateCustomerAsync(VisActor actor, string name, string? phone, string? mobile, string? address);
 
-    Task<List<VisProductLite>> ProductsAsync(VisActor actor, int? warehouseId, string? search, int take = 50);
+    Task<List<VisProductLite>> ProductsAsync(VisActor actor, int? warehouseId, string? search, int take = 50, int page = 1);
     Task<List<VisProductLite>> ProductPricesAsync(VisActor actor, List<int> productIds);
 
     /// <summary>انبارهای فعالِ شرکتِ کاربر.</summary>
@@ -1825,7 +1825,7 @@ public class VisOrderService : IVisOrderService
         };
     }
 
-    public async Task<List<VisProductLite>> ProductsAsync(VisActor actor, int? warehouseId, string? search, int take = 50)
+    public async Task<List<VisProductLite>> ProductsAsync(VisActor actor, int? warehouseId, string? search, int take = 50, int page = 1)
     {
         // کالاهای شرکتِ همان ویزیتور/مدیر + کالاهای بدون شرکت (میراثی).
         var q = _db.Products.IgnoreQueryFilters().AsNoTracking().Where(p => p.IsActive);
@@ -1848,7 +1848,11 @@ public class VisOrderService : IVisOrderService
                              || (p.Barcode != null && p.Barcode.Contains(s)));
         }
 
-        var list = await q.OrderBy(p => p.Name).Take(Math.Clamp(take, 1, 100))
+        var pageSize = Math.Clamp(take, 1, 100);
+        // مرتب‌سازی پایدار برای جلوگیری از تکرار/جاافتادن نام‌های یکسان بین صفحه‌ها.
+        var offset = (int)Math.Min((long)(Math.Max(1, page) - 1) * pageSize, int.MaxValue);
+        var list = await q.OrderBy(p => p.Name).ThenBy(p => p.Id)
+            .Skip(offset).Take(pageSize)
             .Select(p => new VisProductLite
             {
                 Id = p.Id,

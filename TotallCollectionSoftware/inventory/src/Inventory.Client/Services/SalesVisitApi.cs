@@ -40,6 +40,7 @@ public interface ISalesVisitApi
     Task<List<VisCustomerLite>> CustomersAsync(string? search);
     Task<VisCustomerLite> CreateCustomerAsync(VisCustomerLite input);
     Task<List<VisProductLite>> ProductsAsync(int? warehouseId, string? search);
+    Task<List<VisProductLite>> ProductsPageAsync(int? warehouseId, int page, int pageSize = 100);
     Task<List<VisProductLite>> ProductPricesAsync(List<int> productIds);
     Task<List<VisWarehouseLite>> WarehousesAsync();
 }
@@ -123,6 +124,10 @@ public class SalesVisitApi : ISalesVisitApi
     public Task<List<VisProductLite>> ProductsAsync(int? warehouseId, string? search) =>
         _api.GetAsync<List<VisProductLite>>(
             $"api/sales-visit/products?warehouseId={warehouseId ?? 0}&search={Uri.EscapeDataString(search ?? "")}");
+
+    public Task<List<VisProductLite>> ProductsPageAsync(int? warehouseId, int page, int pageSize = 100) =>
+        _api.GetAsync<List<VisProductLite>>(
+            $"api/sales-visit/products?warehouseId={warehouseId ?? 0}&page={Math.Max(1, page)}&take={Math.Clamp(pageSize, 1, 100)}");
 
     public Task<List<VisWarehouseLite>> WarehousesAsync() =>
         _api.GetAsync<List<VisWarehouseLite>>("api/sales-visit/warehouses");

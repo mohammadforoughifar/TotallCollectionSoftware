@@ -4716,6 +4716,22 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
     grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
     gap: .7rem;
 }
+/* حداکثر ۲۴ کارت در DOM؛ صفحه‌بندی زیر شبکه و در عرض موبایل قابل لمس است. */
+.catord-pagination {
+    display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+    gap: .6rem; margin-top: 1rem; padding: .6rem;
+    color: var(--text-muted); font-size: .78rem;
+}
+.catord-page-buttons { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: .25rem; }
+.catord-page-buttons button {
+    min-width: 34px; min-height: 34px; border: 1px solid var(--border);
+    border-radius: 9px; background: var(--card); color: var(--text);
+    cursor: pointer;
+}
+.catord-page-buttons button:hover:not(:disabled), .catord-page-buttons button.is-on {
+    background: var(--primary); border-color: var(--primary); color: #fff;
+}
+.catord-page-buttons button:disabled { opacity: .45; cursor: default; }
 .catord-card {
     background: var(--card);
     border: 1px solid var(--border);

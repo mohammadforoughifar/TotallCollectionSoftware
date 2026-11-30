@@ -169,11 +169,12 @@ public class SalesVisitController : ControllerBase
 
     /// <summary>کالاها با قیمت و موجودی انبار انتخابی (جایگزین endpointهای «فقط اپراتور»).</summary>
     [HttpGet("products")]
-    public async Task<ActionResult<List<VisProductLite>>> Products([FromQuery] int? warehouseId, [FromQuery] string? search)
+    public async Task<ActionResult<List<VisProductLite>>> Products([FromQuery] int? warehouseId, [FromQuery] string? search,
+        [FromQuery] int page = 1, [FromQuery] int take = 50)
     {
         if (!await HasAnyAsync("Create", "Approve", "View")) return Forbid();
         var actor = await _svc.ResolveActorAsync(User);
-        return Ok(await _svc.ProductsAsync(actor, warehouseId, search));
+        return Ok(await _svc.ProductsAsync(actor, warehouseId, search, take, page));
     }
 
     /// <summary>قیمت جاری کالاهای سفارش موجود برای نمایش در فرم ویرایش.</summary>
