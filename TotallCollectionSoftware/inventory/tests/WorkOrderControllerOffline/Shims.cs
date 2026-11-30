@@ -20,9 +20,10 @@ public sealed class WorkOrder
 }
 public static class WorkOrderPriority
 {
-    public const int High = 2, Urgent = 3;
+    public const int Normal = 1, High = 2, Urgent = 3;
     public static string ToFa(int priority) => "اولویت";
 }
+public static class WorkOrderRecurrence { public const int None = 0; }
 public sealed class FakeUser { public int Id; public string? FirstName, LastName; public string Username = ""; }
 public sealed class FakeServerAlert { public string Category = ""; }
 public sealed class FakeManagedServer { public string Name = ""; }

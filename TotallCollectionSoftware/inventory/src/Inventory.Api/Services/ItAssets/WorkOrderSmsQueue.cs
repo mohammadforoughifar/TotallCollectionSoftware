@@ -9,6 +9,17 @@ namespace Inventory.Api.Services.ItAssets;
 /// <summary>Builds events inside the work-order transaction; never calls the provider.</summary>
 public static class WorkOrderSmsQueue
 {
+    // Called by the owner's edit transaction; other companies/orders and in-flight sends are untouched.
+    public static async Task CancelPendingForOrderAsync(AppDbContext db, int companyId, int orderId, CancellationToken ct = default)
+    {
+        var now = DateTime.UtcNow;
+        await db.WorkOrderSmsNotifications.Where(n => n.CompanyId == companyId && n.WorkOrderId == orderId &&
+                n.Status == WorkOrderSmsStatus.Pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.Status, WorkOrderSmsStatus.Cancelled)
+                .SetProperty(n => n.Recipient, (string?)null)
+                .SetProperty(n => n.CompletedAtUtc, (DateTime?)now), ct);
+    }
+
     private sealed record Candidate(User User, string? Mobile, bool HasAccess, WorkOrderSmsStatus Status, string Key);
 
     internal static async Task StageAsync(AppDbContext db, IKavenegarSmsGateway gateway, KavenegarSmsOptions options,
@@ -18,6 +29,8 @@ public static class WorkOrderSmsQueue
         if (order.CompanyId is not > 0 || log.Id <= 0 || log.OrderId != order.Id ||
             !WorkOrderSmsPolicy.MatchesLog(kind, log.Action))
             throw new InvalidOperationException("Work-order SMS requires its own company and business event.");
+
+        if (!order.SmsEnabled) return;
 
         var ids = recipientIds.Where(id => id > 0).Distinct().ToArray();
         if (kind == WorkOrderSmsEventType.Reply)
@@ -136,7 +149,7 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
         // company and unchanged mobile explicitly; never infer a legacy order's company.
         var order = await db.WorkOrders.AsNoTracking()
             .Where(w => w.Id == job.WorkOrderId && w.CompanyId == job.CompanyId)
-            .Select(w => new { w.Number, w.Title, w.DueAt, w.OwnerUserId, w.Recurrence, w.RecurrenceSeriesId }).SingleOrDefaultAsync(ct);
+            .Select(w => new { w.Number, w.Title, w.DueAt, w.OwnerUserId, w.Recurrence, w.RecurrenceSeriesId, w.SmsEnabled }).SingleOrDefaultAsync(ct);
         var eventLog = await db.WorkOrderLogs.AsNoTracking()
             .Where(l => l.Id == job.EventLogId && l.OrderId == job.WorkOrderId)
             .Select(l => new { l.Action, l.ActorUserId }).SingleOrDefaultAsync(ct);
@@ -163,7 +176,7 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
             ? order.OwnerUserId == job.RecipientUserId
             : WorkOrderSmsPolicy.RequiresDeadline(job.EventType) && await db.WorkOrderAssignees.AnyAsync(a =>
                 a.OrderId == job.WorkOrderId && a.UserId == job.RecipientUserId, ct));
-        if (order is null || user is null || !user.IsActive || !eligibleRecipient || job.Recipient is null ||
+        if (order is null || !order.SmsEnabled || user is null || !user.IsActive || !eligibleRecipient || job.Recipient is null ||
             KavenegarSmsValidation.NormalizeMobile(user.Mobile) != job.Recipient ||
             !WorkOrderSmsPolicy.MatchesLog(job.EventType, eventLog?.Action))
             state = WorkOrderSmsStatus.Cancelled;
@@ -188,6 +201,9 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
                 // to the provider cannot be recalled by a concurrent revocation.
                 if (!await CompanySmsServicePolicy.IsEnabledForRevisionAsync(db, job.CompanyId, SmsModuleCatalog.WorkOrders, job.PermissionRevision, ct))
                     state = WorkOrderSmsStatus.ModuleDisabled;
+                else if (!await db.WorkOrders.AsNoTracking().AnyAsync(w => w.Id == job.WorkOrderId &&
+                    w.CompanyId == job.CompanyId && w.SmsEnabled, ct))
+                    state = WorkOrderSmsStatus.Cancelled;
                 else if (eventLog?.ActorUserId == job.RecipientUserId &&
                     !await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, job.CompanyId, ct))
                     state = WorkOrderSmsStatus.Cancelled;

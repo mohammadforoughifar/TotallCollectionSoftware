@@ -48,6 +48,9 @@ public class WorkOrder
     /// <summary>شرکت فعال مالک این دستور کار</summary>
     public int? CompanyId { get; set; }
 
+    /// <summary>ارسال پیامک برای تمام رویدادهای این دستور؛ همچنان تابع مجوزهای شرکت است.</summary>
+    public bool SmsEnabled { get; set; } = true;
+
     /// <summary>شماره منحصربه‌فرد: WO/سال شمسی/سریال</summary>
     [MaxLength(30)]
     public string Number { get; set; } = "";
