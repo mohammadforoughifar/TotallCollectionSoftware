@@ -46,13 +46,17 @@ markup = (OUT / 'outgoing-cartable-rendered.html').read_text()
 markup = re.sub(r'https://api\.test\.invalid/(?:api/auth/users/photo/(\d+)\?t=\d+|uploads/users/default\.jpg)', avatar, markup)
 styles = '\n'.join(embedded_styles(path) for path in ['css/bootstrap.min.css', 'icons/bootstrap-icons.css', 'css/app.css', 'css/letters.css'])
 # Only the outer page scaffold is synthetic; no row-layout overrides are added.
-page_html = '''<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>گیرندگان اصلی نامهٔ صادره — پیش‌نمایش آزمایشی</title><style>''' + styles + '''
+page_html = '''<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>گیرندگان و امضاکنندگان نامهٔ صادره — پیش‌نمایش آزمایشی</title><style>''' + styles + '''
 body{margin:0;padding:12px;background:#f4f5fb}.test-note{font-size:12px;color:#64748b;margin:0 0 12px}
-</style><p class="test-note">پیش‌نمایش آفلاین با اطلاعات و آواتارهای ساختگی — عکس گیرندگان اصلیِ گردش داخلی؛ مقصد بیرونی جداگانه</p>''' + markup + '</html>'
-preview = OUT / 'outgoing-sent-recipient-preview.html'
+</style><p class="test-note">پیش‌نمایش آفلاین با اطلاعات و عکس‌های ساختگی — گیرندگان اصلی و امضاکنندگان کنار هم؛ هر شخص یک عکس و مقصد بیرونی جداگانه</p>''' + markup + '</html>'
+preview = OUT / 'outgoing-recipient-signer-preview.html'
 preview.write_text(page_html)
 results = []
-counts = [1, 2, 3, 7, 15, 1000, 1005, 0]
+counts = [1, 1, 1, 2, 3, 7, 15, 1000, 1005, 0, 2, 3]
+# Both nonempty roles must be represented within the visible three-photo cap.
+roles = [(True, False), (False, True), (True, True), (True, True), (True, True),
+         (True, True), (True, True), (True, True), (True, True), (False, False),
+         (False, True), (True, False)]
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=True, args=['--no-sandbox'])
     page = browser.new_page()
@@ -79,6 +83,8 @@ with sync_playwright() as playwright:
                         && controls.every((a,i)=>controls.slice(i+1).every(b=>a.right<=b.x+1 || b.right<=a.x+1));
                     return {row:bounds(row),group:bounds(group),body:bounds(body),controlsFit,overflow:row.scrollWidth>row.clientWidth+1,
                         photos:group.querySelectorAll('img').length,loaded:[...group.querySelectorAll('img')].every(img=>img.complete&&img.naturalWidth>0),
+                        roles:[...group.querySelectorAll('.recipient-avatar')].map(el=>el.getAttribute('aria-label')),
+                        groupLabel:group.getAttribute('aria-label'),groupTooltip:group.getAttribute('title'),caption:name.textContent,
                         more:more?.textContent.trim() || '',moreLabel:more?.getAttribute('aria-label') || '',
                         moreFits:!more || more.querySelector('bdi').getBoundingClientRect().width<=more.clientWidth+1,
                         nameFits:bounds(name).right<=bounds(body).right+1 && bounds(name).x>=bounds(body).x-1,
@@ -87,10 +93,15 @@ with sync_playwright() as playwright:
         }''')
         assert len(data['rows']) == len(counts), data
         assert not data['pageOverflow'], data
-        for row, count in zip(data['rows'], counts):
+        for row, count, (has_primary, has_signer) in zip(data['rows'], counts, roles):
             assert not row['overflow'], data
             assert row['group']['width'] <= 96.5, data
             assert row['photos'] == min(count, 3), data
+            assert any('گیرندهٔ اصلی' in label for label in row['roles']) == has_primary, data
+            assert any('امضاکننده' in label for label in row['roles']) == has_signer, data
+            if count:
+                assert 'گیرندگان' in row['groupLabel'] if has_primary else 'امضاکنندگان' in row['groupLabel'], data
+                assert row['groupTooltip'].count(' — ') <= 12, data
             assert row['loaded'] and row['moreFits'] and row['nameFits'] and row['destinationFits'] and row['controlsFit'], data
             assert row['body']['width'] > 100, data
             if width <= 480:
@@ -104,9 +115,9 @@ with sync_playwright() as playwright:
                 assert row['more'] == '۹۹۹+' and '۱۰۰۲' in row['moreLabel'], data
         results.append(data)
         if width in [390, 1440]:
-            page.screenshot(path=str(OUT / f'outgoing-sent-recipients-{width}.png'), full_page=True)
+            page.screenshot(path=str(OUT / f'outgoing-recipient-signer-{width}.png'), full_page=True)
             page.locator('.mail-sent-recipients').last.scroll_into_view_if_needed()
-            page.screenshot(path=str(OUT / f'outgoing-sent-recipients-{width}-overflow.png'), full_page=True)
+            page.screenshot(path=str(OUT / f'outgoing-recipient-signer-{width}-overflow.png'), full_page=True)
     page.emulate_media(reduced_motion='reduce')
     assert page.locator('.recipient-avatar').first.evaluate('(el)=>getComputedStyle(el).transitionDuration') == '0s'
     browser.close()
@@ -115,4 +126,4 @@ with sync_playwright() as playwright:
     'styles': 'production bootstrap + app + letters + icons + embedded font weights',
     'mode': 'offline actual rendered Razor with synthetic photos; not live Blazor/WASM or production HTTP/SQL'
 }, ensure_ascii=False, indent=2) + '\n')
-print(f'PASS: {len(results)} widths / {len(results) * len(counts)} outgoing rows; no page/row overflow or avatar-text/control overlap; usable text widths; exact bounded photo counts; external destination and counters fit; reduced motion.')
+print(f'PASS: {len(results)} widths / {len(results) * len(counts)} outgoing rows; no page/row overflow or avatar-text/control overlap; usable text widths; exact bounded photo counts with both roles visible and bounded role tooltips; external destination and counters fit; reduced motion.')

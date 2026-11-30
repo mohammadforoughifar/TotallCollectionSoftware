@@ -172,6 +172,9 @@ public class OutgoingLetterListItemDto
     /// <summary>گیرندگان اصلیِ ارسال اولیه در گردش داخلی؛ مستقل از مقصد بیرونی، ارجاع/هامش و صرفاً امضاکنندگان.</summary>
     public List<LetterRecipientAvatarDto> PrimaryRecipients { get; set; } = new();
 
+    /// <summary>امضاکنندگان حذف‌نشدهٔ نامه (امضاشده یا در انتظار)، به ترتیب امضا؛ برای عکس، مستقل از گیرندگان اصلی.</summary>
+    public List<LetterRecipientAvatarDto> SignerAvatars { get; set; } = new();
+
     public int TypeTaeed { get; set; }
     public bool HasAnswer { get; set; }
     public int Status { get; set; }

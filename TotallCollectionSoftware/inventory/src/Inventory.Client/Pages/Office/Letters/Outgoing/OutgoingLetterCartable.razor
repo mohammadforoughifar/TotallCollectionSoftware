@@ -138,10 +138,10 @@
                     @foreach (var l in Paged)
                     {
                         var ll = l;
-                        // نشان‌شده‌ها ترکیبی‌اند؛ عکس گیرندگان اصلی فقط برای سمت ارسالی است.
+                        // نشان‌شده‌ها ترکیبی‌اند؛ عکس گیرندگان اصلی و امضاکنندگان فقط برای سمت ارسالی است.
                         var isSentRow = FolderIsSent || (folder == "starred" && ll.ErjaId is null && !ll.IsSigner && string.IsNullOrWhiteSpace(ll.Sender));
-                        var primaryRecipients = isSentRow ? SentRecipients(ll) : Array.Empty<LetterRecipientAvatarDto>();
-                        var hasPrimaryRecipients = primaryRecipients.Length > 0;
+                        var sentPeople = isSentRow ? SentPeople(ll) : SentAvatarGroup.Empty;
+                        var hasSentPeople = sentPeople.People.Length > 0;
                         var externalRecipient = ExternalRecipientLabel(ll);
                         var day = ll.Date.ToFaLong();
                         @if (day != lastDay)
@@ -157,13 +157,14 @@
                                     <input type="checkbox" checked="@(selectedLetterIds.Contains(ll.LetterId))" @onchange="() => ToggleSelectLetter(ll.LetterId)" style="width:16px;height:16px;cursor:pointer;" />
                                 </div>
                             }
-                            @if (hasPrimaryRecipients)
+                            @if (hasSentPeople)
                             {
-                                <LetterRecipientAvatars Recipients="primaryRecipients" />
+                                <LetterRecipientAvatars Recipients="sentPeople.People" PersonRoles="sentPeople.Roles"
+                                                        GroupTitle="@sentPeople.Title" OverflowNoun="نفر" />
                             }
                             else if (isSentRow)
                             {
-                                @* مقصد بیرونی شناسهٔ عکس کاربری ندارد؛ عکس فرستنده/امضاکننده را جای آن نگذاریم. *@
+                                @* فقط نبود هر دو نقش، نماد مقصد بیرونی را نمایش می‌دهد؛ از نام مقصد/فرستنده هویت عکس نسازیم. *@
                                 <div class="avt" role="img" aria-label="@externalRecipient" title="@externalRecipient">@AvatarText(ll.ReceiverOrganization)</div>
                             }
                             else
@@ -173,7 +174,7 @@
                             <div class="mail-b">
                                 <div class="mail-r1">
                                     <span class="who">
-                                        <span class="who-val">@(hasPrimaryRecipients ? SentRecipientLabel(primaryRecipients) : isSentRow ? "به: " + externalRecipient : (string.IsNullOrWhiteSpace(ll.Sender) ? "فرستنده نامشخص" : ll.Sender))</span>
+                                        <span class="who-val">@(hasSentPeople ? SentParticipantLabel(sentPeople) : isSentRow ? "به: " + externalRecipient : (string.IsNullOrWhiteSpace(ll.Sender) ? "فرستنده نامشخص" : ll.Sender))</span>
                                         <i class="bi bi-star-fill star-ico"></i>
                                     </span>
                                     <span class="tm num">@ll.Date.ToFaDateTime()</span>
@@ -188,7 +189,7 @@
                                         </span>
                                     }
                                 </div>
-                                @if (hasPrimaryRecipients)
+                                @if (hasSentPeople)
                                 {
                                     <div class="mail-pv outgoing-external-recipient" title="@externalRecipient">مقصد بیرونی: @externalRecipient</div>
                                 }
@@ -1089,18 +1090,52 @@
         printMenuLetterId = null;
     }
 
-    private static LetterRecipientAvatarDto[] SentRecipients(OutgoingLetterListItemDto letter) =>
-        (letter.PrimaryRecipients ?? new()).Where(person => person is not null && person.UserId > 0)
-            .DistinctBy(person => person.UserId).ToArray();
-
-    private static string SentRecipientLabel(IReadOnlyList<LetterRecipientAvatarDto> people)
+    private sealed record SentAvatarGroup(LetterRecipientAvatarDto[] People, IReadOnlyDictionary<int, string> Roles,
+        bool HasPrimary, bool HasSigners)
     {
-        var name = people.FirstOrDefault()?.FullName;
+        public static readonly SentAvatarGroup Empty = new(Array.Empty<LetterRecipientAvatarDto>(), new Dictionary<int, string>(), false, false);
+        public string Title => HasPrimary && HasSigners ? "گیرندگان اصلی و امضاکنندگان" : HasSigners ? "امضاکنندگان" : "گیرندگان اصلی";
+    }
+
+    private static SentAvatarGroup SentPeople(OutgoingLetterListItemDto letter)
+    {
+        static LetterRecipientAvatarDto[] Valid(IEnumerable<LetterRecipientAvatarDto>? people) =>
+            (people ?? Array.Empty<LetterRecipientAvatarDto>()).Where(person => person is not null && person.UserId > 0)
+                .DistinctBy(person => person.UserId).ToArray();
+        var primary = Valid(letter.PrimaryRecipients);
+        var signers = Valid(letter.SignerAvatars);
+        var primaryIds = primary.Select(person => person.UserId).ToHashSet();
+        var signerIds = signers.Select(person => person.UserId).ToHashSet();
+        var identities = primary.Concat(signers).GroupBy(person => person.UserId)
+            .ToDictionary(group => group.Key, group => group.FirstOrDefault(person => !string.IsNullOrWhiteSpace(person.FullName)) ?? group.First());
+        var people = new List<LetterRecipientAvatarDto>();
+        var seen = new HashSet<int>();
+        void Add(LetterRecipientAvatarDto person)
+        {
+            if (seen.Add(person.UserId)) people.Add(identities[person.UserId]);
+        }
+        // Alternate the two ordered sets so a large primary list cannot hide all
+        // signers behind the three-photo cap. One login identity appears only once.
+        for (var index = 0; index < Math.Max(primary.Length, signers.Length); index++)
+        {
+            if (index < primary.Length) Add(primary[index]);
+            if (index < signers.Length) Add(signers[index]);
+        }
+        var roles = people.ToDictionary(person => person.UserId, person => primaryIds.Contains(person.UserId)
+            ? signerIds.Contains(person.UserId) ? "گیرندهٔ اصلی و امضاکننده" : "گیرندهٔ اصلی" : "امضاکننده");
+        return new(people.ToArray(), roles, primary.Length > 0, signers.Length > 0);
+    }
+
+    private static string SentParticipantLabel(SentAvatarGroup group)
+    {
+        var name = group.People.FirstOrDefault()?.FullName;
         if (string.IsNullOrWhiteSpace(name)) name = "کاربر نامشخص";
-        var remaining = Math.Max(0, people.Count - 1);
-        // ReciverCount includes action/CC roots; signer counts describe another role.
-        return (people.Count == 1 ? "گیرندهٔ داخلی: " : "گیرندگان داخلی: ") + name
-            + (remaining > 0 ? " +" + remaining.FaDigits() : "");
+        var single = group.People.Length == 1;
+        var role = group.HasPrimary && group.HasSigners ? (single ? "گیرنده و امضاکننده" : "گیرندگان و امضاکنندگان")
+            : group.HasSigners ? (single ? "امضاکننده" : "امضاکنندگان") : (single ? "گیرندهٔ داخلی" : "گیرندگان داخلی");
+        var remaining = Math.Max(0, group.People.Length - 1);
+        // Count distinct identities, never ReciverCount or the signature totals.
+        return role + ": " + name + (remaining > 0 ? " +" + remaining.FaDigits() : "");
     }
 
     private static string ExternalRecipientLabel(OutgoingLetterListItemDto letter)

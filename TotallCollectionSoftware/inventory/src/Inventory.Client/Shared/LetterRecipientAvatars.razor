@@ -31,19 +31,28 @@
     public const int MaxVisible = 3;
     [Parameter] public IReadOnlyList<LetterRecipientAvatarDto>? Recipients { get; set; }
     [Parameter] public string? FallbackName { get; set; }
+    // Defaults preserve the primary-only internal cartable; other callers name
+    // their real roles explicitly instead of labelling signers as recipients.
+    [Parameter] public string GroupTitle { get; set; } = "گیرندگان اصلی";
+    [Parameter] public string OverflowNoun { get; set; } = "گیرندهٔ اصلی";
+    [Parameter] public IReadOnlyDictionary<int, string>? PersonRoles { get; set; }
 
     private List<LetterRecipientAvatarDto> people = new();
     private int Remaining => Math.Max(0, people.Count - MaxVisible);
     private string FallbackLabel => string.IsNullOrWhiteSpace(FallbackName) ? "گیرنده نامشخص" : FallbackName;
-    private string GroupLabel => people.Count == 0 ? FallbackLabel : $"گیرندگان اصلی: {people.Count.FaDigits()} نفر";
-    private string MoreLabel => $"{Remaining.FaDigits()} گیرندهٔ اصلی دیگر";
+    private string GroupLabel => people.Count == 0 ? FallbackLabel : $"{GroupTitle}: {people.Count.FaDigits()} نفر";
+    private string MoreLabel => $"{Remaining.FaDigits()} {OverflowNoun} دیگر";
     private string MoreText => Remaining > 999 ? "۹۹۹+" : "+" + Remaining.FaDigits();
     private string Names => people.Count == 0 ? FallbackLabel : Summarize(people);
     private string MoreNames => $"{MoreLabel}: {Summarize(people.Skip(MaxVisible))}";
-    private static string Name(LetterRecipientAvatarDto person) =>
-        string.IsNullOrWhiteSpace(person.FullName) ? "کاربر نامشخص" : person.FullName;
+    private string Name(LetterRecipientAvatarDto person)
+    {
+        var name = string.IsNullOrWhiteSpace(person.FullName) ? "کاربر نامشخص" : person.FullName;
+        return PersonRoles is not null && PersonRoles.TryGetValue(person.UserId, out var role) && !string.IsNullOrWhiteSpace(role)
+            ? name + " — " + role : name;
+    }
 
-    private static string Summarize(IEnumerable<LetterRecipientAvatarDto> recipients)
+    private string Summarize(IEnumerable<LetterRecipientAvatarDto> recipients)
     {
         const int limit = 12; // A large distribution list must not create a wall-sized tooltip.
         var names = string.Join("، ", recipients.Take(limit).Select(Name));

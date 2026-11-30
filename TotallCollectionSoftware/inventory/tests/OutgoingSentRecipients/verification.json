@@ -1,7 +1,7 @@
 {
   "verified_local_date": "2026-11-21",
-  "baseline_commit": "394b1927b833b0006a2d32fa887a57e685c5bebf",
-  "approved_scope": "outgoing_sent_avatar_identity=internal_primary; original primary internal recipients only; external destination remains separate; exclude action/CC/later circulation and signer-only users",
+  "baseline_commit": "22cdfe209bcf9de203cabb06c2aa9ff22e7634ac",
+  "approved_scope": "باید هم عکس گیرندگان و هم امضا کنندگان باشه — simultaneous original primary internal-recipient and nondeleted assigned-signer photos, not fallback-only; deduplicate login identities and retain both roles; external destination remains separate",
   "focused_build": {
     "sdk": "8.0.428",
     "project_count": 7,
@@ -12,7 +12,7 @@
     "actual_email_registration_partial_compiled": false,
     "actual_shared_dtos_entities_and_razor_compiled": true
   },
-  "dedicated_checks_passed": 46,
+  "dedicated_checks_passed": 76,
   "existing_regression_checks": {
     "InternalSentRecipients": 35,
     "LetterDetailsPerformance": 97,
@@ -23,7 +23,7 @@
     "detail_route_contracts": 6,
     "total": 371
   },
-  "all_behavior_and_route_checks_passed": 417,
+  "all_behavior_and_route_checks_passed": 447,
   "relational_verification": {
     "provider": "SQLite in-memory",
     "restricted_test_DbContext": true,
@@ -35,8 +35,29 @@
       20,
       50
     ],
-    "per_row_detail_fetches": 0,
+    "per_row_detail_or_signer_fetches": 0,
     "production_sql_server_verified": false
+  },
+  "sql_server_translation_only": {
+    "checks_passed": 3,
+    "provider": "Microsoft.EntityFrameworkCore.SqlServer 8.0.1",
+    "actual_batch_query_translated": true,
+    "restricted_test_model": true,
+    "connection_opening_suppressed": true,
+    "connection_stayed_closed": true,
+    "sql_commands_executed": 0,
+    "production_schema_or_runtime_verified": false
+  },
+  "transport_verification": {
+    "checks_passed": 11,
+    "real_ApiClient_ListOrPaged_outgoing_client": true,
+    "requests": 7,
+    "request_kind": "synthetic sent-list GET only",
+    "camelCase_and_PascalCase": true,
+    "paged_and_array_responses": true,
+    "missing_and_null_fields": true,
+    "direct_issued_signer_equals_sender_fixture": true,
+    "production_HTTP_reached": false
   },
   "browser_verification": {
     "engine": "Chromium headless",
@@ -51,35 +72,46 @@
       1024,
       1440
     ],
-    "rendered_outgoing_rows_checked": 72,
+    "role_count_fixtures_per_viewport": 12,
+    "rendered_outgoing_rows_checked": 108,
     "actual_rendered_razor": true,
-    "production_bootstrap_app_letters_icons_and_font_weights": true,
+    "production_bootstrap_app_letters_icons_and_fonts": true,
     "synthetic_avatar_fixtures": true,
+    "both_nonempty_roles_represented_in_visible_photos": true,
     "horizontal_overflow": false,
     "avatar_text_or_control_overlap": false,
     "counter_text_overflow": false,
     "min_text_width_exceeds_css_px": 100,
     "max_photo_elements_per_row": 3,
     "max_group_width_css_px": 96,
+    "measured_max_group_width_css_px": 94,
+    "max_tooltip_names": 12,
     "reduced_motion": true,
-    "final_top_and_overflow_screenshots_visually_reviewed": [
+    "outgoing_top_and_overflow_screenshots_visually_reviewed": [
       390,
       1440
     ],
     "internal_regression_viewports": 7,
     "internal_regression_rows": 56,
+    "internal_screenshots_visually_reviewed": [
+      390,
+      1440
+    ],
     "live_blazor_wasm_verified": false
   },
   "scope_audit": {
-    "existing_files_changed": 5,
-    "existing_tracked_files_unchanged": 2780,
-    "new_production_files": 1,
-    "new_test_files": 7,
-    "new_documentation_files": 1,
-    "shared_avatar_components_unchanged": true,
-    "all_original_letter_css_rules_preserved": true,
+    "existing_files_changed": 11,
+    "existing_tracked_files_unchanged": 2783,
+    "new_production_files": 0,
+    "new_test_files": 2,
+    "shared_stack_changed_only_for_optional_role_labels": true,
+    "UserAvatar_unchanged": true,
+    "all_letter_CSS_and_cache_link_unchanged": true,
+    "internal_primary_only_semantics_preserved": true,
     "stored_photos_or_letter_bodies_changed": false,
-    "incoming_internal_detail_readers_quick_product_sms_email_and_print_assets_unchanged": true
+    "received_detail_quick_product_sms_email_and_print_behavior_preserved": true,
+    "previous_dirty_checkout_untouched": true,
+    "previous_checkout_regular_files_verified": 2708
   },
   "full_client_api_publish_verified": false,
   "production_http_verified": false,

@@ -9,6 +9,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Using Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" />
+    <!-- Compile the real identity query with the SQL Server provider, intercepting
+         the command before any connection opens. No server is required/contacted. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.1" />
     <ProjectReference Include="../LetterDetailsPerformance/LetterDetailsPerformance.csproj" />
     <!-- Compile the full production main service file and list query. Only the
          unrelated email-registration partial/dependencies use fail-fast doubles. -->
