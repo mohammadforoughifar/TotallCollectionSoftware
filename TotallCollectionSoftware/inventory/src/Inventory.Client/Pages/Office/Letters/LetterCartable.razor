@@ -160,7 +160,8 @@
                             lastDay = day;
                             <div class="day">@day</div>
                         }
-                        <div class="mail @(folder == "inbox" && !ll.IsRead ? "unread" : "") @(ll.IsNeshan ? "starred" : "") @(selected?.LetterId == ll.LetterId ? "sel" : "")"
+                        var rowIsSent = FolderIsSent || (ll.ErjaId is null && string.IsNullOrEmpty(ll.Sender));
+                        <div class="mail @(rowIsSent ? "mail-sent-recipients" : "") @(folder == "inbox" && !ll.IsRead ? "unread" : "") @(ll.IsNeshan ? "starred" : "") @(selected?.LetterId == ll.LetterId ? "sel" : "")"
                              @onclick="() => OpenLetter(ll)"
                              @oncontextmenu="() => ToggleMenu(ll.LetterId)" @oncontextmenu:preventDefault="true">
                             @if (ll.ErjaId.HasValue && ll.ErjaId.Value > 0)
@@ -169,11 +170,9 @@
                                     <input type="checkbox" checked="@(selectedErjaIds.Contains(ll.ErjaId.Value))" @onchange="() => ToggleSelectErja(ll.ErjaId)" style="width:16px;height:16px;cursor:pointer;" />
                                 </div>
                             }
-                            @{ var rowIsSent = FolderIsSent || (ll.ErjaId is null && string.IsNullOrEmpty(ll.Sender)); }
                             @if (rowIsSent)
                             {
-                                @* در ارسالی، نامِ گیرنده نشان داده می‌شود؛ شناسهٔ فرستنده نباید عکسِ کنار آن باشد. *@
-                                <div class="avt">@AvatarText(ll.Reciver)</div>
+                                <LetterRecipientAvatars Recipients="ll.PrimaryRecipients" FallbackName="ll.Reciver" />
                             }
                             else
                             {
@@ -182,7 +181,14 @@
                             <div class="mail-b">
                                 <div class="mail-r1">
                                     <span class="who">
-                                        @(rowIsSent ? "به: " + ll.Reciver + (ll.ReciverCount > 1 ? " +" + (ll.ReciverCount - 1).FaDigits() : "") : string.IsNullOrWhiteSpace(ll.Sender) ? "فرستنده نامشخص" : ll.Sender)
+                                        @if (rowIsSent)
+                                        {
+                                            <span class="who-val" title="@SentRecipientLabel(ll)">@SentRecipientLabel(ll)</span>
+                                        }
+                                        else
+                                        {
+                                            @(string.IsNullOrWhiteSpace(ll.Sender) ? "فرستنده نامشخص" : ll.Sender)
+                                        }
                                         <i class="bi bi-star-fill star-ico"></i>
                                     </span>
                                     <span class="tm num">@ll.Date.ToFaDateTime()</span>
@@ -1110,11 +1116,16 @@
         printMenuLetterId = null;
     }
 
-    private static string AvatarText(string name)
+    private static string SentRecipientLabel(InnerLetterListItemDto letter)
     {
-        var t = (name ?? "").Trim();
-        if (t.StartsWith("به:")) t = t[3..].Trim();
-        return string.IsNullOrEmpty(t) ? "؟" : t[..1];
+        var people = letter.PrimaryRecipients;
+        var name = people?.FirstOrDefault()?.FullName;
+        if (string.IsNullOrWhiteSpace(name)) name = letter.Reciver;
+        if (string.IsNullOrWhiteSpace(name)) name = "گیرنده نامشخص";
+        // ReciverCount includes CC/action recipients in the legacy API; it must not
+        // inflate the primary-only photo/name count approved for the sent cartable.
+        var remaining = Math.Max(0, (people?.Count ?? 0) - 1);
+        return "به: " + name + (remaining > 0 ? " +" + remaining.FaDigits() : "");
     }
 
     private static string Preview(string? html)

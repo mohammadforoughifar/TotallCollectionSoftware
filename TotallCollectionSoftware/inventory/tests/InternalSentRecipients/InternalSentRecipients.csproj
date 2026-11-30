@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" />
+    <ProjectReference Include="../LetterDetailsPerformance/LetterDetailsPerformance.csproj" />
+    <!-- Real service/query/entities, with a small relational context and fail-fast
+         doubles only for unrelated notification/group/file-store dependencies. -->
+    <Compile Include="../../src/Inventory.Api/Services/Office/InnerLetterService.cs" Link="Production/InnerLetterService.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Office/InternalSentRecipientReader.cs" Link="Production/InternalSentRecipientReader.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/OfficeAutomation.cs" Link="Production/OfficeAutomation.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Core/User.cs" Link="Production/User.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/ArchiveAndAttachments.cs" Link="Production/ArchiveAndAttachments.cs" />
+  </ItemGroup>
+</Project>

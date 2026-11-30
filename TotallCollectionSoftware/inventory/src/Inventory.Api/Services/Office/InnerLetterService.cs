@@ -1,6 +1,7 @@
 using System.Globalization;
 using Inventory.Api.Data;
 using Inventory.Api.Hubs;
+using Inventory.Api.Services.Office;
 using Inventory.Shared.Dtos;
 using Microsoft.EntityFrameworkCore;
 
@@ -462,6 +463,9 @@ public class InnerLetterService : IInnerLetterService
                 HasAttachment = _db.AppAttachments.Any(a => a.Module == "InnerLetters" && a.RefId == l.Id)
             })
             .ToListAsync();
+
+        // Only these authorized page IDs are used; one metadata query, not N detail requests.
+        await InternalSentRecipientReader.PopulateAsync(_db.Erjas, items);
 
         return new PagedResult<InnerLetterListItemDto>
         {
