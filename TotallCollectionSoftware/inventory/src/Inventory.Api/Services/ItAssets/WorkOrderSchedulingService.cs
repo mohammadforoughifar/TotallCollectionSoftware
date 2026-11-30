@@ -27,6 +27,7 @@ public sealed class WorkOrderSchedulingService(AppDbContext db)
         var orders = dates.Select(d => new WorkOrder
         {
             Title = first.Title, Description = first.Description, CompanyId = first.CompanyId, OwnerUserId = first.OwnerUserId,
+            SmsEnabled = first.SmsEnabled,
             OwnerName = first.OwnerName, DueAt = d, Priority = first.Priority, Recurrence = first.Recurrence,
             RecurrenceSeriesId = first.RecurrenceSeriesId, RecurrenceScheduledAt = d,
             RecurrenceParentId = first.Id, SourceModule = first.SourceModule, SourceId = first.SourceId,

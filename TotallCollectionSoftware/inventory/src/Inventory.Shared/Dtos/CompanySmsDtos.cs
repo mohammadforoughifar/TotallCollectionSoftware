@@ -5,6 +5,7 @@ public sealed class CompanySmsSettingsDto
 {
     public int CompanyId { get; set; }
     public string CompanyName { get; set; } = "";
+    public bool WorkOrderSelfSms { get; set; } = true;
     public List<CompanySmsModuleDto> Modules { get; set; } = new();
 }
 
@@ -20,6 +21,8 @@ public sealed class CompanySmsModuleDto
 public sealed class SaveCompanySmsSettingsDto
 {
     public int CompanyId { get; set; }
+    // Omitted by older clients: leave the saved choice unchanged.
+    public bool? WorkOrderSelfSms { get; set; }
     public List<SaveCompanySmsModuleDto> Modules { get; set; } = new();
 }
 

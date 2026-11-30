@@ -1176,6 +1176,14 @@ else
                                     @foreach (var (val, fa) in RecurrenceOpts) { <option value="@val">@fa</option> }
                                 </select>
                             </div>
+                            <div class="wo-sms-option">
+                                <label class="wo-sms-toggle" for="wo-sms-enabled">
+                                    <span>ارسال پیامک به گیرندگان</span>
+                                    <span class="form-check form-switch m-0"><input id="wo-sms-enabled" class="form-check-input m-0" type="checkbox" role="switch" @bind="newSmsEnabled" disabled="@busy" aria-describedby="wo-sms-help" /></span>
+                                </label>
+                                <small id="wo-sms-help">با خاموش‌کردن، هیچ پیامکی بابت ثبت، ارجاع یا پاسخ‌های این دستورکار ارسال نمی‌شود؛ اعلان‌های داخل برنامه باقی می‌مانند.</small>
+                                <span class="wo-sms-state @(newSmsEnabled ? "text-success" : "text-muted")" role="status" aria-live="polite">@(newSmsEnabled ? "روشن · ارسال طبق تنظیمات شرکت" : "خاموش · پیامک این دستورکار ارسال نمی‌شود")</span>
+                            </div>
                             <div class="small mt-2" role="status" aria-live="polite">
                                 @if (companySmsEnabled == true)
                                 { <span class="text-success"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> سرویس پیامکی فعال است</span> }
@@ -2390,6 +2398,13 @@ else
     .wo-tabs { direction:rtl; justify-content:flex-start; }
     .wo-dialog-backdrop { background:rgba(15,23,42,.48); }
     .wo-form-dialog { max-width:1060px; }
+    .wo-sms-option { border-top:1px solid #e5eaf2; padding-top:14px; margin-top:4px; }
+    .wo-sms-toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:pointer; font-weight:700; font-size:.8rem; }
+    .wo-sms-toggle .form-check { padding:0; min-height:0; }
+    .wo-sms-toggle .form-check-input { width:2.4em; height:1.35em; float:none; cursor:pointer; }
+    .wo-sms-toggle .form-check-input:checked { background-color:#6539d8; border-color:#6539d8; }
+    .wo-sms-option small { display:block; color:#78869d; font-size:.7rem; line-height:1.9; margin-top:8px; }
+    .wo-sms-state { display:block; font-size:.7rem; margin-top:8px; }
     .wo-detail-dialog { max-width:1100px; }
     .wo-dialog-header { display:flex; align-items:center; gap:1.25rem; padding:1.1rem 1.4rem; border-bottom:1px solid #e5eaf0; flex-wrap:nowrap; flex-shrink:0; }
     .wo-dialog-heading { min-width:0; flex:1 1 auto; }
@@ -3273,6 +3288,7 @@ else
     }
     private string newTitle = "", tSearch = "";
     private int newPriority = 1; // 0=کم 1=عادی 2=بالا 3=فوری
+    private bool newSmsEnabled = true;
     private int newRecurrence = 0; // 0=بدون تکرار 1=روزانه 2=هفتگی 3=ماهانه
     private static readonly (int Val, string Fa)[] RecurrenceOpts = { (0, "بدون تکرار"), (1, "روزانه"), (2, "هفتگی"), (3, "ماهانه") };
     private static string RecurrenceFa(int r) => r switch { 1 => "روزانه", 2 => "هفتگی", 3 => "ماهانه", _ => "بدون تکرار" };
@@ -4479,6 +4495,7 @@ else
         await ShowNewFormAsync(title, desc);
         newPriority = pr;
         newRecurrence = rec;
+        newSmsEnabled = w.SmsEnabled;
         editingSeries = hasSeries;
         newTags = tags;
         // چک‌لیست موجود را برای ویرایش بیاور (متن‌ها؛ تیک‌خورده‌ها سمت سرور حفظ می‌شوند)
@@ -4747,7 +4764,7 @@ else
     {
         editingSeries = false;
         formError = ""; newTitle = title; selTargets = new(); tDropOpen = false; tSearch = "";
-        newPriority = 1; newRecurrence = 0; newChecklist = new(); newClText = "";
+        newPriority = 1; newRecurrence = 0; newSmsEnabled = true; newChecklist = new(); newClText = "";
         newTags = new(); newTagText = "";
         newProjectId = 0; newWeight = 1; formProjectOpts = new();
         selProjectDueAt = null; selProjectMemberIds = new(); projectPrefilled = false;
@@ -4818,6 +4835,7 @@ else
             {
                 title = newTitle, description = desc, dueAt = due,
                 assigneeUserIds = selTargets.ToList(),
+                smsEnabled = newSmsEnabled,
                 priority = newPriority,
                 recurrence = newRecurrence,
                 checklistItems = newChecklist,
@@ -5158,6 +5176,7 @@ else
         public DateTime DueAt { get; set; } public string Status { get; set; } = "Open";
         public string? CloseNote { get; set; } public DateTime? ClosedAt { get; set; }
         public int ExtensionCount { get; set; } public DateTime CreatedAt { get; set; }
+        public bool SmsEnabled { get; set; } = true;
         public int Priority { get; set; } = 1;
         public int Recurrence { get; set; }
         public string? RecurrenceSeriesId { get; set; }

@@ -57,6 +57,37 @@ class CompanySmsSchemaTests(unittest.TestCase):
         ensure(); ensure()
         self.assertIsNone(self.db.execute('SELECT PermissionRevision FROM RepairSmsNotifications WHERE Id=1').fetchone()[0])
 
+    def test_self_sms_defaults_on_and_is_independent_of_module_permission(self):
+        self.add(1, 'WorkOrders', 1)
+        self.add(2, 'WorkOrders', 1)
+        self.add(1, 'Shop.Repairs', 1)
+        self.assertEqual(self.db.execute('SELECT SelfWorkOrderSms FROM CompanySmsSettings').fetchall(), [(1,), (1,), (1,)])
+        self.db.execute("UPDATE CompanySmsSettings SET SelfWorkOrderSms=0 WHERE CompanyId=1 AND ModuleKey='WorkOrders'")
+        self.db.executescript(SQLITE)  # Startup must not reset a saved choice.
+        self.assertEqual(self.db.execute("SELECT SelfWorkOrderSms,Enabled,Revision FROM CompanySmsSettings WHERE CompanyId=1 AND ModuleKey='WorkOrders'").fetchone(), (0, 1, 1))
+        self.assertEqual(self.db.execute("SELECT SelfWorkOrderSms FROM CompanySmsSettings WHERE CompanyId=2 AND ModuleKey='WorkOrders'").fetchone(), (1,))
+        self.assertEqual(self.db.execute("SELECT SelfWorkOrderSms FROM CompanySmsSettings WHERE ModuleKey='Shop.Repairs'").fetchone(), (1,))
+
+    def test_self_sms_upgrade_is_additive_default_on_and_idempotent(self):
+        self.db.execute('DROP TABLE CompanySmsSettings')
+        old_schema = re.sub(r'    \[SelfWorkOrderSms\] INTEGER NOT NULL DEFAULT 1,\n', '', SQLITE)
+        self.db.executescript(old_schema)
+        self.add(1, 'WorkOrders', 1)
+        alter = re.search(r'public const string SqliteSelfSmsAlter = "(.*?)";', SCHEMA).group(1)
+        def ensure():
+            self.db.executescript(SQLITE)
+            columns = [r[1] for r in self.db.execute('PRAGMA table_info(CompanySmsSettings)')]
+            if 'SelfWorkOrderSms' not in columns:
+                self.db.execute(alter)
+        ensure(); ensure()
+        self.assertEqual(self.db.execute('SELECT SelfWorkOrderSms,Enabled,Revision FROM CompanySmsSettings').fetchone(), (1, 1, 1))
+        self.db.execute('UPDATE CompanySmsSettings SET SelfWorkOrderSms=0')
+        ensure()
+        self.assertEqual(self.db.execute('SELECT SelfWorkOrderSms FROM CompanySmsSettings').fetchone(), (0,))
+        self.assertIn("COL_LENGTH(N'dbo.CompanySmsSettings', N'SelfWorkOrderSms') IS NULL", SCHEMA)
+        self.assertIn('PRAGMA table_info([CompanySmsSettings])', SCHEMA)
+        self.assertIn('CompanySmsSettingsSchemaV1.SqlServer', read('src/Inventory.Api/Migrations/20261130100000_AddWorkOrderSelfSms.cs'))
+
     def test_disable_and_pending_cancellation_are_one_transaction(self):
         self.add(1, 'Shop.Repairs', 1); self.add(2, 'Shop.Repairs', 1); self.add(1, 'Shop.Other', 1)
         self.db.executemany('INSERT INTO RepairSmsNotifications VALUES (?,?,?,?,?)', [(1,1,1,'09',None),(2,2,1,'09',None),(3,1,2,'09',None)])
@@ -137,6 +168,30 @@ class CompanySmsSourceContracts(unittest.TestCase):
         self.assertIn('row.Revision++', controller)
         self.assertLess(controller.index('db.SaveChangesAsync(ct)'), controller.index('handler.CancelPendingAsync('))
         self.assertLess(controller.index('handler.CancelPendingAsync('), controller.index('tx.CommitAsync(ct)'))
+
+    def test_self_sms_ui_api_and_actor_rule_are_wired(self):
+        ui = read('src/Inventory.Client/Pages/Settings/SmsService.razor')
+        dto = read('src/Inventory.Shared/Dtos/CompanySmsDtos.cs')
+        policy = read('src/Inventory.Api/Services/Notification/CompanySmsServicePolicy.cs')
+        controller = read('src/Inventory.Api/Controllers/System/CompanySmsSettingsController.cs')
+        queue = read('src/Inventory.Api/Services/ItAssets/WorkOrderSmsQueue.cs')
+        self.assertIn('@bind="model.WorkOrderSelfSms" disabled="@(!CanManage || busy)"', ui)
+        self.assertIn('WorkOrderSelfSms = model.WorkOrderSelfSms', ui)
+        self.assertIn('پیامک دستورهای خودم', ui)
+        self.assertIn('public bool WorkOrderSelfSms { get; set; } = true;', dto)
+        self.assertIn('public bool? WorkOrderSelfSms { get; set; }', dto)
+        self.assertIn('dto.WorkOrderSelfSms.HasValue', controller)
+        self.assertIn('row.SelfWorkOrderSms = dto.WorkOrderSelfSms.Value', controller)
+        self.assertIn('WorkOrderSelfSms = await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, companyId, ct)', controller)
+        self.assertIn('s.CompanyId == companyId && s.ModuleKey == SmsModuleCatalog.WorkOrders', policy)
+        self.assertIn('Select(s => (bool?)s.SelfWorkOrderSms).SingleOrDefaultAsync(ct) ?? true', policy)
+        self.assertLess(queue.index('if (!selfSmsEnabled && log.ActorUserId == user.Id) continue;'), queue.index('candidates.GroupBy'))
+        self.assertIn('new { l.Action, l.ActorUserId }', queue)
+        worker = queue.split('public sealed class WorkOrderSmsDispatcher', 1)[1]
+        self.assertEqual(worker.count('eventLog?.ActorUserId == job.RecipientUserId'), 2)
+        self.assertEqual(worker.count('IsWorkOrderSelfSmsEnabledAsync(db, job.CompanyId, ct)'), 2)
+        self.assertIn('ActorUserId = MyUserId', read('src/Inventory.Api/Controllers/ItAssets/WorkOrdersController.cs'))
+        self.assertIn('ActorUserId = UserId', read('src/Inventory.Api/Controllers/ItAssets/ServersController.cs'))
 
     def test_no_erp_permission_dependency_and_stale_context_fails(self):
         controller = read('src/Inventory.Api/Controllers/System/CompanySmsSettingsController.cs')

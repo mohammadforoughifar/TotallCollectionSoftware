@@ -45,7 +45,10 @@ public class WorkOrdersController : ControllerBase
             dto.SourceModule, dto.SourceId, dto.SourceRefId, dto.ParentOrderId, dto.ProjectId, dto.Weight,
             checklist = dto.ChecklistItems ?? new(), tags = dto.Tags ?? new()
         };
-        return Fingerprint(operation, value);
+        // Preserve existing fingerprints for legacy/default-on requests across upgrades.
+        return dto.SmsEnabled == false || (operation == "edit" && dto.SmsEnabled.HasValue)
+            ? Fingerprint(operation, new { order = value, smsEnabled = dto.SmsEnabled.Value })
+            : Fingerprint(operation, value);
     }
 
     private async Task<(int OrderId, string? Fingerprint)?> FindRequestAsync(string? key)
@@ -426,6 +429,9 @@ public class WorkOrdersController : ControllerBase
         /// <summary>فقط سازگاری با کلاینت قدیمی؛ ارسال پیامک خودکار و تابع تنظیمات شرکت است.</summary>
         public bool SendSms { get; set; }
 
+        /// <summary>مجوز پیامک همین دستور؛ در ایجاد null یعنی روشن، در ویرایش یعنی بدون تغییر.</summary>
+        public bool? SmsEnabled { get; set; }
+
         /// <summary>اولویت: 0=کم | 1=عادی | 2=بالا | 3=فوری (پیش‌فرض: عادی).</summary>
         public int Priority { get; set; } = WorkOrderPriority.Normal;
 
@@ -633,7 +639,7 @@ public class WorkOrdersController : ControllerBase
             // شرحِ بلند (مثلاً دستور کارِ ساخته‌شده از نامهٔ دارای تصویر) در جدول جانبی
             // ذخیره می‌شود و ستون اصلی فقط پیش‌نمایش کوتاه می‌گیرد.
             Title = dto.Title.Trim(), Description = WorkOrderDescriptionStore.Preview(dto.Description),
-            CompanyId = companyId.Value,
+            CompanyId = companyId.Value, SmsEnabled = dto.SmsEnabled ?? true,
             OwnerUserId = MyUserId, OwnerName = await MyDisplayNameAsync(), DueAt = dto.DueAt,
             Priority = dto.Priority, Recurrence = dto.Recurrence, SourceModule = dto.SourceModule,
             SourceId = dto.SourceId, SourceRefId = dto.SourceRefId, Tags = NormalizeTags(dto.Tags), ParentOrderId = parent?.Id,
@@ -807,6 +813,7 @@ public class WorkOrdersController : ControllerBase
         // متن کامل (تصاویر نامه) هم به‌روزرسانی می‌شود؛ اگر شرح کوتاه شد، ردیف جانبی حذف می‌شود.
         await WorkOrderDescriptionStore.SaveAsync(_db, wo.Id, dto.Description);
         wo.DueAt = dto.DueAt;
+        if (dto.SmsEnabled.HasValue) wo.SmsEnabled = dto.SmsEnabled.Value;
         wo.Priority = dto.Priority;
         wo.Recurrence = dto.Recurrence;
         wo.Tags = NormalizeTags(dto.Tags);
@@ -851,6 +858,9 @@ public class WorkOrdersController : ControllerBase
         editedLog.RequestKey = requestKey;
         editedLog.PayloadFingerprint = fingerprint;
         await _db.SaveChangesAsync();
+        // Cancel in the same transaction so a later opt-in cannot revive old pending jobs.
+        if (!wo.SmsEnabled && wo.CompanyId is int smsCompanyId)
+            await WorkOrderSmsQueue.CancelPendingForOrderAsync(_db, smsCompanyId, wo.Id);
         var added = await new WorkOrderSchedulingService(_db).MaterializeAsync(wo);
         var smsStaged = await TryStageSmsAsync(tx, wo, editedLog, addedUserIds, WorkOrderSmsEventType.Referral);
         await tx.CommitAsync();
@@ -1193,7 +1203,7 @@ public class WorkOrdersController : ControllerBase
             w.Id, w.Number, w.Title, w.Description, w.OwnerUserId, w.OwnerName,
             HasFullDescription = longDescIds.Contains(w.Id),
             w.DueAt, w.Status, w.CloseNote, w.ClosedAt, w.ExtensionCount, w.CreatedAt,
-            w.Priority, w.Recurrence, w.RecurrenceSeriesId, w.RecurrenceScheduledAt,
+            w.Priority, w.Recurrence, w.RecurrenceSeriesId, w.RecurrenceScheduledAt, w.SmsEnabled,
             w.SourceModule, w.SourceId,
             SourceRefId = w.SourceRefId
                 ?? (string.Equals(w.SourceModule, "MeetingMinutesItem", StringComparison.OrdinalIgnoreCase)

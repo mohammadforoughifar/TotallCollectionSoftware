@@ -714,7 +714,9 @@ public partial class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(c => c.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+        mb.Entity<WorkOrder>().Property(x => x.SmsEnabled).HasDefaultValue(true);
         mb.Entity<CompanySmsSetting>().HasKey(x => new { x.CompanyId, x.ModuleKey });
+        mb.Entity<CompanySmsSetting>().Property(x => x.SelfWorkOrderSms).HasDefaultValue(true);
         mb.Entity<CompanySmsSetting>().HasOne<SystemCompany>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
         mb.Entity<UserCompanyAccess>().HasKey(x => new { x.UserId, x.CompanyId });
         mb.Entity<UserCompanyAccess>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
