@@ -223,7 +223,8 @@ class VisitFormsDesignTests(unittest.TestCase):
         self.assertIn('if (open && ConstrainToModal)', ss)
         self.assertIn('[Parameter] public bool ConstrainToModal { get; set; }', ss)
         self.assertIn('ConstrainToModal="true"', self.form)
-        self.assertNotIn('ShowAllOnFocus=', self.form)
+        self.assertIn('ShowAllOnFocus="true" ConstrainToModal="true"', self.form,
+                      "لیست انبار باید با فوکوس زیر همان فیلد باز شود")
         self.assertIn('<div class="ss-menu" style="@MenuStyle"', ss)
 
     def test_compact_density_and_sticky_bar_clears_bottom_nav(self):

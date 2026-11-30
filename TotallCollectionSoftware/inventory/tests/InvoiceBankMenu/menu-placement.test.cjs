@@ -212,3 +212,14 @@ test('mobile keyboard clamps the visit bank list to the visual viewport', () => 
     f.viewportListeners.scroll();
     assert.equal(menu.style.top, '342px');
 });
+
+test('mobile visit warehouse menu stays inside the screen and under its field', () => {
+    const f = setup({ width: 390, height: 844 });
+    const field = { left: 22, top: 312, right: 368, bottom: 342, width: 346, height: 30 };
+    const menu = makeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { height: 180 });
+    assert.equal(f.api.place(makeAnchor(field, { visit: true }), menu), true);
+    assert.equal(menu.style.top, '346px');
+    assert.equal(menu.style.left, '22px');
+    assert.equal(menu.style.width, '346px');
+    assert.ok(Number.parseInt(menu.style.left, 10) + Number.parseInt(menu.style.width, 10) <= 382);
+});

@@ -130,6 +130,7 @@ class ComponentsRepositionOnEveryRender(unittest.TestCase):
         visit = read('Inventory.Client/Pages/SalesVisit/VisitForm.razor')
         for label, picker in (
             ('customer', 'SearchSelect @key="formKey"'),
+            ('warehouse', 'SearchSelect Items="@WarehouseLookup"'),
             ('cash type', 'SearchSelect Items="CashTypeLookup"'),
             ('cash account', 'SearchSelect Items="@CashAccountLookup"'),
             ('cheque bank', 'SearchSelectStr Items="@ChequeBankNames"'),
@@ -137,6 +138,18 @@ class ComponentsRepositionOnEveryRender(unittest.TestCase):
             with self.subTest(picker=label):
                 attributes = visit.split(picker, 1)[1].split('/>', 1)[0]
                 self.assertIn('ConstrainToModal="true"', attributes)
+
+    def test_mobile_warehouse_uses_contained_menu_and_keeps_product_reload(self):
+        visit = read('Inventory.Client/Pages/SalesVisit/VisitForm.razor')
+        markup = visit.split('<label class="form-label">انبار', 1)[1].split('data-no-warehouse', 1)[0]
+        self.assertNotIn('<select', markup, 'native select popups can extend beyond the mobile card')
+        self.assertIn('Items="@WarehouseLookup" Value="model.WarehouseId"', markup)
+        self.assertIn('ValueChanged="OnWarehousePicked"', markup)
+        self.assertIn('ShowAllOnFocus="true" ConstrainToModal="true"', markup)
+        self.assertIn('Id = w.Id, Name = w.Name', visit)
+        handler = visit.split('private async Task OnWarehousePicked(int warehouseId)', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('model.WarehouseId = warehouseId;', handler)
+        self.assertIn('await ReloadProductLookupAsync();', handler)
 
 
 class CacheBusting(unittest.TestCase):

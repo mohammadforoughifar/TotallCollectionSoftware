@@ -139,13 +139,9 @@ else
                         </div>
                         <div class="col-12 col-md-6 vis-field">
                             <label class="form-label">انبار <span class="text-danger">*</span></label>
-                            <select class="form-select" @bind="model.WarehouseId" @bind:after="ReloadProductLookupAsync">
-                                <option value="0">— انتخاب انبار —</option>
-                                @foreach (var w in warehouses)
-                                {
-                                    <option value="@w.Id">@w.Name</option>
-                                }
-                            </select>
+                            <SearchSelect Items="@WarehouseLookup" Value="model.WarehouseId"
+                                          ValueChanged="OnWarehousePicked" Placeholder="انتخاب انبار…"
+                                          ShowAllOnFocus="true" ConstrainToModal="true" />
                             @if (warehouses.Count == 0)
                             {
                                 <div class="vis-field-note text-danger" data-no-warehouse>
@@ -1679,6 +1675,8 @@ else
     /// <summary>تاریخ درخواستی دریافت محصول — پیش‌فرض امروز</summary>
     private DateTime? deliveryDate = DateTime.Today;
     private List<VisWarehouseLite> warehouses = new();
+    private List<LookupItem> WarehouseLookup => warehouses
+        .Select(w => new LookupItem { Id = w.Id, Name = w.Name }).ToList();
     private List<VisCustomerLite> customers = new();
 
     /// <summary>گزینه‌های کمبوی مشتری (نام — موبایل) برای انتخابگر جستجودار.</summary>
@@ -2235,6 +2233,14 @@ else
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { loading = false; }
+    }
+
+    /// <summary>تغییر انبار باید مانند select قبلی، فهرست کالاهای همان انبار را تازه کند.</summary>
+    private async Task OnWarehousePicked(int warehouseId)
+    {
+        if (model.WarehouseId == warehouseId) return;
+        model.WarehouseId = warehouseId;
+        await ReloadProductLookupAsync();
     }
 
     /// <summary>ساخت فهرست کالاهای انبار برای انتخابگر سطرها (مثل فرم فروش).</summary>

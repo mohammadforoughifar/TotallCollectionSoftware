@@ -429,7 +429,8 @@ class ClientUiTests(unittest.TestCase):
                          "جزء اقساط هم نباید کانتینر اسکرول‌پذیر بسازد")
         self.assertIn('ConstrainToModal="true"', self.form,
                       "انتخابگرهای بانکی باید پس از اسکرول زیر فیلد خود بمانند")
-        self.assertNotIn("ShowAllOnFocus=", self.form)
+        self.assertIn('ShowAllOnFocus="true" ConstrainToModal="true"', self.form,
+                      "انبار به‌جای کشوی بومی موبایل از منوی محدودشده به viewport استفاده می‌کند")
 
 
 class DtoContractTests(unittest.TestCase):
