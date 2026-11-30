@@ -3,6 +3,7 @@
 @inject IWarehouseService WarehouseSvc
 @inject IPartyService PartySvc
 @inject IProductService ProductSvc
+@inject IAuthState Auth
 @inject IReferrerService ReferrerSvc
 @inject ITrsAccountService AccountSvc
 @inject IToastService Toast
@@ -518,6 +519,7 @@
                                                   AdvanceOnEnter="UseInvoiceWizard"
                                                   Value="l.ProductId"
                                                   ValueChanged="id => OnProductPicked(l, id)"
+                                                  SearchChanged="query => l.ProductSearchText = query"
                                                   Placeholder="جستجوی کالا…">
                                         <ItemDetails Context="option">
                                             @if (option is InvoiceProductOption productOption && productOption.StockQuantity.HasValue)
@@ -555,6 +557,13 @@
                                             }
                                         </ItemDetails>
                                     </SearchSelect>
+                                    @if (CanQuickCreateProduct)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link text-decoration-none px-0 mt-1" data-quick-product-open="invoice"
+                                                disabled="@(saving || KnownLaterChequeActivity)" @onclick="() => OpenQuickProduct(l)">
+                                            <i class="bi bi-plus-circle ms-1"></i> @(Type == TransactionType.Purchase ? "تعریف سریع کالا" : "تعریف سریع کالا / خدمت")
+                                        </button>
+                                    }
                                     @if (!string.IsNullOrEmpty(l.Unit) || l.ProductId > 0)
                                     {
                                         <div class="fs-8 text-muted mt-1 d-flex gap-2 flex-wrap">
@@ -1202,7 +1211,55 @@
                 OnSaved="OnQuickPartyCreated"
                 OnCancel="() => showNewPartyModal = false" />
 
+<QuickProductModal Visible="showQuickProduct" VisibleChanged="OnQuickProductVisibilityChanged"
+                   AllowServices="@(Type == TransactionType.Sale)" DefaultWarehouseId="@(warehouseId > 0 ? warehouseId : (int?)null)"
+                   WarehouseName="@whLookup.FirstOrDefault(w => w.Id == warehouseId)?.Name"
+                   InitialName="@quickProductLine?.ProductSearchText" InvoiceFormKey="@(UseInvoiceWizard ? formKey : null)"
+                   OnCreated="OnQuickProductCreated" />
+
 @code {
+    private bool showQuickProduct;
+    private LineVm? quickProductLine;
+    private int quickProductOriginalId;
+    private bool CanQuickCreateProduct => Auth.IsAdmin || Auth.HasDirect("Products.Create") || Auth.HasDirect("Shop.Products.Manage");
+
+    private void OpenQuickProduct(LineVm line)
+    {
+        if (!CanQuickCreateProduct || loading || saving || KnownLaterChequeActivity || showQuickProduct || !lines.Contains(line)) return;
+        quickProductLine = line;
+        quickProductOriginalId = line.ProductId;
+        showQuickProduct = true;
+    }
+
+    private void OnQuickProductVisibilityChanged(bool visible)
+    {
+        showQuickProduct = visible;
+        if (!visible) quickProductLine = null;
+    }
+
+    private async Task OnQuickProductCreated(Product product)
+    {
+        var line = quickProductLine;
+        // Identity, not row index: a late creation must not replace another row or a newer choice.
+        if (!showQuickProduct || line is null || !lines.Contains(line) || line.ProductId != quickProductOriginalId)
+        {
+            InvoiceInfo($"«{product.Name}» در کالاها ثبت شد؛ ردیف اولیه تغییر کرده و انتخاب آن دست‌نخورده ماند.");
+            return;
+        }
+        if (!product.IsActive || (Type == TransactionType.Purchase && product.IsService) || !IsProductSelectable(product))
+        {
+            InvoiceError("مورد ثبت شد، اما برای نوع سند یا انبار فعلی قابل انتخاب نیست.");
+            return;
+        }
+        products.RemoveAll(p => p.Id == product.Id);
+        products.Add(product);
+        RebuildProductLookup();
+        await OnProductPicked(line, product.Id); // existing unit, VAT and dated-price rules, only for this row
+        line.ProductSearchText = "";
+        if (UseInvoiceWizard) pendingLineFocus = line.Key;
+        InvoiceSuccess($"«{product.Name}» ثبت و در همین ردیف انتخاب شد.");
+    }
+
     private bool showNewPartyModal;
 
     private void OpenQuickParty()
@@ -1318,6 +1375,7 @@
         public Guid Key { get; } = Guid.NewGuid();
         public int Id { get; set; }
         public int ProductId { get; set; }
+        public string ProductSearchText { get; set; } = "";
         public decimal? OriginalQty { get; set; }
         public int? OriginalProductId { get; set; }
         public decimal? OriginalPrice { get; set; }

@@ -713,7 +713,7 @@
                         <thead>
                             <tr>
                                 <th>شرح کار</th>
-                                <th>قطعه از انبار</th>
+                                <th>کالا / خدمت (اختیاری)</th>
                                 <th>مقدار</th>
                                 <th>هزینهٔ داخلی</th>
                                 <th>قیمت فروش</th>
@@ -748,8 +748,15 @@
                                         <div class="ri-cell">
                                             <SearchSelect Items="productLookup" Value="form.Items[i].ProductId ?? 0"
                                                           ValueChanged="v => OnItemProduct(i, v)"
-                                                          SearchChanged="OnProductSearchChanged" RemoteSearch="true"
-                                                          Placeholder="جستجوی قطعه…" CssClass="form-select-sm" />
+                                                          SearchChanged="query => OnItemProductSearch(form.Items[i], query)" RemoteSearch="true"
+                                                          Placeholder="جستجوی کالا یا خدمت…" CssClass="form-select-sm" />
+                                            @if (CanQuickCreateProduct)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-link text-decoration-none px-0" data-quick-product-open="repair"
+                                                        disabled="@saving" @onclick="() => OpenQuickProduct(form.Items[i])">
+                                                    <i class="bi bi-plus-circle ms-1"></i> تعریف سریع کالا / خدمت
+                                                </button>
+                                            }
                                             @if (GetItemProduct(i) is { } selectedProduct)
                                             {
                                                 <div class="ri-hint">
@@ -1172,6 +1179,9 @@
                 OnSaved="OnNewCustomerSaved"
                 OnCancel="() => showNewCustomer = false" />
 
+<QuickProductModal Visible="showQuickProduct" VisibleChanged="OnQuickProductVisibilityChanged"
+                   AllowServices="true" InitialName="@quickProductName" OnCreated="OnQuickProductCreated" />
+
 @* ---------------- تعمیرکارها ---------------- *@
 <Modal Visible="showTechs" Title="تعمیرکارها" Size="modal-lg" OnClose="() => showTechs = false">
     <ChildContent>
@@ -1273,6 +1283,51 @@ else
         invTrsAccountId = newAcc.Id;
         showQuickBank = false;
         Toast.Success($"حساب «{newAcc.DisplayName}» ایجاد و انتخاب شد.");
+    }
+
+    private bool showQuickProduct;
+    private string quickProductName = "";
+    private RepairOrderDto? quickProductForm;
+    private RepairItemDto? quickProductItem;
+    private int? quickProductOriginalId;
+    private readonly Dictionary<RepairItemDto, string> productSearchTerms = new();
+    private bool CanQuickCreateProduct => Auth.IsAdmin || Auth.HasDirect("Products.Create") || Auth.HasDirect("Shop.Products.Manage");
+
+    private Task OnItemProductSearch(RepairItemDto item, string query)
+    {
+        if (form.Items.Contains(item)) productSearchTerms[item] = query;
+        return OnProductSearchChanged(query);
+    }
+
+    private void OpenQuickProduct(RepairItemDto item)
+    {
+        if (!CanQuickCreateProduct || saving || !showForm || showQuickProduct || !form.Items.Contains(item)) return;
+        quickProductForm = form;
+        quickProductItem = item;
+        quickProductOriginalId = item.ProductId;
+        quickProductName = productSearchTerms.GetValueOrDefault(item, "");
+        showQuickProduct = true;
+    }
+
+    private void OnQuickProductVisibilityChanged(bool visible)
+    {
+        showQuickProduct = visible;
+        if (!visible) { quickProductForm = null; quickProductItem = null; }
+    }
+
+    private async Task OnQuickProductCreated(Product product)
+    {
+        var item = quickProductItem;
+        var index = item is null ? -1 : form.Items.IndexOf(item);
+        if (!showForm || !showQuickProduct || !ReferenceEquals(form, quickProductForm) || index < 0 || item!.ProductId != quickProductOriginalId)
+        {
+            Toast.Info($"«{product.Name}» در کالاها ثبت شد؛ ردیف اولیه تغییر کرده و انتخاب آن دست‌نخورده ماند.");
+            return;
+        }
+        selectedProducts[product.Id] = product;
+        await OnItemProduct(index, product.Id); // preserve the existing service/warranty, unit and price rules
+        productSearchTerms.Remove(item!);
+        Toast.Success($"«{product.Name}» ثبت و در همین ردیف انتخاب شد.");
     }
 
     private bool loading = true, saving, showForm, showTechs, refreshingSms;
@@ -1552,6 +1607,7 @@ else
 
     private void ResetProductOptions()
     {
+        productSearchTerms.Clear();
         var pendingSearch = productSearchCts;
         productSearchCts = null;
         pendingSearch?.Cancel();
@@ -2040,6 +2096,7 @@ else
 
     private async Task CloseForm()
     {
+        OnQuickProductVisibilityChanged(false);
         showForm = false;
         repairFormFocusPending = false;
         pendingDeviceFocusIndex = null;
@@ -2087,6 +2144,7 @@ else
 
     private void RemoveItem(int i)
     {
+        productSearchTerms.Remove(form.Items[i]);
         form.Items.RemoveAt(i);
         itemQty.RemoveAt(i); itemCost.RemoveAt(i); itemPrice.RemoveAt(i);
         if (i < itemProducts.Count) itemProducts.RemoveAt(i);

@@ -164,7 +164,7 @@ class ItemsTableAlignment(unittest.TestCase):
 
     def test_header_keeps_all_seven_columns(self):
         head = self.TABLE[self.TABLE.index("<thead>") : self.TABLE.index("</thead>")]
-        for label in ("شرح کار", "قطعه از انبار", "مقدار", "هزینهٔ داخلی", "قیمت فروش", "سود"):
+        for label in ("شرح کار", "کالا / خدمت (اختیاری)", "مقدار", "هزینهٔ داخلی", "قیمت فروش", "سود"):
             with self.subTest(label=label):
                 self.assertIn(f"<th>{label}</th>", head)
 
