@@ -28,6 +28,11 @@ public static class RichLetterHtml
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
     private static readonly Regex Comments = new(@"<!--.*?-->", RegexOptions.Singleline | RegexOptions.Compiled);
     private static readonly Regex Tags = new(@"<[^>]*>", RegexOptions.Singleline | RegexOptions.Compiled);
+    // Read only the short tag prefix. Matching a lazy .*? over a multi-megabyte
+    // inline image made the old full-tag header regex an expensive hot path.
+    private static readonly Regex TagHeader = new(
+        @"^<\s*(?<close>/?)\s*(?<tag>[a-zA-Z][a-zA-Z0-9]*)\b",
+        RegexOptions.Compiled);
     private static readonly Regex Attributes = new(
         @"(?<name>[^\s=/>]+)(?:\s*=\s*(?:""(?<dq>[^""]*)""|'(?<sq>[^']*)'|(?<bare>[^\s>]+)))?",
         RegexOptions.Compiled);
@@ -72,15 +77,20 @@ public static class RichLetterHtml
     private static string SanitizeTag(Match match)
     {
         var token = match.Value;
-        var header = Regex.Match(token, @"^<\s*(?<close>/?)\s*(?<tag>[a-zA-Z][a-zA-Z0-9]*)\b(?<attrs>.*?)\s*/?\s*>$", RegexOptions.Singleline);
+        var header = TagHeader.Match(token);
         if (!header.Success) return string.Empty;
 
         var tag = header.Groups["tag"].Value.ToLowerInvariant();
         if (!AllowedTags.Contains(tag)) return string.Empty;
         if (header.Groups["close"].Value == "/") return VoidTags.Contains(tag) ? string.Empty : $"</{tag}>";
 
+        // Tags guarantees the final '>'. Trim exactly the same optional whitespace
+        // and self-closing slash as the old header pattern, without scanning a large
+        // base64 value one character at a time through that pattern.
+        var attributeText = token.AsSpan(header.Length, token.Length - header.Length - 1).TrimEnd();
+        if (attributeText.EndsWith("/")) attributeText = attributeText[..^1].TrimEnd();
         var attrs = new List<string>();
-        foreach (Match attribute in Attributes.Matches(header.Groups["attrs"].Value))
+        foreach (Match attribute in Attributes.Matches(attributeText.ToString()))
         {
             var name = attribute.Groups["name"].Value.ToLowerInvariant();
             if (name.StartsWith("on", StringComparison.OrdinalIgnoreCase) || name is "srcdoc" or "formaction" or "xlink:href")

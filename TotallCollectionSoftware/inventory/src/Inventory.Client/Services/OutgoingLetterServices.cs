@@ -13,6 +13,7 @@ public interface IOutgoingLetterService
     Task<PagedResult<OutgoingLetterListItemDto>> GetArchiveAsync(string? search = null, int page = 1, int pageSize = 15);
     Task<OutgoingLetterCartableStatsDto> GetStatsAsync();
     Task<OutgoingLetterDetailDto> GetDetailAsync(int letterId);
+    Task<OutgoingLetterDetailDto> GetDetailAsync(int letterId, CancellationToken cancellationToken) => GetDetailAsync(letterId);
     Task<int> SendAsync(AddOutgoingLetterDto dto);
     Task DeleteAsync(int letterId);
     Task<List<OutgoingLetterPickDto>> PickAsync(string? search = null);
@@ -166,6 +167,9 @@ public class OutgoingLetterService : IOutgoingLetterService
 
     public Task<OutgoingLetterDetailDto> GetDetailAsync(int letterId) =>
         _api.GetAsync<OutgoingLetterDetailDto>($"api/outgoing-letters/{letterId}");
+
+    public Task<OutgoingLetterDetailDto> GetDetailAsync(int letterId, CancellationToken cancellationToken) =>
+        _api.GetAsync<OutgoingLetterDetailDto>($"api/outgoing-letters/{letterId}", cancellationToken);
 
     public async Task<int> SendAsync(AddOutgoingLetterDto dto) =>
         (await _api.PostAsync<IdResponse>("api/outgoing-letters", dto)).Id;

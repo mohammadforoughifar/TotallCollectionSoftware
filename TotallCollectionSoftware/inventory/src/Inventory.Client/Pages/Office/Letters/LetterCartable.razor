@@ -279,7 +279,7 @@
             <div class="rd-top">
                 <button class="icb rd-back" title="بازگشت به لیست" @onclick="CloseReader"><i class="bi bi-arrow-right"></i></button>
                 <span class="t">@(selected?.Title ?? "—")</span>
-                @if (selected != null)
+                @if (selected != null && !detailLoad.IsLoading)
                 {
                     @if (selected.MyErja != null || selected.IsMine)
                     {
@@ -357,8 +357,28 @@
                     }
                 </section>
             }
-            <div class="rd-scroll">
-                @if (selected == null)
+            @if (detailLoad.Progress.IsActive)
+            {
+                <div style="padding:0 14px" data-letter-detail-progress>
+                    <LoadProgressBar Value="detailLoad.Progress.Value" Text="در حال دریافت متن و جزئیات نامه… (پیشرفت تخمینی)" />
+                </div>
+            }
+            <div class="rd-scroll" aria-busy="@(detailLoad.IsLoading ? "true" : "false")">
+                @if (detailLoad.IsLoading)
+                {
+                    <div class="empty" style="grid-column:1/-1" role="status">
+                        <i class="bi bi-hourglass-split"></i> در حال آماده‌سازی نامه…
+                        <button type="button" class="lbtn ghost" @onclick="CloseReader">انصراف</button>
+                    </div>
+                }
+                else if (detailError != null && selected == null)
+                {
+                    <div class="empty" style="grid-column:1/-1" role="alert">
+                        @detailError
+                        <button type="button" class="lbtn ghost" @onclick="() => LoadDetailAsync(requestedLetterId)">تلاش دوباره</button>
+                    </div>
+                }
+                else if (selected == null)
                 {
                     <div class="empty" style="grid-column:1/-1"><i class="bi bi-envelope-open"></i>نامه‌ای انتخاب نشده است</div>
                 }
@@ -377,7 +397,7 @@
                                     <div class="dt">@selected.DateSabt.ToFaDateTime()</div>
                                 </div>
                             </div>
-                            <div class="paper-body letter-body">@((MarkupString)RichLetterHtml.Sanitize(selected.Text ?? "—"))</div>
+                            <div class="paper-body letter-body">@safeBody.Get(selected.Text ?? "—")</div>
                             @* بخش پیوست‌ها باید «همیشه» برای هر کاربرِ حاضر در گردش (فرستنده/گیرنده) یا مدیر
                                دیده شود — حتی اگر نامه هنوز پیوستی نداشته باشد تا دکمه افزودن در دسترس بماند *@
                             @if (attachments.Count > 0 || selected.IsMine || selected.MyErja != null || Auth.IsAdmin)
@@ -712,6 +732,19 @@
     private bool loading = true;
     private bool busy;
     private bool readerOpen;
+    private readonly SanitizedLetterBody safeBody = new(deferImages: true);
+    private readonly LetterDetailLoad detailLoad;
+    private string? detailError;
+    private int requestedLetterId;
+
+    public LetterCartable() => detailLoad = new LetterDetailLoad(() => InvokeAsync(StateHasChanged));
+
+    private void CancelDetail()
+    {
+        detailLoad.Cancel();
+        safeBody.Reset();
+    }
+
     private int openMenuId;
 
     private List<InnerLetterListItemDto> items = new();
@@ -839,11 +872,13 @@
         // اگر کاربر در گردش همین نامه باشد ولی مجوز عمومی کارتابل را نداشته باشد،
         // بارگذاری فهرست خطا می‌دهد؛ در این حالت پیام خطا نمایش داده نمی‌شود و نامه باز می‌شود.
         var hasOpenParam = int.TryParse(qs["open"], out var openId) && openId > 0;
+        _openLinkId = hasOpenParam ? openId : null;
         _openingFromLink = hasOpenParam;
-        await ReloadAsync();
+        // A notification/work-order link opens its reader immediately instead of
+        // waiting for the unrelated cartable lists and counters first.
+        if (hasOpenParam) await OpenById(openId);
+        await ReloadAsync(keepSelection: hasOpenParam);
         _openingFromLink = false;
-        if (hasOpenParam)
-            await OpenById(openId);
 
         if (qs["compose"] == "1" && qs["source"] == "MeetingMinutes" && int.TryParse(qs["sourceId"], out var minId) && minId > 0 && !_composeHandled)
         {
@@ -855,6 +890,7 @@
     private bool _composeHandled;
     /// <summary>در حال باز کردن نامه از لینک مستقیم هستیم — خطای فهرست بی‌صدا رد می‌شود.</summary>
     private bool _openingFromLink;
+    private int? _openLinkId;
     private async Task OpenComposeFromMinutesAsync(int minutesId, int? itemId)
     {
         try
@@ -898,11 +934,24 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!string.IsNullOrEmpty(Tab) && Tab != folder && Tab is "inbox" or "sent" or "draft" or "starred" or "archive" or "guide")
+        if (detailLoad.IsDisposed) return;
+        var folderChanged = !string.IsNullOrEmpty(Tab) && Tab != folder && Tab is "inbox" or "sent" or "draft" or "starred" or "archive" or "guide";
+        if (folderChanged)
         {
-            folder = Tab;
-            await ReloadAsync();
+            CancelDetail();
+            selected = null; selectedItem = null; readerOpen = false;
+            detailError = null;
+            folder = Tab!;
         }
+        // Navigating between notification links can reuse this component. Handle
+        // a changed ?open= as well as the first navigation, without duplicate loads.
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        int? linkId = int.TryParse(query["open"], out var id) && id > 0 ? id : null;
+        var newLink = linkId.HasValue && linkId != _openLinkId;
+        _openLinkId = linkId;
+        if (newLink) await OpenById(linkId!.Value);
+        if (folderChanged && !detailLoad.IsDisposed)
+            await ReloadAsync(keepSelection: newLink);
     }
 
     private void OnDataChanged(string scope)
@@ -981,6 +1030,10 @@
     /// <summary>بازگشت از ریدر به لیست (قالب موبایل)</summary>
     private void CloseReader()
     {
+        CancelDetail();
+        selected = null;
+        attachments = new();
+        detailError = null;
         readerOpen = false;
         printMenuOpen = false;
         printMenuLetterId = null;
@@ -1018,6 +1071,8 @@
 
     private async Task SetFolder(string f)
     {
+        CancelDetail();
+        detailError = null;
         folder = f; filter = "all"; search = ""; openMenuId = 0; page = 1;
         selected = null; selectedItem = null; readerOpen = false;
         if (f == "guide")
@@ -1091,6 +1146,9 @@
 
     // ==================== باز کردن نامه ====================
 
+    private bool IsCurrentReader(int letterId) =>
+        !detailLoad.IsDisposed && !detailLoad.IsLoading && detailLoad.LetterId == letterId && selected?.LetterId == letterId;
+
     private async Task OpenLetter(InnerLetterListItemDto l)
     {
         openMenuId = 0;
@@ -1098,64 +1156,90 @@
         printMenuLetterId = null;
         selectedItem = l;
         await LoadDetailAsync(l.LetterId);
-        readerOpen = true;
     }
 
     private async Task OpenById(int letterId)
     {
+        if (folder == "guide") folder = "inbox";
         selectedItem = items.FirstOrDefault(x => x.LetterId == letterId);
         await LoadDetailAsync(letterId);
-        readerOpen = true;
     }
 
     private async Task LoadDetailAsync(int letterId)
     {
+        if (detailLoad.IsDisposed || (detailLoad.IsLoading && detailLoad.LetterId == letterId)) return;
+        requestedLetterId = letterId;
+        var token = detailLoad.Begin(letterId);
+        readerOpen = true;
+        selected = null;
+        attachments = new();
         letterWorkOrders = new();
+        woLoaded = false;
+        showWorkOrderReport = false;
+        detailError = null;
+        var ready = false;
         try
         {
-            selected = await LetterSvc.GetDetailAsync(letterId);
-            attachments = new();
-            // مقدار اولیه ستاره ریدر (برای نامه ارسالی از ردیف لیست)
-            readerStar = selected?.MyErja?.IsNeshan
-                ?? items.FirstOrDefault(x => x.LetterId == letterId)?.IsNeshan
-                ?? false;
-            try { attachments = await LetterSvc.GetAttachmentsAsync(letterId); } catch { }
-            await LoadLetterWorkOrdersAsync(letterId);
-
-            // ثبت خودکار خوانده‌شدن
-            if (selected?.MyErja is { IsRead: false } my)
+            await InvokeAsync(StateHasChanged);
+            var detail = await LetterSvc.GetDetailAsync(letterId, token);
+            if (!detailLoad.IsCurrent(token)) return;
+            if (detail == null) throw new InvalidOperationException("این نامه برای شما در دسترس نیست یا حذف شده است.");
+            var attachmentTask = LetterDetailLoad.OptionalAsync(() => LetterSvc.GetAttachmentsAsync(letterId), new List<LetterAttachmentDto>(), token);
+            var workOrderTask = LetterDetailLoad.OptionalAsync(() => LoadLetterWorkOrdersAsync(letterId, token), new List<WoSourceItem>(), token);
+            // Prepare once while the progress UI is visible; render events reuse the
+            // same safe result rather than rescanning embedded image data.
+            safeBody.Get(detail.Text ?? "—");
+            await Task.WhenAll(attachmentTask, workOrderTask);
+            if (!detailLoad.IsCurrent(token)) return;
+            selected = detail;
+            attachments = await attachmentTask;
+            letterWorkOrders = await workOrderTask;
+            woLoaded = true;
+            readerStar = detail.MyErja?.IsNeshan
+                ?? items.FirstOrDefault(x => x.LetterId == letterId)?.IsNeshan ?? false;
+            ready = true;
+            StateHasChanged();
+            if (detail.MyErja is { IsRead: false } my)
             {
-                await LetterSvc.MarkReadAsync(my.ErjaId);
-                my.IsRead = true;
-                if (selectedItem != null) selectedItem.IsRead = true;
-                stats = await LetterSvc.GetStatsAsync();
+                try
+                {
+                    await LetterSvc.MarkReadAsync(my.ErjaId);
+                    if (!detailLoad.IsCurrent(token)) return;
+                    my.IsRead = true;
+                    if (selectedItem?.LetterId == letterId) selectedItem.IsRead = true;
+                    var updatedStats = await LetterDetailLoad.OptionalAsync(() => LetterSvc.GetStatsAsync(), stats, token);
+                    if (detailLoad.IsCurrent(token)) stats = updatedStats;
+                }
+                catch (Exception) when (detailLoad.IsCurrent(token))
+                { Toast.Error("نامه نمایش داده شد، اما ثبت خوانده‌شدن کامل نشد؛ دوباره نامه را باز کنید."); }
             }
-            // نامه باز نشد: یا دسترسی نداریم یا حذف شده است — به‌جای صفحهٔ خالی
-            // پیامِ روشن نشان داده می‌شود.
-            if (selected == null) Toast.Error("این نامه برای شما در دسترس نیست یا حذف شده است.");
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            selected = null;
-            Toast.Error(ex.Message);
+            if (detailLoad.IsCurrent(token))
+            {
+                if (!ready) { selected = null; safeBody.Reset(); }
+                detailError = ex.Message;
+                Toast.Error(ex.Message);
+            }
+        }
+        finally
+        {
+            if (detailLoad.IsCurrent(token))
+            {
+                if (ready) await detailLoad.CompleteAsync(token);
+                else detailLoad.Fail(token);
+                if (!detailLoad.IsDisposed) StateHasChanged();
+            }
         }
     }
 
     // ==================== اتصال به دستور کار ====================
 
     /// <summary>دستورهای کارِ ساخته‌شده از این نامه (برای نشان «دستورکار شده» و لینک).</summary>
-    private async Task LoadLetterWorkOrdersAsync(int letterId)
-    {
-        letterWorkOrders = new();
-        woLoaded = false;
-        try
-        {
-            letterWorkOrders = await Http.GetFromJsonAsync<List<WoSourceItem>>(
-                $"/api/workorders/for-source?module={SourceModule}&sourceId={letterId}") ?? new();
-        }
-        catch { letterWorkOrders = new(); }
-        finally { woLoaded = true; }
-    }
+    private async Task<List<WoSourceItem>> LoadLetterWorkOrdersAsync(int letterId, CancellationToken token) =>
+        await Http.GetFromJsonAsync<List<WoSourceItem>>($"/api/workorders/for-source?module={SourceModule}&sourceId={letterId}", token) ?? new();
 
     private void GoToWorkOrder(int workOrderId) => Nav.NavigateTo($"/work-orders?open={workOrderId}");
 
@@ -1260,6 +1344,7 @@
     {
         openMenuId = 0;
         await OpenLetter(l);
+        if (!IsCurrentReader(l.LetterId)) return;
         OpenReply();
     }
 
@@ -1267,6 +1352,7 @@
     {
         openMenuId = 0;
         await OpenLetter(l);
+        if (!IsCurrentReader(l.LetterId)) return;
         OpenErjaSheet();
     }
 
@@ -1315,6 +1401,7 @@
         ClosePrintMenu();
         openMenuId = 0;
         await OpenLetter(l);
+        if (!IsCurrentReader(l.LetterId)) return;
         await PrintPdf(size, withHamesh);
     }
 
@@ -1464,7 +1551,6 @@
             Date = n.Date ?? DateTime.Now
         };
         await LoadDetailAsync(lid);
-        readerOpen = true;
     }
 
     private async Task OnArchiveChanged() => stats = await LetterSvc.GetStatsAsync();
@@ -1688,7 +1774,14 @@
         finally { aiBusy = false; }
     }
 
-    public void Dispose() => Rt.DataChanged -= OnDataChanged;
+    public void Dispose()
+    {
+        Rt.DataChanged -= OnDataChanged;
+        detailLoad.Dispose();
+        safeBody.Reset();
+        searchCts?.Cancel();
+        searchCts?.Dispose();
+    }
 
     // ==================== مدل‌ها ====================
     public class WoSourceItem

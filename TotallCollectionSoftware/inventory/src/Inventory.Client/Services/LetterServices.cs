@@ -16,6 +16,7 @@ public interface ILetterService
     Task<PagedResult<InnerLetterListItemDto>> GetArchiveAsync(string? search = null, int page = 1, int pageSize = 15);
     Task<LetterCartableStatsDto> GetStatsAsync();
     Task<InnerLetterDetailDto> GetDetailAsync(int letterId);
+    Task<InnerLetterDetailDto> GetDetailAsync(int letterId, CancellationToken cancellationToken) => GetDetailAsync(letterId);
     Task<int> SendAsync(AddInnerLetterDto dto);
     Task DeleteAsync(int letterId);
     Task<List<LetterPickDto>> PickAsync(string? search = null);
@@ -127,6 +128,9 @@ public class LetterService : ILetterService
 
     public Task<InnerLetterDetailDto> GetDetailAsync(int letterId) =>
         _api.GetAsync<InnerLetterDetailDto>($"api/letters/{letterId}");
+
+    public Task<InnerLetterDetailDto> GetDetailAsync(int letterId, CancellationToken cancellationToken) =>
+        _api.GetAsync<InnerLetterDetailDto>($"api/letters/{letterId}", cancellationToken);
 
     public async Task<int> SendAsync(AddInnerLetterDto dto) =>
         (await _api.PostAsync<IdResponse>("api/letters", dto)).Id;
