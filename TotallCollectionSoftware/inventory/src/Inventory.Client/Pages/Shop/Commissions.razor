@@ -7,35 +7,37 @@
 @inject LayoutState Layout
 @inject IJSRuntime JS
 @inject HttpClient Http
+@inject RealtimeService Rt
+@implements IDisposable
 
-<PageTitle>مدیریت پورسانت</PageTitle>
+<PageTitle>پورسانت معرف‌ها</PageTitle>
 
-<div class="page-head">
-    <div>
-        <h1>مدیریت پورسانت</h1>
-        <p class="lead">دفتر قطعی پورسانت معرف‌های فروشگاه، ثبت پرداخت از صندوق/بانک و گزارش دوره‌ای</p>
+<div class="commission-page">
+<div class="commission-hero">
+    <div class="commission-hero-copy">
+        <span class="commission-eyebrow"><i class="bi bi-shop-window"></i> فروشگاه رایکا <span>•</span> عملیات فروشگاهی</span>
+        <span class="badge rounded-pill mt-2 @(Rt.IsConnected ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+            <i class="bi bi-broadcast me-1"></i>@(Rt.IsConnected ? "گزارش زنده" : "در انتظار اتصال")
+        </span>
+        <h1>پورسانت معرف‌ها</h1>
+        <p>ماندهٔ معرف‌ها را ببینید و پرداختشان را ساده و سریع ثبت کنید.</p>
     </div>
-    <div class="ms-auto d-flex gap-2">
+    <div class="commission-hero-actions">
         @if (CanManage)
         {
-            <button class="btn btn-primary" @onclick="OpenPay">
-                <i class="bi bi-cash-stack"></i> ثبت پرداخت
-            </button>
-            <button class="btn btn-light" title="پرداخت به چند معرف در یک مرحله" @onclick="OpenBatch">
-                <i class="bi bi-people"></i> پرداخت گروهی
-            </button>
-            <button class="btn btn-light" title="بازسازی پورسانت فاکتورهای این بازه" @onclick="OpenResync" disabled="@busy">
-                <i class="bi bi-arrow-repeat"></i> بازسازی دوره
-            </button>
-            <button class="btn btn-light" title="حساب‌های سند حسابداری خودکار" @onclick="OpenAccounts">
-                <i class="bi bi-sliders"></i>
-            </button>
+            <button class="btn commission-pay-btn" @onclick="OpenPay"><i class="bi bi-plus-lg"></i> ثبت پرداخت</button>
+            <details class="commission-more">
+                <summary aria-label="گزینه‌های بیشتر" title="گزینه‌های بیشتر"><i class="bi bi-three-dots"></i></summary>
+                <div class="commission-more-menu">
+                    <button @onclick="OpenBatch"><i class="bi bi-people"></i> پرداخت گروهی</button>
+                    <button @onclick="OpenResync" disabled="@busy"><i class="bi bi-arrow-repeat"></i> بازسازی پورسانت دوره</button>
+                    <button @onclick="OpenAccounts"><i class="bi bi-sliders"></i> تنظیم حساب‌های مالی</button>
+                    <button @onclick='() => Export("pdf")' disabled="@exporting"><i class="bi bi-printer"></i> چاپ گزارش</button>
+                </div>
+            </details>
         }
-        <button class="btn btn-light" title="خروجی اکسل با فیلترهای جاری" @onclick='() => Export("xlsx")' disabled="@exporting">
-            @if (exporting) { <span class="spinner-border spinner-border-sm"></span> } else { <i class="bi bi-file-earmark-excel text-success"></i> }
-        </button>
-        <button class="btn btn-light" title="چاپ رسمی گزارش" @onclick='() => Export("pdf")' disabled="@exporting">
-            <i class="bi bi-printer text-primary"></i>
+        <button class="btn commission-export-btn" title="دانلود گزارش اکسل" @onclick='() => Export("xlsx")' disabled="@exporting">
+            <i class="bi bi-file-earmark-excel"></i><span>خروجی اکسل</span>
         </button>
     </div>
 </div>
@@ -948,6 +950,7 @@
         <button class="btn btn-warning" @onclick="ConfirmReopen" disabled="@reopenBusy">بازکردن دوره</button>
     </Footer>
 </Modal>
+</div>
 
 @code {
     private CommissionLedgerPage ledger = new();
@@ -1034,13 +1037,27 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Layout.SetTitle("مدیریت پورسانت");
+        Rt.DataChanged += OnShopDashboardChanged;
+        Layout.SetTitle("پورسانت معرف‌ها");
         var today = DateTime.Today;
         var (jy, jm, _) = PersianDate.FromGregorian(today);
         from = PersianDate.ToGregorian(jy, jm, 1);
         to = today;
         await LoadAll();
     }
+
+    private void OnShopDashboardChanged(string scope)
+    {
+        if (scope == "shop-dashboard" && !loading)
+            _ = InvokeAsync(async () =>
+            {
+                await LoadAll();
+                if (tab == "dashboard")
+                    try { dash = await CommissionSvc.GetDashboardAsync(from, to); } catch { }
+            });
+    }
+
+    public void Dispose() => Rt.DataChanged -= OnShopDashboardChanged;
 
     private async Task LoadAll()
     {

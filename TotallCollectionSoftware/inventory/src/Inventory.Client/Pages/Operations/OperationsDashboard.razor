@@ -4,6 +4,8 @@
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject IJSRuntime JS
+@inject RealtimeService Rt
+@implements IDisposable
 
 <PageTitle>داشبورد جامع فروشگاهی و تحلیل عملکرد</PageTitle>
 
@@ -28,6 +30,9 @@ else
                         <div class="d-flex align-items-center gap-2">
                             <h1 class="h4 fw-800 text-dark mb-0">داشبورد جامع تحلیلی عملیات و فروشگاه</h1>
                             <span class="badge rounded-pill fin-badge-indigo">دیده‌بان کسب‌وکار</span>
+                            <span class="badge rounded-pill @(Rt.IsConnected ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+                                <i class="bi bi-broadcast me-1"></i>@(Rt.IsConnected ? "گزارش زنده" : "در انتظار اتصال")
+                            </span>
                         </div>
                         <div class="text-secondary fs-8 mt-1">
                             تحلیل زنده و یکپارچه خرید، فروش، خدمات تعمیراتی، سودآوری و عملکرد معرف‌ها
@@ -780,8 +785,17 @@ else
     protected override async Task OnInitializedAsync()
     {
         Layout.SetTitle("داشبورد جامع فروشگاهی");
+        Rt.DataChanged += OnShopDashboardChanged;
         if (CanOpenDashboard) await Load();
     }
+
+    private void OnShopDashboardChanged(string scope)
+    {
+        if (scope == "shop-dashboard" && !loading && CanOpenDashboard)
+            _ = InvokeAsync(Load);
+    }
+
+    public void Dispose() => Rt.DataChanged -= OnShopDashboardChanged;
 
     private async Task Load()
     {

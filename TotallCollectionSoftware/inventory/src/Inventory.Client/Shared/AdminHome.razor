@@ -7,6 +7,8 @@
 @inject LayoutState Layout
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@inject RealtimeService Rt
+@implements IDisposable
 
 <PageTitle>داشبورد — سامانه جامع انبار و فروش</PageTitle>
 
@@ -21,7 +23,10 @@ else
     <div class="page-head">
         <div>
             <h1>داشبورد</h1>
-            <p class="lead">خلاصه وضعیت انبار، خرید و فروش — @PersianDate.ToLong(DateTime.Now)</p>
+            <p class="lead">خلاصه وضعیت فروشگاه، خرید و فروش — @PersianDate.ToLong(DateTime.Now)</p>
+            <span class="badge rounded-pill @(Rt.IsConnected ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+                <i class="bi bi-broadcast me-1"></i>@(Rt.IsConnected ? "آمار برخط" : "اتصال زنده برقرار نیست")
+            </span>
         </div>
     </div>
 
@@ -700,6 +705,15 @@ else
     protected override async Task OnInitializedAsync()
     {
         Layout.SetTitle("داشبورد مالی فروشگاه");
+        Rt.DataChanged += OnShopDashboardChanged;
+        await RefreshDashboard();
+    }
+
+    private async Task RefreshDashboard()
+    {
+        loading = true;
+        loadErrors.Clear();
+        chartsDrawn = false;
         try
         {
             // An unrelated inventory/report permission failure must not hide financial alerts.
@@ -711,6 +725,12 @@ else
         }
         catch (Exception ex) { Toast.Error("بارگذاری داشبورد کامل نشد: " + ex.Message); }
         finally { loading = false; }
+    }
+
+    private void OnShopDashboardChanged(string scope)
+    {
+        if (scope == "shop-dashboard" && !loading)
+            _ = InvokeAsync(RefreshDashboard);
     }
 
     private async Task LoadSectionAsync(Func<Task> load, string section)
@@ -792,4 +812,6 @@ else
         "Purchase" => @<span class="badge badge-in"><i class="bi bi-arrow-down-right"></i> خرید</span>,
         _ => @<span class="badge badge-adjust"><i class="bi bi-sliders"></i> اصلاح موجودی</span>
     };
+
+    public void Dispose() => Rt.DataChanged -= OnShopDashboardChanged;
 }

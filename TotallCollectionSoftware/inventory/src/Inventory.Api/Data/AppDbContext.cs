@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.SignalR;
+using Inventory.Api.Hubs;
 using Inventory.Shared.Entities;
 
 namespace Inventory.Api.Data;
@@ -6,12 +8,39 @@ namespace Inventory.Api.Data;
 public partial class AppDbContext : DbContext
 {
     private readonly IHttpContextAccessor? _http;
+    private readonly IHubContext<NotifyHub>? _notifyHub;
+
+    private static readonly HashSet<string> ShopDashboardEntities = new(StringComparer.Ordinal)
+    {
+        "Transaction", "TransactionLine", "RepairOrder", "RepairDevice", "RepairItem",
+        "Expense", "ShopExpenseCheque", "Cheque", "InstallmentLine", "ReferrerPayment", "Referrer",
+        "TrsVoucher", "TrsVoucherLine", "TrsCheque", "TrsChequeAction", "TrsAccount",
+        "SaleChequeCharge", "PurchaseChequeInterest", "SaleChequeChargeEvent", "SaleChequeReschedule",
+        "SaleChequeReceipt", "SaleChequeStatusEvent", "SaleChequeReturn", "SaleChequeReturnLine",
+        "SaleChequeReplacement", "SaleChequeCreditSettlement", "SaleChequeInstallmentReceipt",
+        "SaleChequeCancellation", "Product", "Warehouse"
+    };
 
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
     public AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor? http) : base(options)
     {
         _http = http;
+    }
+
+    public AppDbContext(DbContextOptions<AppDbContext> options, IHttpContextAccessor? http, IHubContext<NotifyHub> notifyHub) : base(options)
+    {
+        _http = http;
+        _notifyHub = notifyHub;
+    }
+
+    private bool HasShopDashboardChanges() => _notifyHub is not null && ChangeTracker.Entries().Any(entry =>
+        (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted) &&
+        ShopDashboardEntities.Contains(entry.Metadata.ClrType.Name));
+
+    private async Task BroadcastShopDashboardChangedAsync()
+    {
+        try { await _notifyHub!.Clients.All.SendAsync("datachanged", "shop-dashboard"); } catch { }
     }
 
     // ==================== زمینهٔ شرکت فعال (چند شرکتی) ====================
@@ -95,25 +124,37 @@ public partial class AppDbContext : DbContext
     public override int SaveChanges()
     {
         ApplyCompanyScopeOnSave();
-        return base.SaveChanges();
+        var notify = HasShopDashboardChanges();
+        var saved = base.SaveChanges();
+        if (saved > 0 && notify) _ = _notifyHub!.Clients.All.SendAsync("datachanged", "shop-dashboard");
+        return saved;
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ApplyCompanyScopeOnSave();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        var notify = HasShopDashboardChanges();
+        var saved = base.SaveChanges(acceptAllChangesOnSuccess);
+        if (saved > 0 && notify) _ = _notifyHub!.Clients.All.SendAsync("datachanged", "shop-dashboard");
+        return saved;
     }
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         ApplyCompanyScopeOnSave();
-        return base.SaveChangesAsync(cancellationToken);
+        var notify = HasShopDashboardChanges();
+        var saved = await base.SaveChangesAsync(cancellationToken);
+        if (saved > 0 && notify) await BroadcastShopDashboardChangedAsync();
+        return saved;
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         ApplyCompanyScopeOnSave();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        var notify = HasShopDashboardChanges();
+        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (saved > 0 && notify) await BroadcastShopDashboardChangedAsync();
+        return saved;
     }
 
     public DbSet<DocTemporaryGrant> DocTemporaryGrants => Set<DocTemporaryGrant>();

@@ -1,4 +1,4 @@
-﻿@inject IAuthState Auth
+@inject IAuthState Auth
 @inject HttpClient Http
 @inject NavigationManager NavManager
 @implements IDisposable
@@ -389,7 +389,7 @@
                     </div>
                 }
 
-                @if (new[] { "Purchase", "Sale", "GoodsIssue", "Repairs", "Expenses", "Installments", "OpeningBalance", "Settlement" }.Any(key => ShopAccess.CanSee(Auth, key)))
+                @if (new[] { "Purchase", "Sale", "GoodsIssue", "Repairs", "Expenses", "Installments", "OpeningBalance", "Settlement", "Commission" }.Any(key => ShopAccess.CanSee(Auth, key)))
                 {
                     <div class="nav-sub">
                         <button type="button" class="nav-toggle nav-sub-toggle @(gOpsActions ? "open" : "")" @onclick="() => gOpsActions = !gOpsActions">
@@ -446,6 +446,12 @@
                 {
                     <NavLink class="nav-link" href="trs/vouchers" @onclick="NotifyClose">
                         <i class="bi bi-cash-stack"></i><span>تسویه فاکتورها</span>
+                    </NavLink>
+                }
+                @if (ShopAccess.CanSee(Auth, "Commission"))
+                {
+                    <NavLink class="nav-link" href="shop/commissions" @onclick="NotifyClose">
+                        <i class="bi bi-percent"></i><span>پورسانت معرف‌ها</span>
                     </NavLink>
                 }
 
@@ -568,13 +574,6 @@
                                 {
                                     <NavLink class="nav-link" href="referrers" @onclick="NotifyClose">
                                         <i class="bi bi-person-badge"></i><span>معرف‌ها</span>
-                                    </NavLink>
-                                }
-                                @* مدیریت پورسانت: واحد مالی — دفتر قطعی پورسانت، پرداخت از صندوق/بانک و گزارش *@
-                                @if (ShopAccess.CanSee(Auth, "Commission"))
-                                {
-                                    <NavLink class="nav-link" href="shop/commissions" @onclick="NotifyClose">
-                                        <i class="bi bi-cash-coin"></i><span>مدیریت پورسانت</span>
                                     </NavLink>
                                 }
                                 @if (ShopAccess.CanSee(Auth, "Banks"))
