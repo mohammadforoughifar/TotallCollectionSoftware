@@ -1,0 +1,53 @@
+@namespace Inventory.Client.Pages
+@inject NavigationManager Nav
+
+<div class="fin-header visit-order-header" data-visit-order-header>
+    <div class="visit-order-header-main">
+        <div class="visit-order-identity">
+            <div class="visit-order-icon"><i class="bi bi-pencil-square"></i></div>
+            <div class="visit-order-heading">
+                <div class="visit-order-title-line">
+                    <h1>@(IsEdit ? "ویرایش سفارش ویزیتوری" : "ثبت سفارش ویزیتوری جدید")</h1>
+                    <span class="visit-order-badge">ثبت فروش میدانی</span>
+                </div>
+                <p class="visit-order-subtitle">انتخاب مشتری، تخصیص انبار، ثبت اقلام با استعلام برخط موجودی و سقف تخفیف مجاز</p>
+                @if (!string.IsNullOrWhiteSpace(CompanyName))
+                {
+                    <span class="visit-order-company" data-company-scope>
+                        <i class="bi bi-buildings"></i> شرکت مجاز: <b>@CompanyName</b>
+                    </span>
+                }
+            </div>
+        </div>
+
+        <div class="visit-order-actions">
+            <div class="catord-style-switch" data-order-style-switch aria-label="سبک نمایش سفارش">
+                <button type="button" class="catord-style-btn @(PhotoStyle ? "" : "is-on")"
+                        aria-current="@(PhotoStyle ? null : "page")"
+                        @onclick="() => SwitchTo(false)">
+                    <i class="bi bi-list-ul"></i> سبک سطری
+                </button>
+                <button type="button" class="catord-style-btn @(PhotoStyle ? "is-on" : "")"
+                        aria-current="@(PhotoStyle ? "page" : null)"
+                        @onclick="() => SwitchTo(true)">
+                    <i class="bi bi-grid-3x3-gap"></i> سبک عکسی
+                </button>
+            </div>
+            <button type="button" class="visit-order-back" data-hotkey="esc"
+                    title="بازگشت به سفارش‌ها" aria-label="بازگشت به سفارش‌ها"
+                    @onclick="() => Nav.NavigateTo("/sales/visits")">
+                <span>بازگشت</span>
+                <span class="visit-order-back-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool PhotoStyle { get; set; }
+    [Parameter] public bool IsEdit { get; set; }
+    [Parameter] public string? CompanyName { get; set; }
+    [Parameter] public EventCallback OnSwitch { get; set; }
+
+    private Task SwitchTo(bool photo) => photo == PhotoStyle ? Task.CompletedTask : OnSwitch.InvokeAsync();
+}

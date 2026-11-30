@@ -4615,20 +4615,6 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-preview-bar b { display: block; font-size: .84rem; color: var(--primary-600); }
 .catord-preview-bar span { color: var(--text-muted); }
 
-.catord-head {
-    display: flex; align-items: center; gap: .8rem;
-    margin-bottom: 1rem; flex-wrap: wrap;
-}
-.catord-head h1 { font-size: 1.15rem; font-weight: 800; margin: 0; }
-.catord-head .lead { font-size: .8rem; color: var(--text-muted); margin: .15rem 0 0; }
-.catord-head-ic {
-    width: 46px; height: 46px; flex: 0 0 auto;
-    border-radius: 14px; display: grid; place-items: center;
-    background: linear-gradient(135deg, var(--primary) 0%, #7c3aed 100%);
-    color: #fff; font-size: 1.25rem;
-}
-.catord-badge { background: var(--primary-50); color: var(--primary-600); font-size: .68rem; padding: .2rem .5rem; }
-.catord-head-side { min-width: 160px; }
 .catord-mini-label { font-size: .7rem; color: var(--text-muted); margin-bottom: .2rem; display: block; }
 
 /* ---------- چیدمان ---------- */
@@ -4642,6 +4628,7 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 
 /* ---------- نوار ابزار ---------- */
 .catord-toolbar {
+    /* کنترل‌های کم‌ارتفاع‌تر با فاصلهٔ برابر از بالا و پایین کنار جستجو می‌نشینند. */
     display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
     background: var(--card);
     border: 1px solid var(--border);
@@ -4660,7 +4647,7 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 }
 .catord-search i { color: var(--text-soft); font-size: .9rem; }
 .catord-search input {
-    border: 0; background: transparent; outline: none; width: 100%;
+    border: 0; background: transparent; outline: none; width: 100%; min-width: 0;
     font-size: .85rem; color: var(--text);
 }
 .catord-search-x { border: 0; background: transparent; color: var(--text-soft); }
@@ -4983,7 +4970,6 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 }
 @media (max-width: 575.98px) {
     .catord-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
-    .catord-head h1 { font-size: 1rem; }
     .catord-toolbar-side { width: 100%; justify-content: space-between; }
     .catord-cart-meta { grid-template-columns: 1fr; }
 }
@@ -5002,6 +4988,91 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 }
 .catord-style-btn:hover { color: var(--primary); }
 .catord-style-btn.is-on { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,.28); }
+
+/* سربرگ مشترک ثبت سفارش ویزیتوری؛ عرض بدنه و سبدِ هر سبک دست‌نخورده می‌ماند. */
+.visit-order-header.fin-header {
+    max-width: 1440px; margin-inline: auto;
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 18px;
+    box-shadow: 0 4px 20px -4px rgba(15,23,42,.04);
+    padding: 1.3rem 1.6rem; margin-bottom: 1rem;
+}
+.visit-order-header-main { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.visit-order-identity { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.visit-order-icon {
+    display: grid; place-items: center; flex: 0 0 auto;
+    width: 50px; height: 50px; border-radius: 14px;
+    color: #fff; font-size: 1.5rem;
+    background: linear-gradient(135deg, #4f46e5, #3730a3);
+    box-shadow: 0 6px 16px -2px rgba(79,70,229,.35);
+}
+.visit-order-heading { min-width: 0; }
+.visit-order-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.visit-order-title-line h1 { margin: 0; color: #0f172a; font-size: 1.25rem; font-weight: 800; }
+.visit-order-badge {
+    display: inline-block; border-radius: 999px; padding: .22rem .65rem;
+    background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca;
+    font-size: .72rem; font-weight: 700;
+}
+.visit-order-subtitle { color: #64748b; font-size: .8rem; margin: .35rem 0 0; }
+.visit-order-company {
+    display: inline-flex; align-items: center; gap: .3rem; margin-top: .4rem;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 999px;
+    padding: .12rem .55rem; color: #64748b; font-size: .72rem;
+}
+.visit-order-company i { color: #4f46e5; }
+.visit-order-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; flex: 0 0 auto; }
+.visit-order-back {
+    display: inline-flex; align-items: center; gap: .3rem;
+    min-height: 32px; padding: .17rem .25rem .17rem .5rem;
+    background: #f8f7ff; border: 1px solid #dfdef6; border-radius: 9px;
+    color: #4338ca; font-size: .72rem; font-weight: 700;
+    cursor: pointer; transition: border-color .15s, background .15s;
+}
+.visit-order-back-icon {
+    display: grid; place-items: center; flex: 0 0 auto;
+    width: 22px; height: 22px; border-radius: 6px;
+    background: #e9e7ff; color: #4f46e5; font-size: .78rem;
+}
+.visit-order-back:hover { background: #efedff; border-color: #b8b3f8; color: #312e81; }
+.visit-order-back:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.catord-warehouse-field {
+    display: flex; align-items: center; gap: .4rem;
+    flex: 0 1 220px; min-width: 165px;
+}
+.catord-warehouse-field .catord-mini-label { margin: 0; flex: 0 0 auto; white-space: nowrap; }
+.catord-warehouse-field .form-select { flex: 1 1 auto; width: auto; min-width: 0; }
+@media (max-width: 1080px) {
+    .visit-order-header.fin-header { padding: clamp(.4rem, .72vw + .22rem, .65rem); border-radius: 11px; }
+    .visit-order-title-line h1 { font-size: clamp(.82rem, .6vw + .64rem, .94rem); }
+    .visit-order-icon { width: clamp(30px, 3vw + 20px, 42px); height: clamp(30px, 3vw + 20px, 42px); font-size: 1.1rem; }
+    .visit-order-subtitle { display: none; }
+}
+/* تبلت: جستجو و انبار کنار هم؛ فیلتر/مرتب‌سازی در ردیف مستقل. */
+@media (max-width: 991.98px) {
+    .catord-toolbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
+        align-items: center;
+    }
+    .catord-toolbar .catord-search,
+    .catord-toolbar .catord-warehouse-field { width: 100%; min-width: 0; }
+    .catord-toolbar .catord-toolbar-side { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+    .visit-order-header-main { flex-direction: column; align-items: stretch; gap: .7rem; }
+    .visit-order-actions { justify-content: space-between; }
+    .visit-order-identity { align-items: flex-start; gap: .65rem; }
+}
+/* گوشی: کنترل‌ها تمام‌عرض و بدون اسکرول افقی به زیر هم منتقل می‌شوند. */
+@media (max-width: 575.98px) {
+    .catord-toolbar { grid-template-columns: minmax(0, 1fr); }
+    .catord-toolbar .catord-toolbar-side {
+        grid-column: 1; width: 100%; justify-content: space-between; flex-wrap: wrap;
+    }
+    .visit-order-title-line h1 { font-size: .86rem; }
+    .visit-order-back { min-height: 30px; font-size: .68rem; }
+    .visit-order-back-icon { width: 20px; height: 20px; }
+}
 
 .catord-saved {
     display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;

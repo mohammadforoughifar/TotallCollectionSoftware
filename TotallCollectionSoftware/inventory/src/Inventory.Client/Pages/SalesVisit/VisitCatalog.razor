@@ -9,39 +9,10 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
-<PageTitle>ثبت سفارش ویزیتوری — کاتالوگ کالا</PageTitle>
+<PageTitle>ثبت سفارش ویزیتوری جدید</PageTitle>
 
 <div class="catord">
-    @* ---------- سرصفحه + کلید دو سبک ---------- *@
-    <div class="catord-head">
-        <div class="catord-head-ic"><i class="bi bi-grid-3x3-gap"></i></div>
-        <div class="min-w-0">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <h1>ثبت سفارش ویزیتوری</h1>
-                <div class="catord-style-switch" data-order-style-switch>
-                    <button type="button" class="catord-style-btn" @onclick="GoRowStyle">
-                        <i class="bi bi-list-ul"></i> سبک سطری
-                    </button>
-                    <button type="button" class="catord-style-btn is-on" aria-current="true">
-                        <i class="bi bi-grid-3x3-gap"></i> سبک عکسی
-                    </button>
-                </div>
-            </div>
-            <p class="lead mb-0">کالا را ببین، لمس کن، تعداد بزن — سبد کنارِ دستت پر می‌شود.</p>
-        </div>
-        @if (warehouses.Count > 0)
-        {
-            <div class="catord-head-side">
-                <label class="catord-mini-label">انبار</label>
-                <select class="form-select form-select-sm" @bind="warehouseId" @bind:after="OnWarehouseChanged">
-                    @foreach (var w in warehouses)
-                    {
-                        <option value="@w.Id">@w.Name</option>
-                    }
-                </select>
-            </div>
-        }
-    </div>
+    <VisitOrderHeader PhotoStyle="true" CompanyName="@(me?.CompanyName)" OnSwitch="GoRowStyle" />
 
     @if (lastSaved is not null)
     {
@@ -88,6 +59,18 @@
                             <button class="catord-search-x" @onclick="ClearSearch" title="پاک کردن"><i class="bi bi-x-lg"></i></button>
                         }
                     </div>
+                    @if (warehouses.Count > 0)
+                    {
+                        <div class="catord-warehouse-field">
+                            <label class="catord-mini-label" for="catord-warehouse">انبار</label>
+                            <select id="catord-warehouse" class="form-select form-select-sm" @bind="warehouseId" @bind:after="OnWarehouseChanged">
+                                @foreach (var w in warehouses)
+                                {
+                                    <option value="@w.Id">@w.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
                     <div class="catord-toolbar-side">
                         <label class="catord-switch" title="فقط کالاهای موجود در انبار">
                             <input type="checkbox" checked="@onlyInStock" @onchange="OnStockFilterChanged" />
@@ -1296,7 +1279,7 @@
     // ---------------- بارگذاری ----------------
     protected override async Task OnInitializedAsync()
     {
-        Layout.SetTitle("ثبت سفارش ویزیتوری — کاتالوگ");
+        Layout.SetTitle("سفارش جدید");
         try
         {
             me = await Api.MeAsync();
