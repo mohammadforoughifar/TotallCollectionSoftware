@@ -126,6 +126,18 @@ class ComponentsRepositionOnEveryRender(unittest.TestCase):
         quick = read('Inventory.Client/Shared/QuickBankModal.razor')
         self.assertIn('Placeholder="انتخاب از لیست بانک‌ها" ShowAllOnFocus="true" ConstrainToModal="true"', quick)
 
+    def test_visit_order_bank_and_related_pickers_reposition_under_their_fields(self):
+        visit = read('Inventory.Client/Pages/SalesVisit/VisitForm.razor')
+        for label, picker in (
+            ('customer', 'SearchSelect @key="formKey"'),
+            ('cash type', 'SearchSelect Items="CashTypeLookup"'),
+            ('cash account', 'SearchSelect Items="@CashAccountLookup"'),
+            ('cheque bank', 'SearchSelectStr Items="@ChequeBankNames"'),
+        ):
+            with self.subTest(picker=label):
+                attributes = visit.split(picker, 1)[1].split('/>', 1)[0]
+                self.assertIn('ConstrainToModal="true"', attributes)
+
 
 class CacheBusting(unittest.TestCase):
     def test_published_assets_carry_the_new_version(self):

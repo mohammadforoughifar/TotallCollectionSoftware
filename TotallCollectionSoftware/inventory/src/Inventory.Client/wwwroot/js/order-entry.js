@@ -63,16 +63,21 @@
         if (typeof menu.removeAttribute === 'function') menu.removeAttribute('data-menu-placed');
     }
 
-    // کادرِ مجاز = خودِ مودال بریده‌شده به viewport؛ بیرون از آن منو باز نمی‌شود.
+    // کادرِ مجاز = بخشِ قابل‌دیدِ viewport (بالای کیبورد موبایل)، بریده‌شده به مودال در صورت وجود.
     function menuClipBox(anchor, menu) {
+        const viewport = window.visualViewport;
+        const left = viewport ? viewport.offsetLeft : 0;
+        const top = viewport ? viewport.offsetTop : 0;
+        const right = left + (viewport ? viewport.width : window.innerWidth);
+        const bottom = top + (viewport ? viewport.height : window.innerHeight);
         const modal = anchor.closest('.modal-content') || (menu.closest && menu.closest('.modal-content'));
-        const box = modal ? modal.getBoundingClientRect() : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+        const box = modal ? modal.getBoundingClientRect() : { left, top, right, bottom };
         const margin = 8;
         return {
-            left: Math.max(margin, box.left + margin),
-            right: Math.min(window.innerWidth - margin, box.right - margin),
-            top: Math.max(margin, box.top + margin),
-            bottom: Math.min(window.innerHeight - margin, box.bottom - margin)
+            left: Math.max(left + margin, box.left + margin),
+            right: Math.min(right - margin, box.right - margin),
+            top: Math.max(top + margin, box.top + margin),
+            bottom: Math.min(bottom - margin, box.bottom - margin)
         };
     }
 
@@ -112,7 +117,11 @@
         if (naturalHeight <= 0) { hideMenu(menu); return false; }
         const below = Math.max(0, box.bottom - a.bottom - 4);
         const above = Math.max(0, a.top - box.top - 4);
-        const placeBelow = below >= naturalHeight || below >= above;
+        // فرم ویزیت در موبایل فیلد بانک را نزدیک پایین صفحه نشان می‌دهد: به‌جای
+        // پریدن منوی کامل به وسط صفحه، زیر فیلد بازش کن و ارتفاعش را کم کن.
+        // وقتی کیبورد همهٔ فضای زیر را گرفته باشد، مانند قبل بالای فیلد باز می‌شود.
+        const preferBelow = !!anchor.closest('.vis-form') && below >= 64;
+        const placeBelow = preferBelow || below >= naturalHeight || below >= above;
         const height = Math.max(0, Math.min(naturalHeight, placeBelow ? below : above));
         if (height <= 0) { hideMenu(menu); return false; }
         const top = placeBelow ? a.bottom + 4 : a.top - height - 4;
@@ -158,6 +167,11 @@
 
     window.addEventListener('scroll', placeOpenMenus, true);
     window.addEventListener('resize', placeOpenMenus);
+    // صفحه‌کلید موبایل می‌تواند visualViewport را جابه‌جا/کوچک کند بدون اینکه window تغییر اندازه بدهد.
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('scroll', placeOpenMenus);
+        window.visualViewport.addEventListener('resize', placeOpenMenus);
+    }
 
     // API عمومی برای کامپوننت‌ها (SearchSelect / SearchSelectStr).
     window.appMenu = {

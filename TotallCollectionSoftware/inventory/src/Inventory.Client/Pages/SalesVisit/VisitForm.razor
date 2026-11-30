@@ -121,6 +121,7 @@ else
                                                   ValueChanged="OnCustomerPicked"
                                                   RemoteSearch="true"
                                                   SearchChanged="SearchCustomersAsync"
+                                                  ConstrainToModal="true"
                                                   Placeholder="جستجوی مشتری — نام، موبایل یا تلفن…" />
                                 </div>
                                 <button class="btn btn-outline-primary vis-icon-btn" @onclick="OpenCustomer"
@@ -492,13 +493,15 @@ else
                             <div class="col-6 col-md-3">
                                 <label class="form-label fs-8">نوع دریافت نقدی</label>
                                 <SearchSelect Items="CashTypeLookup" Value="@((int)CashKind + 1)"
-                                              ValueChanged="OnCashTypePicked" AllowClear="false" />
+                                              ValueChanged="OnCashTypePicked" AllowClear="false"
+                                              ConstrainToModal="true" />
                             </div>
                             <div class="col-12 col-md-4">
                                 <label class="form-label fs-8">صندوق/بانک</label>
                                 <div class="input-group input-group-sm">
                                     <SearchSelect Items="@CashAccountLookup" Value="@(trsAccountId ?? 0)"
-                                                  ValueChanged="OnCashAccountPicked" Placeholder="انتخاب صندوق/بانک…" />
+                                                  ValueChanged="OnCashAccountPicked" Placeholder="انتخاب صندوق/بانک…"
+                                                  ConstrainToModal="true" />
                                     <button type="button" class="btn btn-outline-primary"
                                             title="تعریف صندوق/بانک جدید"
                                             @onclick="() => OpenQuickBank(CashKind == CashType.Cash ? TreasuryAccountKind.Cash : TreasuryAccountKind.Bank)">
@@ -546,7 +549,8 @@ else
                                     <div class="input-group input-group-sm">
                                         <SearchSelectStr Items="@ChequeBankNames" Value="@(cheques[i].BankName ?? "")"
                                                          ValueChanged="@(name => cheques[i].BankName = name)"
-                                                         Placeholder="نام بانک…" AllowCustomValue="true" />
+                                                         Placeholder="نام بانک…" AllowCustomValue="true"
+                                                         ConstrainToModal="true" />
                                         <button type="button" class="btn btn-outline-primary" title="افزودن بانک"
                                                 aria-label="افزودن بانک" @onclick="() => OpenChequeBank(i)">
                                             <i class="bi bi-plus-lg"></i>

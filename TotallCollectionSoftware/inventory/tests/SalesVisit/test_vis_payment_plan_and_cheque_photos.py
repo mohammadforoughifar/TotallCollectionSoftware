@@ -427,8 +427,8 @@ class ClientUiTests(unittest.TestCase):
     def test_payment_block_does_not_add_scrollable_tables(self):
         self.assertNotIn('class="table-responsive"', self.markup,
                          "جزء اقساط هم نباید کانتینر اسکرول‌پذیر بسازد")
-        self.assertNotIn("ConstrainToModal=", self.form,
-                         "گزینه‌های مخصوص فاکتور در فرم ویزیتور فعال نمی‌شوند")
+        self.assertIn('ConstrainToModal="true"', self.form,
+                      "انتخابگرهای بانکی باید پس از اسکرول زیر فیلد خود بمانند")
         self.assertNotIn("ShowAllOnFocus=", self.form)
 
 

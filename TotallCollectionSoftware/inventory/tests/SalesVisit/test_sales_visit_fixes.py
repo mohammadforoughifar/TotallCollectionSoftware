@@ -216,13 +216,13 @@ class VisitFormsDesignTests(unittest.TestCase):
         self.assertIn(".vis-form .vis-combo-menu", css)
         self.assertNotRegex(self.form, r"\.vis-combo-menu[^}]*overflow\s*:")
 
-    def test_visit_form_does_not_enable_invoice_only_combo_options(self):
+    def test_visit_form_repositions_shared_pickers_without_invoice_only_options(self):
         ss = read(SEARCH_SELECT)
         for gone in ("AutoOpen", "NoScrollMenu", "FocusAsync", "ss-menu--tight"):
             self.assertNotIn(gone, ss)
         self.assertIn('if (open && ConstrainToModal)', ss)
         self.assertIn('[Parameter] public bool ConstrainToModal { get; set; }', ss)
-        self.assertNotIn('ConstrainToModal=', self.form)
+        self.assertIn('ConstrainToModal="true"', self.form)
         self.assertNotIn('ShowAllOnFocus=', self.form)
         self.assertIn('<div class="ss-menu" style="@MenuStyle"', ss)
 
