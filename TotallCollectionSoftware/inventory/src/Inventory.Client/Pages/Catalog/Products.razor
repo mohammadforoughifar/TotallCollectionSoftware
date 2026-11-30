@@ -440,7 +440,7 @@
                     فایل اکسل نمونه
                 </button>
                 را دانلود کنید، @(importKind == ProductImportKind.Services ? "خدمات" : "کالاها") را مطابق آن وارد کرده و سپس فایل را بارگذاری نمایید.
-                فایل نمونه ستونهای «ارزش افزوده» و «@(importKind == ProductImportKind.Services ? "وضعیت خدمت" : "وضعیت کالا")» را هم دارد@(importKind == ProductImportKind.Goods ? "؛ ستون «تعداد اولیه» موجودی اول دوره هر کالا در انبار انتخابی است" : "").
+                فایل نمونه ستونهای «ارزش افزوده» و «@(importKind == ProductImportKind.Services ? "وضعیت خدمت" : "وضعیت کالا")» را هم دارد@(importKind == ProductImportKind.Goods ? "؛ ستون «تعداد اولیه» موجودی اول دوره هر کالا در انبار انتخابی است و همهٔ سطرهای دارای موجودی در یک سند خریدِ موجودی اولیه ثبت می‌شوند" : "").
                 @if (importKind == ProductImportKind.Goods)
                 {
                     <span>گروه یا واحد جدید به‌صورت خودکار در اطلاعات پایه ساخته می‌شود.</span>
@@ -455,7 +455,7 @@
         {
         <div class="col-12">
             <label class="form-label fw-bold">انبار مقصد <span class="text-danger">*</span></label>
-            <select class="form-select @(importWarehouseId == 0 ? "border-danger" : "")" @bind="importWarehouseId" disabled="@importing">
+            <select class="form-select @(importWarehouseId == 0 ? "border-danger" : "")" @bind="importWarehouseId" disabled="@(importing || pendingStockRequest?.Lines.Count > 0)">
                 <option value="0">— انتخاب انبار جهت ورود کالاها (الزامی) —</option>
                 @foreach (var w in whLookup)
                 {
@@ -472,7 +472,7 @@
         }
         <div class="col-12">
             <label class="form-label">فایل اکسل (xlsx) <span class="text-danger">*</span></label>
-            <InputFile class="form-control" OnChange="OnFileSelected" accept=".xlsx" disabled="@importing" />
+            <InputFile class="form-control" OnChange="OnFileSelected" accept=".xlsx" disabled="@(importing || pendingStockRequest?.Lines.Count > 0)" />
         </div>
         @if (importing && importTotalRows == 0)
         {
@@ -491,6 +491,17 @@
         {
             <div class="col-12"><div class="alert alert-danger fs-8 mb-0" role="alert">@importError</div></div>
         }
+        @if (!importing && importBatchesComplete && pendingStockRequest?.Lines.Count > 0)
+        {
+            <div class="col-12">
+                <button type="button" class="btn btn-warning" @onclick="RetryOpeningStock">
+                    تلاش مجدد برای ثبت سند مشترک (بدون ورود دوبارهٔ کالاها)
+                </button>
+                <button type="button" class="btn btn-outline-danger ms-2" @onclick="DiscardPendingStock">
+                    رها کردن موجودی‌های ثبت‌نشده
+                </button>
+            </div>
+        }
         @if (importResult is not null && (importCompletedRows > 0 || importResult.Errors.Count > 0))
         {
             <div class="col-12">
@@ -498,6 +509,14 @@
                     <div class="fw-500 mb-1">
                         <i class="bi bi-check-circle ms-1"></i>
                         @importResult.Imported.Num() @(importKind == ProductImportKind.Services ? "خدمت" : "کالا") ثبت شد
+                        @if (importResult.StockImported > 0)
+                        {
+                            <span> — یک سند خرید با نوع موجودی اولیه ثبت شد.</span>
+                        }
+                        else if (!importing && importError is null && importKind == ProductImportKind.Goods)
+                        {
+                            <span> — موجودی مثبت نداشت؛ سند موجودی اولیه لازم نبود.</span>
+                        }
                         @if (importResult.Failed > 0 || importResult.StockFailed > 0)
                         {
                             <span> — @importResult.Failed.Num() سطر و @importResult.StockFailed.Num() موجودی رد شد:</span>
@@ -598,6 +617,9 @@
     private bool showImport, importing, downloadingTemplate;
     private int importCompletedRows, importTotalRows;
     private string? importError;
+    private bool importBatchesComplete;
+    private ExcelImportStockRequest? pendingStockRequest;
+    private string? importStockStorageKey;
     private int importWarehouseId;
     private ProductImportKind importKind = ProductImportKind.Goods;
     private IBrowserFile? importFile;
@@ -608,6 +630,37 @@
         Layout.SetTitle("کالاها");
         await LoadLookups();
         await Load();
+    }
+
+    // Keep a completed import's pending stock document across a page refresh. It
+    // belongs to the active company, and is retried with the SAME operation ID.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var key = await GetImportStockStorageKey();
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", key);
+            if (string.IsNullOrWhiteSpace(json)) return;
+            var saved = System.Text.Json.JsonSerializer.Deserialize<ExcelImportStockRequest>(json);
+            if (saved is null || saved.OperationId == Guid.Empty || saved.WarehouseId <= 0 || saved.Lines.Count == 0) return;
+            pendingStockRequest = saved;
+            importStockStorageKey = key;
+            importWarehouseId = saved.WarehouseId;
+            importKind = ProductImportKind.Goods;
+            importBatchesComplete = true;
+            importResult = new ExcelImportResult();
+            importError = "ورود کالا انجام شده ولی ثبت سند مشترک موجودی اولیه هنوز تأیید نشده است. بدون ورود دوبارهٔ کالاها، ثبت سند را تکرار کنید.";
+            showImport = true;
+            StateHasChanged();
+        }
+        catch { /* خرابی ذخیره‌سازی مرورگر مانع نمایش صفحهٔ کالا نمی‌شود. */ }
+    }
+
+    private async Task<string> GetImportStockStorageKey()
+    {
+        var company = await JS.InvokeAsync<string?>("localStorage.getItem", "activeCompanyId");
+        return $"catalog.pendingOpeningStock.{company ?? "default"}";
     }
 
     private async Task LoadLookups()
@@ -623,6 +676,15 @@
 
     private void OpenImport(ProductImportKind kind)
     {
+        if (pendingStockRequest?.Lines.Count > 0 && importBatchesComplete)
+        {
+            showImport = true;
+            Toast.Error("ابتدا سند موجودی اولیهٔ ورود قبلی را ثبت کنید یا با آگاهی آن را رها کنید.");
+            return;
+        }
+        importBatchesComplete = false;
+        pendingStockRequest = null;
+        importStockStorageKey = null;
         importKind = kind;
         importFile = null;
         importResult = null;
@@ -683,10 +745,15 @@
 
         importing = true;
         importError = null;
+        importBatchesComplete = false;
         importResult = new ExcelImportResult();
+        pendingStockRequest = importKind == ProductImportKind.Goods
+            ? new ExcelImportStockRequest { OperationId = Guid.NewGuid(), WarehouseId = importWarehouseId }
+            : null;
         importCompletedRows = importTotalRows = 0;
         try
         {
+            importStockStorageKey = await GetImportStockStorageKey();
             await using var stream = importFile.OpenReadStream(long.MaxValue);
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
@@ -703,13 +770,22 @@
                     throw new InvalidOperationException("پاسخ ورود اکسل معتبر نیست؛ عملیات متوقف شد.");
                 importResult.Imported += batch.Imported;
                 importResult.Failed += batch.Failed;
-                importResult.StockImported += batch.StockImported;
-                importResult.StockFailed += batch.StockFailed;
                 importResult.Errors.AddRange(batch.Errors);
+                if (pendingStockRequest is not null)
+                    pendingStockRequest.Lines.AddRange(batch.StockLines);
                 importTotalRows = batch.TotalRows;
                 importCompletedRows = batch.NextRow == 0 ? batch.TotalRows : batch.NextRow - 2;
                 nextRow = batch.NextRow;
                 StateHasChanged();
+            }
+            importBatchesComplete = true;
+            // All successful stock rows from every HTTP batch go into ONE purchase
+            // document marked as opening stock, never one document per product.
+            if (pendingStockRequest?.Lines.Count > 0)
+            {
+                await JS.InvokeVoidAsync("localStorage.setItem", importStockStorageKey,
+                    System.Text.Json.JsonSerializer.Serialize(pendingStockRequest));
+                await FinalizeOpeningStock();
             }
 
             var noun = importKind == ProductImportKind.Services ? "خدمت" : "کالا";
@@ -723,14 +799,61 @@
         }
         catch (Exception ex)
         {
-            // A timed-out batch may already have committed some rows. Never retry
-            // it automatically: reimporting the whole file could duplicate products.
+            // A timed-out batch may have committed rows; a timed-out finalizer
+            // may have committed the purchase. Only retry the finalizer with the
+            // SAME operation ID; never reimport the products automatically.
             importFile = null;
-            importError = $"ورود اکسل پس از {importCompletedRows} سطرِ تأییدشده متوقف شد. ممکن است سطرهای درخواست آخر هم ثبت شده باشند؛ پیش از تلاش دوباره کالاهای ثبت‌شده را بررسی کنید. {ex.Message}";
+            importError = importBatchesComplete && pendingStockRequest?.Lines.Count > 0
+                ? $"کالاها ثبت شدند اما تأیید ثبت سند مشترک موجودی اولیه دریافت نشد. کالاها را دوباره وارد نکنید؛ از دکمهٔ تلاش مجدد برای همان سند استفاده کنید. {ex.Message}"
+                : $"ورود اکسل پس از {importCompletedRows} سطرِ تأییدشده متوقف شد. ممکن است سطرهای درخواست آخر هم ثبت شده باشند و سند موجودی اولیه هنوز ثبت نشده باشد؛ پیش از تلاش دوباره کالاهای ثبت‌شده را بررسی کنید. {ex.Message}";
             Toast.Error(importError);
             await Load();
         }
         finally { importing = false; }
+    }
+
+    private async Task FinalizeOpeningStock()
+    {
+        if (pendingStockRequest is null || pendingStockRequest.Lines.Count == 0) return;
+        if (importStockStorageKey != await GetImportStockStorageKey())
+            throw new InvalidOperationException("شرکت فعال تغییر کرده است؛ برای ثبت سند به شرکت زمان ورود اکسل بازگردید.");
+        var saved = await ProductSvc.CreateOpeningStockImportAsync(pendingStockRequest);
+        if (saved.LineCount != pendingStockRequest.Lines.Count)
+            throw new InvalidOperationException("تعداد اقلام سند موجودی با فایل اکسل یکسان نیست.");
+        await JS.InvokeVoidAsync("localStorage.removeItem", importStockStorageKey);
+        importResult!.StockImported = 1;
+        pendingStockRequest = null;
+        importError = null;
+    }
+
+    private async Task RetryOpeningStock()
+    {
+        if (importing || !importBatchesComplete || pendingStockRequest?.Lines.Count is not > 0) return;
+        importing = true;
+        try
+        {
+            await FinalizeOpeningStock();
+            Toast.Success("یک سند خریدِ موجودی اولیه برای همهٔ اقلام فایل ثبت شد.");
+            await Load();
+        }
+        catch (Exception ex)
+        {
+            importError = $"سند موجودی اولیه هنوز ثبت نشده است؛ کالاها را دوباره وارد نکنید. {ex.Message}";
+            Toast.Error(importError);
+        }
+        finally { importing = false; }
+    }
+
+    private async Task DiscardPendingStock()
+    {
+        if (pendingStockRequest is null || importing) return;
+        if (!await JS.InvokeAsync<bool>("confirm",
+            "اگر سند را رها کنید، کالاها ثبت می‌مانند اما ممکن است موجودی اولیهٔ آن‌ها ثبت نشده باشد. ادامه می‌دهید؟")) return;
+        if (importStockStorageKey is not null)
+            await JS.InvokeVoidAsync("localStorage.removeItem", importStockStorageKey);
+        pendingStockRequest = null;
+        importBatchesComplete = false;
+        importError = "پیگیری سند موجودی اولیه رها شد؛ کالاها ثبت شده‌اند. وضعیت سند و موجودی را بررسی کنید.";
     }
 
     /// <summary>قالب‌بندی زنده ورودی عددی با جداکننده سه‌رقمی (هزارگان).</summary>

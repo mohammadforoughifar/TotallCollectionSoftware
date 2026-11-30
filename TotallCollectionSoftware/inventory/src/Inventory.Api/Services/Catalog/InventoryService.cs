@@ -1169,11 +1169,33 @@ public class InventoryService : IInventoryService
     /// ورود گروهی «کالا» یا «خدمات» از اکسل. علاوه بر ستون‌های قدیمی، ستون‌های
     /// «ارزش افزوده»، «وضعیت کالا/خدمت»، «شناسه مالیاتی» و «تعداد اولیه» خوانده
     /// می‌شوند؛ فایل‌های قدیمی بدون این ستون‌ها همچنان با مقادیر پیش‌فرض وارد می‌شوند.
-    /// «تعداد اولیه» هر سطر به‌صورت سند موجودی اول دوره در انبار انتخابی ثبت می‌شود.
+    /// ردیف‌های موجودی در پایان کل فایل در یک سند خرید افتتاحیه ثبت می‌شوند.
     /// </summary>
-    public Task<ExcelImportResult> ImportProductsAsync(Stream excelStream, int? warehouseId = null,
+    public async Task<ExcelImportResult> ImportProductsAsync(Stream excelStream, int? warehouseId = null,
         ProductImportKind kind = ProductImportKind.Goods)
-        => ImportProductsCoreAsync(excelStream, warehouseId, kind, 2, int.MaxValue);
+    {
+        var result = await ImportProductsCoreAsync(excelStream, warehouseId, kind, 2, int.MaxValue);
+        if (result.StockLines.Count > 0)
+        {
+            try
+            {
+                await CreateOpeningStockImportAsync(new ExcelImportStockRequest
+                {
+                    OperationId = Guid.NewGuid(), WarehouseId = warehouseId!.Value, Lines = result.StockLines
+                });
+                result.StockImported = 1;
+                result.StockLines.Clear();
+            }
+            catch (Exception ex)
+            {
+                result.StockFailed = result.StockLines.Count;
+                result.Errors.Add($"کالاها ثبت شدند اما سند مشترک موجودی اولیه ثبت نشد: {ex.Message}");
+                // Keep StockLines in the response so a caller can repair the
+                // document without importing the products a second time.
+            }
+        }
+        return result;
+    }
 
     // Each HTTP request processes only a bounded range. The caller sends the next row
     // from the response, so a large spreadsheet never depends on one 15-minute request.
@@ -1212,7 +1234,6 @@ public class InventoryService : IInventoryService
         bool Active(ClosedXML.Excel.IXLRow row)
             => !cols.TryGetValue("status", out var c) || c <= 0 || ReadImportActive(row.Cell(c));
 
-        int? openingStockPartyId = null;
         for (int r = startRow; r <= endRow; r++)
         {
             var row = ws.Row(r);
@@ -1271,45 +1292,14 @@ public class InventoryService : IInventoryService
                     InitialQuantity = null
                 }, idOnly: true);
 
-                // موجودی اول دوره: همان مکانیزم ثبت دستی در «افتتاح حساب و مانده اولیه»
-                // (سند خرید با توضیح [OPENING:STOCK]) تا کاردکس و بهای تمام‌شده یکدست بماند.
+                // Send only successful products with positive opening quantity to
+                // the final purchase document. Do not create a document per row or
+                // per HTTP batch: one Excel import means one opening-stock purchase.
                 if (!isService && openingQty > 0)
-                {
-                    try
+                    result.StockLines.Add(new ExcelImportStockLine
                     {
-                        openingStockPartyId ??= await ResolveOpeningStockPartyAsync();
-                        var partyId = openingStockPartyId.Value;
-                        if (partyId == 0)
-                            throw new InvalidOperationException("هیچ طرف حسابی وجود ندارد؛ ابتدا یک تأمین‌کننده در اطلاعات پایه ثبت کنید.");
-
-                        await CreateOrderAsync(new OrderCommand
-                        {
-                            Type = TransactionType.Purchase,
-                            PartyId = partyId,
-                            WarehouseId = warehouseId!.Value,
-                            Date = DateTime.Now,
-                            PaymentMethod = PaymentMethod.Cash,
-                            Description = "[OPENING:STOCK] موجودی اول دوره — ورود گروهی از اکسل",
-                            Lines = new List<OrderLineInput>
-                            {
-                                new() { ProductId = savedProduct.Id, Quantity = openingQty, Price = purchase }
-                            }
-                        },
-                        // سند افتتاحیه پول نقد جابه‌جا نمی‌کند؛ بنابراین گردش صندوق/خزانه برایش
-                        // بررسی نمی‌شود (وگرنه روی دیتابیس تازه بدون حساب صندوقِ فروشگاه خطا می‌داد).
-                        user: "ورود اکسل", trackShopCash: false);
-
-                        result.StockImported++;
-                    }
-                    catch (Exception stockEx)
-                    {
-                        // کالا ثبت شده است؛ خطا فقط مربوط به سند موجودی است تا کاربر بداند چه کاری ناتمام ماند.
-                        result.StockFailed++;
-                        result.Errors.Add($"سطر {r}: کالا ثبت شد ولی موجودی اولیه ثبت نشد — {stockEx.Message}");
-                        _db.ChangeTracker.Clear();
-                    }
-                }
-
+                        Row = r, ProductId = savedProduct.Id, Quantity = openingQty, Price = purchase
+                    });
 
                 result.Imported++;
                 // Each row and its opening document are committed. Keeping the
@@ -1328,6 +1318,61 @@ public class InventoryService : IInventoryService
 
         // SaveProductAsync creates each missing unit for that product's own company.
         return result;
+    }
+
+    /// <summary>ثبت یک سند خریدِ موجودی اولیه برای تمام اقلام مثبت یک فایل اکسل.</summary>
+    public async Task<ExcelImportStockResult> CreateOpeningStockImportAsync(ExcelImportStockRequest request)
+    {
+        if (request.OperationId == Guid.Empty || request.WarehouseId <= 0 ||
+            request.Lines is null || request.Lines.Count is < 1 or > 10000 ||
+            request.Lines.Any(l => l.ProductId <= 0 || l.Quantity <= 0 ||
+                l.Quantity != decimal.Round(l.Quantity, 2) || l.Price < 0) ||
+            request.Lines.Select(l => l.ProductId).Distinct().Count() != request.Lines.Count)
+            throw new InvalidOperationException("اقلام سند موجودی اولیه معتبر نیستند.");
+
+        // The same operation ID is sent again if the browser lost the response.
+        // Keep the check and the insertion in one serializable transaction so a
+        // retry cannot create a second purchase document for the same import.
+        var description = $"[OPENING:STOCK] موجودی اول دوره — ورود گروهی از اکسل [EXCEL:{request.OperationId:N}]";
+        await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var existing = await _db.Transactions.AsNoTracking()
+                .Where(t => t.Type == TransactionType.Purchase && t.Description == description)
+                .Select(t => new { t.Id, Count = t.Lines.Count }).FirstOrDefaultAsync();
+            if (existing is not null)
+            {
+                if (existing.Count != request.Lines.Count)
+                    throw new InvalidOperationException("شناسهٔ ورود اکسل پیش‌تر برای سند دیگری استفاده شده است.");
+                await trx.CommitAsync();
+                return new ExcelImportStockResult { OrderId = existing.Id, LineCount = existing.Count };
+            }
+
+            var partyId = await ResolveOpeningStockPartyAsync();
+            if (partyId == 0)
+                throw new InvalidOperationException("طرف حساب سند موجودی اولیه یافت نشد.");
+            var order = await CreateOrderAsync(new OrderCommand
+            {
+                Type = TransactionType.Purchase,
+                PartyId = partyId,
+                WarehouseId = request.WarehouseId,
+                Date = DateTime.Now,
+                PaymentMethod = PaymentMethod.Cash,
+                Description = description,
+                Lines = request.Lines.Select(l => new OrderLineInput
+                {
+                    ProductId = l.ProductId, Quantity = l.Quantity, Price = l.Price
+                }).ToList()
+            }, user: "ورود اکسل", trackShopCash: false);
+            await trx.CommitAsync();
+            return new ExcelImportStockResult { OrderId = order.Id, LineCount = request.Lines.Count };
+        }
+        catch
+        {
+            try { if (_db.Database.CurrentTransaction is not null) await trx.RollbackAsync(); } catch { }
+            _db.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     /// <summary>
@@ -1501,7 +1546,7 @@ public class InventoryService : IInventoryService
         help.Cell(8, 1).Value = "• «شناسه مالیاتی» اختیاری است و در صورت ورود باید ۵ تا ۲۰ نویسه و یکتا باشد.";
         help.Cell(9, 1).Value = isService
             ? "• ستون موجودی برای خدمات کاربردی ندارد و نادیده گرفته می‌شود."
-            : "• «موجودی اول دوره» ماندهٔ ابتدای دورهٔ همان کالا در انبار انتخابی است و به‌صورت سند خرید افتتاحیه ثبت می‌شود؛ خالی یا صفر = بدون موجودی اولیه.";
+            : "• «موجودی اول دوره» ماندهٔ ابتدای دورهٔ هر کالا در انبار انتخابی است؛ همهٔ سطرهای دارای موجودی مثبت در یک سند خریدِ موجودی اولیه ثبت می‌شوند؛ خالی یا صفر = بدون موجودی اولیه.";
         help.Cell(10, 1).Value = "• ستونها بر اساس عنوان شناسایی میشوند؛ فایلهای ۱۰ستونه قدیمی هم پذیرفته میشوند.";
         help.Cell(11, 1).Value = "• دو سطر نمونه را قبل از ورود نهایی حذف کنید.";
         help.Columns(1, 1).AdjustToContents();
@@ -4893,7 +4938,10 @@ public class InventoryService : IInventoryService
     /// <summary>بازسازی موجودی و قیمت میانگین یک کالا در یک انبار بر اساس کل اسناد (فقط در حافظه؛ ذخیره توسط فراخواننده).</summary>
     private async Task RecalcStockAsync(int warehouseId, int productId)
     {
-        var txns = await _db.Transactions.Include(t => t.Lines)
+        // A single Excel purchase can contain thousands of lines. Fetch only this
+        // product's lines; loading the entire document once PER product is quadratic.
+        var txns = await _db.Transactions.AsNoTracking()
+            .Include(t => t.Lines.Where(l => l.ProductId == productId))
             .Where(t => t.WarehouseId == warehouseId && t.Lines.Any(l => l.ProductId == productId))
             .OrderBy(t => t.Date).ThenBy(t => t.Id)
             .ToListAsync();

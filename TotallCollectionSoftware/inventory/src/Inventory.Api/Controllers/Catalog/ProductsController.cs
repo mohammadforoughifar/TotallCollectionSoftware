@@ -154,6 +154,16 @@ public class ProductsController : ApiControllerBase
             : await _service.ImportProductsAsync(ms, warehouseId, kind));
     }
 
+    /// <summary>پس از پایان همهٔ دسته‌ها یک سند خرید موجودی اولیه برای کل فایل می‌سازد.</summary>
+    [HttpPost("import/stock")]
+    public async Task<ActionResult<ExcelImportStockResult>> ImportOpeningStock(
+        [FromBody] ExcelImportStockRequest request, [FromServices] IEffectivePermissions permissions)
+    {
+        if (!await CanManagePricingAsync(permissions))
+            return StatusCode(403, new { message = "ثبت موجودی اولیه از اکسل به مجوز مدیریت قیمت‌گذاری نیاز دارد." });
+        return Ok(await _service.CreateOpeningStockImportAsync(request));
+    }
+
     /// <summary>
     /// دانلود فایل اکسل نمونه برای ورود گروهی کالا «یا» خدمات.
     /// AllowAnonymous: این فایل دادهٔ محرمانه ندارد و لینک مستقیم مرورگر هدر JWT ندارد.
