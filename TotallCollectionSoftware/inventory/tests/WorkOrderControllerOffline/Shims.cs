@@ -43,6 +43,7 @@ public sealed class WorkOrderAssignee
 public sealed class WorkOrderLog
 {
     public int Id, OrderId;
+    public int? ActorUserId;
     public string ActorName = "", Action = "";
     public string? Text, RequestKey, PayloadFingerprint;
 }

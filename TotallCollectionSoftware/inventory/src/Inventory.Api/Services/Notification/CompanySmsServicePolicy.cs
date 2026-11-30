@@ -23,6 +23,13 @@ public static class CompanySmsServicePolicy
         return revision is > 0 ? revision : null;
     }
 
+    // A missing preference preserves the old behavior; module opt-in is checked separately.
+    public static async Task<bool> IsWorkOrderSelfSmsEnabledAsync(AppDbContext db, int companyId,
+        CancellationToken ct = default) =>
+        await db.CompanySmsSettings.AsNoTracking()
+            .Where(s => s.CompanyId == companyId && s.ModuleKey == SmsModuleCatalog.WorkOrders)
+            .Select(s => (bool?)s.SelfWorkOrderSms).SingleOrDefaultAsync(ct) ?? true;
+
     public static async Task<bool> IsEnabledForRevisionAsync(AppDbContext db, int? companyId, string moduleKey,
         long? expectedRevision, CancellationToken ct = default) =>
         expectedRevision is > 0 && await GetEnabledRevisionAsync(db, companyId, moduleKey, ct) == expectedRevision;

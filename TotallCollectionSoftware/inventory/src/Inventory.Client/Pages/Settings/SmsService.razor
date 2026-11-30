@@ -51,6 +51,16 @@ else
                         }
                     </div>
                 }
+                @if (model.Modules.Any(m => m.Key == SmsModuleCatalog.WorkOrders))
+                {
+                    <div class="sms-module-group">
+                        <div class="sms-group-title"><i class="bi bi-list-check"></i> گزینه‌های دستور کار</div>
+                        <label class="sms-module">
+                            <span class="sms-module-detail"><strong>پیامک دستورهای خودم</strong><small id="self-sms-help">با خاموش‌کردن این گزینه برای کاهش هزینه، هر کاربر بابت ثبت یا ارجاع دستور کار به خودش، افزودن خودش به مسئولان و پاسخ خودش پیامک نمی‌گیرد. پیامک اقدام دیگران همچنان طبق تنظیمات ماژول ارسال می‌شود. این انتخاب برای همهٔ کاربران شرکت فعال است و پس از ذخیره، پیام‌های خودیِ در صف نیز پیش از ارسال لغو می‌شوند.</small></span>
+                            <span class="sms-module-control"><span class="sms-choice @(model.WorkOrderSelfSms ? "on" : "")">@(model.WorkOrderSelfSms ? "ارسال" : "عدم ارسال")</span><input class="form-check-input" type="checkbox" @bind="model.WorkOrderSelfSms" disabled="@(!CanManage || busy)" aria-label="پیامک دستورهای خودم" aria-describedby="self-sms-help" /></span>
+                        </label>
+                    </div>
+                }
                 @if (model.Modules.Count == 0)
                 {
                     <div class="sms-empty">در حال حاضر ماژول پیامکی متصلی وجود ندارد.</div>
@@ -107,6 +117,7 @@ else
             var request = new SaveCompanySmsSettingsDto
             {
                 CompanyId = model.CompanyId,
+                WorkOrderSelfSms = model.WorkOrderSelfSms,
                 Modules = model.Modules.Select(m => new SaveCompanySmsModuleDto { Key = m.Key, Enabled = m.Enabled }).ToList()
             };
             model = await Api.PutAsync<CompanySmsSettingsDto>("api/company-sms-settings", request);

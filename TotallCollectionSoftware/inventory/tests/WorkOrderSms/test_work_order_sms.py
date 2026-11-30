@@ -305,7 +305,7 @@ class WorkOrderSmsSourceContracts(unittest.TestCase):
         self.assertIn('WorkOrderSmsEventType.Referral => action is "Edited" or "AssigneesAdded"', policy)
         self.assertIn('WorkOrderSmsEventType.Reply => action == "Reply"', policy)
         self.assertIn('WorkOrderSmsPolicy.RequiresDeadline(job.EventType)', self.queue)
-        self.assertIn('job.EventType == WorkOrderSmsEventType.Registration && eventLog == "Created"', self.queue)
+        self.assertIn('job.EventType == WorkOrderSmsEventType.Registration && eventLog?.Action == "Created"', self.queue)
 
     def test_proposed_names_for_reported_approved_templates_are_configured_without_enabling_sdk(self):
         settings=read('src/Inventory.Api/appsettings.json')
@@ -342,7 +342,9 @@ class WorkOrderSmsSourceContracts(unittest.TestCase):
         self.assertIn('وضعیت پیامک‌های این دستور',area)
         self.assertIn('smsEventsLoading && smsEvents.Count == 0',area)
         self.assertNotIn('Toast.',area)
-        self.assertIn('SmsEventLabel(item.EventType) — @item.RecipientName',area)
+        # Event label and recipient avatar/name are separate spans.
+        self.assertIn('@SmsEventLabel(item.EventType) —',area)
+        self.assertIn('@item.RecipientName',area)
         self.assertIn('WorkOrderSmsAppearance.ErrorCode(item)',area)
         self.assertIn('text-success',area)
         self.assertIn('text-danger',area)

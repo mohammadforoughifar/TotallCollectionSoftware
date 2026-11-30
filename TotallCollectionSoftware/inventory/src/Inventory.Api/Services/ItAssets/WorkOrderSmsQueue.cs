@@ -40,9 +40,12 @@ public static class WorkOrderSmsQueue
         var template = WorkOrderSmsPolicy.TemplateName(kind, options);
         var configured = gateway.IsLookupConfigured && KavenegarSmsValidation.TemplateName(template);
         var users = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).OrderBy(u => u.Id).ToListAsync(ct);
+        var selfSmsEnabled = await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, order.CompanyId.Value, ct);
         var candidates = new List<Candidate>();
         foreach (var user in users)
         {
+            // Filter before phone grouping so a non-actor sharing this phone is still eligible.
+            if (!selfSmsEnabled && log.ActorUserId == user.Id) continue;
             var mobile = KavenegarSmsValidation.NormalizeMobile(user.Mobile);
             var access = user.IsActive && await WorkOrderSmsCompanyAccess.HasAccessAsync(db, user, order.CompanyId.Value, ct);
             var status = WorkOrderSmsPolicy.InitialStatus(user.Mobile, access, revision.HasValue, gateway.IsEnabled,
@@ -136,7 +139,7 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
             .Select(w => new { w.Number, w.Title, w.DueAt, w.OwnerUserId, w.Recurrence, w.RecurrenceSeriesId }).SingleOrDefaultAsync(ct);
         var eventLog = await db.WorkOrderLogs.AsNoTracking()
             .Where(l => l.Id == job.EventLogId && l.OrderId == job.WorkOrderId)
-            .Select(l => l.Action).SingleOrDefaultAsync(ct);
+            .Select(l => new { l.Action, l.ActorUserId }).SingleOrDefaultAsync(ct);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == job.RecipientUserId, ct);
         var companyName = await db.SystemCompanies.AsNoTracking()
             .Where(c => c.Id == job.CompanyId && c.IsActive).Select(c => c.Name).SingleOrDefaultAsync(ct);
@@ -144,7 +147,7 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
         var number = WorkOrderSmsPolicy.NumberTokens(order?.Number);
         var title = WorkOrderSmsPolicy.TitleToken(order?.Title);
         var seriesCount = 0;
-        if (order is not null && job.EventType == WorkOrderSmsEventType.Registration && eventLog == "Created" &&
+        if (order is not null && job.EventType == WorkOrderSmsEventType.Registration && eventLog?.Action == "Created" &&
             !string.IsNullOrEmpty(order.RecurrenceSeriesId))
         {
             // Only the series' original Created event produces a summary; Scheduled
@@ -162,10 +165,13 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
                 a.OrderId == job.WorkOrderId && a.UserId == job.RecipientUserId, ct));
         if (order is null || user is null || !user.IsActive || !eligibleRecipient || job.Recipient is null ||
             KavenegarSmsValidation.NormalizeMobile(user.Mobile) != job.Recipient ||
-            !WorkOrderSmsPolicy.MatchesLog(job.EventType, eventLog))
+            !WorkOrderSmsPolicy.MatchesLog(job.EventType, eventLog?.Action))
             state = WorkOrderSmsStatus.Cancelled;
         else if (!await WorkOrderSmsCompanyAccess.HasAccessAsync(db, user, job.CompanyId, ct))
             state = WorkOrderSmsStatus.NoCompanyAccess;
+        else if (eventLog?.ActorUserId == job.RecipientUserId &&
+            !await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, job.CompanyId, ct))
+            state = WorkOrderSmsStatus.Cancelled;
         else if (!await CompanySmsServicePolicy.IsEnabledForRevisionAsync(db, job.CompanyId, SmsModuleCatalog.WorkOrders, job.PermissionRevision, ct))
             state = WorkOrderSmsStatus.ModuleDisabled;
         else if (!gateway.IsEnabled) state = WorkOrderSmsStatus.Disabled;
@@ -182,6 +188,9 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
                 // to the provider cannot be recalled by a concurrent revocation.
                 if (!await CompanySmsServicePolicy.IsEnabledForRevisionAsync(db, job.CompanyId, SmsModuleCatalog.WorkOrders, job.PermissionRevision, ct))
                     state = WorkOrderSmsStatus.ModuleDisabled;
+                else if (eventLog?.ActorUserId == job.RecipientUserId &&
+                    !await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, job.CompanyId, ct))
+                    state = WorkOrderSmsStatus.Cancelled;
                 else
                 {
                     result = await gateway.SendWorkOrderLookupAsync(job.Recipient, number.Value.Year, number.Value.Serial,

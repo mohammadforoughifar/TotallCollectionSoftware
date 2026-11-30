@@ -260,7 +260,7 @@ class Test {
 
    var first=await Read();
    var workEntry=first.Modules.Single(m=>m.Key==SmsModuleCatalog.WorkOrders);
-   C(first.CompanyId==1 && first.CompanyName=="شرکت اول" && workEntry.Group=="دستور کار" &&
+   C(first.WorkOrderSelfSms && first.CompanyId==1 && first.CompanyName=="شرکت اول" && workEntry.Group=="دستور کار" &&
      workEntry.Title=="دستور کار" && !workEntry.Enabled &&
      first.Modules.Single(m=>m.Key==SmsModuleCatalog.ShopRepairs).Enabled,
      "work-order checkbox appears exactly once and defaults off independently of repair SMS");
@@ -314,6 +314,31 @@ class Test {
    await Save(reenabled2,true);
    C(permission2.Revision==revision && permission1.Enabled && repair1.Enabled && repair2.Enabled,
      "saving unchanged work-order settings preserves revisions and repair permissions");
+
+   C((await Read()).WorkOrderSelfSms && permission2.SelfWorkOrderSms,
+     "self SMS defaults on independently of module activation");
+   var selfChoice=Choice(reenabled2,true); selfChoice.WorkOrderSelfSms=false;
+   var selfSaved=(await controller.Save(selfChoice,CancellationToken.None) as OkObjectResult)?.Value as CompanySmsSettingsDto;
+   C(selfSaved is {WorkOrderSelfSms:false} && !permission2.SelfWorkOrderSms && permission1.SelfWorkOrderSms &&
+     permission2.Revision==revision && company1Pending.Status==WorkOrderSmsStatus.Pending &&
+     company2Sending.Status==WorkOrderSmsStatus.Sending && repairPending.Status==RepairSmsStatus.Pending,
+     "saving self opt-out is company scoped and does not revoke unrelated permission generations or jobs");
+   await controller.Save(Choice(reenabled2,true),CancellationToken.None);
+   C(!(await Read()).WorkOrderSelfSms && !permission2.SelfWorkOrderSms && permission2.Revision==revision,
+     "older clients omitting the nullable self preference preserve the saved opt-out");
+   var readOnly=new CompanySmsSettingsController(db,new TestPermissions("SmsSettings.Read"),
+     new ICompanySmsRevocationHandler[]{new WorkOrderSmsRevocationHandler(db)}) {ControllerContext=context};
+   selfChoice.WorkOrderSelfSms=true;
+   C(await readOnly.Save(selfChoice,CancellationToken.None) is ForbidResult && !permission2.SelfWorkOrderSms,
+     "read-only users cannot change self SMS");
+   selfChoice.CompanyId=1;
+   C(await controller.Save(selfChoice,CancellationToken.None) is ConflictObjectResult && permission1.SelfWorkOrderSms,
+     "self SMS payload cannot override active company");
+   selfChoice.CompanyId=2;
+   C(await controller.Save(selfChoice,CancellationToken.None) is OkObjectResult && (await Read()).WorkOrderSelfSms &&
+     permission2.Revision==revision,
+     "self SMS can be turned back on without invalidating the module's pending events");
+
  }
 
  // Runs the production outbox/policy with in-memory query shims; this is not an EF transaction test.
