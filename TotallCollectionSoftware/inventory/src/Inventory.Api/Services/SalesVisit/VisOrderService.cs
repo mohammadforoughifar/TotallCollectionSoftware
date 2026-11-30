@@ -1264,7 +1264,9 @@ public class VisOrderService : IVisOrderService
 
         var orders = await _db.VisOrders.Include(o => o.Lines).AsNoTracking()
             .Where(o => o.Status == VisOrderStatus.Submitted)
-            .OrderBy(o => o.SubmittedAt ?? o.CreatedAt)
+            // جدیدترین ارسال‌ها ابتدا؛ قبل از Take مرتب شود تا ۱۰۰ سفارش آخر دیده شوند.
+            .OrderByDescending(o => o.SubmittedAt ?? o.CreatedAt)
+            .ThenByDescending(o => o.Id)
             .Take(Math.Clamp(take, 1, 200))
             .ToListAsync();
 
