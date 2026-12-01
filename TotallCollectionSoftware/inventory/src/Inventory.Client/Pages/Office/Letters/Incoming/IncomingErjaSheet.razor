@@ -24,8 +24,10 @@
             {
                 <div class="fcard">
                     <label>پاسخ / توضیحات اقدام انجام‌شده</label>
-                    <textarea class="tin" placeholder="نتیجه اقدام یا توضیحات پاسخ به ارجاع…" @bind="matn" style="min-height:100px"></textarea>
+                    <textarea class="tin" placeholder="نتیجه اقدام یا توضیحات پاسخ به ارجاع…" maxlength="4000" disabled="@saving" @bind="matn" style="min-height:100px"></textarea>
                 </div>
+                <label style="display:flex;align-items:center;gap:7px;font-size:12px;margin-top:10px"><input type="checkbox" disabled="@saving" @bind="answerPrivate" /> پاسخ خصوصی (فقط شما و فرستندهٔ مستقیم ارجاع)</label>
+                <small style="display:block;margin-top:8px;color:#64748b">پاسخ جدید به تاریخچه اضافه می‌شود و پاسخ‌های قبلی را جایگزین نمی‌کند.</small>
             }
             else
             {
@@ -109,6 +111,9 @@
 
 @code {
     [Parameter] public EventCallback OnSubmitted { get; set; }
+    [Parameter] public EventCallback OnAnswered { get; set; }
+    private readonly LetterReplyRequest answerRequest = new();
+    private bool answerPrivate = true;
 
     private bool visible = false;
     private bool saving = false;
@@ -165,6 +170,9 @@
 
     public Task OpenAnswer(int erjaId, int sabtNumber)
     {
+        if (saving) return Task.CompletedTask;
+        answerRequest.Reset();
+        answerPrivate = true;
         this.letterId = 0;
         this.erjaId = erjaId;
         this.sabtNumber = sabtNumber;
@@ -245,6 +253,7 @@
         }
         else
         {
+            if (saving) return;
             // پاسخ خالی ثبت نمی‌شود (سرور هم همین را رد می‌کند؛ این‌جا برای پیام فوری‌تر)
             var answerText = (matn ?? "").Trim();
             if (answerText.Length == 0)
@@ -253,17 +262,21 @@
                 return;
             }
 
+            if (answerText.Length > 4000) { Toast.Error("متن پاسخ حداکثر ۴۰۰۰ کاراکتر است."); return; }
             saving = true;
             try
             {
                 var dto = new AnswerErjaDto
                 {
-                    MatnPasokh = answerText
+                    MatnPasokh = answerText, ShowForAll = !answerPrivate,
+                    RequestId = answerRequest.For("incoming", 0, erjaId, answerText, !answerPrivate)
                 };
                 await IncomingSvc.AnswerAsync(erjaId, dto);
-                Toast.Success("پاسخ به ارجاع ثبت گردید.");
+                answerRequest.Reset();
+                Toast.Success("پاسخ به تاریخچهٔ نامه اضافه شد.");
                 visible = false;
-                await OnSubmitted.InvokeAsync();
+                if (OnAnswered.HasDelegate) await OnAnswered.InvokeAsync();
+                else await OnSubmitted.InvokeAsync();
             }
             catch (Exception ex)
             {

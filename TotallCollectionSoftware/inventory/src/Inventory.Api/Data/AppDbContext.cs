@@ -362,6 +362,7 @@ public partial class AppDbContext : DbContext
     public DbSet<LetterSource> LetterSources => Set<LetterSource>();
     public DbSet<InnerLetter> InnerLetters => Set<InnerLetter>();
     public DbSet<Erja> Erjas => Set<Erja>();
+    public DbSet<LetterReply> LetterReplies => Set<LetterReply>();
     public DbSet<Amalgar> Amalgars => Set<Amalgar>();
     public DbSet<PishnevisLetter> PishnevisLetters => Set<PishnevisLetter>();
     public DbSet<RelatedLetter> RelatedLetters => Set<RelatedLetter>();
@@ -706,6 +707,7 @@ public partial class AppDbContext : DbContext
         IpamSchemaV1.Configure(mb);
         OfficeMachineSchemaV2.Configure(mb);
         OfficeMachineSchemaV3.Configure(mb);
+        LetterReplySchemaV1.Configure(mb);
 
         mb.Entity<User>().HasIndex(u => u.Username).IsUnique();
         mb.Entity<UserContactOtpChallenge>().HasIndex(c => new { c.UserId, c.Purpose }).IsUnique();

@@ -219,7 +219,7 @@ public class InnerLettersController : RbacControllerBase
         if (await ForbiddenUnlessAsync(Module, "Read") is { } forbid) return forbid;
         try
         {
-            await _erja.AnswerAsync(erjaId, dto, MyUserId, await MyDisplayNameAsync());
+            await _erja.AnswerAsync(erjaId, dto, MyUserId, await MyDisplayNameAsync(), expectedSourceType: 1);
             return Ok(new { message = "پاسخ ثبت شد." });
         }
         catch (Exception ex)

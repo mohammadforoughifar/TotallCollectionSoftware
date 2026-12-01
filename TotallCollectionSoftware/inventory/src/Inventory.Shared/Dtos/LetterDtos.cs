@@ -266,6 +266,8 @@ public class AddErjaDto
 /// <summary>پاسخ به ارجاع — معادل AnswerRequest</summary>
 public class AnswerErjaDto
 {
+    /// <summary>کلید ثبت برای جلوگیری از تکرار پاسخ هنگام تلاش مجدد؛ کلاینت قدیمی می‌تواند نفرستد.</summary>
+    public Guid? RequestId { get; set; }
     public string Answer { get; set; } = "";
 
     /// <summary>نام مستعارِ Answer — متن پاسخ</summary>

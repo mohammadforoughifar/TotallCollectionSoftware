@@ -505,16 +505,6 @@
                             </div>
                         }
 
-                        @if (selected.MyErja is { } my2 && !string.IsNullOrWhiteSpace(my2.Answer))
-                        {
-                            <div class="myans">
-                                <i class="bi bi-check-circle"></i> <b>پاسخ شما:</b> @my2.Answer
-                                @if (my2.TypeTaeed == 1) { <span class="tg green" style="margin-inline-start:5px">تایید ✓</span> }
-                                @if (my2.TypeTaeed == 2) { <span class="tg red" style="margin-inline-start:5px">رد ✗</span> }
-                                <small style="color:var(--sub);display:block;margin-top:3px">@my2.DateAnswer?.ToFaDateTime()</small>
-                            </div>
-                        }
-
                         <div class="act-strip">
                             @if (selected.CanSign)
                             {
@@ -602,6 +592,7 @@
                             </div>
                         }
                     </aside>
+                    <div style="grid-column:1 / -1;min-width:0"><LetterConversation @key="selected.LetterId" @ref="conversation" Kind="outgoing" SourceId="selected.LetterId" /></div>
                 }
             </div>
         </main>
@@ -619,10 +610,10 @@
                 <div class="gm-b">
                     <div class="fcard" style="box-shadow:none">
                         <label>متن پاسخ</label>
-                        <textarea class="tin" placeholder="پاسخ خود را بنویسید…" @bind="replyText"></textarea>
+                        <textarea class="tin" placeholder="پاسخ خود را بنویسید…" maxlength="4000" @bind="replyText"></textarea>
                     </div>
                     <label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;margin-top:10px">
-                        <input type="checkbox" @bind="replyPrivate" /> پاسخ خصوصی (فقط فرستنده ببیند)
+                        <input type="checkbox" @bind="replyPrivate" /> پاسخ خصوصی (فقط شما و فرستندهٔ مستقیم ارجاع)
                     </label>
                 </div>
                 <div class="gm-f">
@@ -691,6 +682,9 @@
 <style>.print-letterhead-toggle{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:13px;cursor:pointer;white-space:nowrap}</style>
 
 @code {
+    private LetterConversation? conversation;
+    private readonly LetterReplyRequest replyRequest = new();
+    private int replySourceId, replyErjaId;
     // اندازهٔ چاپ — به‌صورت ثابت تعریف می‌شود تا داخل صفت‌های HTML
     // نیازی به نوشتن رشتهٔ داخل کوتیشن نباشیم (در Razor بک‌اسلش داخل صفت HTML معتبر نیست).
     private const string SizeA4 = "A4";
@@ -1516,14 +1510,21 @@
     private void OpenReply()
     {
         if (selected?.MyErja == null) { Toast.Error("شما گیرنده این نامه نیستید."); return; }
-        replyText = selected.MyErja.Answer ?? "";
-        replyPrivate = !selected.MyErja.ShowForAll && !string.IsNullOrEmpty(selected.MyErja.Answer);
+        if (busy) return;
+        replyText = "";
+        replyPrivate = false;
+        replySourceId = selected.LetterId;
+        replyErjaId = selected.MyErja.ErjaId;
+        replyRequest.Reset();
         replyOpen = true;
     }
 
     private async Task QuickAnswer(int typeTaeed)
     {
         if (selected?.MyErja is not { } my) return;
+        if (busy) return;
+        replySourceId = selected!.LetterId;
+        replyErjaId = my.ErjaId;
         replyOpen = false;
         await SubmitAnswerCore(typeTaeed == 1 ? "تایید می‌شود." : "رد می‌شود.", false, typeTaeed);
     }
@@ -1531,22 +1532,38 @@
     private async Task SubmitReply(int typeTaeed)
     {
         if (string.IsNullOrWhiteSpace(replyText)) { Toast.Error("متن پاسخ را بنویسید."); return; }
-        await SubmitAnswerCore(replyText, replyPrivate, typeTaeed);
-        replyOpen = false;
+        if (await SubmitAnswerCore(replyText, replyPrivate, typeTaeed)) replyOpen = false;
     }
 
-    private async Task SubmitAnswerCore(string text, bool isPrivate, int typeTaeed)
+    private async Task<bool> SubmitAnswerCore(string text, bool isPrivate, int typeTaeed)
     {
-        if (selected?.MyErja is not { } my) return;
+        if (busy || selected?.MyErja is not { } my) return false;
+        if (selected.LetterId != replySourceId || my.ErjaId != replyErjaId)
+        {
+            Toast.Error("نامهٔ انتخاب‌شده تغییر کرده است؛ پاسخ را از روی نامهٔ موردنظر باز کنید.");
+            return false;
+        }
+        if (text.Trim().Length > 4000) { Toast.Error("متن پاسخ حداکثر ۴۰۰۰ کاراکتر است."); return false; }
+        var current = selected;
         busy = true;
         try
         {
-            await OutgoingSvc.AnswerAsync(my.ErjaId, new AnswerErjaDto { Answer = text, ShowForAll = !isPrivate, TypeTaeed = typeTaeed });
-            Toast.Success(typeTaeed == 1 ? "تایید و پاسخ ثبت شد." : typeTaeed == 2 ? "رد شد." : "پاسخ ثبت شد.");
-            await LoadDetailAsync(selected.LetterId);
-            await ReloadAsync(keepSelection: true);
+            await OutgoingSvc.AnswerAsync(my.ErjaId, new AnswerErjaDto
+            {
+                Answer = text.Trim(), ShowForAll = !isPrivate, TypeTaeed = typeTaeed,
+                RequestId = replyRequest.For("outgoing", current.LetterId, my.ErjaId, text, !isPrivate, typeTaeed)
+            });
+            replyRequest.Reset();
+            Toast.Success("پاسخ ثبت شد و به تاریخچهٔ نامه اضافه شد.");
+            if (!detailLoad.IsDisposed && ReferenceEquals(selected, current))
+            {
+                my.Answer = text.Trim(); my.ShowForAll = !isPrivate; my.TypeTaeed = typeTaeed;
+                if (conversation != null) await conversation.RefreshAsync();
+                await ReloadAsync(keepSelection: true, resetPage: false);
+            }
+            return true;
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { Toast.Error(ex.Message); return false; }
         finally { busy = false; }
     }
 

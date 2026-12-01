@@ -452,17 +452,6 @@
                             </div>
                         }
 
-                        @* پاسخ ثبت‌شده من *@
-                        @if (selected.MyErja is { } my2 && !string.IsNullOrWhiteSpace(my2.Answer))
-                        {
-                            <div class="myans">
-                                <i class="bi bi-check-circle"></i> <b>پاسخ شما:</b> @my2.Answer
-                                @if (my2.TypeTaeed == 1) { <span class="tg green" style="margin-inline-start:5px">تایید ✓</span> }
-                                @if (my2.TypeTaeed == 2) { <span class="tg red" style="margin-inline-start:5px">رد ✗</span> }
-                                <small style="color:var(--sub);display:block;margin-top:3px">@my2.DateAnswer?.ToFaDateTime()</small>
-                            </div>
-                        }
-
                         @* 🤖 دستیار نامه — خلاصه، پیشنهاد ارجاع، اقدام‌ها، دسته‌بندی، پیش‌نویس پاسخ *@
                         @if (Auth.IsAdmin || Auth.Has("AiAssistant.Use"))
                         {
@@ -614,6 +603,7 @@
                             </div>
                         </div>
                     </aside>
+                    <div style="grid-column:1 / -1;min-width:0"><LetterConversation @key="selected.LetterId" @ref="conversation" Kind="inner" SourceId="selected.LetterId" /></div>
                 }
             </div>
         </main>
@@ -633,10 +623,10 @@
                 <div class="gm-b">
                     <div class="fcard" style="box-shadow:none">
                         <label>متن پاسخ</label>
-                        <textarea class="tin" placeholder="پاسخ خود را بنویسید…" @bind="replyText"></textarea>
+                        <textarea class="tin" placeholder="پاسخ خود را بنویسید…" maxlength="4000" @bind="replyText"></textarea>
                     </div>
                     <label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;margin-top:10px">
-                        <input type="checkbox" @bind="replyPrivate" /> پاسخ خصوصی (فقط فرستنده ببیند)
+                        <input type="checkbox" @bind="replyPrivate" /> پاسخ خصوصی (فقط شما و فرستندهٔ مستقیم ارجاع)
                     </label>
                 </div>
                 <div class="gm-f">
@@ -674,6 +664,9 @@
 <LetterConfirmModal @ref="confirmModal" />
 
 @code {
+    private LetterConversation? conversation;
+    private readonly LetterReplyRequest replyRequest = new();
+    private int replySourceId, replyErjaId;
     [Parameter] public string? Tab { get; set; }
 
     // اندازهٔ چاپ — به‌صورت ثابت تعریف می‌شود تا داخل صفت‌های HTML
@@ -1658,17 +1651,24 @@
     private void OpenReply()
     {
         if (selected?.MyErja == null) { Toast.Error("شما گیرنده این نامه نیستید."); return; }
-        replyText = selected.MyErja.Answer ?? "";
-        replyPrivate = !selected.MyErja.ShowForAll && !string.IsNullOrEmpty(selected.MyErja.Answer);
+        if (busy) return;
+        replyText = "";
+        replyPrivate = false;
+        replySourceId = selected.LetterId;
+        replyErjaId = selected.MyErja.ErjaId;
+        replyRequest.Reset();
         pendingAnswerType = 0;
         replyOpen = true;
     }
 
     private void QuickAnswer(int typeTaeed)
     {
-        if (selected?.MyErja is not { } my) return;
+        if (busy || selected?.MyErja is not { } my) return;
         replyText = "";
         replyPrivate = false;
+        replySourceId = selected!.LetterId;
+        replyErjaId = my.ErjaId;
+        replyRequest.Reset();
         pendingAnswerType = typeTaeed;
         // ابتدا متن پاسخ از کاربر گرفته می‌شود؛ ثبت فقط بعد از زدن دکمه تأیید مودال انجام می‌شود.
         replyOpen = true;
@@ -1677,27 +1677,38 @@
     private async Task SubmitReply(int typeTaeed)
     {
         if (string.IsNullOrWhiteSpace(replyText)) { Toast.Error("متن پاسخ را بنویسید."); return; }
-        await SubmitAnswerCore(replyText, replyPrivate, typeTaeed);
-        replyOpen = false;
+        if (await SubmitAnswerCore(replyText, replyPrivate, typeTaeed)) replyOpen = false;
     }
 
-    private async Task SubmitAnswerCore(string text, bool isPrivate, int typeTaeed)
+    private async Task<bool> SubmitAnswerCore(string text, bool isPrivate, int typeTaeed)
     {
-        if (selected?.MyErja is not { } my) return;
+        if (busy || selected?.MyErja is not { } my) return false;
+        if (selected.LetterId != replySourceId || my.ErjaId != replyErjaId)
+        {
+            Toast.Error("نامهٔ انتخاب‌شده تغییر کرده است؛ پاسخ را از روی نامهٔ موردنظر باز کنید.");
+            return false;
+        }
+        if (text.Trim().Length > 4000) { Toast.Error("متن پاسخ حداکثر ۴۰۰۰ کاراکتر است."); return false; }
+        var current = selected;
         busy = true;
         try
         {
             await LetterSvc.AnswerAsync(my.ErjaId, new AnswerErjaDto
             {
-                Answer = text,
-                ShowForAll = !isPrivate,
-                TypeTaeed = typeTaeed
+                Answer = text.Trim(), ShowForAll = !isPrivate, TypeTaeed = typeTaeed,
+                RequestId = replyRequest.For("inner", current.LetterId, my.ErjaId, text, !isPrivate, typeTaeed)
             });
-            Toast.Success(typeTaeed == 1 ? "نامه تایید و پاسخ ثبت شد." : typeTaeed == 2 ? "نامه رد شد." : "پاسخ ثبت شد.");
-            await LoadDetailAsync(selected.LetterId);
-            await ReloadAsync(keepSelection: true);
+            replyRequest.Reset();
+            Toast.Success("پاسخ ثبت شد و به تاریخچهٔ نامه اضافه شد.");
+            if (!detailLoad.IsDisposed && ReferenceEquals(selected, current))
+            {
+                my.Answer = text.Trim(); my.ShowForAll = !isPrivate; my.TypeTaeed = typeTaeed;
+                if (conversation != null) await conversation.RefreshAsync();
+                await ReloadAsync(keepSelection: true, resetPage: false);
+            }
+            return true;
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { Toast.Error(ex.Message); return false; }
         finally { busy = false; }
     }
 

@@ -237,9 +237,10 @@ public sealed class RsRowSource : IRsRowSource
             ReceiverId = e.ReciverUserId,
             Date = e.Date,
             Type = e.Type,
-            Taeed = e.TypeTaeed,
+            // ViewAll grants letter/referral access, never private reply access.
+            Taeed = (e.ShowForAll || e.SenderUserId == uid || e.ReciverUserId == uid) ? e.TypeTaeed : 0,
             IsRead = e.IsRead,
-            Answer = e.Answer,
+            Answer = (e.ShowForAll || e.SenderUserId == uid || e.ReciverUserId == uid) ? e.Answer : "",
             Deadline = e.MohlatPasokh,
             Note = e.MatnErja
         });

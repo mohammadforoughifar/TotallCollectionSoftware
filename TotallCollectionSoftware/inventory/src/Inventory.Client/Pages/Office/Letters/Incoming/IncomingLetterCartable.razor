@@ -413,18 +413,6 @@
                             </div>
                         }
 
-                        @* ---------- پاسخ ثبت‌شدهٔ من ---------- *@
-                        @if (activeDetail.CurrentErja is { } myAns && !string.IsNullOrWhiteSpace(myAns.Answer))
-                        {
-                            <div class="myans">
-                                <i class="bi bi-check-circle"></i> <b>پاسخ شما:</b> @myAns.Answer
-                                @if (myAns.TypeTaeed == 1) { <span class="tg green" style="margin-inline-start:5px">تایید ✓</span> }
-                                @if (myAns.TypeTaeed == 2) { <span class="tg red" style="margin-inline-start:5px">رد ✗</span> }
-                                <small style="color:var(--sub);display:block;margin-top:3px">@myAns.DateAnswer?.ToFaDateTime()</small>
-                            </div>
-                        }
-
-
                         @if (showWorkOrderReport && workOrders.Count > 0)
                         {
                             <section class="wo-report">
@@ -523,6 +511,7 @@
                             </div>
                         }
                     </aside>
+                    <div style="grid-column:1 / -1;min-width:0"><LetterConversation @key="activeDetail.LetterId" @ref="conversation" Kind="incoming" SourceId="activeDetail.LetterId" /></div>
                 </div>
             </aside>
         }
@@ -533,7 +522,7 @@
 @* ---------- مدال‌های جانبی ---------- *@
 <ComposeIncomingModal @ref="composeModal" OnSaved="ReloadDataAsync" />
 <IncomingLetterViewModal @ref="viewModal" OnErja="HandleErjaFromView" OnAnswerErja="HandleAnswerFromView" OnEdit="HandleEditFromView" OnGardesh="HandleGardeshFromView" />
-<IncomingErjaSheet @ref="erjaSheet" OnSubmitted="ReloadDataAsync" />
+<IncomingErjaSheet @ref="erjaSheet" OnSubmitted="ReloadDataAsync" OnAnswered="RefreshRepliesAsync" />
 <IncomingGardeshModal @ref="gardeshModal" />
 <IncomingReservationManager @ref="reservationManager" />
 <BayeganiFolderPickerModal @ref="folderPicker" />
@@ -544,6 +533,14 @@
    نمونهٔ تکراری حذف شد. *@
 
 @code {
+    private LetterConversation? conversation;
+    private async Task RefreshRepliesAsync()
+    {
+        if (conversation != null) await conversation.RefreshAsync();
+        if (viewModal != null) await viewModal.RefreshRepliesAsync();
+        if (archiveViewModal != null) await archiveViewModal.RefreshRepliesAsync();
+        await ReloadDataAsync(refreshDetail: false);
+    }
     private bool showGuide;
     private void OpenGuide()
     {
@@ -783,7 +780,8 @@
         await ReloadDataAsync();
     }
 
-    private async Task ReloadDataAsync()
+    private Task ReloadDataAsync() => ReloadDataAsync(refreshDetail: true);
+    private async Task ReloadDataAsync(bool refreshDetail)
     {
         loading = true;
         try
@@ -833,14 +831,14 @@
                 currentPage = Math.Max(1, totalPages);
                 jumpPage = currentPage;
                 loading = false;
-                await ReloadDataAsync();
+                await ReloadDataAsync(refreshDetail);
                 return;
             }
 
             // اگر ریدر باز است، جزئیاتِ نمایش‌داده‌شده هم تازه شود؛ وگرنه بعد از
             // ذخیرهٔ ویرایش (مثلاً «توضیحات / خلاصه متن»)، ریدر همان نسخهٔ قدیمی و
             // خالی را نشان می‌داد تا کاربر نامه را دوباره انتخاب کند.
-            if (readerOpen && activeDetail != null)
+            if (refreshDetail && readerOpen && activeDetail != null)
             {
                 try { activeDetail = await IncomingSvc.GetDetailAsync(activeDetail.LetterId); }
                 catch { /* نمایشِ قبلی حفظ می‌شود */ }

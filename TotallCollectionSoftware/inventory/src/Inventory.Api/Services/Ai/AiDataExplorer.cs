@@ -233,7 +233,7 @@ public class AiDataExplorer
             pred = pred == null ? cond : Expression.AndAlso(pred, cond);
         }
 
-        var q = _db.Set<T>().AsNoTracking().AsQueryable();
+        var q = ReadQuery<T>(plan.UserId);
         if (pred != null) q = q.Where(Expression.Lambda<Func<T, bool>>(pred, p));
         var total = await q.CountAsync(ct);
 
@@ -263,6 +263,25 @@ public class AiDataExplorer
             result.Rows.Add(cells);
         }
         return (true, null, result);
+    }
+
+    private IQueryable<T> ReadQuery<T>(int userId) where T : class
+    {
+        if (typeof(T) != typeof(Erja)) return _db.Set<T>().AsNoTracking();
+        // ViewAll expands referral-row access, not private-answer access. Redact
+        // at the SQL query source, BEFORE user filters/counts/order/group/export;
+        // masking cells after materialization would still leak through those paths.
+        // Only the referral catalog's scalar fields are projected. No raw navigation
+        // or unlisted response metadata is exposed by this read-only projection.
+        var referrals = _db.Erjas.AsNoTracking().Select(e => new Erja
+        {
+            ErjaId = e.ErjaId, SourceId = e.SourceId,
+            SenderUserId = e.SenderUserId, ReciverUserId = e.ReciverUserId,
+            Date = e.Date, Type = e.Type, IsRead = e.IsRead, MatnErja = e.MatnErja,
+            Answer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.Answer : "",
+            MohlatPasokh = e.MohlatPasokh, IsBayegani = e.IsBayegani, IsDelete = e.IsDelete
+        });
+        return (IQueryable<T>)(object)referrals;
     }
 
     private static Expression? BuildScope<T>(ExecPlan plan, ParameterExpression p)

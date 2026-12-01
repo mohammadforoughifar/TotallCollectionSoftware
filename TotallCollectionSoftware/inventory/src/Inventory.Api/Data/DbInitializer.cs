@@ -304,6 +304,9 @@ public static class DbInitializer
                 // راه‌اندازی فراخوانی نمی‌شد و ثبت نامه دارای رونوشت با 400 شکست می‌خورد.
                 await OutgoingCopyToSchemaV1.EnsureAsync(db);
                 await OutgoingSignerReadSchemaV1.EnsureAsync(db);
+                // Append-only reply history: preserve the available legacy answers
+                // before any new response can update the compatibility snapshot.
+                await LetterReplySchemaV1.EnsureAsync(db);
 
                 // فرم‌های متفرقه — صورتجلسه (جدول‌های MeetingMinutes*)
                 await MeetingMinutesSchemaV1.EnsureAsync(db);

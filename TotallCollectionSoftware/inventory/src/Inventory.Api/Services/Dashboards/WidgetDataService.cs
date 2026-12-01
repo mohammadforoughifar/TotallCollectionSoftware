@@ -596,7 +596,9 @@ public class WidgetDataService : IWidgetDataService
                     var now = DateTime.Now;
                     var cnt = await _db.LetterSources
                         .Where(x => !x.IsDelete && x.InnerLetter != null
-                            && x.Erjas.Any(e => !e.IsDelete && e.Answer == ""
+                            && x.Erjas.Any(e => !e.IsDelete
+                                // A private answer cannot change a nonparty's KPI.
+                                && ((e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.Answer : "") == ""
                                 && e.MohlatPasokh != null && e.MohlatPasokh < now))
                         .CountAsync();
                     FillKpi(res, cnt, null, null, null);

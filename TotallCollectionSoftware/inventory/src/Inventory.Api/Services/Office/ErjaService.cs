@@ -20,7 +20,7 @@ public interface IErjaService
     /// (مجوز Dabirkhane) true است تا بتواند نامه را به «خودش» هم ارجاع دهد.
     /// </summary>
     Task AddErjaAsync(AddErjaDto dto, int senderUserId, string senderName, bool allowSelfReferral = false);
-    Task AnswerAsync(int erjaId, AnswerErjaDto dto, int userId, string userName);
+    Task AnswerAsync(int erjaId, AnswerErjaDto dto, int userId, string userName, int? expectedSourceType = null);
     Task<List<ErjaTreeNodeDto>> GetGardeshTreeAsync(int sourceId, int userId, bool isAdmin, Paging.Request? pagination = null, bool canViewIncomingSecretariat = false);
     Task MarkReadAsync(int erjaId, int userId);
     Task<bool> ToggleNeshanAsync(int erjaId, int userId);
@@ -225,61 +225,8 @@ public class ErjaService : IErjaService
         await _notify.BroadcastChangedAsync(channel);
     }
 
-    public async Task AnswerAsync(int erjaId, AnswerErjaDto dto, int userId, string userName)
-    {
-        var erja = await _db.Erjas
-            .Include(e => e.Source).ThenInclude(s => s.InnerLetter)
-            .Include(e => e.Source).ThenInclude(s => s.OutgoingLetter)
-            .Include(e => e.Source).ThenInclude(s => s.IncomingLetter)
-            .FirstOrDefaultAsync(e => e.ErjaId == erjaId && !e.IsDelete)
-            ?? throw new Exception("ارجاع پیدا نشد.");
-
-        if (erja.ReciverUserId != userId)
-            throw new Exception("فقط گیرنده‌ی ارجاع می‌تواند پاسخ ثبت کند.");
-
-        // پاسخ خالی نباید ثبت شود: قرارداد «پاسخ داده نشده» در کل کدبیس Answer == ""
-        // است (ActiveErjaId و گردش و شمارنده‌ها با همین شرط کار می‌کنند). پیش‌تر متن
-        // خالی هم ذخیره می‌شد، تاریخ پاسخ می‌خورد و اعلانِ خالی ارسال می‌شد، در حالی
-        // که نامه عملاً «بدون پاسخ» می‌ماند — یعنی کاربر فکر می‌کرد پاسخ ثبت شده است.
-        var answerText = (dto.Answer ?? "").Trim();
-        if (answerText.Length == 0)
-            throw new Exception("متن پاسخ نمی‌تواند خالی باشد.");
-        if (answerText.Length > 4000)
-            throw new Exception("متن پاسخ حداکثر ۴۰۰۰ کاراکتر است.");
-
-        var now = DateTime.Now;
-        erja.Answer = answerText;
-        erja.ShowForAll = dto.ShowForAll;
-        erja.TypeTaeed = dto.TypeTaeed;
-        erja.DateAnswer = now;
-        if (dto.TypeTaeed != 0) erja.DateEmza = now;
-        erja.IsReadAnswer = false;
-        erja.ShowMassageAnswer = true;
-        if (!erja.IsRead) { erja.IsRead = true; erja.DateRead = now; }
-        await _db.SaveChangesAsync();
-
-        var title = erja.Source.InnerLetter?.Title
-                 ?? erja.Source.OutgoingLetter?.Title
-                 ?? erja.Source.IncomingLetter?.Title
-                 ?? "";
-        var isOutgoing = erja.Source.OutgoingLetter != null;
-        var isIncoming = erja.Source.IncomingLetter != null;
-        var taeedText = dto.TypeTaeed switch { 1 => " (تایید شد ✅)", 2 => " (رد شد ❌)", _ => "" };
-        var (answerRoute, answerModule) = isOutgoing
-            ? ("outgoing-letters", "نامه صادره")
-            : isIncoming
-                ? ("incoming-letters", "نامه وارده")
-                : ("letters", "نامه داخلی");
-        // برای وارده Route به شکل /incoming-letters/view/{id} وجود ندارد — ?open=
-        var link = isIncoming
-            ? $"incoming-letters?open={erja.SourceId}"
-            : $"{answerRoute}/view/{erja.SourceId}";
-        await _notify.SendAsync(erja.SenderUserId,
-            $"پاسخ به ارجاع {answerModule}: {title}{taeedText}",
-            erja.Answer,
-            userName, "پاسخ ارجاع", link);
-        await _notify.BroadcastChangedAsync(answerRoute);
-    }
+    public Task AnswerAsync(int erjaId, AnswerErjaDto dto, int userId, string userName, int? expectedSourceType = null)
+        => new LetterReplyService(_db, _notify).AddAnswerAsync(erjaId, dto, userId, userName, expectedSourceType);
 
     public async Task<List<ErjaTreeNodeDto>> GetGardeshTreeAsync(int sourceId, int userId, bool isAdmin, Paging.Request? pagination = null, bool canViewIncomingSecretariat = false)
     {
@@ -319,7 +266,7 @@ public class ErjaService : IErjaService
                 ? u.Username
                 : $"{u.FirstName} {u.LastName}".Trim();
 
-        // پاسخ‌های خصوصی فقط برای فرستنده/گیرنده همان ارجاع یا ادمین نمایش داده می‌شوند
+        // پاسخ خصوصی فقط برای دو طرف همان ارجاع است؛ مجوز دیدن نامه/مدیر بودن کافی نیست.
         ErjaTreeNodeDto ToNode(Erja e) => new()
         {
             ErjaId = e.ErjaId,
@@ -330,12 +277,12 @@ public class ErjaService : IErjaService
             Type = e.Type,
             MatnErja = e.MatnErja,
             AmalgarTitle = e.Amalgar?.Title,
-            TypeTaeed = e.TypeTaeed,
-            Answer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId || isAdmin) ? e.Answer : "",
+            TypeTaeed = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.TypeTaeed : 0,
+            Answer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.Answer : "",
             IsRead = e.IsRead,
             Date = e.Date,
             DateRead = e.DateRead,
-            DateAnswer = e.DateAnswer,
+            DateAnswer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.DateAnswer : null,
             MohlatPasokh = e.MohlatPasokh,
             ShowForAll = e.ShowForAll
         };

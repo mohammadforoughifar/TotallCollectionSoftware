@@ -805,7 +805,7 @@ public partial class OutgoingLetterService : IOutgoingLetterService
                 Mahramanegi = l.Mahramanegi,
                 Foriat = l.Foriat,
                 IsRead = l.Source.Erjas.Where(e => !e.IsDelete && e.ParentErjaId == null).All(e => e.IsRead),
-                HasAnswer = l.Source.Erjas.Any(e => !e.IsDelete && e.Answer != ""),
+                HasAnswer = l.Source.Erjas.Any(e => !e.IsDelete && e.Answer != "" && (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId)),
                 ReciverCount = l.Source.Erjas.Count(e => !e.IsDelete && e.ParentErjaId == null),
                 HasAttachment = _db.AppAttachments.Any(a => a.Module == "OutgoingLetters" && a.RefId == l.Id),
                 Status = l.Status,

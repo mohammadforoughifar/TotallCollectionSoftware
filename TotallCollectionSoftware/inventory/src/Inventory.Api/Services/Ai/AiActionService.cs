@@ -296,7 +296,7 @@ public class AiActionService
         var text = doc.RootElement.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "";
         if (erjaId <= 0) throw new InvalidOperationException("ارجاع مشخص نیست.");
         if (decision is < 0 or > 2) decision = 0;
-        await _erja.AnswerAsync(erjaId, new AnswerErjaDto { Answer = text.Trim(), TypeTaeed = decision }, userId, userName);
+        await _erja.AnswerAsync(erjaId, new AnswerErjaDto { Answer = text.Trim(), TypeTaeed = decision }, userId, userName, expectedSourceType: 1);
         return decision switch
         {
             1 => "ارجاع تأیید شد. ✅",

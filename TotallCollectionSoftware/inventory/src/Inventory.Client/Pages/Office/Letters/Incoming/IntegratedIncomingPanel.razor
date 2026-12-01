@@ -102,10 +102,15 @@
 </div>
 <ComposeIncomingModal @ref="compose" OnSaved="ReloadAsync" />
 <IncomingLetterViewModal @ref="viewModal" OnErja="HandleErjaFromView" OnAnswerErja="HandleAnswerFromView" OnEdit="HandleEditFromView" OnGardesh="HandleGardeshFromView" />
-<IncomingErjaSheet @ref="erjaSheet" OnSubmitted="ReloadAsync" />
+<IncomingErjaSheet @ref="erjaSheet" OnSubmitted="ReloadAsync" OnAnswered="RefreshRepliesAsync" />
 <IncomingGardeshModal @ref="flowModal" />
 <DabirkhaneArchivePicker @ref="folderPicker" Incoming="true" />
 @code {
+    private async Task RefreshRepliesAsync()
+    {
+        if (viewModal != null) await viewModal.RefreshRepliesAsync();
+        await ReloadAsync();
+    }
     // پاسخ قدیمیِ بایگانی مستقیم، Sender را نام مبدأ می‌گذاشت و شناسه نداشت؛ آن را کاربر فرض نکنیم.
     private static string RowUserName(IncomingLetterListItemDto row) =>
         (row.ErjaId.HasValue || row.SenderUserId > 0) && !string.IsNullOrWhiteSpace(row.Sender)
