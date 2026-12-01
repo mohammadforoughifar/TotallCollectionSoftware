@@ -50,7 +50,7 @@ async function openFromList(page) {
         await loaded(photo(rows.nth(1), 22));
         await expect(rows.nth(1).locator('.who-val')).toHaveText('کاربر هم‌نام');
         pass('desktop inbox: identical display names load distinct user-ID pictures');
-        await loaded(rows.nth(2).locator('img[src$="/uploads/users/default.jpg"]'));
+        await loaded(rows.nth(2).locator('img[src^="data:image/svg+xml;base64,"]'));
         await loaded(rows.nth(3).locator('img.user-avatar-default'));
         await expect(rows.nth(3)).toContainText('فرستنده نامشخص');
         pass('desktop inbox: missing photo and missing identity both render a loaded fallback image');

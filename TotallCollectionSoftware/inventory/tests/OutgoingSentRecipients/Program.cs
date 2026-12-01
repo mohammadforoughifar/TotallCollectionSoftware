@@ -190,7 +190,7 @@ roundtrip.PrimaryRecipients = new() { Person(21, "") }; roundtrip.SignerAvatars 
 await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));
 Check(PhotoCount(html) == 1 && html.Contains("is-single") && html.Contains("گیرندهٔ داخلی: کاربر نامشخص") && !html.Contains("recipient-avatar-more"),
     "a single primary-only recipient keeps the large avatar and an honest missing-name fallback");
-Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=0") && html.Contains("onerror=") && html.Contains("/uploads/users/default.jpg"),
+Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=0") && html.Contains("onerror=") && System.Net.WebUtility.HtmlDecode(html).Contains(Inventory.Shared.UserPhotoDefaults.DataUrl),
     "existing API-base, login-photo endpoint and broken-photo fallback are reused unchanged");
 roundtrip.SignerAvatars = new() { Person(21, "نام موجود در امضا") };
 await h.Change(page, () => { }); html = ListHtml(await h.Html(listRoot));

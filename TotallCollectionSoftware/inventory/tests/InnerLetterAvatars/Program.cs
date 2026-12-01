@@ -237,7 +237,7 @@ Check(Probe.Get<int>(modal, "senderUserId") == 0 && Probe.Get<string?>(modal, "l
 
 var avatarRoot = await Render<UserAvatar>(new() { ["LoginUserId"] = 21, ["CacheBust"] = 123L });
 html = await Html(avatarRoot);
-Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=123") && html.Contains("onerror=") && html.Contains("/uploads/users/default.jpg"),
+Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=123") && html.Contains("onerror=") && System.Net.WebUtility.HtmlDecode(html).Contains(Inventory.Shared.UserPhotoDefaults.DataUrl),
     "photo URL preserves API base, cache key and missing-photo fallback");
 var defaultRoot = await Render<UserAvatar>(new() { ["LoginUserId"] = 0 });
 html = await Html(defaultRoot);

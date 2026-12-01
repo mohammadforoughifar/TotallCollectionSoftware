@@ -60,7 +60,7 @@ async function closeModal(modal) { await modal.locator('.gm-h > .x').click(); }
         await expect(outRows.nth(0).locator('.letter-person-name')).toHaveText('ایجادکننده هم‌نام');
         await expect(outRows.nth(1).locator('.letter-person-name')).toHaveText('ایجادکننده هم‌نام');
         pass('full unified page: same-name outgoing creators load distinct login-user pictures');
-        await loaded(outRows.nth(2).locator('img[src$="/uploads/users/default.jpg"]'));
+        await loaded(outRows.nth(2).locator('img[src^="data:image/svg+xml;base64,"]'));
         await loaded(outRows.nth(3).locator('img.user-avatar-default'));
         await loaded(outRows.nth(4).locator('img.user-avatar-default'));
         await expect(outRows.nth(3)).toContainText('کاربر نامشخص');
@@ -80,7 +80,7 @@ async function closeModal(modal) { await modal.locator('.gm-h > .x').click(); }
         pass('registered outgoing rows distinguish original creator from the separate registering clerk');
         await loaded(outRows.nth(2).locator('.secretariat-registrar img.user-avatar-default'));
         await expect(photo(outRows.nth(2).locator('.secretariat-registrar'), 13)).toHaveCount(0);
-        await loaded(outRows.nth(3).locator('.secretariat-registrar img[src$="/uploads/users/default.jpg"]'));
+        await loaded(outRows.nth(3).locator('.secretariat-registrar img[src^="data:image/svg+xml;base64,"]'));
         pass('unknown registrar is not inferred from the creator name; missing registrar photo falls back');
         await shot(page, 'unified-outgoing-registered-desktop');
         await page.getByRole('button', { name: /جستجوی پیشرفته/ }).click();
@@ -124,7 +124,7 @@ async function closeModal(modal) { await modal.locator('.gm-h > .x').click(); }
         await expect(inRows.first().locator('.iin-identity')).toContainText('ثبت‌کننده:');
         await expect(inRows.first().locator('.letter-external-party')).toHaveText('فرستندهٔ مبدأ: سازمان بیرونی آزمایشی');
         await expect(inRows.first().locator('.letter-external-party img')).toHaveCount(0);
-        await loaded(inRows.nth(2).locator('img[src$="/uploads/users/default.jpg"]'));
+        await loaded(inRows.nth(2).locator('img[src^="data:image/svg+xml;base64,"]'));
         await loaded(inRows.nth(3).locator('img.user-avatar-default'));
         pass('incoming registered tab inside the unified parent pairs each real user photo/name separately from external origin');
         await shot(page, 'unified-incoming-registered-desktop');

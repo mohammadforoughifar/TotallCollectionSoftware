@@ -11,8 +11,6 @@ namespace Inventory.Api.Services;
 /// </summary>
 public class UserPhotoService
 {
-    public const string DefaultPhoto = "users/default.jpg";
-
     private readonly FileStore _store;
     private readonly ILogger<UserPhotoService> _log;
 
@@ -79,15 +77,8 @@ public class UserPhotoService
     {
         var bytes = _store.ReadBytes(relativePath);
         if (bytes is { Length: > 0 }) return (bytes, "image/jpeg");
-        var def = _store.ReadBytes(DefaultPhoto);
-        if (def is { Length: > 0 }) return (def, "image/jpeg");
-        // اگر حتی پیش‌فرض هم نیست (مثلاً قبل از seed)، یک نقطه‌ی خالی برمی‌گردانیم تا مرورگر خطا ندهد
-        return (EmptyJpeg, "image/jpeg");
+        // A visible built-in portrait is available even on an unseeded/read-only
+        // installation. Never return a white pixel or write a fake per-user photo.
+        return (Inventory.Shared.UserPhotoDefaults.GetBytes(), Inventory.Shared.UserPhotoDefaults.ContentType);
     }
-
-    /// <summary>JPG سفید 1x1 — آخرین قید برای نبود عکس پیش‌فرض.</summary>
-    private static byte[] EmptyJpeg => Convert.FromBase64String(
-        "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a" +
-        "HBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAA" +
-        "AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==");
 }

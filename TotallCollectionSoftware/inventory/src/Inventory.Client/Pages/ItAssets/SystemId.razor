@@ -602,7 +602,7 @@ else
                 <div class="d-flex align-items-center gap-3">
                     <div class="pp-preview">
                         @if (quickUserPhotoPreview != null) { <img src="@quickUserPhotoPreview" alt="پیش‌نمایش" /> }
-                        else { <i class="bi bi-person-circle"></i> }
+                        else { <UserAvatar Size="72" /> }
                     </div>
                     <div class="d-flex flex-column gap-1">
                         <InputFile OnChange="OnQuickUserPhotoPicked" Accept="image/*" class="btn btn-sm btn-outline-primary" style="max-width:220px">

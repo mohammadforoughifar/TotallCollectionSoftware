@@ -70,7 +70,7 @@ async function fits(page, element) {
         await loaded(photo(rows.nth(1), 22));
         await expect(rows.nth(1).locator('.who-val')).toHaveText('ارجاع‌دهنده: ارجاع‌دهنده هم‌نام');
         pass('desktop inbox: identical display names do not merge photo identities');
-        await loaded(rows.nth(2).locator('img[src$="/uploads/users/default.jpg"]'));
+        await loaded(rows.nth(2).locator('img[src^="data:image/svg+xml;base64,"]'));
         await loaded(rows.nth(3).locator('img.user-avatar-default'));
         await expect(rows.nth(3)).toContainText('کاربر نامشخص');
         pass('missing-photo HTTP 404 and missing user ID both render a loaded fallback');

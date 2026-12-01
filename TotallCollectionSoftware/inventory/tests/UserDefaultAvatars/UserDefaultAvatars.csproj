@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <ProjectReference Include="UiProbe/UiProbe.csproj" />
+    <Compile Include="Program.cs" />
+    <Compile Include="BackendFixture.cs" />
+    <Compile Include="UiChecks.cs" />
+    <Compile Include="../UserCompanyPicker/Fixtures.cs" Link="UserFormFixtures.cs" />
+    <!-- Actual photo readers, processors, storage and both full controller files.
+         BackendFixture limits the database model and fails fast on unrelated APIs. -->
+    <Compile Include="../../src/Inventory.Api/Services/System/UserPhotoService.cs" Link="Production/UserPhotoService.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/System/FileStore.cs" Link="Production/FileStore.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Core/IAuthService.cs" Link="Production/IAuthService.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Paging.cs" Link="Production/Paging.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/DatabasePaging.cs" Link="Production/DatabasePaging.cs" />
+    <Compile Include="../../src/Inventory.Api/Controllers/Core/AuthController.cs" Link="Production/AuthController.cs" />
+    <Compile Include="../../src/Inventory.Api/Controllers/System/SystemUsersController.cs" Link="Production/SystemUsersController.cs" />
+    <Compile Include="../../src/Inventory.Api/Controllers/ApiControllerBase.cs" Link="Production/ApiControllerBase.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Core/User.cs" Link="Production/User.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/SystemUser.cs" Link="Production/SystemUser.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/Organization.cs" Link="Production/Organization.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/Semat.cs" Link="Production/Semat.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/SystemCompany.cs" Link="Production/SystemCompany.cs" />
+  </ItemGroup>
+</Project>

@@ -74,7 +74,7 @@ await using var h = new Harness();
 var singleRoot = await h.Render<LetterRecipientAvatars>(new() { ["Recipients"] = new List<LetterRecipientAvatarDto> { Person(21) } });
 var html = await h.Html(singleRoot);
 Check(html.Contains("/api/auth/users/photo/21?t=0") && html.Contains("is-single") && !html.Contains("recipient-avatar-more"), "one recipient uses their real login photo at the original single-avatar size");
-Check(html.Contains("https://api.test.invalid/") && html.Contains("onerror=") && html.Contains("/uploads/users/default.jpg"), "recipient photos reuse API-base handling and the existing missing-photo fallback");
+Check(html.Contains("https://api.test.invalid/") && html.Contains("onerror=") && System.Net.WebUtility.HtmlDecode(html).Contains(Inventory.Shared.UserPhotoDefaults.DataUrl), "recipient photos reuse API-base handling and the shared built-in missing-photo fallback");
 var twoRoot = await h.Render<LetterRecipientAvatars>(new() { ["Recipients"] = new[] { Person(21,"نام مشترک"), Person(22,"نام مشترک") } });
 html = await h.Html(twoRoot);
 Check(Regex.Matches(html,"/api/auth/users/photo/").Count == 2 && html.Contains("is-multiple"), "two recipients remain separate photos even with identical names");
