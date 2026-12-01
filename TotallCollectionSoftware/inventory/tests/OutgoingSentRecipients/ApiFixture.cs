@@ -29,7 +29,7 @@ namespace Inventory.Api.Data
         protected override void OnModelCreating(ModelBuilder model)
         {
             model.Ignore<Permission>(); model.Ignore<RolePermission>(); model.Ignore<UserRole>();
-            model.Ignore<Organization>(); model.Ignore<ShiftGroup>(); model.Ignore<IncomingLetter>();
+            model.Ignore<Organization>(); model.Ignore<ShiftGroup>();
             model.Entity<User>().Ignore(user => user.ShiftGroup);
             model.Entity<User>().Property(user => user.Id).ValueGeneratedNever();
             model.Entity<OutgoingLetter>().HasOne(letter => letter.Source).WithOne(source => source.OutgoingLetter)
@@ -39,9 +39,15 @@ namespace Inventory.Api.Data
             model.Entity<OutgoingLetterSigner>().HasOne(signer => signer.Source).WithMany(source => source.OutgoingSigners)
                 .HasForeignKey(signer => signer.SourceId);
             model.Entity<OutgoingLetterSigner>().HasOne(signer => signer.User).WithMany().HasForeignKey(signer => signer.UserId);
-            model.Entity<LetterSource>().Ignore(source => source.InnerLetter).Ignore(source => source.IncomingLetter)
-                .Ignore(source => source.RelatedLetters).Ignore(source => source.RelatedToLetters);
-            model.Ignore<InnerLetter>();
+            // Detail projection traverses related-source navigation even for an empty
+            // related list. Keep these relationships rather than copying that query.
+            model.Entity<InnerLetter>().HasOne(letter => letter.Source).WithOne(source => source.InnerLetter)
+                .HasForeignKey<InnerLetter>(letter => letter.Id);
+            model.Entity<InnerLetter>().HasOne(letter => letter.Creator).WithMany().HasForeignKey(letter => letter.CreatorUserId);
+            model.Entity<LetterSource>().HasOne(source => source.IncomingLetter).WithOne()
+                .HasForeignKey<IncomingLetter>(letter => letter.Id);
+            model.Entity<RelatedLetter>().HasOne(related => related.Letter).WithMany(source => source.RelatedLetters).HasForeignKey(related => related.LetterId);
+            model.Entity<RelatedLetter>().HasOne(related => related.RelateLetter).WithMany(source => source.RelatedToLetters).HasForeignKey(related => related.RelateLetterId);
             model.Entity<Erja>().HasKey(erja => erja.ErjaId);
             model.Entity<Erja>().HasOne(erja => erja.Source).WithMany(source => source.Erjas).HasForeignKey(erja => erja.SourceId);
             model.Entity<Erja>().HasOne(erja => erja.UserReciver).WithMany().HasForeignKey(erja => erja.ReciverUserId);
@@ -51,7 +57,6 @@ namespace Inventory.Api.Data
             model.Entity<LetterBayegani>().HasKey(folder => folder.BayeganiId);
             model.Entity<OutgoingPishnevisLetter>().HasKey(draft => draft.PishnevisId);
             model.Entity<OutgoingPishnevisLetter>().Ignore(draft => draft.User);
-            model.Entity<RelatedLetter>().Ignore(related => related.Letter).Ignore(related => related.RelateLetter);
             model.Entity<Semat>().HasKey(position => position.SematId);
             model.Entity<Semat>().Ignore(position => position.Organization).Ignore(position => position.User);
         }
@@ -60,7 +65,7 @@ namespace Inventory.Api.Data
     // Unrelated module shapes only; never queried by these focused tests.
     public sealed class ShiftGroup { }
     public sealed class Organization { }
-    public sealed class IncomingLetter { public string? LetterNumber { get; set; } public string Title { get; set; } = ""; }
+    public sealed class IncomingLetter { public int Id { get; set; } public string? LetterNumber { get; set; } public string Title { get; set; } = ""; }
     public sealed class Permission { public int Id { get; set; } public string Module { get; set; } = ""; public string Action { get; set; } = ""; }
     public sealed class RolePermission { public int PermissionId { get; set; } public int RoleId { get; set; } }
     public sealed class UserRole { public int UserId { get; set; } public int RoleId { get; set; } }

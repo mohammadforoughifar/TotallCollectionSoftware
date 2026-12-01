@@ -160,7 +160,7 @@
                                             <i class="bi @(s.IsSigned ? "bi-image" : "bi-hourglass-split")"></i>
                                         }
                                     </div>
-                                    <strong>@s.DisplayName</strong>
+                                    <strong class="letter-person"><UserAvatar LoginUserId="s.UserId" Size="24" /><span class="letter-person-name">@s.DisplayName</span></strong>
                                     @if (!string.IsNullOrWhiteSpace(s.SematTitle))
                                     {
                                         <small><i class="bi bi-briefcase"></i> @s.SematTitle</small>
@@ -193,6 +193,8 @@
                     </div>
                 }
             </div>
+
+            <OutgoingLetterParticipants Letter="letter" />
 
             @* ---------- وضعیت دبیرخانه ---------- *@
             <div class="scard outgoing-secretariat-status" style="margin-top:12px">

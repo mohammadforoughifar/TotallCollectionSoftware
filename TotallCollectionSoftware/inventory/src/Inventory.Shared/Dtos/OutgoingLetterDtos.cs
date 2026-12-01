@@ -209,6 +209,14 @@ public class OutgoingLetterListItemDto
     public string? CompanyName { get; set; }
 }
 
+/// <summary>هویت نمایشی افراد واقعی گردش صادره؛ بدون محدودیت عکس فهرست یا حذف کاربر جاری.</summary>
+public class OutgoingLetterParticipantDto
+{
+    public int UserId { get; set; }
+    public string FullName { get; set; } = "";
+    public List<string> Roles { get; set; } = new();
+}
+
 /// <summary>جزئیات کامل نامه صادره</summary>
 public class OutgoingLetterDetailDto
 {
@@ -265,6 +273,9 @@ public class OutgoingLetterDetailDto
     public List<LetterReciverDto> ReciversHamesh { get; set; } = new();
     public List<RelatedLetterDto> RelatedLetters { get; set; } = new();
     public List<OutgoingSignerDto> Signers { get; set; } = new();
+
+    /// <summary>تمام افراد گردش، شامل ارجاع‌های بعدی و امضاکنندهٔ جاری؛ فقط در جزئیاتِ مجاز پر می‌شود.</summary>
+    public List<OutgoingLetterParticipantDto> CirculationParticipants { get; set; } = new();
 
     public ErjaDto? MyErja { get; set; }
     public OutgoingSignerDto? MySigner { get; set; }

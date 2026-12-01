@@ -684,6 +684,8 @@ public partial class OutgoingLetterService : IOutgoingLetterService
                 SignersSigned = s.Source.OutgoingSigners.Count(x => !x.IsDelete && x.IsSigned)
             }).ToListAsync();
 
+        await OutgoingSentRecipientReader.PopulateSignersAsync(_db.OutgoingLetterSigners, items);
+
         return new PagedResult<OutgoingLetterListItemDto>
         {
             Items = items,
@@ -948,6 +950,43 @@ public partial class OutgoingLetterService : IOutgoingLetterService
             DateSigned = s.DateSigned,
             SignNote = s.SignNote
         }).ToList();
+
+        // Enrich names only AFTER the existing detail authorization. Keep the
+        // original Erja query unchanged: an inner sender join could drop legacy
+        // stations with a missing sender and inadvertently change access/recipients.
+        var senderIds = erjas.Select(e => e.SenderUserId).Where(id => id > 0).Distinct().ToArray();
+        var senderNames = senderIds.Length == 0 ? new Dictionary<int, string>()
+            : await _db.Users.AsNoTracking().Where(u => senderIds.Contains(u.Id))
+                .Select(u => new
+                {
+                    u.Id,
+                    Name = string.IsNullOrWhiteSpace((u.FirstName ?? "") + (u.LastName ?? ""))
+                        ? u.Username : ((u.FirstName ?? "") + " " + (u.LastName ?? "")).Trim()
+                }).ToDictionaryAsync(u => u.Id, u => u.Name);
+        // Complete roster: no current-user suppression and no per-person requests.
+        var people = new Dictionary<int, OutgoingLetterParticipantDto>();
+        void AddPerson(int id, string? name, string role)
+        {
+            if (id <= 0) return;
+            name ??= "";
+            if (!people.TryGetValue(id, out var person))
+                people[id] = person = new() { UserId = id, FullName = name };
+            else if (string.IsNullOrWhiteSpace(person.FullName)) person.FullName = name;
+            if (!person.Roles.Contains(role)) person.Roles.Add(role);
+        }
+        AddPerson(letter.CreatorUserId, FullName(letter.Creator), "فرستندهٔ اصلی");
+        foreach (var e in erjas)
+        {
+            AddPerson(e.SenderUserId, senderNames.GetValueOrDefault(e.SenderUserId), "ارجاع‌دهنده");
+            AddPerson(e.ReciverUserId, FullName(e.UserReciver), e.Type switch
+            {
+                "هامش" => "هامش",
+                "ارجاع" => "ارجاع",
+                _ => e.ParentErjaId is null ? "گیرندهٔ اصلی" : "گیرنده در گردش"
+            });
+        }
+        foreach (var signer in signers) AddPerson(signer.UserId, FullName(signer.User), "امضاکننده");
+        dto.CirculationParticipants = people.Values.ToList();
 
         dto.RelatedLetters = await _db.RelatedLetters.AsNoTracking()
             .Where(r => r.LetterId == letterId && !r.IsDelete)

@@ -253,8 +253,12 @@ foreach (var folder in new[] { "inbox", "archive", "signing" })
 {
     await h.Change(page, () => { Probe.Set(page, "folder", folder); Probe.Set(page, "items", new List<OutgoingLetterListItemDto> { folder == "signing" ? signing : received }); });
     html = ListHtml(await h.Html(listRoot));
-    Check(html.Contains(folder == "signing" ? "/photo/11?" : "/photo/31?") && !html.Contains("letter-recipient-avatars") && !html.Contains("outgoing-external-recipient") && !html.Contains("/photo/42?"),
-        $"{folder}: existing sender/referrer identity and layout are unchanged even if role metadata is present");
+    if (folder == "signing")
+        Check(html.Contains("/photo/11?") && html.Contains("/photo/42?") && PhotoCount(html) == 2 && html.Contains("فرستنده و امضاکنندگان"),
+            "signing: newly approved author-plus-signers row includes co-signers without importing primary recipients");
+    else
+        Check(html.Contains("/photo/31?") && !html.Contains("letter-recipient-avatars") && !html.Contains("outgoing-external-recipient") && !html.Contains("/photo/42?"),
+            $"{folder}: existing direct-referrer identity remains unchanged even if role metadata is present");
 }
 await h.Change(page, () => Probe.Set(page, "selected", new OutgoingLetterDetailDto { LetterId = 1001, SenderUserId = 12, SenderName = "نویسنده اصلی جزئیات" }));
 html = await h.Html(listRoot);
@@ -263,6 +267,7 @@ Check(header.Contains("/photo/12?") && header.Contains("نویسنده اصلی 
 
 await TransportChecks.Run(result, Check);
 var sqlServerQuery = await SqlServerTranslationChecks.Run(Check);
+var sqlServerSigning = await SqlServerTranslationChecks.RunSigning(Check);
 
 // Layout fixtures cover primary-only, signer-only, dual-role and mixed sets.
 var shapes = new[] { (1, 0, false), (0, 1, false), (1, 1, true), (1, 1, false), (2, 2, true),
@@ -292,4 +297,6 @@ raw = await h.Renderer.Dispatcher.InvokeAsync(listRoot.ToHtmlString);
 var output = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "artifacts"); Directory.CreateDirectory(output);
 await File.WriteAllTextAsync(Path.Combine(output, "outgoing-cartable-rendered.html"), raw);
 await File.WriteAllTextAsync(Path.Combine(output, "sqlserver-identity-query.sql"), sqlServerQuery);
+await File.WriteAllTextAsync(Path.Combine(output, "sqlserver-signing-query.sql"), sqlServerSigning);
+await SelfVisibilityChecks.Run(db, service, sql, Check, output);
 Console.WriteLine($"ALL {checks} OUTGOING SENT RECIPIENT AND SIGNER CHECKS PASSED (real service/query + SQLite, SQL Server translation only, real client + synthetic HTTP, real Razor; no production SQL/HTTP).");

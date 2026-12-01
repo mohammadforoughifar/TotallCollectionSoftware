@@ -60,6 +60,31 @@ public static class OutgoingSentRecipientReader
         }
     }
 
+    /// <summary>Signer inbox: one page-bounded read, without unrelated primary-recipient data.</summary>
+    public static async Task PopulateSignersAsync(IQueryable<OutgoingLetterSigner> signers,
+        IReadOnlyList<OutgoingLetterListItemDto> items)
+    {
+        if (items.Count == 0) return;
+        var letterIds = items.Select(item => item.LetterId).Distinct().ToArray();
+        var people = await signers.AsNoTracking()
+            .Where(s => letterIds.Contains(s.SourceId) && !s.IsDelete && s.UserId > 0)
+            .OrderBy(s => s.Order).ThenBy(s => s.Id)
+            .Select(s => new
+            {
+                LetterId = s.SourceId, s.UserId,
+                FirstName = s.User == null ? null : s.User.FirstName,
+                LastName = s.User == null ? null : s.User.LastName,
+                Username = s.User == null ? null : s.User.Username
+            }).ToListAsync();
+        var byLetter = people.ToLookup(person => person.LetterId);
+        foreach (var item in items)
+            item.SignerAvatars = byLetter[item.LetterId].DistinctBy(person => person.UserId)
+                .Select(person => new LetterRecipientAvatarDto
+                {
+                    UserId = person.UserId, FullName = DisplayName(person.FirstName, person.LastName, person.Username)
+                }).ToList();
+    }
+
     private static string DisplayName(string? firstName, string? lastName, string? username)
     {
         var name = ((firstName ?? "") + " " + (lastName ?? "")).Trim();

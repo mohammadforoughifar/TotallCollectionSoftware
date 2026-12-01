@@ -41,6 +41,31 @@ public static class SqlServerTranslationChecks
             + "-- Synthetic page IDs: [1001,1011]. No production database connection attempted.\n" + capture.Sql + "\n";
     }
 
+    public static async Task<string> RunSigning(Action<bool, string> check)
+    {
+        var capture = new CaptureCommand();
+        var networkGuard = new SuppressConnection();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer("Server=translation-only.invalid;Database=NoConnection;Integrated Security=true;Connect Timeout=1")
+            .AddInterceptors(capture, networkGuard).Options);
+        try
+        {
+            await OutgoingSentRecipientReader.PopulateSignersAsync(db.OutgoingLetterSigners,
+                new[] { new OutgoingLetterListItemDto { LetterId = 1001 }, new OutgoingLetterListItemDto { LetterId = 1011 } });
+            throw new InvalidOperationException("Translation probe must stop before execution");
+        }
+        catch (CapturedCommandException) { }
+        check(capture.Commands == 1 && networkGuard.SuppressedRequests == 1 && capture.ConnectionStayedClosed
+            && db.Database.GetDbConnection().State == ConnectionState.Closed,
+            "actual signer-inbox hydration translates through SQL Server with the connection closed and command execution blocked");
+        check(Regex.Matches(capture.Sql, "OPENJSON").Count == 1 && capture.Parameters.Values.Contains("[1001,1011]")
+            && capture.Sql.Contains("ORDER BY") && capture.Sql.Contains("[Order]") && !capture.Sql.Contains("[Erjas]"),
+            "SQL Server signing query is page-bounded, signature-ordered and does not fetch primary/circulation rows");
+        check(new[] { "[Text]", "[PasswordHash]", "[PhotoPath]", "[SignaturePath]", "[Email]" }.All(column => !capture.Sql.Contains(column)),
+            "SQL Server signing identity projection excludes all body and sensitive fields");
+        return "-- SQL Server translation against restricted fixture model only. Never executed.\n" + capture.Sql + "\n";
+    }
+
     private sealed class CapturedCommandException : Exception { }
     private sealed class CaptureCommand : DbCommandInterceptor
     {
