@@ -35,7 +35,7 @@
             </div>
             <button type="button" class="visit-order-back" data-hotkey="esc"
                     title="بازگشت به سفارش‌ها" aria-label="بازگشت به سفارش‌ها"
-                    @onclick="() => Nav.NavigateTo("/sales/visits")">
+                    @onclick="GoBack">
                 <span>بازگشت</span>
                 <span class="visit-order-back-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
             </button>
@@ -50,4 +50,6 @@
     [Parameter] public EventCallback OnSwitch { get; set; }
 
     private Task SwitchTo(bool photo) => photo == PhotoStyle ? Task.CompletedTask : OnSwitch.InvokeAsync();
+
+    private void GoBack() => Nav.NavigateTo("/sales/visits");
 }
