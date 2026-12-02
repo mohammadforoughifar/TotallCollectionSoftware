@@ -122,9 +122,13 @@ public sealed class ChatAttachmentService
     private IEnumerable<string> NewFileCandidates(Guid id)
     {
         var name = id.ToString("N");
+        // Files:ChatLegacyRoot is read-only for new-style GUID attachments too:
+        // previous releases may have written GUID files to a different directory.
+        // Do not change _root or expose any of these directories as static files.
         var roots = new[]
         {
             _root,
+            _legacyRoot,
             Path.Combine(_contentRoot, "App_Data", "chat"),
             Path.Combine(Environment.CurrentDirectory, "App_Data", "chat")
         };
@@ -308,6 +312,7 @@ public sealed class ChatAttachmentService
         var newRoots = new[]
         {
             _root,
+            _legacyRoot,
             Path.Combine(_contentRoot, "App_Data", "chat"),
             Path.Combine(Environment.CurrentDirectory, "App_Data", "chat")
         }.Select(Path.GetFullPath).Distinct().ToArray();
