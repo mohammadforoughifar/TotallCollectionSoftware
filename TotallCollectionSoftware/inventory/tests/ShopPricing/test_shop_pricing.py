@@ -134,7 +134,10 @@ class PricingContractTests(unittest.TestCase):
         self.assertIn('Shop.Pricing.Manage', CTRL)
         self.assertIn('existing.Date.Date < DateTime.Today', CTRL)
         permission_check = CTRL.split('PricingPermissionErrorAsync', 1)[1].split('private static Order', 1)[0]
-        self.assertIn('(existing is not null && existing.Date.Date < DateTime.Today)', permission_check)
+        self.assertIn('var saleDocEdited = existing is not null &&', permission_check)
+        self.assertIn('existing.Type is TransactionType.Sale or TransactionType.SaleReturn', permission_check)
+        self.assertIn('existing.Date.Date < DateTime.Today', permission_check)
+        self.assertIn('dateMoved || saleDocEdited', permission_check)
         self.assertIn('EffectiveDate = transaction.Date.Date', PRICING)
         self.assertIn('PurchaseTransactionId = transaction.Id', PRICING)
         self.assertIn('Type == TransactionType.Purchase && canManagePricing', FORM)

@@ -8,6 +8,7 @@
 @inject LayoutState Layout
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject ApiOptions ApiCfg
 
 <PageTitle>ثبت سفارش ویزیتوری جدید</PageTitle>
 
@@ -121,16 +122,14 @@
                             var qty = QtyOf(p.Id);
                             <div class="catord-card @(qty > 0 ? "is-in-cart" : "") @(justAdded == p.Id ? "is-flash" : "")" @key="p.Id">
                                 <div class="catord-thumb">
+                                    <div class="catord-thumb-fb" data-cat="@TintOf(p)">
+                                        <span>@InitialOf(p)</span>
+                                        <i class="bi @(p.IsService ? "bi-tools" : "bi-box-seam")"></i>
+                                    </div>
                                     @if (p.HasRealImage)
                                     {
-                                        <img src="@p.ImageUrlResolved" alt="@p.Name" loading="lazy" decoding="async" />
-                                    }
-                                    else
-                                    {
-                                        <div class="catord-thumb-fb" data-cat="@TintOf(p)">
-                                            <span>@InitialOf(p)</span>
-                                            <i class="bi @(p.IsService ? "bi-tools" : "bi-box-seam")"></i>
-                                        </div>
+                                        <img src="@ProductImageUrl(p)" alt="" loading="lazy" decoding="async"
+                                             onerror="this.style.display='none'" />
                                     }
                                     @if (p.IsService)
                                     {
@@ -243,13 +242,11 @@
                         {
                             <div class="catord-line @(l.DiscountPercent > 0 ? "has-disc" : "") @(IsShort(l) ? "is-short" : "")" @key="l.ProductId">
                                 <div class="catord-line-thumb">
+                                    <span data-cat="@TintOf(l.P)">@InitialOf(l.P)</span>
                                     @if (l.P.HasRealImage)
                                     {
-                                        <img src="@l.P.ImageUrlResolved" alt="@l.P.Name" loading="lazy" decoding="async" />
-                                    }
-                                    else
-                                    {
-                                        <span data-cat="@TintOf(l.P)">@InitialOf(l.P)</span>
+                                        <img src="@ProductImageUrl(l.P)" alt="" loading="lazy" decoding="async"
+                                             onerror="this.style.display='none'" />
                                     }
                                 </div>
                                 <div class="catord-line-mid">
@@ -961,6 +958,19 @@
     private List<string> categories => productPage.CategoryCounts.Keys.OrderBy(c => c).ToList();
 
     private int CountOf(string c) => productPage.CategoryCounts.GetValueOrDefault(c);
+
+    // Uploaded pictures live on the API server. A root-relative /uploads/... URL
+    // would otherwise resolve against the Blazor client's origin/port (and break
+    // when the client and API are hosted separately or behind an IIS PathBase).
+    private string ProductImageUrl(VisProductLite product)
+    {
+        var url = product.ImageUrlResolved;
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            return url;
+        return $"{ApiCfg.BaseUrl.TrimEnd('/')}/{url.TrimStart('/')}";
+    }
 
     private static string InitialOf(VisProductLite p)
     {

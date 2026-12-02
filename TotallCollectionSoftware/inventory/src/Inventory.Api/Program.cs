@@ -920,8 +920,10 @@ app.MapHub<Inventory.Api.Hubs.ChatHub>("/hubs/chat");
 app.MapHub<Inventory.Api.Hubs.Remote.RemoteHub>("/hubs/remote");
 app.MapHub<Inventory.Api.Hubs.Remote.RemoteAgentHub>("/hubs/remote-agent").AllowAnonymous();
 
-// ایجاد و یکدست‌سازی ساختار پوشه‌های آپلود بر اساس ماژول در wwwroot/uploads
-var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "uploads");
+// ساختار آپلود و سرو تصاویر باید دقیقاً از همان ریشه‌ای استفاده کنند که FileStore
+// هنگام ذخیرهٔ تصویر کالا به کار می‌برد (WebRootPath می‌تواند با ContentRoot/wwwroot فرق کند).
+var fileStore = app.Services.GetRequiredService<FileStore>();
+var uploadsRoot = fileStore.RootPath;
 foreach (var moduleFolder in new[]
 {
     "users",
@@ -1017,7 +1019,7 @@ app.UseStaticFiles(new StaticFileOptions
 });
 
 // تصویر پیش‌فرض کالا (وقتی کالا عکس ندارد) هم باید مستقل از پوسته در دسترس باشد.
-var appImagesRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "img");
+var appImagesRoot = Path.Combine(fileStore.WebRootPath, "img");
 if (Directory.Exists(appImagesRoot))
 {
     app.UseStaticFiles(new StaticFileOptions

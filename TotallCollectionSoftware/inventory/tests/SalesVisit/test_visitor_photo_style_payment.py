@@ -133,9 +133,11 @@ class DatePickerPositioning(unittest.TestCase):
         self.assertNotIn("var right = vw - r.right;", self.dp)
         self.assertNotIn("if (right + pw > vw - m) right = m + 4;", self.dp)
 
-    def test_stays_inside_viewport(self):
-        self.assertIn("if (left < m) left = Math.max(m, Math.min(r.left, vw - pw - m));", self.dp)
-        self.assertIn("if (left + pw > vw - m) left = Math.max(m, vw - pw - m);", self.dp)
+    def test_stays_inside_visible_viewport(self):
+        self.assertIn("var vp = window.visualViewport;", self.dp)
+        self.assertIn("if (left < vl + m) left = Math.max(vl + m, Math.min(r.left, vr - pw - m));", self.dp)
+        self.assertIn("if (left + pw > vr - m) left = Math.max(vl + m, vr - pw - m);", self.dp)
+        self.assertIn("pop.style.maxHeight = Math.max(0, vh - m * 2) + 'px';", self.dp)
 
 
 class MixedPaymentWithoutCheque(unittest.TestCase):

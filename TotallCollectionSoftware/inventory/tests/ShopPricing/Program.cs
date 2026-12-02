@@ -113,6 +113,44 @@ var decreasePreview = await pricing.PreviewAsync(new ShopPriceAdjustmentRequest 
     Percent = 10m, Increase = false, EffectiveDate = saleDate });
 Check(decreasePreview.Rows.Single().NewPrice == 905m, "group decrease lowers the price instead of increasing it");
 
+// «همهٔ کالاها» شامل گروه‌های مختلف، بی‌گروه و غیرفعال است؛ خدمات و کالاهای بدون قیمت تغییر نمی‌کنند.
+var uncategorized = new Db.Product { Name = "کالای بی‌گروه", Code = "PRICE-U", Unit = "عدد", IsActive = false };
+var legacy = new Db.Product { Name = "کالای گروه متنی", Code = "PRICE-L", Unit = "عدد", Category = "گروه مبهم" };
+db.Products.AddRange(uncategorized, legacy);
+await db.SaveChangesAsync();
+db.ShopSalePrices.AddRange(
+    new Db.ShopSalePrice { ProductId = uncategorized.Id, EffectiveDate = purchaseDate, Price = 200m, Source = "test" },
+    new Db.ShopSalePrice { ProductId = legacy.Id, EffectiveDate = purchaseDate, Price = 300m, Source = "test" });
+await db.SaveChangesAsync();
+var allDate = saleDate.AddDays(2);
+await Rejected(async () => { await pricing.PreviewAsync(new ShopPriceAdjustmentRequest { Percent = 10m, EffectiveDate = allDate }); },
+    "missing scope is not implicitly treated as all products");
+var allRequest = new ShopPriceAdjustmentRequest { CategoryId = 0, Percent = 10m, Increase = true, EffectiveDate = allDate };
+var allPreview = await pricing.PreviewAsync(allRequest);
+Check(allPreview.Rows.Any(r => r.ProductId == goods.Id && r.NewPrice == 182m), "all-products increase includes first group");
+Check(allPreview.Rows.Any(r => r.ProductId == roundedProduct.Id && r.NewPrice == 1106m), "all-products increase includes another group");
+Check(allPreview.Rows.Any(r => r.ProductId == uncategorized.Id && r.NewPrice == 220m), "all-products increase includes inactive uncategorized goods");
+Check(allPreview.Rows.Any(r => r.ProductId == legacy.Id && r.NewPrice == 330m), "all-products increase includes legacy text-only goods");
+Check(allPreview.Rows.Any(r => r.ProductId == missing.Id && r.NewPrice is null), "all-products preview skips goods without a dated price");
+Check(allPreview.Rows.All(r => r.ProductId != labor.Id), "all-products adjustment excludes services");
+var allIncrease = new ShopPriceAdjustmentCommand { CategoryId = 0, Percent = 10m, Increase = true, EffectiveDate = allDate,
+    PreviewHash = allPreview.PreviewHash, OperationId = Guid.NewGuid() };
+await Rejected(async () => { await pricing.ApplyAsync(new ShopPriceAdjustmentCommand { CategoryId = category.Id, Percent = 10m,
+    Increase = true, EffectiveDate = allDate, PreviewHash = allPreview.PreviewHash, OperationId = Guid.NewGuid() }, "pricing-test"); },
+    "a group request cannot apply an all-products preview hash");
+await pricing.ApplyAsync(allIncrease, "pricing-test");
+await pricing.ApplyAsync(allIncrease, "pricing-test");
+Check(await db.ShopSalePrices.CountAsync(h => h.OperationId == allIncrease.OperationId) == allPreview.Rows.Count(r => r.NewPrice.HasValue),
+    "all-products apply updates every eligible good exactly once");
+var allDecreaseDate = allDate.AddDays(1);
+var allDecrease = await pricing.PreviewAsync(new ShopPriceAdjustmentRequest { CategoryId = 0, Percent = 10m, Increase = false, EffectiveDate = allDecreaseDate });
+Check(allDecrease.Rows.Single(r => r.ProductId == uncategorized.Id).NewPrice == 198m,
+    "all-products decrease lowers prices of uncategorized goods");
+await pricing.ApplyAsync(new ShopPriceAdjustmentCommand { CategoryId = 0, Percent = 10m, Increase = false,
+    EffectiveDate = allDecreaseDate, PreviewHash = allDecrease.PreviewHash, OperationId = Guid.NewGuid() }, "pricing-test");
+Check((await inventory.GetOrderAsync(oldSale.Id))!.Lines.Single().Price == 110,
+    "all-products adjustment never changes existing invoices");
+
 await pricing.SavePolicyAsync(new ShopPricingPolicyDto { MinimumProfitEnabled = true, MinimumMarkupPercent = 20 }, "manager");
 var count = await db.Transactions.CountAsync();
 await Rejected(async () => { await inventory.CreateOrderAsync(Sale(goods.Id, 119m, customer.Id), "clerk"); }, "markup below last purchase floor");
@@ -155,6 +193,22 @@ var policyTwo = new ShopPricingService(dbTwo);
 await policyOne.SavePolicyAsync(new ShopPricingPolicyDto { MinimumProfitEnabled = true, MinimumMarkupPercent = 35 }, "one");
 Check((await policyOne.GetPolicyAsync()).MinimumMarkupPercent == 35 && !(await policyTwo.GetPolicyAsync()).MinimumProfitEnabled,
     "pricing policy is isolated per company");
+var companyOneGood = new Db.Product { CompanyId = 11, Name = "کالای شرکت یک", Code = "CO-ONE", Unit = "عدد" };
+var companyTwoGood = new Db.Product { CompanyId = 22, Name = "کالای شرکت دو", Code = "CO-TWO", Unit = "عدد" };
+db.Products.AddRange(companyOneGood, companyTwoGood);
+await db.SaveChangesAsync();
+db.ShopSalePrices.AddRange(
+    new Db.ShopSalePrice { CompanyId = 11, ProductId = companyOneGood.Id, EffectiveDate = purchaseDate, Price = 100m, Source = "test" },
+    new Db.ShopSalePrice { CompanyId = 22, ProductId = companyTwoGood.Id, EffectiveDate = purchaseDate, Price = 400m, Source = "test" });
+await db.SaveChangesAsync();
+var companyPreview = await policyOne.PreviewAsync(new ShopPriceAdjustmentRequest { CategoryId = 0,
+    Percent = 10m, Increase = false, EffectiveDate = saleDate });
+Check(companyPreview.Rows.Count == 1 && companyPreview.Rows.Single().ProductId == companyOneGood.Id && companyPreview.Rows.Single().NewPrice == 90m,
+    "all-products preview only selects the active company's goods");
+await policyOne.ApplyAsync(new ShopPriceAdjustmentCommand { CategoryId = 0, Percent = 10m, Increase = false,
+    EffectiveDate = saleDate, PreviewHash = companyPreview.PreviewHash, OperationId = Guid.NewGuid() }, "one");
+Check((await policyTwo.GetPriceAsync(companyTwoGood.Id, saleDate)).Price == 400m,
+    "all-products apply does not change another company's prices");
 Console.WriteLine("PASS: shop pricing integration probe");
 
 public sealed class ClerkPermissions : IEffectivePermissions

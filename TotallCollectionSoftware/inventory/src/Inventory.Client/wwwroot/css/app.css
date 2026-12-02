@@ -4744,7 +4744,7 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
     overflow: hidden;
     background: #f8fafc;
 }
-.catord-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.catord-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .catord-thumb-fb {
     width: 100%; height: 100%;
     display: grid; place-items: center;
@@ -4883,11 +4883,12 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-line:hover { background: #f8fafc; }
 .catord-line + .catord-line { border-top: 1px solid #f1f5f9; }
 .catord-line-thumb {
+    position: relative;
     width: 38px; height: 38px; flex: 0 0 auto;
     border-radius: 10px; overflow: hidden; background: #f1f5f9;
     display: grid; place-items: center;
 }
-.catord-line-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.catord-line-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .catord-line-thumb span {
     width: 100%; height: 100%; display: grid; place-items: center;
     color: #fff; font-weight: 800; font-size: .9rem;
@@ -4967,8 +4968,12 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
         z-index: 1050;
         box-shadow: 0 -18px 50px rgba(15,23,42,.25);
     }
-    .catord-cart.is-open { transform: translateY(0); }
+    /* تقویمِ fixed داخل سبد باید نسبت به viewport جای‌گذاری شود. حتی
+       translateY(0) یک containing block می‌سازد و overflow:hidden آن را می‌بُرد. */
+    .catord-cart.is-open { transform: none; transition: none; overflow: visible; }
+    .catord-cart-head { border-radius: 18px 18px 0 0; }
     .catord-cart-body { min-height: 0; }
+    .catord-cart .dp-popover { overflow-y: auto; overscroll-behavior: contain; }
     .catord-mobilebar { display: flex; }
     .catord-cart.is-open ~ .catord-mobilebar { display: none; }
     .catord { padding-bottom: 4.5rem; }

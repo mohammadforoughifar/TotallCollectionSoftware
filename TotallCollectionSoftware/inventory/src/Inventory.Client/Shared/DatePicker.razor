@@ -287,24 +287,37 @@
                 if (!window._dpBound) {
                     window._dpBound = true;
                     var rp = function () {
-                        var p = document.querySelector('.dp-popover');
-                        if (p && p.style.visibility === 'visible' && p._dpAnchor) window.dpPlace(p._dpAnchor, p);
+                        document.querySelectorAll('.dp-popover').forEach(function (p) {
+                            if (p.style.visibility === 'visible' && p._dpAnchor) window.dpPlace(p._dpAnchor, p);
+                        });
                     };
                     window.addEventListener('scroll', rp, true);
                     window.addEventListener('resize', rp);
+                    if (window.visualViewport) {
+                        window.visualViewport.addEventListener('resize', rp);
+                        window.visualViewport.addEventListener('scroll', rp);
+                    }
                 }
                 var r = anchor.getBoundingClientRect();
-                var pw = pop.offsetWidth || 292, ph = pop.offsetHeight || 400;
-                var vw = window.innerWidth, vh = window.innerHeight, m = 8;
+                // صفحه‌کلید/زوم موبایل فقط visualViewport را کوچک یا جابه‌جا می‌کند؛
+                // innerHeight به‌تنهایی می‌تواند تقویم را بیرون فضای قابل دید قرار دهد.
+                var vp = window.visualViewport;
+                var m = 8, vl = vp ? vp.offsetLeft : 0, vt = vp ? vp.offsetTop : 0;
+                var vw = vp ? vp.width : window.innerWidth, vh = vp ? vp.height : window.innerHeight;
+                var vr = vl + vw, vb = vt + vh;
+                pop.style.width = ''; // پس از چرخش/بزرگ‌شدن صفحه عرض محدود قبلی باقی نماند
+                pop.style.maxHeight = Math.max(0, vh - m * 2) + 'px';
+                pop.style.overflowY = 'auto';
+                var pw = pop.offsetWidth || 292;
+                if (pw > vw - m * 2) { pw = Math.max(0, vw - m * 2); pop.style.width = pw + 'px'; }
+                var ph = pop.offsetHeight || 400;
                 var top = r.bottom + 6;
-                if (top + ph > vh - m) top = Math.max(m, r.top - ph - 6);
-                // راست‌چین با همان فیلد: لبهٔ راست تقویم روی لبهٔ راست فیلد می‌نشیند
-                // (قبلاً با محاسبهٔ right نسبت به viewport، در ستون‌های سمت چپِ صفحه
-                //  تقویم به انتهای صفحه پرت می‌شد).
-                var left = r.right - pw;                      // راست‌چین با فیلد
-                if (left < m) left = Math.max(m, Math.min(r.left, vw - pw - m));  // لبهٔ چپ: هم‌تراز با خود فیلد
-                if (left + pw > vw - m) left = Math.max(m, vw - pw - m);          // لبهٔ راست: داخل صفحه
-                if (pw > vw - m * 2) { left = m; pw = vw - m * 2; pop.style.width = pw + 'px'; }
+                if (top + ph > vb - m) top = Math.max(vt + m, r.top - ph - 6);
+                top = Math.min(Math.max(top, vt + m), Math.max(vt + m, vb - m - ph));
+                // راست‌چین با همان فیلد و محدود به فضای قابل دید، نه اندازهٔ صفحهٔ پشت صفحه‌کلید.
+                var left = r.right - pw;
+                if (left < vl + m) left = Math.max(vl + m, Math.min(r.left, vr - pw - m));
+                if (left + pw > vr - m) left = Math.max(vl + m, vr - pw - m);
                 pop.style.position = 'fixed';
                 pop.style.top = Math.round(top) + 'px';
                 pop.style.left = Math.round(left) + 'px';

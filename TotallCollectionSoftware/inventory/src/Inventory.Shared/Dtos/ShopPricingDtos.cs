@@ -10,7 +10,8 @@ public class ShopPricingPolicyDto
 
 public class ShopPriceAdjustmentRequest
 {
-    public int CategoryId { get; set; }
+    /// <summary>-1 = محدوده انتخاب نشده (از جمله درخواست بدون این فیلد)، 0 = همهٔ کالاهای شرکت فعال، مثبت = گروه کالا.</summary>
+    public int CategoryId { get; set; } = -1;
     public bool IncludeDescendants { get; set; }
     public bool Increase { get; set; } = true;
     public decimal Percent { get; set; }
