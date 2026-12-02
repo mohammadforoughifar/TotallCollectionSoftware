@@ -120,6 +120,14 @@ public class ProductService : IProductService
         => _api.PostFileAsync<ExcelImportResult>(
             $"api/products/import?warehouseId={warehouseId}&kind={kind}", fileStream, fileName);
 
+    public Task<ExcelImportResult> ImportExcelBatchAsync(Stream fileStream, string fileName, int warehouseId,
+        ProductImportKind kind, int startRow)
+        => _api.PostFileAsync<ExcelImportResult>(
+            $"api/products/import?warehouseId={warehouseId}&kind={kind}&startRow={startRow}", fileStream, fileName);
+
+    public Task<ExcelImportStockResult> CreateOpeningStockImportAsync(ExcelImportStockRequest request)
+        => _api.PostLongAsync<ExcelImportStockResult>("api/products/import/stock", request);
+
     public Task<(byte[] Data, string FileName, string ContentType)> DownloadTemplateAsync(
         ProductImportKind kind = ProductImportKind.Goods)
         => _api.GetFileAsync($"api/products/import/template?kind={kind}");

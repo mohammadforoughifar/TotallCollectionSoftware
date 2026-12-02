@@ -227,8 +227,39 @@ public class ExcelImportResult
     /// <summary>تعداد سندهای «موجودی اول دوره» که در انبار انتخاب‌شده ثبت شد</summary>
     public int StockImported { get; set; }
 
+    /// <summary>تعداد سطرهای داده در فایل (بدون سطر عنوان).</summary>
+    public int TotalRows { get; set; }
+
+    /// <summary>سطر بعدی برای ورود دسته‌ای؛ صفر یعنی فایل تمام شده است.</summary>
+    public int NextRow { get; set; }
+
     /// <summary>تعداد سطرهایی که کالایشان ثبت شد ولی سند موجودی‌شان خطا داد</summary>
     public int StockFailed { get; set; }
+
+    /// <summary>اقلام موجودی ثبت‌شدهٔ این دسته؛ برای ساخت یک سند مشترک پس از پایان کل فایل.</summary>
+    public List<ExcelImportStockLine> StockLines { get; set; } = new();
+}
+
+public class ExcelImportStockLine
+{
+    public int Row { get; set; }
+    public int ProductId { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal Price { get; set; }
+}
+
+public class ExcelImportStockRequest
+{
+    /// <summary>شناسهٔ یکتای این تلاش برای جلوگیری از ثبت دوبارهٔ سند در ارسال مجدد.</summary>
+    public Guid OperationId { get; set; }
+    public int WarehouseId { get; set; }
+    public List<ExcelImportStockLine> Lines { get; set; } = new();
+}
+
+public class ExcelImportStockResult
+{
+    public int OrderId { get; set; }
+    public int LineCount { get; set; }
 }
 
 /// <summary>کالا / محصول</summary>

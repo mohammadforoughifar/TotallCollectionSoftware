@@ -12,8 +12,10 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../../src/Inventory.Client/wwwroot/js/order-entry.js'), 'utf8');
 
-function setup({ width = 1280, height = 720 } = {}) {
+function setup({ width = 1280, height = 720, visualViewport = null } = {}) {
+    menuModal = null;
     const listeners = {};
+    const viewportListeners = {};
     const observed = [];
     const state = { menus: [] };
     const documentElement = { getAttribute: name => (name === 'dir' ? 'rtl' : null) };
@@ -26,24 +28,27 @@ function setup({ width = 1280, height = 720 } = {}) {
     };
     const window = {
         innerWidth: width, innerHeight: height,
-        addEventListener() {},
+        visualViewport: visualViewport && Object.assign(visualViewport, {
+            addEventListener(type, cb) { viewportListeners[type] = cb; }
+        }),
+        addEventListener(type, cb) { listeners[type] = cb; },
         requestAnimationFrame(cb) { cb(); return 1; },
         getComputedStyle() { return { direction: 'rtl' }; },
         ResizeObserver: function (cb) { this.observe = el => observed.push({ el, cb }); this.unobserve = () => {}; }
     };
     const context = { window, document, setTimeout, console };
     vm.runInNewContext(source, context);
-    return { window, document, state, observed, api: context.window.appMenu };
+    return { window, document, state, observed, listeners, viewportListeners, api: context.window.appMenu };
 }
 
 // Anchor and menu in *viewport* coordinates, like getBoundingClientRect gives.
-function makeAnchor(rect, { visible = true, modal = null } = {}) {
+function makeAnchor(rect, { visible = true, modal = null, visit = false } = {}) {
     return {
         rect,
         getClientRects: () => (visible ? [rect] : []),
         getBoundingClientRect: () => rect,
         ownerDocument: { documentElement: { getAttribute: () => 'rtl' } },
-        closest: sel => (sel === '.modal-content' ? modal : null)
+        closest: sel => sel === '.modal-content' ? modal : (sel === '.vis-form' && visit ? {} : null)
     };
 }
 
@@ -169,4 +174,52 @@ test('layout changes re-place the open menu and the modal is observed', () => {
     // منو یا زیر فیلد تازه است یا (اگر جا نبود) درست بالای آن — نه جای قبلی
     assert.ok(after >= 462 || after + Number(menu.style.maxHeight.replace('px', '')) <= 421,
         `منو باید به فیلد تازه بچسبد (top=${menu.style.top})`);
+});
+
+test('mobile visit bank list follows its input when the page scrolls', () => {
+    const f = setup({ width: 390, height: 844 });
+    const field = { left: 208, top: 600, right: 358, bottom: 638, width: 150, height: 38 };
+    const anchor = makeAnchor(field, { visit: true });
+    const menu = makeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { height: 250 });
+    f.api.placeSoon(anchor, menu);
+    f.state.menus = [menu];
+    assert.equal(menu.style.top, '642px');
+    assert.equal(menu.style.maxHeight, '194px', 'the menu should shrink rather than jump above the field');
+    assert.equal(menu.style.left, '128px'); // RTL: aligned to field right edge
+    field.top = 400; field.bottom = 438;
+    f.listeners.scroll();
+    assert.equal(menu.style.top, '442px', 'menu must follow the field, not stay mid-page');
+    assert.equal(menu.style.maxHeight, '250px');
+});
+
+test('mobile keyboard clamps the visit bank list to the visual viewport', () => {
+    const visualViewport = { offsetLeft: 0, offsetTop: 0, width: 390, height: 844 };
+    const f = setup({ width: 390, height: 844, visualViewport });
+    const field = { left: 208, top: 510, right: 358, bottom: 548, width: 150, height: 38 };
+    const menu = makeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { height: 180 });
+    f.api.placeSoon(makeAnchor(field, { visit: true }), menu);
+    f.state.menus = [menu];
+    assert.equal(menu.style.top, '552px');
+
+    // Keyboard opens: the layout viewport remains 844px tall, but only 590px is visible.
+    visualViewport.height = 590;
+    f.viewportListeners.resize();
+    assert.equal(menu.style.top, '326px', 'menu should move above its field rather than hide behind keyboard');
+    assert.equal(menu.style.maxHeight, '180px');
+
+    // A visual-viewport scroll without a window scroll should also re-place the menu.
+    field.top = 300; field.bottom = 338;
+    f.viewportListeners.scroll();
+    assert.equal(menu.style.top, '342px');
+});
+
+test('mobile visit warehouse menu stays inside the screen and under its field', () => {
+    const f = setup({ width: 390, height: 844 });
+    const field = { left: 22, top: 312, right: 368, bottom: 342, width: 346, height: 30 };
+    const menu = makeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { height: 180 });
+    assert.equal(f.api.place(makeAnchor(field, { visit: true }), menu), true);
+    assert.equal(menu.style.top, '346px');
+    assert.equal(menu.style.left, '22px');
+    assert.equal(menu.style.width, '346px');
+    assert.ok(Number.parseInt(menu.style.left, 10) + Number.parseInt(menu.style.width, 10) <= 382);
 });

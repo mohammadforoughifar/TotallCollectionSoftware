@@ -41,6 +41,9 @@ public interface IInventoryService
     // ---------------- ورود اکسل کالا ----------------
     Task<ExcelImportResult> ImportProductsAsync(Stream excelStream, int? warehouseId = null,
         ProductImportKind kind = ProductImportKind.Goods);
+    Task<ExcelImportResult> ImportProductsBatchAsync(Stream excelStream, int? warehouseId,
+        ProductImportKind kind, int startRow, int maxRows);
+    Task<ExcelImportStockResult> CreateOpeningStockImportAsync(ExcelImportStockRequest request);
     byte[] BuildProductTemplate(ProductImportKind kind = ProductImportKind.Goods);
 
     // ---------------- کالا ----------------

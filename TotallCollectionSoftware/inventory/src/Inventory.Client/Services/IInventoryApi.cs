@@ -74,6 +74,9 @@ public interface IProductService
     /// <summary>ورود گروهی کالا «یا» خدمات از فایل اکسل (kind تعیین‌کنندهٔ نوع است).</summary>
     Task<ExcelImportResult> ImportExcelAsync(Stream fileStream, string fileName, int warehouseId,
         ProductImportKind kind = ProductImportKind.Goods);
+    Task<ExcelImportResult> ImportExcelBatchAsync(Stream fileStream, string fileName, int warehouseId,
+        ProductImportKind kind, int startRow);
+    Task<ExcelImportStockResult> CreateOpeningStockImportAsync(ExcelImportStockRequest request);
 
     /// <summary>دانلود فایل اکسل نمونهٔ کالا یا خدمات (با توکن احراز هویت؛ مرورگر را از صفحه خارج نمی‌کند).</summary>
     Task<(byte[] Data, string FileName, string ContentType)> DownloadTemplateAsync(

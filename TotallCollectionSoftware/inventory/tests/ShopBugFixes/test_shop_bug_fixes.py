@@ -160,7 +160,7 @@ class Bug7And8ExcelImport(unittest.TestCase):
         self.assertIn('Services = 1', DTOS)
         self.assertIn('OpenImport(ProductImportKind.Services)', PRODUCTS)
         self.assertIn('ورود خدمات از اکسل', PRODUCTS)
-        self.assertIn('ImportExcelAsync(ms, importFile.Name, importWarehouseId, importKind)', PRODUCTS)
+        self.assertIn('ImportExcelBatchAsync(batchStream, importFile.Name,', PRODUCTS)
         self.assertIn('DownloadTemplateAsync(importKind)', PRODUCTS)
         self.assertIn('ProductImportKind kind = ProductImportKind.Goods', PRODUCTS_CTRL)
         self.assertIn('ImportProductsAsync(ms, warehouseId, kind)', PRODUCTS_CTRL)

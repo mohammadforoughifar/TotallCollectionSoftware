@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>پیش‌نمایش سربرگ مشترک سفارش ویزیتوری</title>
+  <link rel="stylesheet" href="/src/Inventory.Client/wwwroot/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/src/Inventory.Client/wwwroot/icons/bootstrap-icons.css">
+  <link rel="stylesheet" href="/src/Inventory.Client/wwwroot/css/app.css?v=38">
+  <style>
+    body { background: #f3f6fb; color: #0f172a; min-height: 100vh; padding: 28px clamp(12px, 3vw, 44px); }
+    .demo-label { max-width: 1440px; margin: 0 auto 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #64748b; font: 700 .78rem/1.6 system-ui, sans-serif; }
+    .demo-label strong { background: #e9edff; color: #4338ca; padding: 5px 12px; border-radius: 99px; }
+    .demo-device-controls { display:flex; gap:4px; background:#e9edf6; padding:3px; border-radius:9px; }
+    .demo-device-controls button { background:transparent; border:0; color:#475569; border-radius:7px; padding:5px 9px; font-size:.74rem; font-weight:700; }
+    .demo-device-controls button.active { color:#4338ca; background:#fff; box-shadow:0 1px 5px #cbd5e1; }
+    .demo-frame-shell { max-width:1440px; margin:0 auto; display:flex; justify-content:center; }
+    .demo-frame-shell iframe { max-width:100%; height:820px; border:2px solid #cbd5e1; border-radius:18px; background:#fff; box-shadow:0 14px 45px #cbd5e1; }
+    .is-embedded { padding:14px 10px; }
+    .is-embedded .demo-label { display:none !important; }
+    .demo-page { max-width: 1440px; margin-inline: auto; }
+    .demo-body { margin-top: 16px; }
+    .demo-card { background: white; border: 1px solid #e6ebf4; border-radius: 16px; box-shadow: 0 4px 22px rgba(18,31,56,.035); padding: 20px; margin-bottom: 14px; }
+    .demo-card h2 { font-size: .91rem; font-weight: 800; margin: 0 0 17px; display: flex; align-items: center; gap: 8px; }
+    .demo-card h2 i { color: #5848dc; }
+    .demo-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+    .demo-field label { color: #64748b; font-size: .78rem; font-weight: 700; margin: 0 0 6px; display: block; }
+    .demo-input { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; color: #94a3b8; font-size: .78rem; min-height: 42px; background: #fff; }
+    .demo-cart { background: white; border: 1px solid #e6ebf4; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 22px rgba(18,31,56,.035); min-height: 370px; }
+    .demo-cart-head { display:flex; justify-content:space-between; align-items:center; padding:16px; border-bottom:1px solid #e9edf5; font-weight:800; font-size:.88rem; }
+    .demo-cart-head i { color:#4f46e5; }
+    .demo-cart-head small { font-weight:500; color:#94a3b8; }
+    .demo-cart-body { padding:20px 14px; text-align:center; color:#94a3b8; border-bottom:1px solid #e9edf5; }
+    .demo-cart-body i {display:block; font-size:2rem; margin:0 0 10px;}
+    .demo-cart-body b {display:block; color:#475569; font-size:.8rem;}
+    .demo-cart-body span {font-size:.72rem;}
+    .demo-cart-foot {padding:16px; color:#64748b; font-size:.75rem;}
+    .demo-cart-foot .form-control { font-size:.78rem; border-radius:9px; margin:6px 0 14px; }
+    .demo-cart-foot button {width:100%; border:0; border-radius:9px; background:#4f46e5; color:#fff; padding:8px; margin-top:12px; font-size:.8rem; font-weight:700;}
+    .demo-catalog-grid { margin-top:10px; }
+    .demo-catalog-grid .catord-card { min-height:265px; }
+    .demo-catalog-grid .catord-thumb-fb i { color: white; }
+    .demo-catalog-grid .catord-thumb-fb .sample-mark {color:white; font-weight:800; font-size:2rem;}
+    .demo-catalog-grid .catord-price { font-size:.75rem; }
+    .demo-catalog-grid .catord-cta { padding-top:6px; }
+    .demo-catalog-grid .catord-add { width:100%; }
+    .demo-cart-meta { margin-top:8px; }
+    .demo-note { font-size: .77rem; color: #64748b; margin: 10px 2px; }
+    [hidden] { display:none !important; }
+    @media(max-width:720px) { body {padding:14px 10px;} .demo-fields {grid-template-columns: repeat(2,minmax(0,1fr));} .demo-card {padding:14px;} }
+  </style>
+</head>
+<body>
+  <div class="demo-label"><strong>پیش‌نمایش تعاملی طراحی</strong><span>اندازهٔ نمایش را عوض کنید؛ سربرگ و نوار ابزار واکنش‌گرا هستند.</span>
+    <div class="demo-device-controls" aria-label="اندازهٔ نمایش">
+      <button type="button" data-preview-width="0" class="active">دسکتاپ</button>
+      <button type="button" data-preview-width="768">تبلت</button>
+      <button type="button" data-preview-width="390">گوشی</button>
+    </div>
+  </div>
+  <div id="demoFrameShell" class="demo-frame-shell" hidden><iframe id="demoFrame" title="پیش‌نمایش واکنش‌گرای سفارش ویزیتوری"></iframe></div>
+  <main id="demoMain" class="demo-page">
+    <div class="fin-header visit-order-header" data-visit-order-header>
+      <div class="visit-order-header-main">
+        <div class="visit-order-identity">
+          <div class="visit-order-icon"><i class="bi bi-pencil-square"></i></div>
+          <div class="visit-order-heading">
+            <div class="visit-order-title-line"><h1>ثبت سفارش ویزیتوری جدید</h1><span class="visit-order-badge">ثبت فروش میدانی</span></div>
+            <p class="visit-order-subtitle">انتخاب مشتری، تخصیص انبار، ثبت اقلام با استعلام برخط موجودی و سقف تخفیف مجاز</p>
+            <span class="visit-order-company"><i class="bi bi-buildings"></i> شرکت مجاز: <b>هومیا</b></span>
+          </div>
+        </div>
+        <div class="visit-order-actions">
+          <div class="catord-style-switch" aria-label="سبک نمایش سفارش">
+            <button type="button" id="rowSwitch" class="catord-style-btn" aria-current="false"><i class="bi bi-list-ul"></i> سبک سطری</button>
+            <button type="button" id="photoSwitch" class="catord-style-btn is-on" aria-current="page"><i class="bi bi-grid-3x3-gap"></i> سبک عکسی</button>
+          </div>
+          <button type="button" class="visit-order-back" title="بازگشت به سفارش‌ها" aria-label="بازگشت به سفارش‌ها" onclick="alert('در برنامه به فهرست سفارش‌ها بازمی‌گردید.')"><span>بازگشت</span><span class="visit-order-back-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span></button>
+        </div>
+      </div>
+    </div>
+    <div id="rowBody" class="demo-body" hidden>
+      <section class="demo-card"><h2><i class="bi bi-person-vcard"></i> مشخصات سفارش</h2>
+        <div class="demo-fields"><div class="demo-field"><label>مشتری *</label><div class="demo-input">جستجوی مشتری — نام، موبایل یا تلفن…</div></div><div class="demo-field"><label>انبار *</label><div class="demo-input">انبار مرکزی</div></div><div class="demo-field"><label>تاریخ سفارش</label><div class="demo-input">۱۴۰۵/۰۹/۰۹</div></div><div class="demo-field"><label>روش پرداخت</label><div class="demo-input">جزئیات در پرداخت ترکیبی تنظیم می‌شود</div></div></div>
+      </section>
+      <section class="demo-card"><h2><i class="bi bi-box-seam"></i> کالاها</h2><p class="demo-note">در سبک سطری، اقلام سفارش به صورت ردیف‌های قابل ویرایش نمایش داده می‌شوند.</p></section>
+    </div>
+    <div id="photoBody" class="demo-body">
+      <div class="catord-layout">
+        <section class="catord-main">
+          <div class="catord-toolbar" data-demo-catalog-toolbar>
+            <div class="catord-search"><i class="bi bi-search"></i><input id="demoSearch" type="search" placeholder="جستجوی کالا، کد یا گروه…" aria-label="جستجوی کالا"></div>
+            <div class="catord-warehouse-field"><label class="catord-mini-label" for="demoWarehouse">انبار</label><select id="demoWarehouse" class="form-select form-select-sm"><option>انبار مرکزی</option><option>انبار شمال</option></select></div>
+            <div class="catord-toolbar-side">
+              <label class="catord-switch"><input type="checkbox" id="demoStock"><span class="catord-switch-track"><span class="catord-switch-dot"></span></span><span class="fs-8">فقط موجود</span></label>
+              <select id="demoSort" class="form-select form-select-sm catord-sort" aria-label="ترتیب کالاها"><option value="name">ترتیب: نام</option><option value="price-asc">ارزان‌ترین</option><option value="price-desc">گران‌ترین</option><option value="stock">بیشترین موجودی</option></select>
+            </div>
+          </div>
+          <div class="catord-chips" id="demoCategories"><button type="button" class="catord-chip is-on" data-category="">همه <span class="catord-chip-n">۸</span></button><button type="button" class="catord-chip" data-category="ابزار">ابزار <span class="catord-chip-n">۴</span></button><button type="button" class="catord-chip" data-category="روغن و مایعات">روغن و مایعات <span class="catord-chip-n">۴</span></button></div>
+          <div class="catord-grid demo-catalog-grid" id="demoGrid"></div>
+          <p class="demo-note">نوار جستجو، فیلتر موجودی، مرتب‌سازی و گروه‌ها همان چیدمان قبلی را دارند؛ فقط انبار کنار جستجو قرار گرفته است.</p>
+        </section>
+        <aside class="demo-cart">
+          <div class="demo-cart-head"><span><i class="bi bi-basket2"></i> سبد سفارش</span><small id="demoCartCount">۰ قلم · ۰ عدد</small></div>
+          <div class="demo-cart-meta demo-cart-foot"><label>مشتری *</label><select class="form-control"><option>— انتخاب مشتری —</option></select><label>تاریخ دریافت محصول *</label><div class="demo-input">۱۴۰۵/۰۹/۱۱</div></div>
+          <div class="demo-cart-body"><i class="bi bi-hand-index-thumb"></i><b>سبد خالی است</b><span>روی کالاها بزنید تا به سبد اضافه شوند.</span></div>
+          <div class="demo-cart-foot">توضیحات سفارش<div class="demo-input">اختیاری...</div><div style="display:flex;justify-content:space-between;margin-top:12px">مبلغ نهایی <b id="demoCartTotal">۰ ریال</b></div><button type="button">ثبت سفارش</button></div>
+        </aside>
+      </div>
+    </div>
+  </main>
+  <script>
+    const row = document.getElementById('rowSwitch'), photo = document.getElementById('photoSwitch');
+    function switchStyle(isPhoto) {
+      document.getElementById('rowBody').hidden = isPhoto;
+      document.getElementById('photoBody').hidden = !isPhoto;
+      row.classList.toggle('is-on', !isPhoto); photo.classList.toggle('is-on', isPhoto);
+      row.setAttribute('aria-current', isPhoto ? 'false' : 'page');
+      photo.setAttribute('aria-current', isPhoto ? 'page' : 'false');
+    }
+    row.onclick = () => switchStyle(false); photo.onclick = () => switchStyle(true);
+    // دادهٔ نمونه فقط برای نمایش طرح است؛ کنترل‌های واقعی کاتالوگ در برنامه باقی می‌مانند.
+    const samples = [
+      ['کالای نمونه ۱','ابزار',43,2791800,0], ['کالای نمونه ۲','ابزار',0,342610,1],
+      ['کالای نمونه ۳','روغن و مایعات',18,250470,2], ['کالای نمونه ۴','روغن و مایعات',0,590040,3],
+      ['کالای نمونه ۵','ابزار',28,309870,4], ['کالای نمونه ۶','ابزار',0,321750,5],
+      ['کالای نمونه ۷','روغن و مایعات',0,182150,0], ['کالای نمونه ۸','روغن و مایعات',13,730400,1]
+    ];
+    const fa = n => n.toLocaleString('fa-IR');
+    let selectedCategory = '', added = 0, sum = 0;
+    function drawProducts() {
+      let rows = samples.filter(p => (!selectedCategory || p[1] === selectedCategory)
+          && (!document.getElementById('demoStock').checked || p[2] > 0)
+          && p[0].includes(document.getElementById('demoSearch').value.trim()));
+      const sort = document.getElementById('demoSort').value;
+      if (sort === 'price-asc') rows.sort((a,b)=>a[3]-b[3]);
+      if (sort === 'price-desc') rows.sort((a,b)=>b[3]-a[3]);
+      if (sort === 'stock') rows.sort((a,b)=>b[2]-a[2]);
+      document.getElementById('demoGrid').innerHTML = rows.map(p => `
+        <div class="catord-card"><div class="catord-thumb"><div class="catord-thumb-fb" data-cat="${p[4]}"><span class="sample-mark">آ</span><i class="bi bi-box-seam"></i></div><span class="catord-tag ${p[2] ? 'tag-stock' : 'tag-out'}">${p[2] ? 'موجودی '+fa(p[2]) : 'ناموجود'}</span></div>
+        <div class="catord-info"><div class="catord-name">${p[0]}</div><div class="catord-sub">P-${fa(2100+p[3]%800)} · عدد</div><div class="catord-price num">${fa(p[3])} <span>ریال</span></div></div>
+        <div class="catord-cta"><button type="button" class="catord-add" data-price="${p[3]}"><i class="bi bi-plus-lg"></i> افزودن</button></div></div>`).join('');
+      document.querySelectorAll('#demoGrid .catord-add').forEach(button => button.onclick = () => {
+        added++; sum += Number(button.dataset.price);
+        document.getElementById('demoCartCount').textContent = fa(added)+' قلم · '+fa(added)+' عدد';
+        document.getElementById('demoCartTotal').textContent = fa(sum)+' ریال';
+        document.querySelector('.demo-cart-body').innerHTML = '<i class="bi bi-bag-check"></i><b>کالا به سبد اضافه شد</b><span>این فقط پیش‌نمایش طراحی است.</span>';
+      });
+    }
+    ['demoStock','demoSort','demoSearch'].forEach(id => document.getElementById(id).addEventListener('input',drawProducts));
+    document.querySelectorAll('#demoCategories .catord-chip').forEach(button => button.onclick = () => {
+      selectedCategory = button.dataset.category;
+      document.querySelectorAll('#demoCategories .catord-chip').forEach(chip => chip.classList.toggle('is-on', chip === button));
+      drawProducts();
+    });
+    drawProducts();
+    if (new URLSearchParams(location.search).has('frame')) document.body.classList.add('is-embedded');
+    document.querySelectorAll('[data-preview-width]').forEach(button => button.onclick = () => {
+      const width = Number(button.dataset.previewWidth);
+      document.getElementById('demoMain').hidden = width > 0;
+      document.getElementById('demoFrameShell').hidden = width === 0;
+      if (width) {
+        const frame = document.getElementById('demoFrame');
+        frame.style.width = width + 'px';
+        if (!frame.hasAttribute('src')) frame.src = '?frame=1';
+      }
+      document.querySelectorAll('[data-preview-width]').forEach(b => b.classList.toggle('active', b === button));
+    });
+  </script>
+</body>
+</html>
