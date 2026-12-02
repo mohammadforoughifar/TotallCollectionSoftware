@@ -528,6 +528,13 @@ public class VisProductLite
     };
 }
 
+/// <summary>کالاهای یک صفحهٔ ویزیتوری و شمارش گروه‌ها در کل نتیجهٔ فیلترشده.</summary>
+public class VisProductPage : PagedResult<VisProductLite>
+{
+    public int AllCount { get; set; }
+    public Dictionary<string, int> CategoryCounts { get; set; } = new();
+}
+
 /// <summary>انبار سبک.</summary>
 public class VisWarehouseLite
 {

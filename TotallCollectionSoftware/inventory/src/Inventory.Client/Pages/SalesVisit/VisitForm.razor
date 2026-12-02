@@ -242,31 +242,48 @@ else
                                             {
                                                 <div class="vis-combo-selected">@l.ProductName <span>@l.ProductCode — @l.Unit</span></div>
                                             }
-                                            @if (IsComboOpen(l))
-                                            {
-                                                var matches = ComboMatches();
-                                                <div class="vis-combo-menu" data-combo-menu>
-                                                    @foreach (var opt in matches)
-                                                    {
-                                                        <div class="vis-combo-opt" @onmousedown:preventDefault="true"
-                                                             @onclick="@(() => PickCombo(l, opt.Id))">
-                                                            <span>@opt.Name</span><small>@opt.InfoText</small>
-                                                            @if (zeroStockIds.Contains(opt.Id))
-                                                            {
-                                                                <em class="zs-opt">ناموجود</em>
-                                                            }
-                                                            @if (HasNoSalePrice(opt.Id))
-                                                            {
-                                                                <em class="zs-opt" data-missing-sale-price-option>بدون قیمت فروش</em>
-                                                            }
-                                                        </div>
-                                                    }
-                                                    @if (matches.Count == 0)
-                                                    {
-                                                        <div class="vis-combo-empty">موردی یافت نشد؛ عبارت را دقیقتر کنید.</div>
-                                                    }
-                                                </div>
-                                            }
+                                             @if (IsComboOpen(l))
+                                             {
+                                                 var matches = ComboMatches();
+                                                 <div class="vis-combo-menu" data-combo-menu>
+                                                     @if (comboLoading)
+                                                     {
+                                                         <div class="vis-combo-empty">در حال بارگذاری کالاها…</div>
+                                                     }
+                                                     else
+                                                     {
+                                                         @foreach (var opt in matches)
+                                                         {
+                                                             <div class="vis-combo-opt" @onmousedown:preventDefault="true"
+                                                                  @onclick="@(() => PickCombo(l, opt.Id))">
+                                                                 <span>@opt.Name</span><small>@opt.InfoText</small>
+                                                                 @if (zeroStockIds.Contains(opt.Id))
+                                                                 {
+                                                                     <em class="zs-opt">ناموجود</em>
+                                                                 }
+                                                                 @if (HasNoSalePrice(opt.Id))
+                                                                 {
+                                                                     <em class="zs-opt" data-missing-sale-price-option>بدون قیمت فروش</em>
+                                                                 }
+                                                             </div>
+                                                         }
+                                                         @if (matches.Count == 0)
+                                                         {
+                                                             <div class="vis-combo-empty">موردی یافت نشد؛ عبارت را دقیقتر کنید.</div>
+                                                         }
+                                                         @if (comboProducts.PageCount > 1)
+                                                         {
+                                                             <div class="vis-combo-paging" data-products-pagination @onmousedown:preventDefault="true">
+                                                                 <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(comboProducts.Page <= 1)"
+                                                                         @onclick="() => LoadProductPageAsync(comboProducts.Page - 1)">قبلی</button>
+                                                                 <span>صفحه @Fa.Digits(comboProducts.Page) از @Fa.Digits(comboProducts.PageCount) · @Fa.Digits(comboProducts.TotalCount) کالا</span>
+                                                                 <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(comboProducts.Page >= comboProducts.PageCount)"
+                                                                         @onclick="() => LoadProductPageAsync(comboProducts.Page + 1)">بعدی</button>
+                                                             </div>
+                                                         }
+                                                     }
+                                                 </div>
+                                             }
                                         </div>
                                         @if (IsOutOfStock(l))
                                         {
@@ -332,12 +349,13 @@ else
                                     <div class="vis-cell c-disc">
                                         <span class="vis-cell-label">تخفیف</span>
                                         @* دو حالته: تا ۹۹ = درصد، از ۱۰۰ به بالا = مبلغ ریالی *@
-                                        <div class="input-group input-group-sm">
-                                            <input class="form-control form-control-sm text-center num"
-                                                   value="@DiscountText(l)"
-                                                   @oninput="e => OnDiscountInput(l, e.Value?.ToString())"
-                                                   @onblur="e => OnDiscountBlur(l)"
-                                                   inputmode="numeric" dir="ltr" />
+                                         <div class="input-group input-group-sm">
+                                             <input class="form-control form-control-sm text-center num"
+                                                    value="@DiscountText(l)"
+                                                    @onfocus="RefreshDiscountOnFocus"
+                                                    @oninput="e => OnDiscountInput(l, e.Value?.ToString())"
+                                                    @onblur="e => OnDiscountBlur(l)"
+                                                    inputmode="numeric" dir="ltr" />
                                             <span class="input-group-text @(l.DiscountIsAmount ? "text-primary" : "")"
                                                   title="@(l.DiscountIsAmount ? "مبلغ ریالی" : "درصد")">
                                                 @(l.DiscountIsAmount ? "ریال" : "٪")
@@ -677,11 +695,11 @@ else
                 <div class="vis-action-btns">
                     @if (CanSubmit)
                     {
-                        <button class="btn btn-primary" disabled="@saving" @onclick="@(() => SaveAsync(true))">
+                        <button class="btn btn-primary" disabled="@(saving || checkingDiscountCap)" @onclick="@(() => SaveAsync(true))">
                             <i class="bi bi-send-check"></i> ذخیره و ارسال برای تأیید
                         </button>
                     }
-                    <button class="btn btn-outline-secondary" data-hotkey="f1" disabled="@saving" @onclick="@(() => SaveAsync(false))">
+                    <button class="btn btn-outline-secondary" data-hotkey="f1" disabled="@(saving || checkingDiscountCap)" @onclick="@(() => SaveAsync(false))">
                         <i class="bi bi-save"></i> @(Id > 0 ? "ذخیرهٔ تغییرات (F1)" : "ذخیرهٔ پیش‌نویس (F1)")
                     </button>
                 </div>
@@ -1341,6 +1359,12 @@ else
 .vis-form .vis-combo-opt:hover { background: var(--primary-50); }
 .vis-form .vis-combo-opt small { font-size: .6rem; color: var(--vis-muted); overflow-wrap: anywhere; }
 .vis-form .vis-combo-empty { padding: .3rem .4rem; font-size: .66rem; color: var(--vis-muted); }
+.vis-form .vis-combo-paging {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem;
+    padding: .4rem .25rem .2rem; border-top: 1px solid var(--vis-line);
+    font-size: .65rem; color: var(--vis-muted);
+}
+.vis-form .vis-combo-paging .btn { font-size: .65rem; padding: .15rem .45rem; }
 
 /* ===== فاصلهٔ آیکون و متن =====
    آیکونها کنار متن نباید بچسبند: دکمهها flex میشوند تا gap حتی برای متنِ خام
@@ -1600,6 +1624,7 @@ else
 
     private bool loading = true;
     private bool saving;
+    private bool checkingDiscountCap;
     private bool showCustomerForm;
 
     private VisActorInfo? me;
@@ -1639,10 +1664,16 @@ else
 
     private System.Threading.CancellationTokenSource? _custDebounce;
 
-    /// <summary>فهرست کالاهای انبار برای انتخابگر داخل سطر (در تغییر انبار تازه می‌شود).</summary>
+    private const int ComboPageSize = 5;
+    private VisProductPage comboProducts = new();
+    private bool comboLoading;
+    private int comboRequestVersion;
+    private CancellationTokenSource? _comboDebounce;
+
+    /// <summary>فقط گزینه‌های صفحهٔ جاریِ کمبوی کالا.</summary>
     private List<LookupItem> productLookup = new();
 
-    /// <summary>فهرست کامل کالاهای انبار بر اساس شناسه — برای پر کردن قیمت/واحد سطر پس از انتخاب.</summary>
+    /// <summary>کالاهای صفحهٔ جاری و سطرهای انتخاب‌شده، نه کل کاتالوگ.</summary>
     private Dictionary<int, VisProductLite> productIndex = new();
 
     /// <summary>کالاهای غیرخدماتی با موجودی صفر در انبار جاری (برای نشان «ناموجود» در کمبو).</summary>
@@ -1656,26 +1687,45 @@ else
     private string ComboText(VisOrderLineDto l)
         => IsComboOpen(l) ? comboQuery : (l.ProductName ?? "");
 
-    /// <summary>حداکثر ۵ گزینه؛ بدون max-height/overflow یعنی بدون اسکرول داخلی.</summary>
-    private List<LookupItem> ComboMatches()
+    private List<LookupItem> ComboMatches() => productLookup;
+
+    private async Task OpenCombo(VisOrderLineDto l)
     {
-        var q = (comboQuery ?? "").Trim();
-        return productLookup
-            .Where(x => q.Length == 0 || x.Name.Contains(q) || (x.InfoText ?? "").Contains(q))
-            .Take(5).ToList();
+        comboLine = l;
+        comboQuery = "";
+        _comboDebounce?.Cancel();
+        await LoadProductPageAsync(1);
     }
 
-    private void OpenCombo(VisOrderLineDto l) { comboLine = l; comboQuery = ""; }
-    private void CloseCombo() { comboLine = null; comboQuery = ""; }
-    private void OnComboInput(VisOrderLineDto l, string? value)
+    private void CloseCombo()
+    {
+        _comboDebounce?.Cancel();
+        comboRequestVersion++;
+        comboLoading = false;
+        comboLine = null;
+        comboQuery = "";
+    }
+
+    private async Task OnComboInput(VisOrderLineDto l, string? value)
     {
         comboLine = l;
         comboQuery = value ?? "";
+        _comboDebounce?.Cancel();
+        var debounce = _comboDebounce = new CancellationTokenSource();
+        comboRequestVersion++;
+        comboLoading = true;
+        productLookup = new();
+        try
+        {
+            await Task.Delay(250, debounce.Token);
+            if (IsComboOpen(l)) await LoadProductPageAsync(1);
+        }
+        catch (TaskCanceledException) { }
     }
     private void OnComboKey(VisOrderLineDto l, KeyboardEventArgs e)
     {
         if (e.Key == "Escape") { CloseCombo(); return; }
-        if (e.Key != "Enter") return;
+        if (e.Key != "Enter" || comboLoading) return;
         var matches = ComboMatches();
         if (matches.Count > 0) PickCombo(l, matches[0].Id);
     }
@@ -2081,6 +2131,20 @@ else
                               && me != null
                               && model.Lines.Any(l => ExceedsCap(l, me.MaxDiscountPercent));
 
+    private async Task<bool> RefreshDiscountCapAsync()
+    {
+        try
+        {
+            var current = await Api.MeAsync();
+            if (current is null) throw new InvalidOperationException("اطلاعات سقف تخفیف دریافت نشد.");
+            me = current;
+            return true;
+        }
+        catch (Exception ex) { Toast.Error($"بازخوانی سقف تخفیف ممکن نشد: {ex.Message}"); return false; }
+    }
+
+    private async Task RefreshDiscountOnFocus() { await RefreshDiscountCapAsync(); }
+
     protected override async Task OnInitializedAsync()
     {
         Layout.SetTitle(Id > 0 ? "ویرایش سفارش" : "سفارش جدید");
@@ -2161,28 +2225,16 @@ else
                 LoadPaymentPlanFrom(o);
                 orderDate = o.Date.Date;
                 deliveryDate = (o.DeliveryDate ?? o.Date).Date;
-                // سرچ سراسری حذف شده، پس فهرست کمبوی سطرها باید دقیقاً از انبار
-                // واقعی سفارش باشد (پیش از لود سفارش، انبار پیشفرض بارگیری شده بود).
-                await ReloadProductLookupAsync();
-                if (!me.CanEditVisitPrice)
+                // در ویرایش، کالاهای خارج از صفحهٔ اول هم باید قیمت و موجودی انبار را داشته باشند.
+                await ReloadProductLookupAsync(refreshSelected: false);
+                try
                 {
-                    var ids = model.Lines.Select(l => l.ProductId).Where(id => id > 0).Distinct().ToList();
-                    try
-                    {
-                        var prices = (await Api.ProductPricesAsync(ids)).ToDictionary(p => p.Id, p => p.SalePrice);
-                        if (ids.Any(id => !prices.ContainsKey(id)))
-                            throw new InvalidOperationException("قیمت برخی کالاهای سفارش یافت نشد.");
-                        foreach (var line in model.Lines.Where(l => l.ProductId > 0))
-                        {
-                            line.UnitPrice = prices[line.ProductId];
-                            RecalcLine(line);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        blocked = $"دریافت قیمت فروش ممکن نشد: {ex.Message}";
-                        return;
-                    }
+                    await RefreshSelectedProductsAsync();
+                }
+                catch (Exception ex)
+                {
+                    blocked = $"دریافت قیمت فروش ممکن نشد: {ex.Message}";
+                    return;
                 }
             }
         }
@@ -2198,23 +2250,66 @@ else
         await ReloadProductLookupAsync();
     }
 
-    /// <summary>ساخت فهرست کالاهای انبار برای انتخابگر سطرها (مثل فرم فروش).</summary>
-    private async Task ReloadProductLookupAsync()
+    /// <summary>بارگذاری صفحهٔ اول انبار؛ فقط کالاهای سطرهای انتخاب‌شده جداگانه نگه داشته می‌شوند.</summary>
+    private async Task ReloadProductLookupAsync(bool refreshSelected = true)
     {
-        if (model.WarehouseId <= 0) { productLookup = new(); zeroStockIds = new(); return; }
+        CloseCombo();
+        productIndex.Clear();
+        productLookup = new();
+        zeroStockIds = new();
+        comboProducts = new();
+        if (model.WarehouseId <= 0) return;
+        await LoadProductPageAsync(1);
+        if (!refreshSelected || !model.Lines.Any(l => l.ProductId > 0)) return;
         try
         {
-            var list = await Api.ProductsAsync(model.WarehouseId, null) ?? new List<VisProductLite>();
-            productIndex = list.ToDictionary(p => p.Id);
-            zeroStockIds = list.Where(p => !p.IsService && p.Stock <= 0).Select(p => p.Id).ToHashSet();
-            productLookup = list.Select(p => new LookupItem
+            await RefreshSelectedProductsAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private async Task LoadProductPageAsync(int page)
+    {
+        if (model.WarehouseId <= 0) return;
+        var version = ++comboRequestVersion;
+        comboLoading = true;
+        try
+        {
+            var result = await Api.ProductsAsync(model.WarehouseId, comboQuery.Trim(), page, ComboPageSize);
+            if (version != comboRequestVersion) return;
+            comboProducts = result ?? new VisProductPage();
+            productLookup = comboProducts.Items.Select(p => new LookupItem
             {
                 Id = p.Id,
                 Name = string.IsNullOrWhiteSpace(p.Code) ? p.Name : $"{p.Code} — {p.Name}",
                 InfoText = $"موجودی: {Fa.Number(p.Stock)} {p.Unit}"
             }).ToList();
+            var selectedIds = model.Lines.Select(l => l.ProductId).ToHashSet();
+            foreach (var id in productIndex.Keys.Where(id => !selectedIds.Contains(id)).ToList()) productIndex.Remove(id);
+            foreach (var product in comboProducts.Items) productIndex[product.Id] = product;
+            zeroStockIds = comboProducts.Items.Where(p => !p.IsService && p.Stock <= 0).Select(p => p.Id).ToHashSet();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == comboRequestVersion) Toast.Error(ex.Message); }
+        finally { if (version == comboRequestVersion) comboLoading = false; }
+    }
+
+    private async Task RefreshSelectedProductsAsync()
+    {
+        var ids = model.Lines.Select(l => l.ProductId).Where(id => id > 0).Distinct().ToList();
+        if (ids.Count == 0) return;
+        var warehouseId = model.WarehouseId;
+        var selected = await Api.ProductPricesAsync(ids, warehouseId);
+        if (warehouseId != model.WarehouseId) return;
+        var prices = selected.ToDictionary(p => p.Id, p => p.SalePrice);
+        if (ids.Any(id => !prices.ContainsKey(id)))
+            throw new InvalidOperationException("قیمت برخی کالاهای سفارش یافت نشد.");
+        foreach (var product in selected) productIndex[product.Id] = product;
+        if (me?.CanEditVisitPrice != true)
+            foreach (var line in model.Lines.Where(l => l.ProductId > 0))
+            {
+                line.UnitPrice = prices[line.ProductId];
+                RecalcLine(line);
+            }
     }
 
     /// <summary>ساخت گزینه‌های کمبو؛ نام و موبایل با هم تا جستجو روی هر دو ممکن باشد.</summary>
@@ -2270,7 +2365,7 @@ else
     /// کمبوی درونسطری همان سطر بیدرنگ باز میشود (بدون نیاز به فوکوس/کلیک).
     /// سرچ سراسری کالا حذف شده است؛ فیلتر کردن فقط داخل کمبوی همان سطر انجام میشود.
     /// </summary>
-    private void AddEmptyLine()
+    private async Task AddEmptyLine()
     {
         if (model.WarehouseId <= 0) { Toast.Error("ابتدا انبار را انتخاب کنید."); return; }
 
@@ -2291,14 +2386,14 @@ else
         // بدون مختصات fixed → نه میپرد و نه بسته میشود.
         comboLine = line;
         comboQuery = "";
+        await LoadProductPageAsync(1);
     }
 
     /// <summary>انتخاب کالا برای یک سطر (از انتخابگر داخل سطر).</summary>
     private void OnLineProductPicked(VisOrderLineDto line, int productId)
     {
         var p = productLookup.FirstOrDefault(x => x.Id == productId);
-        // سرچ سراسری حذف شده: تنها منبع اطلاعات کالا، فهرست انبار است که
-        // هنگام انتخاب انبار یکبار بارگیری میشود.
+        // اطلاعات کالای صفحهٔ جاری یا سطرهای انتخاب‌شده در حافظه نگه داشته می‌شود.
         var full = productIndex.TryGetValue(productId, out var cached) ? cached : null;
 
         if (productId <= 0)
@@ -2322,7 +2417,6 @@ else
             line.Unit = full.Unit;
             line.UnitPrice = full.SalePrice;
         }
-        if (full is not null && !productIndex.ContainsKey(productId)) productIndex[productId] = full;
         if (string.IsNullOrWhiteSpace(line.Unit)) line.Unit = "";
         if (line.Quantity <= 0) line.Quantity = 1;
         RecalcLine(line);
@@ -2492,7 +2586,10 @@ else
 
     private async Task SaveAsync(bool submit)
     {
-        if (saving) return;
+        if (saving || checkingDiscountCap) return;
+        checkingDiscountCap = true;
+        try { if (!await RefreshDiscountCapAsync()) return; }
+        finally { checkingDiscountCap = false; }
         // محافظ: اگر وضعیت سفارش عوض شده یا دکمهای قدیمی فراخوانی شده،
         // هیچگاه SubmitAfterSave=true برای سفارش در انتظار تأیید ارسال نشود.
         if (!CanSubmit) submit = false;

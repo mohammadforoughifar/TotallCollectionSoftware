@@ -502,7 +502,185 @@ static class Program
         Check(tenantDb.ActiveCompanyId is null &&
               !await tenantService.TryStageAsync(new FakeTransaction(tenantDb),forbiddenOrder,forbiddenLog,new[]{102},WorkOrderSmsEventType.Registration,102),
             "an unauthenticated context cannot supply an authorized company to the staging service");
+        await SelfSmsChecks(due);
+        await OrderSmsChecks(due);
         Console.WriteLine($"Work-order SMS offline: {checks} checks passed.");
+    }
+    static async Task OrderSmsChecks(DateTime due)
+    {
+        var db = new AppDbContext();
+        var gateway = new FakeGateway();
+        var options = new KavenegarSmsOptions();
+        var dispatcher = new WorkOrderSmsDispatcher(db, gateway, new OptionsWrapper<KavenegarSmsOptions>(options));
+        var service = new WorkOrderSmsService(db, gateway, new OptionsWrapper<KavenegarSmsOptions>(options), new FakeLogger<WorkOrderSmsService>());
+        foreach (var id in new[] { 1, 2 })
+        {
+            db.SystemCompanies.Add(new SystemCompany { Id = id, Name = "شرکت تست" });
+            db.CompanySmsSettings.Add(new CompanySmsSetting { CompanyId = id, ModuleKey = SmsModuleCatalog.WorkOrders, Enabled = true });
+            db.Users.Add(new User { Id = id, Username = $"user{id}", Mobile = $"0912000000{id}" });
+            foreach (var company in new[] { 1, 2 })
+                db.UserCompanyAccesses.Add(new UserCompanyAccess { UserId = id, CompanyId = company });
+        }
+        var order = Order(db, 200, 1, 1, due, 1, 2);
+        Check(order.SmsEnabled, "new order defaults to SMS on");
+        var events = new[] {
+            (Action: "Created", Kind: WorkOrderSmsEventType.Registration),
+            (Action: "Edited", Kind: WorkOrderSmsEventType.Referral),
+            (Action: "AssigneesAdded", Kind: WorkOrderSmsEventType.Referral),
+            (Action: "Reply", Kind: WorkOrderSmsEventType.Reply)
+        };
+        foreach (var evt in events)
+        {
+            order.SmsEnabled = false;
+            var off = Log(db, order, evt.Action); off.ActorUserId = 2;
+            await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, off, new[] { 1, 2 }, evt.Kind); Ids(db);
+            Check(!db.WorkOrderSmsNotifications.Any(n => n.EventLogId == off.Id) && gateway.Calls == 0,
+                $"per-order OFF suppresses every recipient for {evt.Action}");
+        }
+        var optOutLog = Log(db, order, "Created");
+        var noSavepoint = new FakeTransaction(db) { SupportsSavepoints = false };
+        Check(await service.TryStageAsync(noSavepoint, order, optOutLog, new[] { 1, 2 }, WorkOrderSmsEventType.Registration, 1) && !noSavepoint.Created,
+            "an intentional order opt-out is success, not an SMS staging warning");
+        Check(!await service.TryStageAsync(new FakeTransaction(db), order, optOutLog, new[] { 1 }, WorkOrderSmsEventType.Registration, 2),
+            "order opt-out does not bypass company validation");
+
+        foreach (var evt in events)
+        {
+            order.SmsEnabled = true;
+            var log = Log(db, order, evt.Action); log.ActorUserId = 2;
+            await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, log, new[] { 1, 2 }, evt.Kind); Ids(db);
+            var jobs = db.WorkOrderSmsNotifications.Where(n => n.EventLogId == log.Id).ToList();
+            order.SmsEnabled = false;
+            var before = gateway.Calls;
+            while (await dispatcher.ProcessOneAsync()) { }
+            Check(jobs.Count > 0 && jobs.All(n => n.Status == WorkOrderSmsStatus.Cancelled && n.Recipient is null && n.CompletedAtUtc != null) && gateway.Calls == before,
+                $"dispatch cancels already queued {evt.Action} for an opted-out order");
+        }
+        order.SmsEnabled = true;
+        Check(!await dispatcher.ProcessOneAsync(), "re-enabling an order cannot replay cancelled SMS");
+        var activeLog = Log(db, order, "Created"); activeLog.ActorUserId = 2;
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, activeLog, new[] { 1, 2 }, WorkOrderSmsEventType.Registration); Ids(db);
+        while (await dispatcher.ProcessOneAsync()) { }
+        Check(gateway.Calls == 2 && db.WorkOrderSmsNotifications.Where(n => n.EventLogId == activeLog.Id).All(n => n.Status == WorkOrderSmsStatus.Accepted),
+            "an opted-in order still sends to all selected recipients");
+
+        var cancelLog = Log(db, order, "Created");
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, cancelLog, new[] { 1 }, WorkOrderSmsEventType.Registration); Ids(db);
+        var otherOrder = Order(db, 201, 1, 1, due, 1);
+        var otherLog = Log(db, otherOrder, "Created");
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, otherOrder, otherLog, new[] { 1 }, WorkOrderSmsEventType.Registration); Ids(db);
+        var foreignOrder = Order(db, 202, 2, 1, due, 1);
+        var foreignLog = Log(db, foreignOrder, "Created");
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, foreignOrder, foreignLog, new[] { 1 }, WorkOrderSmsEventType.Registration); Ids(db);
+        var sending = new WorkOrderSmsNotification { CompanyId = 1, WorkOrderId = order.Id, Status = WorkOrderSmsStatus.Sending, Recipient = "in-flight" };
+        db.WorkOrderSmsNotifications.Add(sending); Ids(db);
+        await WorkOrderSmsQueue.CancelPendingForOrderAsync(db, 2, order.Id);
+        Check(db.WorkOrderSmsNotifications.Single(n => n.EventLogId == cancelLog.Id).Status == WorkOrderSmsStatus.Pending,
+            "wrong company cannot cancel an order's pending SMS");
+        await WorkOrderSmsQueue.CancelPendingForOrderAsync(db, 1, order.Id);
+        Check(db.WorkOrderSmsNotifications.Single(n => n.EventLogId == cancelLog.Id).Status == WorkOrderSmsStatus.Cancelled &&
+            db.WorkOrderSmsNotifications.Single(n => n.EventLogId == otherLog.Id).Status == WorkOrderSmsStatus.Pending &&
+            db.WorkOrderSmsNotifications.Single(n => n.EventLogId == foreignLog.Id).Status == WorkOrderSmsStatus.Pending &&
+            sending.Status == WorkOrderSmsStatus.Sending,
+            "order cancellation touches only its own company's pending jobs, not other orders or in-flight sends");
+    }
+
+    // Actual queue/dispatcher with fake EF and a counting gateway; never sends a real SMS.
+    static async Task SelfSmsChecks(DateTime due)
+    {
+        var db = new AppDbContext();
+        var gateway = new FakeGateway();
+        var options = new KavenegarSmsOptions();
+        var dispatcher = new WorkOrderSmsDispatcher(db, gateway, new OptionsWrapper<KavenegarSmsOptions>(options));
+        foreach (var companyId in new[] { 1, 2 })
+        {
+            db.SystemCompanies.Add(new SystemCompany { Id = companyId, Name = "شرکت تست" });
+            foreach (var userId in new[] { 1, 2 })
+                db.UserCompanyAccesses.Add(new UserCompanyAccess { UserId = userId, CompanyId = companyId });
+        }
+        db.Users.Add(new User { Id = 1, Username = "actor", Mobile = "09120000001" });
+        db.Users.Add(new User { Id = 2, Username = "other", Mobile = "09120000002" });
+        Check(await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, 1),
+            "missing preference defaults on (without bypassing module opt-in)");
+        var setting = new CompanySmsSetting { CompanyId = 1, ModuleKey = SmsModuleCatalog.WorkOrders, Enabled = true };
+        db.CompanySmsSettings.Add(setting);
+        db.CompanySmsSettings.Add(new CompanySmsSetting { CompanyId = 2, ModuleKey = SmsModuleCatalog.WorkOrders, Enabled = true });
+        Check(setting.SelfWorkOrderSms, "new company preference defaults on");
+        var order = Order(db, 100, 1, 1, due, 1, 2);
+        var events = new[] {
+            (Action: "Created", Kind: WorkOrderSmsEventType.Registration),
+            (Action: "Edited", Kind: WorkOrderSmsEventType.Referral),
+            (Action: "AssigneesAdded", Kind: WorkOrderSmsEventType.Referral),
+            (Action: "Reply", Kind: WorkOrderSmsEventType.Reply)
+        };
+        foreach (var evt in events)
+        {
+            setting.SelfWorkOrderSms = true;
+            var onLog = Log(db, order, evt.Action); onLog.ActorUserId = 1;
+            await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, onLog, new[] { 1 }, evt.Kind); Ids(db);
+            var onJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == onLog.Id);
+            var before = gateway.Calls;
+            await dispatcher.ProcessOneAsync();
+            Check(onJob.Status == WorkOrderSmsStatus.Accepted && gateway.Calls == before + 1,
+                $"ON preserves self SMS for {evt.Action}");
+
+            setting.SelfWorkOrderSms = false;
+            var offLog = Log(db, order, evt.Action); offLog.ActorUserId = 1;
+            await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, offLog, new[] { 1 }, evt.Kind); Ids(db);
+            Check(!db.WorkOrderSmsNotifications.Any(n => n.EventLogId == offLog.Id),
+                $"OFF stages no self event for {evt.Action}");
+
+            var otherLog = Log(db, order, evt.Action); otherLog.ActorUserId = 2;
+            await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, otherLog, new[] { 1 }, evt.Kind); Ids(db);
+            var otherJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == otherLog.Id);
+            before = gateway.Calls; await dispatcher.ProcessOneAsync();
+            Check(otherJob.Status == WorkOrderSmsStatus.Accepted && gateway.Calls == before + 1,
+                $"OFF still sends another user's {evt.Action} to me");
+
+            setting.SelfWorkOrderSms = true;
+            var queuedLog = Log(db, order, evt.Action); queuedLog.ActorUserId = 1;
+            await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, queuedLog, new[] { 1 }, evt.Kind); Ids(db);
+            var queuedJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == queuedLog.Id);
+            setting.SelfWorkOrderSms = false;
+            before = gateway.Calls; await dispatcher.ProcessOneAsync();
+            Check(queuedJob.Status == WorkOrderSmsStatus.Cancelled && queuedJob.Recipient is null &&
+                queuedJob.CompletedAtUtc is not null && gateway.Calls == before,
+                $"toggling OFF before dispatch cancels queued self {evt.Action} without contacting provider");
+        }
+        setting.SelfWorkOrderSms = true;
+        Check(!await dispatcher.ProcessOneAsync(), "turning self SMS back on never revives already cancelled events");
+        var mixedLog = Log(db, order, "Created"); mixedLog.ActorUserId = 1;
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, mixedLog, new[] { 1, 2 }, WorkOrderSmsEventType.Registration); Ids(db);
+        setting.SelfWorkOrderSms = false;
+        var beforeMixed = gateway.Calls;
+        while (await dispatcher.ProcessOneAsync()) { }
+        Check(db.WorkOrderSmsNotifications.Single(n => n.EventLogId == mixedLog.Id && n.RecipientUserId == 1).Status == WorkOrderSmsStatus.Cancelled &&
+            db.WorkOrderSmsNotifications.Single(n => n.EventLogId == mixedLog.Id && n.RecipientUserId == 2).Status == WorkOrderSmsStatus.Accepted &&
+            gateway.Calls == beforeMixed + 1,
+            "self opt-out cancels only the actor's queued message, not other recipients of the same event");
+
+        // Unknown actors on historical logs must not be guessed from the owner.
+        var legacyLog = Log(db, order, "Reply");
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, legacyLog, new[] { 1 }, WorkOrderSmsEventType.Reply); Ids(db);
+        var legacyJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == legacyLog.Id);
+        await dispatcher.ProcessOneAsync();
+        Check(legacyJob.Status == WorkOrderSmsStatus.Accepted, "unknown legacy actor keeps existing SMS behavior");
+
+        var sharedLog = Log(db, order, "Created"); sharedLog.ActorUserId = 1;
+        db.Users.Single(u => u.Id == 2).Mobile = "09120000001";
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, sharedLog, new[] { 1, 2 }, WorkOrderSmsEventType.Registration); Ids(db);
+        var sharedJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == sharedLog.Id);
+        await dispatcher.ProcessOneAsync();
+        Check(sharedJob.RecipientUserId == 2 && sharedJob.Status == WorkOrderSmsStatus.Accepted,
+            "self filtering occurs before shared-phone deduplication, preserving the other recipient");
+
+        var foreignOrder = Order(db, 101, 2, 1, due, 1);
+        var foreignLog = Log(db, foreignOrder, "Created"); foreignLog.ActorUserId = 1;
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, foreignOrder, foreignLog, new[] { 1 }, WorkOrderSmsEventType.Registration); Ids(db);
+        var foreignJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == foreignLog.Id);
+        await dispatcher.ProcessOneAsync();
+        Check(foreignJob.Status == WorkOrderSmsStatus.Accepted && !setting.SelfWorkOrderSms,
+            "company one's self opt-out does not affect company two");
     }
 }
 

@@ -29,6 +29,8 @@ public sealed class WorkOrderSmsService(
         // company. Missing context, old unowned orders and mismatches all fail closed.
         if (authorizedCompanyId is not > 0 || order.CompanyId != authorizedCompanyId ||
             db.ActiveCompanyId != authorizedCompanyId) return false;
+        // An intentional opt-out is not a staging failure and needs no savepoint.
+        if (!order.SmsEnabled) return true;
         if (!transaction.SupportsSavepoints)
         {
             logger.LogWarning("Work-order SMS staging skipped because transaction savepoints are unavailable.");

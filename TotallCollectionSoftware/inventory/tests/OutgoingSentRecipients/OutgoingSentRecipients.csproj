@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" />
+    <!-- Compile the real identity query with the SQL Server provider, intercepting
+         the command before any connection opens. No server is required/contacted. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.1" />
+    <ProjectReference Include="../LetterDetailsPerformance/LetterDetailsPerformance.csproj" />
+    <!-- Compile the full production main service file and list query. Only the
+         unrelated email-registration partial/dependencies use fail-fast doubles. -->
+    <Compile Include="../../src/Inventory.Api/Services/Office/Outgoing/OutgoingLetterService.cs" Link="Production/OutgoingLetterService.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Office/Outgoing/OutgoingSentRecipientReader.cs" Link="Production/OutgoingSentRecipientReader.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Paging.cs" Link="Production/Paging.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/DatabasePaging.cs" Link="Production/DatabasePaging.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/OfficeAutomation.cs" Link="Production/OfficeAutomation.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/OutgoingLetter.cs" Link="Production/OutgoingLetter.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/OutgoingLetterCopyTo.cs" Link="Production/OutgoingLetterCopyTo.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Core/User.cs" Link="Production/User.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/ArchiveAndAttachments.cs" Link="Production/ArchiveAndAttachments.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/SystemCompany.cs" Link="Production/SystemCompany.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/Semat.cs" Link="Production/Semat.cs" />
+  </ItemGroup>
+</Project>

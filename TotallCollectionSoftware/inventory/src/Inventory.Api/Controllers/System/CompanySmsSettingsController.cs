@@ -47,6 +47,9 @@ public sealed class CompanySmsSettingsController(
             dto.Modules.Select(m => m.Key).Distinct(StringComparer.Ordinal).Count() != dto.Modules.Count)
             return BadRequest(new { message = "فهرست ماژول‌های پیامکی معتبر نیست؛ صفحه را دوباره باز کنید." });
 
+        if (dto.WorkOrderSelfSms.HasValue && !dto.Modules.Any(m => m.Key == SmsModuleCatalog.WorkOrders))
+            return BadRequest(new { message = "برای تغییر پیامک دستورهای خودم، تنظیمات ماژول دستور کار را هم ارسال کنید." });
+
         var handlers = revocations.ToList();
         // Fail closed when a newly integrated module has not supplied its revocation hook.
         if (dto.Modules.Any(m => !handlers.Any(h => h.ModuleKey == m.Key)))
@@ -77,6 +80,9 @@ public sealed class CompanySmsSettingsController(
                     return StatusCode(500, new { message = "نسخهٔ دسترسی پیامکی قابل افزایش نیست." });
                 row.Revision++;
             }
+            // Self-message preferences do not revoke unrelated recipients' pending jobs.
+            if (change.Key == SmsModuleCatalog.WorkOrders && dto.WorkOrderSelfSms.HasValue)
+                row.SelfWorkOrderSms = dto.WorkOrderSelfSms.Value;
             row.Enabled = change.Enabled;
             row.UpdatedAtUtc = now;
             row.UpdatedBy = actor;
@@ -101,6 +107,7 @@ public sealed class CompanySmsSettingsController(
         {
             CompanyId = companyId,
             CompanyName = company.Name,
+            WorkOrderSelfSms = await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, companyId, ct),
             Modules = SmsModuleCatalog.All.Select(m => new CompanySmsModuleDto
             {
                 Key = m.Key, Group = m.Group, Title = m.Title,

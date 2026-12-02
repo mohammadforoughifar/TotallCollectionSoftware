@@ -321,7 +321,7 @@ else
             <div class="d-flex align-items-center gap-3">
                 <div class="pp-preview">
                     @if (luPhotoPreview != null) { <img src="@luPhotoPreview" alt="پیش‌نمایش" /> }
-                    else { <i class="bi bi-person-circle"></i> }
+                    else { <UserAvatar LoginUserId="form.Id" Size="72" CacheBust="@photoBust" /> }
                 </div>
                 <div class="d-flex flex-column gap-1">
                     <InputFile OnChange="OnLoginUserPhotoPicked" Accept="image/*" class="btn btn-sm btn-outline-primary" style="max-width:220px">

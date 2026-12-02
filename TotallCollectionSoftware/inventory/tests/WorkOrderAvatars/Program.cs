@@ -155,9 +155,9 @@ Photo(html, 111, "dashboard's existing avatar is preserved");
 html = await Render<AttachmentBox>(new() { ["Module"] = "WorkOrders", ["RefId"] = 100, ["CanUpload"] = false });
 Check(html.Contains("Uploader") && !html.Contains("/api/auth/users/photo/"), "shared attachment component does not change other forms by default");
 html = await Render<UserAvatar>(new() { ["LoginUserId"] = 21, ["CacheBust"] = 123L });
-Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=123") && html.Contains("onerror=") && html.Contains("/uploads/users/default.jpg"), "photo URL respects API base/cache key and retains missing-photo fallback");
+Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=123") && html.Contains("onerror=") && System.Net.WebUtility.HtmlDecode(html).Contains(Inventory.Shared.UserPhotoDefaults.DataUrl), "photo URL respects API base/cache key and retains missing-photo fallback");
 html = await Render<UserAvatar>(new() { ["LoginUserId"] = 0 });
-Check(html.Contains("user-avatar-default") && html.Contains("/uploads/users/default.jpg") && !html.Contains("/photo/0"), "unknown legacy/system identity uses a default, never another person's photo");
+Check(html.Contains("user-avatar-default") && System.Net.WebUtility.HtmlDecode(html).Contains(Inventory.Shared.UserPhotoDefaults.DataUrl) && !html.Contains("/photo/0"), "unknown legacy/system identity uses a default, never another person's photo");
 
 // Real SQLite upgrade, identity persistence and fresh-database checks.
 await using (var connection = new SqliteConnection("Data Source=:memory:"))

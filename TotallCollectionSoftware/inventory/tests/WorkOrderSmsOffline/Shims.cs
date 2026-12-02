@@ -26,8 +26,8 @@ namespace Inventory.Api.Data {
  public sealed class User {public int Id {get;set;} public string Username {get;set;}=""; public string Role {get;set;}="Operator"; public string? Mobile {get;set;} public bool IsActive {get;set;}=true;}
  public sealed class SystemUser {public string Username {get;set;}=""; public int? CompanyId {get;set;}}
  public sealed class UserCompanyAccess {public int UserId {get;set;} public int CompanyId {get;set;} public bool IsDefault {get;set;} public SystemCompany Company {get;set;}=null!;}
- public sealed class WorkOrder {public int Id {get;set;} public int? CompanyId {get;set;} public int? ParentOrderId {get;set;} public string Number {get;set;}=""; public string Title {get;set;}=""; public int OwnerUserId {get;set;} public DateTime DueAt {get;set;} public int Recurrence {get;set;} public string? RecurrenceSeriesId {get;set;}}
- public sealed class WorkOrderLog {public int Id {get;set;} public int OrderId {get;set;} public string Action {get;set;}="";}
+ public sealed class WorkOrder {public bool SmsEnabled {get;set;}=true; public int Id {get;set;} public int? CompanyId {get;set;} public int? ParentOrderId {get;set;} public string Number {get;set;}=""; public string Title {get;set;}=""; public int OwnerUserId {get;set;} public DateTime DueAt {get;set;} public int Recurrence {get;set;} public string? RecurrenceSeriesId {get;set;}}
+ public sealed class WorkOrderLog {public int? ActorUserId {get;set;} public int Id {get;set;} public int OrderId {get;set;} public string Action {get;set;}="";}
  public sealed class WorkOrderAssignee {public int OrderId {get;set;} public int UserId {get;set;}}
  public sealed class AppDbContext {
   public int? ActiveCompanyId {get;set;}=1;

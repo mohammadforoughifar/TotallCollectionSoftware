@@ -362,6 +362,7 @@ public partial class AppDbContext : DbContext
     public DbSet<LetterSource> LetterSources => Set<LetterSource>();
     public DbSet<InnerLetter> InnerLetters => Set<InnerLetter>();
     public DbSet<Erja> Erjas => Set<Erja>();
+    public DbSet<LetterReply> LetterReplies => Set<LetterReply>();
     public DbSet<Amalgar> Amalgars => Set<Amalgar>();
     public DbSet<PishnevisLetter> PishnevisLetters => Set<PishnevisLetter>();
     public DbSet<RelatedLetter> RelatedLetters => Set<RelatedLetter>();
@@ -706,6 +707,7 @@ public partial class AppDbContext : DbContext
         IpamSchemaV1.Configure(mb);
         OfficeMachineSchemaV2.Configure(mb);
         OfficeMachineSchemaV3.Configure(mb);
+        LetterReplySchemaV1.Configure(mb);
 
         mb.Entity<User>().HasIndex(u => u.Username).IsUnique();
         mb.Entity<UserContactOtpChallenge>().HasIndex(c => new { c.UserId, c.Purpose }).IsUnique();
@@ -714,7 +716,9 @@ public partial class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(c => c.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+        mb.Entity<WorkOrder>().Property(x => x.SmsEnabled).HasDefaultValue(true);
         mb.Entity<CompanySmsSetting>().HasKey(x => new { x.CompanyId, x.ModuleKey });
+        mb.Entity<CompanySmsSetting>().Property(x => x.SelfWorkOrderSms).HasDefaultValue(true);
         mb.Entity<CompanySmsSetting>().HasOne<SystemCompany>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
         mb.Entity<UserCompanyAccess>().HasKey(x => new { x.UserId, x.CompanyId });
         mb.Entity<UserCompanyAccess>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);

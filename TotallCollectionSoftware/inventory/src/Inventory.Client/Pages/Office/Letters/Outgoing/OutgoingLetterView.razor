@@ -1,4 +1,5 @@
 @page "/outgoing-letters/view/{LetterId:int}"
+@implements IDisposable
 @using Inventory.Shared.Security
 @inject IOutgoingLetterService OutgoingSvc
 @inject LetterPrintWorkflow PrintWorkflow
@@ -16,14 +17,24 @@
 <PageTitle>نمایش نامه صادره</PageTitle>
 
 <div class="ltx" style="animation:none;transform:none">
+    @if (detailLoad.Progress.IsActive)
+    {
+        <div style="max-width:940px;margin:0 auto;padding:14px" data-letter-detail-progress>
+            <LoadProgressBar Value="detailLoad.Progress.Value" Text="در حال بارگذاری جزئیات نامه… (پیشرفت تخمینی)" />
+        </div>
+    }
     @if (loading)
     {
-        <div class="empty" style="padding:60px"><i class="bi bi-hourglass-split"></i> در حال بارگذاری نامه…</div>
+        <div class="empty" style="padding:60px" role="status" aria-busy="true">
+            <i class="bi bi-hourglass-split"></i> در حال بارگذاری نامه…
+            <button type="button" class="lbtn ghost" @onclick="GoCartable">انصراف و بازگشت</button>
+        </div>
     }
     else if (letter == null)
     {
-        <div class="empty" style="padding:60px">
-            <i class="bi bi-envelope-x"></i> نامه پیدا نشد یا شما به آن دسترسی ندارید
+        <div class="empty" style="padding:60px" role="alert">
+            <i class="bi bi-envelope-x"></i> @(detailError ?? "نامه پیدا نشد یا شما به آن دسترسی ندارید")
+            <button type="button" class="lbtn ghost" @onclick="LoadAsync">تلاش دوباره</button>
             <div style="margin-top:12px"><button class="lbtn ghost" @onclick="GoCartable"><i class="bi bi-arrow-right"></i> بازگشت به کارتابل</button></div>
         </div>
     }
@@ -129,7 +140,7 @@
                     <span class="tg">محرمانگی: @letter.Mahramanegi</span>
                 </div>
 
-                <div class="paper-body letter-body">@((MarkupString)RichLetterHtml.Sanitize(letter.Text ?? "—"))</div>
+                <div class="paper-body letter-body">@safeBody.Get(letter.Text ?? "—")</div>
 
                 @if (letter.Signers.Count > 0)
                 {
@@ -149,7 +160,7 @@
                                             <i class="bi @(s.IsSigned ? "bi-image" : "bi-hourglass-split")"></i>
                                         }
                                     </div>
-                                    <strong>@s.DisplayName</strong>
+                                    <strong class="letter-person"><UserAvatar LoginUserId="s.UserId" Size="24" /><span class="letter-person-name">@s.DisplayName</span></strong>
                                     @if (!string.IsNullOrWhiteSpace(s.SematTitle))
                                     {
                                         <small><i class="bi bi-briefcase"></i> @s.SematTitle</small>
@@ -183,6 +194,8 @@
                 }
             </div>
 
+            <OutgoingLetterParticipants Letter="letter" />
+
             @* ---------- وضعیت دبیرخانه ---------- *@
             <div class="scard outgoing-secretariat-status" style="margin-top:12px">
                 <h3><i class="bi bi-mailbox"></i> دبیرخانه</h3>
@@ -211,6 +224,7 @@
                     </div>
                 }
             </div>
+            <LetterConversation @key="letter.LetterId" Kind="outgoing" SourceId="letter.LetterId" />
         </div>
     }
 </div>
@@ -242,7 +256,12 @@
     private OutgoingLetterDetailDto? letter;
     private List<LetterAttachmentDto> attachments = new();
     private Dictionary<int, string> signaturePreviewUrls = new();
-    private bool loading = true;
+    private readonly SanitizedLetterBody safeBody = new(deferImages: true);
+    private readonly LetterDetailLoad detailLoad;
+    private int? parameterLetterId;
+    private string? detailError;
+    private bool loading => detailLoad.IsLoading;
+    public OutgoingLetterView() => detailLoad = new LetterDetailLoad(() => InvokeAsync(StateHasChanged));
     private bool printing, printMenuOpen;
     private bool printWithLetterhead = true;
     private OutgoingGardeshModal? gardesh;
@@ -284,49 +303,86 @@
         _ => "—"
     };
 
-    protected override async Task OnParametersSetAsync() => await LoadAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        if (parameterLetterId == LetterId || detailLoad.IsDisposed) return;
+        parameterLetterId = LetterId;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
-        loading = true;
+        var letterId = LetterId;
+        if (detailLoad.IsDisposed || (detailLoad.IsLoading && detailLoad.LetterId == letterId)) return;
+        var token = detailLoad.Begin(letterId);
+        letter = null;
+        attachments = new();
+        signaturePreviewUrls = new();
+        detailError = null;
+        var ready = false;
         try
         {
-            letter = await OutgoingSvc.GetDetailAsync(LetterId);
-            // باز کردن نامه = خوانده شدن (مستقل از امضا کردن)
-            if (letter != null)
+            await InvokeAsync(StateHasChanged);
+            var detail = await OutgoingSvc.GetDetailAsync(letterId, token);
+            if (!detailLoad.IsCurrent(token)) return;
+            if (detail == null) throw new InvalidOperationException("این نامه برای شما در دسترس نیست یا حذف شده است.");
+            safeBody.Get(detail.Text ?? "—");
+            var files = await LetterDetailLoad.OptionalAsync(() => OutgoingSvc.GetAttachmentsAsync(letterId), new List<LetterAttachmentDto>(), token);
+            if (!detailLoad.IsCurrent(token)) return;
+            var previews = new Dictionary<int, string>();
+            foreach (var signer in detail.Signers.Where(s => s.IsSigned).GroupBy(s => s.UserId).Select(g => g.First()))
             {
-                try { await OutgoingSvc.MarkLetterReadAsync(LetterId); } catch { }
+                var image = await LetterDetailLoad.OptionalAsync(() => OutgoingSvc.GetUserSignatureDataUrlAsync(signer.UserId), (string?)null, token);
+                if (!detailLoad.IsCurrent(token)) return;
+                if (!string.IsNullOrWhiteSpace(image)) previews[signer.UserId] = image;
             }
-            try { attachments = await OutgoingSvc.GetAttachmentsAsync(LetterId); } catch { attachments = new(); }
-            signaturePreviewUrls.Clear();
-            if (letter != null)
+            // Read status uses the captured ID, never the possibly changed route parameter.
+            try { await OutgoingSvc.MarkLetterReadAsync(letterId); } catch when (detailLoad.IsCurrent(token)) { }
+            if (!detailLoad.IsCurrent(token)) return;
+            if (detail.MyErja is { IsRead: false } my)
             {
-                foreach (var signer in letter.Signers.Where(s => s.IsSigned).GroupBy(s => s.UserId).Select(g => g.First()))
-                {
-                    try
-                    {
-                        var image = await OutgoingSvc.GetUserSignatureDataUrlAsync(signer.UserId);
-                        if (!string.IsNullOrWhiteSpace(image)) signaturePreviewUrls[signer.UserId] = image;
-                    }
-                    catch { /* Missing signature preview must not prevent displaying the letter. */ }
-                }
+                try { await OutgoingSvc.MarkReadAsync(my.ErjaId); } catch when (detailLoad.IsCurrent(token)) { }
+                if (!detailLoad.IsCurrent(token)) return;
             }
-
-            // ثبت خوانده‌شدن ارجاع من
-            if (letter?.MyErja is { IsRead: false } my)
-            {
-                try { await OutgoingSvc.MarkReadAsync(my.ErjaId); } catch { }
-            }
+            letter = detail;
+            attachments = files;
+            signaturePreviewUrls = previews;
+            ready = true;
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            letter = null;
-            Toast.Error(ex.Message);
+            if (detailLoad.IsCurrent(token))
+            {
+                letter = null;
+                safeBody.Reset();
+                detailError = ex.Message;
+                Toast.Error(ex.Message);
+            }
         }
-        finally { loading = false; }
+        finally
+        {
+            if (detailLoad.IsCurrent(token))
+            {
+                if (ready) await detailLoad.CompleteAsync(token);
+                else detailLoad.Fail(token);
+                if (!detailLoad.IsDisposed) StateHasChanged();
+            }
+        }
     }
 
-    private void GoCartable() => Nav.NavigateTo("outgoing-letters");
+    private void GoCartable()
+    {
+        detailLoad.Cancel();
+        safeBody.Reset();
+        Nav.NavigateTo("outgoing-letters");
+    }
+
+    public void Dispose()
+    {
+        detailLoad.Dispose();
+        safeBody.Reset();
+    }
 
     /// <summary>چاپ نامه روی سربرگ شرکت — دریافت PDF از سرور و باز کردن صفحهٔ چاپ</summary>
     private async Task PrintPdf(string size, bool withMargin)

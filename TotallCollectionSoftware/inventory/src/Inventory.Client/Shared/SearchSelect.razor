@@ -2,7 +2,7 @@
 @inject IJSRuntime JS
 
 @code {
-    private string Dflt => (ApiCfg?.BaseUrl ?? "").TrimEnd('/') + "/uploads/users/default.jpg";
+
     private readonly string _uniqueId = Guid.NewGuid().ToString("N").Substring(0, 8);
 }
 
@@ -58,7 +58,7 @@
                         @if (!string.IsNullOrWhiteSpace(it.AvatarUrl))
                         {
                             <img class="user-avatar user-avatar-sm" src="@it.AvatarUrl" alt="" loading="lazy" decoding="async"
-                                 onerror="this.onerror=null;this.src='@Dflt';" />
+                                 data-default-avatar="@UserPhotoDefaults.DataUrl" onerror="@UserPhotoDefaults.ErrorHandler" onload="@UserPhotoDefaults.LoadHandler" />
                         }
                         <span class="ss-item-copy">
                             <span class="ss-item-name">@it.Name</span>

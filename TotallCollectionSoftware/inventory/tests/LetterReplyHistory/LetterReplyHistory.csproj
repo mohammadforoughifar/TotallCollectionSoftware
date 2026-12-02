@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <RootNamespace>LetterReplyTests</RootNamespace>
+    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.1" />
+    <ProjectReference Include="../LetterDetailsPerformance/LetterDetailsPerformance.csproj" />
+    <ProjectReference Include="UiProbe/UiProbe.csproj" />
+    <Compile Remove="UiProbe/**" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/LetterReply.cs" Link="Production/LetterReply.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/OfficeAutomation.cs" Link="Production/OfficeAutomation.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/OutgoingLetter.cs" Link="Production/OutgoingLetter.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/IncomingLetter.cs" Link="Production/IncomingLetter.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Core/User.cs" Link="Production/User.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/System/ArchiveAndAttachments.cs" Link="Production/ArchiveAndAttachments.cs" />
+    <Compile Include="../../src/Inventory.Api/Data/LetterReplySchemaV1.cs" Link="Production/LetterReplySchemaV1.cs" />
+    <Compile Include="../../src/Inventory.Api/Data/IncomingLetterSchemaV1.cs" Link="Production/IncomingLetterSchemaV1.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Office/LetterReplyService.cs" Link="Production/LetterReplyService.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Office/ErjaService.cs" Link="Production/ErjaService.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Ai/AiDataExplorer.cs" Link="Production/AiDataExplorer.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Ai/AiDataCatalog.cs" Link="Production/AiDataCatalog.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Ai/AiEmbeddingClient.cs" Link="Production/AiEmbeddingClient.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Ai/AiOptions.cs" Link="Production/AiOptions.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Office/IncomingLetterService.cs" Link="Production/IncomingLetterService.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Paging.cs" Link="Production/Paging.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/DatabasePaging.cs" Link="Production/DatabasePaging.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/DatabaseTreePaging.cs" Link="Production/DatabaseTreePaging.cs" />
+    <Compile Include="../../src/Inventory.Api/Controllers/ApiControllerBase.cs" Link="Production/ApiControllerBase.cs" />
+    <Compile Include="../../src/Inventory.Api/Controllers/RbacControllerBase.cs" Link="Production/RbacControllerBase.cs" />
+    <Compile Include="../../src/Inventory.Api/Controllers/Office/LetterRepliesController.cs" Link="Production/LetterRepliesController.cs" />
+  </ItemGroup>
+</Project>

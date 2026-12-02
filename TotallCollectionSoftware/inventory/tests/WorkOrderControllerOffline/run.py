@@ -69,6 +69,9 @@ public partial class ReplyHarness {
 parts = [
     expression('private static string RequestKey('),
     expression('private static string Fingerprint<T>('),
+    block('public class CreateDto'),
+    block('private static string OrderFingerprint('),
+    'public static string OrderIdentity(CreateDto dto, string op) => OrderFingerprint(op,3,dto,1);',
     block('private async Task<(int OrderId, string? Fingerprint)?> FindRequestAsync('),
     block('private WorkOrderLog Log('),
     block('private async Task<bool> TryAfterCommitAsync('),

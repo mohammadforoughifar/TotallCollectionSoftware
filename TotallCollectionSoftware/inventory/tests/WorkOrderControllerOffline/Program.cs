@@ -12,6 +12,23 @@ void Check(bool condition, string message)
 bool Prop(IActionResult result, string name) =>
     (bool)((Result)result).Value.GetType().GetProperty(name)!.GetValue(((Result)result).Value)!;
 
+// Actual create DTO and fingerprint, extracted from the current controller.
+var jsonOptions = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+var legacyChoice = System.Text.Json.JsonSerializer.Deserialize<ReplyHarness.CreateDto>("{}", jsonOptions)!;
+var onChoice = System.Text.Json.JsonSerializer.Deserialize<ReplyHarness.CreateDto>("{\"smsEnabled\":true}", jsonOptions)!;
+var offChoice = System.Text.Json.JsonSerializer.Deserialize<ReplyHarness.CreateDto>("{\"smsEnabled\":false}", jsonOptions)!;
+Check(legacyChoice.SmsEnabled is null && (legacyChoice.SmsEnabled ?? true),
+    "omitted create preference defaults on while retaining a nullable legacy edit payload");
+Check(onChoice.SmsEnabled == true && offChoice.SmsEnabled == false,
+    "create DTO deserializes both explicit SMS choices");
+Check(ReplyHarness.OrderIdentity(legacyChoice,"create") == ReplyHarness.OrderIdentity(onChoice,"create"),
+    "default-on creation retains the legacy request fingerprint");
+Check(ReplyHarness.OrderIdentity(onChoice,"create") != ReplyHarness.OrderIdentity(offChoice,"create"),
+    "the same create request ID with a changed SMS choice is a different payload");
+Check(ReplyHarness.OrderIdentity(legacyChoice,"edit") != ReplyHarness.OrderIdentity(onChoice,"edit") &&
+      ReplyHarness.OrderIdentity(onChoice,"edit") != ReplyHarness.OrderIdentity(offChoice,"edit"),
+    "edit identity distinguishes leave-unchanged, enable and disable SMS choices");
+
 // Actual Reply action plus fake transaction/SMS/notification services.
 var db = new FakeDb();
 var notify = new FakeNotify(db);

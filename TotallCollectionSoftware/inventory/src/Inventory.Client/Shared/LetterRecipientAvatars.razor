@@ -1,0 +1,66 @@
+@* Only real login-user IDs supplied by the paged list API; never infer a recipient
+   from a sender ID, display name, group ID or the number of circulation stations. *@
+<div class="letter-recipient-avatars @(people.Count <= 1 ? "is-single" : "is-multiple")"
+     role="group" aria-label="@GroupLabel" title="@Names">
+    @if (people.Count == 0)
+    {
+        <span class="recipient-avatar" role="img" aria-label="@FallbackLabel" title="@FallbackLabel">
+            <UserAvatar Size="40" />
+        </span>
+    }
+    else
+    {
+        @for (var index = 0; index < Math.Min(people.Count, MaxVisible); index++)
+        {
+            var person = people[index];
+            <span @key="person.UserId" class="recipient-avatar" role="img"
+                  aria-label="@Name(person)" title="@Name(person)" style="z-index:@(MaxVisible - index)">
+                <UserAvatar LoginUserId="person.UserId" Size="@(people.Count == 1 ? 40 : 32)" />
+            </span>
+        }
+        @if (Remaining > 0)
+        {
+            <span class="recipient-avatar-more @(Remaining > 99 ? "is-large" : "")" role="img" aria-label="@MoreLabel" title="@MoreNames">
+                <bdi dir="ltr">@MoreText</bdi>
+            </span>
+        }
+    }
+</div>
+
+@code {
+    public const int MaxVisible = 3;
+    [Parameter] public IReadOnlyList<LetterRecipientAvatarDto>? Recipients { get; set; }
+    [Parameter] public string? FallbackName { get; set; }
+    // Defaults preserve the primary-only internal cartable; other callers name
+    // their real roles explicitly instead of labelling signers as recipients.
+    [Parameter] public string GroupTitle { get; set; } = "گیرندگان اصلی";
+    [Parameter] public string OverflowNoun { get; set; } = "گیرندهٔ اصلی";
+    [Parameter] public IReadOnlyDictionary<int, string>? PersonRoles { get; set; }
+
+    private List<LetterRecipientAvatarDto> people = new();
+    private int Remaining => Math.Max(0, people.Count - MaxVisible);
+    private string FallbackLabel => string.IsNullOrWhiteSpace(FallbackName) ? "گیرنده نامشخص" : FallbackName;
+    private string GroupLabel => people.Count == 0 ? FallbackLabel : $"{GroupTitle}: {people.Count.FaDigits()} نفر";
+    private string MoreLabel => $"{Remaining.FaDigits()} {OverflowNoun} دیگر";
+    private string MoreText => Remaining > 999 ? "۹۹۹+" : "+" + Remaining.FaDigits();
+    private string Names => people.Count == 0 ? FallbackLabel : Summarize(people);
+    private string MoreNames => $"{MoreLabel}: {Summarize(people.Skip(MaxVisible))}";
+    private string Name(LetterRecipientAvatarDto person)
+    {
+        var name = string.IsNullOrWhiteSpace(person.FullName) ? "کاربر نامشخص" : person.FullName;
+        return PersonRoles is not null && PersonRoles.TryGetValue(person.UserId, out var role) && !string.IsNullOrWhiteSpace(role)
+            ? name + " — " + role : name;
+    }
+
+    private string Summarize(IEnumerable<LetterRecipientAvatarDto> recipients)
+    {
+        const int limit = 12; // A large distribution list must not create a wall-sized tooltip.
+        var names = string.Join("، ", recipients.Take(limit).Select(Name));
+        var remaining = Math.Max(0, recipients.Count() - limit);
+        return names + (remaining > 0 ? $"، و {remaining.FaDigits()} نفر دیگر" : "");
+    }
+
+    protected override void OnParametersSet() => people = (Recipients ?? Array.Empty<LetterRecipientAvatarDto>())
+        .Where(person => person is not null && person.UserId > 0)
+        .GroupBy(person => person.UserId).Select(group => group.First()).ToList();
+}

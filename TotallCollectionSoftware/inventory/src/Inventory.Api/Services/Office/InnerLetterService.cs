@@ -1,6 +1,7 @@
 using System.Globalization;
 using Inventory.Api.Data;
 using Inventory.Api.Hubs;
+using Inventory.Api.Services.Office;
 using Inventory.Shared.Dtos;
 using Microsoft.EntityFrameworkCore;
 
@@ -458,10 +459,13 @@ public class InnerLetterService : IInnerLetterService
                 // نشانِ فرستنده روی خود نامه (ستاره پوشه ارسالی)
                 IsNeshan = l.IsNeshan,
                 // آیا پاسخی از طرف گیرندگان ثبت شده؟ (برای فیلتر پاسخ داده شده/بدون پاسخ)
-                HasAnswer = l.Source.Erjas.Any(e => !e.IsDelete && e.Answer != ""),
+                HasAnswer = l.Source.Erjas.Any(e => !e.IsDelete && e.Answer != "" && (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId)),
                 HasAttachment = _db.AppAttachments.Any(a => a.Module == "InnerLetters" && a.RefId == l.Id)
             })
             .ToListAsync();
+
+        // Only these authorized page IDs are used; one metadata query, not N detail requests.
+        await InternalSentRecipientReader.PopulateAsync(_db.Erjas, items);
 
         return new PagedResult<InnerLetterListItemDto>
         {

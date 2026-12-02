@@ -148,6 +148,7 @@
                         </div>
                     </div>
                 }
+                <LetterConversation @key="letter.LetterId" @ref="conversation" Kind="incoming" SourceId="letter.LetterId" />
             }
         </div>
 
@@ -188,6 +189,8 @@
 }
 
 @code {
+    private LetterConversation? conversation;
+    public Task RefreshRepliesAsync() => visible && conversation != null ? conversation.RefreshAsync() : Task.CompletedTask;
     [Parameter] public EventCallback<IncomingLetterDetailDto> OnGardesh { get; set; }
     [Parameter] public EventCallback<IncomingLetterDetailDto> OnEdit { get; set; }
     [Parameter] public EventCallback<(int LetterId, int SabtNumber)> OnErja { get; set; }

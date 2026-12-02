@@ -168,6 +168,13 @@ public class OutgoingLetterListItemDto
     public bool HasAttachment { get; set; }
     public bool IsRead { get; set; }
     public int ReciverCount { get; set; }
+
+    /// <summary>گیرندگان اصلیِ ارسال اولیه در گردش داخلی؛ مستقل از مقصد بیرونی، ارجاع/هامش و صرفاً امضاکنندگان.</summary>
+    public List<LetterRecipientAvatarDto> PrimaryRecipients { get; set; } = new();
+
+    /// <summary>امضاکنندگان حذف‌نشدهٔ نامه (امضاشده یا در انتظار)، به ترتیب امضا؛ برای عکس، مستقل از گیرندگان اصلی.</summary>
+    public List<LetterRecipientAvatarDto> SignerAvatars { get; set; } = new();
+
     public int TypeTaeed { get; set; }
     public bool HasAnswer { get; set; }
     public int Status { get; set; }
@@ -200,6 +207,14 @@ public class OutgoingLetterListItemDto
     // شرکت صادرکننده (سربرگ)
     public int? CompanyId { get; set; }
     public string? CompanyName { get; set; }
+}
+
+/// <summary>هویت نمایشی افراد واقعی گردش صادره؛ بدون محدودیت عکس فهرست یا حذف کاربر جاری.</summary>
+public class OutgoingLetterParticipantDto
+{
+    public int UserId { get; set; }
+    public string FullName { get; set; } = "";
+    public List<string> Roles { get; set; } = new();
 }
 
 /// <summary>جزئیات کامل نامه صادره</summary>
@@ -258,6 +273,9 @@ public class OutgoingLetterDetailDto
     public List<LetterReciverDto> ReciversHamesh { get; set; } = new();
     public List<RelatedLetterDto> RelatedLetters { get; set; } = new();
     public List<OutgoingSignerDto> Signers { get; set; } = new();
+
+    /// <summary>تمام افراد گردش، شامل ارجاع‌های بعدی و امضاکنندهٔ جاری؛ فقط در جزئیاتِ مجاز پر می‌شود.</summary>
+    public List<OutgoingLetterParticipantDto> CirculationParticipants { get; set; } = new();
 
     public ErjaDto? MyErja { get; set; }
     public OutgoingSignerDto? MySigner { get; set; }

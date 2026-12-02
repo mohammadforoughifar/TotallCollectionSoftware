@@ -1,94 +1,80 @@
 namespace Inventory.Client.Services;
 
 /// <summary>
-/// «نوار پیشرفت» باز کردن نامه.
-///
-/// <para>
-/// چرا لازم است: باز کردن نامهٔ وارده یک درخواست به سرور است و برای نامه‌های
-/// سنگین (متنِ چندمگابایتیِ برگرفته از ایمیل) چند ثانیه طول می‌کشد. بدون نشانگر،
-/// کاربر فکر می‌کند کلیکش کار نکرده و دوباره کلیک می‌کند.
-/// </para>
-///
-/// <para>
-/// رفتار درصد عمداً «تخمینی» است: چون سرور درصد واقعی نمی‌فرستد، عدد تا سقف ۹۲٪
-/// به‌آرامی بالا می‌رود (هرچه بیشتر طول بکشد، کندتر) و به‌محضِ رسیدن پاسخ،
-/// <see cref="FinishAsync"/> آن را به ۱۰۰٪ می‌برد و بعد پاک می‌کند. هیچ‌وقت
-/// قبل از پایان کار به ۱۰۰٪ نمی‌رسد تا کاربر گمان نکند کار تمام شده است.
-/// </para>
+/// Estimated loading progress, capped at 92 until the real operation completes.
+/// A generation guard prevents an old completion/tick from clearing a newer load.
 /// </summary>
 public sealed class LoadProgress : IDisposable
 {
-    /// <summary>سقف تخمینی؛ رسیدن پاسخ واقعی، نوار را به ۱۰۰ می‌برد.</summary>
     private const int Ceiling = 92;
-
     private readonly Func<Task> _changed;
     private CancellationTokenSource? _cts;
+    private int _generation;
+    private bool _disposed;
 
-    /// <param name="changed">
-    /// بازخورد به کامپوننت برای رندر دوباره — معمولاً
-    /// <c>() =&gt; InvokeAsync(StateHasChanged)</c>.
-    /// </param>
     public LoadProgress(Func<Task> changed) => _changed = changed;
-
-    /// <summary>درصد جاری (۰ = نوار مخفی).</summary>
     public int Value { get; private set; }
-
-    /// <summary>آیا نوار باید دیده شود؟</summary>
     public bool IsActive => Value > 0;
 
-    /// <summary>شروع/شروع دوبارهٔ پیشرفت.</summary>
     public void Start()
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
+        if (_disposed) return;
+        Reset();
         _cts = new CancellationTokenSource();
-
         Value = 7;
-        _ = _changed();
-        _ = TickAsync(_cts.Token);
+        _ = NotifyAsync();
+        _ = TickAsync(_generation, _cts.Token);
     }
 
-    private async Task TickAsync(CancellationToken ct)
+    private async Task NotifyAsync()
+    {
+        if (_disposed) return;
+        try { await _changed(); }
+        catch { /* Loading indicators must not fail a disposed/closed reader. */ }
+    }
+
+    private async Task TickAsync(int generation, CancellationToken ct)
     {
         try
         {
             while (!ct.IsCancellationRequested && Value < Ceiling)
             {
-                // گام‌ها با بالا رفتن درصد کوچک‌تر می‌شوند تا حس «نزدیک به پایان» نداشته باشد.
                 await Task.Delay(110, ct);
+                if (_disposed || generation != _generation || ct.IsCancellationRequested) return;
                 Value += Value < 40 ? 6 : Value < 65 ? 3 : Value < 85 ? 2 : 1;
                 if (Value > Ceiling) Value = Ceiling;
-                await _changed();
+                await NotifyAsync();
             }
         }
-        catch (OperationCanceledException) { /* پایان کار یا شروع دوباره */ }
-        catch (Exception) { /* نوار پیشرفت نباید هیچ‌وقت خطا بدهد */ }
+        catch (OperationCanceledException) { }
+        catch { /* A progress timer is never a fatal application error. */ }
     }
 
-    /// <summary>کامل شدن: پرش به ۱۰۰٪، نمایش کوتاه، سپس پاک شدن نوار.</summary>
     public async Task FinishAsync()
     {
+        if (_disposed) return;
+        var generation = _generation;
         _cts?.Cancel();
-
         Value = 100;
-        try { await _changed(); } catch { /* کامپوننت ممکن است بسته شده باشد */ }
-
+        await NotifyAsync();
         await Task.Delay(260);
-
+        if (_disposed || generation != _generation) return;
         Value = 0;
-        try { await _changed(); } catch { }
+        await NotifyAsync();
     }
 
-    /// <summary>پاک کردن فوری (مثلاً هنگام بستن ریدر).</summary>
     public void Reset()
     {
+        _generation++;
         _cts?.Cancel();
+        _cts?.Dispose();
+        _cts = null;
         Value = 0;
     }
 
     public void Dispose()
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
+        _disposed = true;
+        Reset();
     }
 }

@@ -4,43 +4,44 @@ using Microsoft.AspNetCore.Components;
 namespace Inventory.Client.Services;
 
 /// <summary>
-/// پاک‌سازی HTML متن نامه را «یک‌بار» انجام می‌دهد و نتیجه را برای رندرهای بعدی نگه می‌دارد.
-///
-/// <para>
-/// چرا لازم شد: <see cref="RichLetterHtml.Sanitize"/> یک پاک‌سازیِ regex-محور است و برای
-/// هر پاراگراف چند پاس regex روی کل رشته می‌زند.وقتی این متد داخل درخت رندر (مثلاً
-/// <c>@((MarkupString)RichLetterHtml.Sanitize(letter.Description))</c>) صدا زده می‌شود،
-/// Blazor آن را در <b>هر</b> رندر دوباره اجرا می‌کند — و متن نامه‌های برگرفته از ایمیل
-/// می‌تواند چند مگابایت باشد (تصاویر درون‌متن به‌صورت base64). نتیجه: هر کلیک، هر
-/// StateHasChanged یا هر رویداد دیگر، ثانیه‌ها پردازش regex روی رشتهٔ چندمگابایتی و
-/// حس «سنگین بودن» صفحه.
-/// </para>
-///
-/// <para>
-/// راه‌حل: نتیجه به‌ازای «همان نمونهٔ رشته» کش می‌شود. چون کامپوننت در هر رندر همان
-/// نمونهٔ <c>activeDetail.Description</c> را پاس می‌دهد، مقایسه با
-/// <see cref="object.ReferenceEquals(object?, object?)"/> کافی و ارزان است؛ به‌محضِ
-/// بارگذاری نامهٔ دیگر (یا ویرایش متن) نمونه عوض می‌شود و پاک‌سازی دوباره انجام می‌گیرد.
-/// </para>
+/// One safe HTML result per current letter body, not one sanitization per render.
+/// Large embedded images must not be scanned/allocated again on each UI event.
+/// The cache belongs to a single reader; it is never shared between users or letters.
 /// </summary>
 public sealed class SanitizedLetterBody
 {
+    private readonly bool _deferImages;
     private string? _source;
     private MarkupString _rendered;
 
-    /// <summary>نسخهٔ امنِ HTML برای رندر؛ فقط وقتی ورودی عوض شده باشد محاسبه می‌شود.</summary>
+    /// <param name="deferImages">Browser-only hints; original data and PDF printing are unchanged.</param>
+    public SanitizedLetterBody(bool deferImages = false) => _deferImages = deferImages;
+
     public MarkupString Get(string? html)
     {
-        if (!ReferenceEquals(_source, html))
+        if (ReferenceEquals(_source, html)) return _rendered;
+        // An attachment/read-status refresh may deserialize the identical text into
+        // a new string. Compare it once, then remember the new reference as well.
+        if (string.Equals(_source, html, StringComparison.Ordinal))
         {
             _source = html;
-            _rendered = new MarkupString(RichLetterHtml.Sanitize(html));
+            return _rendered;
         }
 
+        var safe = RichLetterHtml.Sanitize(html);
+        if (_deferImages)
+        {
+            // Only sanitizer-generated tags are touched: attribute values are encoded
+            // and cannot contain a literal '<img '. Never insert unsanitized HTML.
+            safe = safe.Replace("<img ", "<img loading=\"lazy\" decoding=\"async\" ", StringComparison.Ordinal);
+        }
+        // Update only after successful sanitization; an exception must not cache an
+        // unprocessed input as if it had already been validated.
+        _source = html;
+        _rendered = new MarkupString(safe);
         return _rendered;
     }
 
-    /// <summary>پاک کردن کش — هنگام بستن نامه یا باز کردن نامهٔ تازه.</summary>
     public void Reset()
     {
         _source = null;

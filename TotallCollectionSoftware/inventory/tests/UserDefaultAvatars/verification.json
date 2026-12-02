@@ -1,0 +1,74 @@
+{
+  "verified_local_date": "2026-11-21",
+  "base_commit": "c204dd2d724699d43c11a59e15892c917d335670",
+  "scope": "shared_default_everywhere",
+  "runtime_checks": {
+    "UserDefaultAvatars": 98,
+    "OutgoingSentRecipients": 144,
+    "InternalSentRecipients": 35,
+    "LetterDetailsPerformance": 97,
+    "InnerLetterAvatars": 45,
+    "OutgoingLetterAvatars": 51,
+    "IncomingLetterAvatars": 73,
+    "UnifiedSecretariatAvatars": 64,
+    "WorkOrderAvatars": 50,
+    "UserCompanyPicker": 49,
+    "RoleGroupSelection": 47
+  },
+  "runtime_total": 753,
+  "detail_entry_point_checks": 6,
+  "focused_total": 759,
+  "default_avatar_browser_checks": 61,
+  "regression_browser_rows": {
+    "outgoing_self_visibility": 180,
+    "outgoing_combined": 108,
+    "internal_primary_only": 56
+  },
+  "complete_detail_roster": {
+    "distinct_login_ids": [
+      11,
+      21,
+      22,
+      23,
+      24,
+      31,
+      32,
+      41
+    ],
+    "widths": [
+      320,
+      360,
+      390,
+      480,
+      481,
+      600,
+      768,
+      1024,
+      1440
+    ]
+  },
+  "preview_offline_width_tab_cases": 12,
+  "builds": {
+    "focused_projects": 11,
+    "errors": 0,
+    "projects_without_warnings": 10,
+    "existing_warning": "WorkOrderAvatars links WorkOrders.razor CS1998; source not changed"
+  },
+  "preservation": {
+    "protected_baseline_files": 2785,
+    "original_dirty_checkout_files": 2708,
+    "personal_photo_upload_method_unchanged": true,
+    "form_code_blocks_unchanged": true,
+    "login_system_identity_namespaces_retained": true,
+    "no_data_or_signature_or_permission_changes": true
+  },
+  "limitations": [
+    "No full application build or publish/deployment",
+    "No live user application/photo HTTP",
+    "SQLite fixture, not production SQL Server",
+    "New controller checks directly invoke actual methods; full auth middleware is not exercised",
+    "Three older interactive CJS smoke servers not run; selectors updated only",
+    "Existing separate SystemUsers change-photo dialog nesting is unchanged; avatar tested with parent form open",
+    "Independent HR employee-photo/initials UI not remapped to user identities"
+  ]
+}

@@ -46,7 +46,12 @@ class RichLetterPrintTests(unittest.TestCase):
             "Pages/Office/Letters/Outgoing/OutgoingLetterView.razor",
         ):
             page = (CLIENT / relative).read_text()
-            self.assertIn("@((MarkupString)RichLetterHtml.Sanitize(", page)
+            self.assertIn("@safeBody.Get(", page)
+            self.assertIn("SanitizedLetterBody safeBody", page)
+            self.assertNotIn("@((MarkupString)RichLetterHtml.Sanitize(", page)
+        cache = (CLIENT / "Services/SanitizedLetterBody.cs").read_text()
+        self.assertIn("RichLetterHtml.Sanitize(html)", cache)
+        self.assertIn("new MarkupString(safe)", cache)
 
     def test_letter_body_styles_cover_lists_paragraphs_tables_and_print(self):
         css = (CLIENT / "wwwroot/css/letters.css").read_text()

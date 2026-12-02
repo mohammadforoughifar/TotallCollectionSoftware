@@ -115,6 +115,13 @@ public class RelatedLetterDto
     };
 }
 
+/// <summary>هویت سبک برای عکس گیرنده در فهرست؛ بدون دریافت بدنه یا جزئیات نامه.</summary>
+public class LetterRecipientAvatarDto
+{
+    public int UserId { get; set; }
+    public string FullName { get; set; } = "";
+}
+
 /// <summary>سطر لیست کارتابل — معادل viewInnerLetterList</summary>
 public class InnerLetterListItemDto
 {
@@ -128,6 +135,10 @@ public class InnerLetterListItemDto
     public string Sender { get; set; } = "";
     public int SenderUserId { get; set; }
     public string Reciver { get; set; } = "";
+
+    /// <summary>گیرندگان اصلیِ متمایزِ ارسال اولیه؛ فقط برای ردیف‌های ارسالی، نه ارجاع/هامش یا گردش بعدی.</summary>
+    public List<LetterRecipientAvatarDto> PrimaryRecipients { get; set; } = new();
+
     public DateTime Date { get; set; }
     public string Mahramanegi { get; set; } = "عادی";
     public string Foriat { get; set; } = "عادی";
@@ -255,6 +266,8 @@ public class AddErjaDto
 /// <summary>پاسخ به ارجاع — معادل AnswerRequest</summary>
 public class AnswerErjaDto
 {
+    /// <summary>کلید ثبت برای جلوگیری از تکرار پاسخ هنگام تلاش مجدد؛ کلاینت قدیمی می‌تواند نفرستد.</summary>
+    public Guid? RequestId { get; set; }
     public string Answer { get; set; } = "";
 
     /// <summary>نام مستعارِ Answer — متن پاسخ</summary>

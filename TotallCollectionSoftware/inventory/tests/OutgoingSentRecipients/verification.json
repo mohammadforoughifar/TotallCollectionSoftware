@@ -1,0 +1,120 @@
+{
+  "verified_local_date": "2026-11-21",
+  "baseline_commit": "44a1b1313af0d4f51ddb0a9d34e688b620307d5f",
+  "approved_scope": {
+    "signing_roles": "author_and_signers",
+    "sole_self_signer": "hide_self_entirely_across_row_roles",
+    "multiple_signers": "current login user visible within three photo slots",
+    "sent_roles": "original primary recipients and signers",
+    "empty_photo_box": "do not render or reserve avatar space",
+    "details_and_circulation": "all participants including sole-self and later circulation",
+    "received_and_internal": "preserve existing identity semantics"
+  },
+  "focused_build": {
+    "sdk": "8.0.428",
+    "project_count": 7,
+    "warnings": 0,
+    "errors": 0,
+    "analyzers_enabled": false,
+    "actual_service_dtos_queried_entities_client_and_razor": true,
+    "email_registration_partial_compiled": false,
+    "fixture_context": "restricted SQLite with related-source navigation; minimal incoming related-metadata shape"
+  },
+  "dedicated_checks_passed": 144,
+  "existing_regression_checks": {
+    "InternalSentRecipients": 35,
+    "LetterDetailsPerformance": 97,
+    "InnerLetterAvatars": 45,
+    "OutgoingLetterAvatars": 51,
+    "IncomingLetterAvatars": 73,
+    "UnifiedSecretariatAvatars": 64,
+    "detail_route_contracts": 6,
+    "total": 371
+  },
+  "all_behavior_and_route_checks_passed": 515,
+  "api_verification": {
+    "real_GetSent_GetSigningInbox_GetDetail_and_readers": true,
+    "list_nonempty_page_selects": 3,
+    "list_empty_page_selects": 2,
+    "page_sizes": [
+      1,
+      20,
+      50
+    ],
+    "detail_additional_queries": "at most one page-independent scalar sender-name batch after existing detail authorization",
+    "original_detail_erja_query_unchanged": true,
+    "orphan_sender_access_regression": true,
+    "per_row_detail_signer_body_fetches": 0,
+    "workflow_mutations_added": false,
+    "production_sql_server_verified": false
+  },
+  "transport_verification": {
+    "real_ApiClient_and_ListOrPaged": true,
+    "sent_checks": 11,
+    "signing_checks": 7,
+    "synthetic_list_GETs": 12,
+    "production_HTTP_used": false
+  },
+  "sql_server_translation_only": {
+    "provider": "EF SQL Server 8.0.1",
+    "checks_passed": 6,
+    "actual_sent_and_signing_identity_queries": true,
+    "connection_opening_suppressed": true,
+    "connection_state_closed": true,
+    "commands_executed": 0,
+    "restricted_test_model": true
+  },
+  "browser_verification": {
+    "mode": "actual rendered Razor and production Bootstrap/app/letters/icons/fonts; synthetic photos and blocked HTTP",
+    "viewport_widths": [
+      320,
+      360,
+      390,
+      480,
+      481,
+      600,
+      768,
+      1024,
+      1440
+    ],
+    "new_sent_signing_rows": 180,
+    "explicit_cases_per_folder": 10,
+    "complete_detail_roster_viewports": 9,
+    "previous_combined_role_rows": 108,
+    "internal_regression_rows": 56,
+    "internal_regression_viewports": 7,
+    "current_multi_signer_photo_visible": true,
+    "sole_self_picture_and_empty_frame_absent": true,
+    "no_reserved_avatar_space": true,
+    "no_row_page_overflow_or_control_avatar_text_overlap": true,
+    "complete_details_have_no_three_photo_cap": true,
+    "reduced_motion_passed": true,
+    "visually_reviewed": [
+      "self-sent-390.png",
+      "self-sent-1440.png",
+      "self-sent-390-overflow.png",
+      "self-signing-390.png",
+      "self-signing-1440.png",
+      "self-signing-1440-overflow.png",
+      "complete-detail-390.png",
+      "complete-detail-1440.png"
+    ],
+    "live_WASM_or_photo_HTTP_verified": false
+  },
+  "scope_audit": {
+    "existing_files_changed": 13,
+    "new_production_files": 2,
+    "new_test_files": 3,
+    "protected_tracked_files": 2783,
+    "UserAvatar_and_LetterRecipientAvatars_unchanged": true,
+    "circulation_modal_unchanged": true,
+    "list_permissions_ordering_and_paging_unchanged": true,
+    "detail_load_cancel_retry_and_sanitization_unchanged": true,
+    "old_dirty_checkout_preserved_in_place": true,
+    "old_checkout_file_count": 2708,
+    "css_cache_version": "13 -> 14"
+  },
+  "full_client_api_publish_verified": false,
+  "database_migration_required": false,
+  "deployment_performed": false
+}

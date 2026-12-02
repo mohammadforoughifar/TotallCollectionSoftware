@@ -414,11 +414,12 @@ public class IncomingLetterService : IIncomingLetterService
                 MohlatPasokh = e.MohlatPasokh,
                 IsRead = e.IsRead,
                 DateRead = e.DateRead,
-                Answer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId || isAdmin) ? e.Answer : "",
-                DateAnswer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId || isAdmin) ? e.DateAnswer : null,
+                Answer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.Answer : "",
+                DateAnswer = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.DateAnswer : null,
                 // تأیید/رد پاسخ و نام اقدام‌کننده — ریدر کارتابل بر همین‌ها نشان «تایید ✓/رد ✗» را
                 // می‌سازد. پیش‌تر پر نمی‌شد و پاسخ‌ها همیشه بی‌نشان دیده می‌شدند.
-                TypeTaeed = e.TypeTaeed,
+                TypeTaeed = (e.ShowForAll || e.SenderUserId == userId || e.ReciverUserId == userId) ? e.TypeTaeed : 0,
+                ShowForAll = e.ShowForAll,
                 AmalgarId = e.AmalgarId,
                 AmalgarTitle = e.Amalgar != null ? e.Amalgar.Title : null
             })
@@ -463,14 +464,10 @@ public class IncomingLetterService : IIncomingLetterService
             // ---------- باگ B11: این پنج فیلد تا پیش از این «هرگز» پر نمی‌شدند ----------
             // (فیلد ششم، ErjaHistory، فقط نام مستعار Erjas است و همان را برمی‌گرداند.)
             //
-            // «ارجاعی که کاربر جاری باید به آن پاسخ دهد». دکمهٔ «ثبت پاسخ» در UI فقط وقتی
-            // ActiveErjaId.HasValue باشد رندر می‌شود، پس تا الان هرگز دیده نمی‌شد.
-            // قرارداد «هنوز پاسخ داده نشده» در کل کدبیس e.Answer == "" است
-            // (ErjaService:179 هنگام ثبت پاسخ آن را پر می‌کند؛ AiDigestService:193 و
-            // AiBriefingService:104 هم با همین شرط می‌شمارند).
+            // پاسخ تازه به آخرین ارجاعِ خود کاربر اضافه می‌شود؛ پاسخ قبلی آن را
+            // از دسترس خارج نمی‌کند و در تاریخچهٔ مستقل باقی می‌ماند.
             ActiveErjaId = myErjas
-                .Where(e => string.IsNullOrEmpty(e.Answer))
-                .OrderBy(e => e.Date)
+                .OrderBy(e => e.Date).ThenBy(e => e.ErjaId)
                 .LastOrDefault()?.ErjaId,
 
             // قابل ویرایش: ثبت‌کننده، مدیر، یا هر کاربرِ دبیرخانه (مجوز IncomingLetters.Dabirkhane).

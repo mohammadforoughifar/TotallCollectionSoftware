@@ -1,5 +1,4 @@
-"""Contracts for complete, bounded rendering of the visit photo catalog."""
-import re
+"""Contract checks for the photo catalog's server-side product paging."""
 import unittest
 from pathlib import Path
 
@@ -11,48 +10,45 @@ CATALOG = (ROOT / "Inventory.Client/Pages/SalesVisit/VisitCatalog.razor").read_t
 
 
 class CatalogPaginationTests(unittest.TestCase):
-    def test_api_has_stable_paging_and_keeps_old_default_for_row_form(self):
-        self.assertIn('int take = 50, int page = 1', SERVICE)
-        listing = SERVICE.split('public async Task<List<VisProductLite>> ProductsAsync(', 1)[1].split('return list;', 1)[0]
+    def test_api_pages_on_server_with_stable_order(self):
+        listing = SERVICE.split('public async Task<VisProductPage> ProductsAsync(', 1)[1].split(
+            'private async Task PopulateProductDetailsAsync', 1)[0]
+        self.assertIn('int page = 1, int take = 50', SERVICE)
         self.assertIn('OrderBy(p => p.Name).ThenBy(p => p.Id)', listing)
-        self.assertIn('.Skip(offset).Take(pageSize)', listing)
-        self.assertLess(listing.index('.Skip(offset).Take(pageSize)'), listing.index('.ToListAsync();'))
+        self.assertIn('.Skip(Paging.Offset(page, take)).Take(take)', listing)
+        self.assertLess(listing.index('.Skip(Paging.Offset(page, take)).Take(take)'), listing.index('.ToListAsync();'))
         self.assertIn('int page = 1, [FromQuery] int take = 50', CONTROLLER)
-        self.assertIn('_svc.ProductsAsync(actor, warehouseId, search, take, page)', CONTROLLER)
-        self.assertIn('ProductsPageAsync(int? warehouseId, int page, int pageSize = 100)', CLIENT)
-        self.assertIn('Math.Clamp(pageSize, 1, 100)', CLIENT)
+        self.assertIn('_svc.ProductsAsync(actor, warehouseId, search, page, take, category,', CONTROLLER)
+        self.assertIn('Task<VisProductPage> ProductsAsync(int? warehouseId, string? search, int page, int take,', CLIENT)
 
-    def test_catalog_fetches_every_batch_and_ignores_outdated_warehouse(self):
-        loader = CATALOG.split('private async Task LoadProductsAsync()', 1)[1]
-        self.assertIn('var selectedWarehouse = warehouseId;', loader)
-        self.assertIn('var version = ++productLoadVersion;', loader)
-        self.assertIn('for (var batch = 1; ; batch++)', loader)
-        self.assertIn('Api.ProductsPageAsync(selectedWarehouse, batch, FetchPageSize)', loader)
-        self.assertIn('all.AddRange(chunk);', loader)
-        self.assertIn('if (chunk.Count < FetchPageSize) break;', loader)
-        self.assertIn('if (version != productLoadVersion) return;', loader)
-        self.assertIn('products = all;', loader)
-        self.assertIn('private const int FetchPageSize = 100;', CATALOG)
+    def test_catalog_requests_page_and_ignores_stale_responses(self):
+        loader = CATALOG.split('private async Task LoadProductsAsync(int requestedPage = 0)', 1)[1]
+        self.assertIn('var version = ++productRequestVersion;', loader)
+        self.assertIn('Api.ProductsAsync(warehouseId, search.Trim(), page, PageSize,', loader)
+        self.assertIn('if (version != productRequestVersion) return;', loader)
+        self.assertIn('productPage = result ?? new VisProductPage();', loader)
+        self.assertNotIn('ProductsPageAsync', loader)
 
-    def test_only_current_page_cards_and_images_are_rendered(self):
+    def test_only_current_page_cards_and_images_render(self):
         self.assertIn('private const int PageSize = 24;', CATALOG)
-        self.assertIn('filteredProducts.Skip((currentPage - 1) * PageSize).Take(PageSize).ToList()', CATALOG)
-        self.assertIn('@foreach (var p in pageProducts)', CATALOG)
-        self.assertNotIn('@foreach (var p in visible)', CATALOG)
+        self.assertIn('@foreach (var p in products)', CATALOG)
+        self.assertIn('private List<VisProductLite> products => productPage.Items;', CATALOG)
         self.assertRegex(CATALOG, r'<img src="@p.ImageUrlResolved"[^>]*loading="lazy"[^>]*decoding="async"')
-        self.assertIn('data-catord-pagination', CATALOG)
-        self.assertIn('GoToPage(currentPage + 1)', CATALOG)
-        self.assertIn('GoToPage(currentPage - 1)', CATALOG)
+        self.assertIn('data-products-pagination', CATALOG)
+        self.assertIn('LoadProductsAsync(page + 1)', CATALOG)
+        self.assertIn('LoadProductsAsync(page - 1)', CATALOG)
+        self.assertNotIn('data-catord-pagination', CATALOG)
 
-    def test_filters_restart_from_page_one_but_cart_remains_across_pages(self):
-        for hook in ('@bind:after="ResetPage"', '@onchange="OnStockFilterChanged"',
-                     'private void AllCategories() { category = ""; ResetPage(); }',
-                     'private void PickCategory(string c) { category = c; ResetPage(); }'):
+    def test_filters_reset_page_but_cart_is_preserved(self):
+        for hook in ('@bind:after="OnSearchChanged"', '@onchange="OnStockChanged"',
+                     'private Task AllCategories() { category = ""; return LoadProductsAsync(1); }',
+                     'private Task PickCategory(string c) { category = c; return LoadProductsAsync(1); }'):
             self.assertIn(hook, CATALOG)
-        change_page = CATALOG.split('private async Task GoToPage(', 1)[1].split('private void ClearCart()', 1)[0]
+        change_page = CATALOG.split('private async Task OnSearchChanged()', 1)[1].split(
+            'private void ClearCart()', 1)[0]
         self.assertNotIn('cart.Clear()', change_page)
-        self.assertIn('private async Task OnWarehouseChanged()', CATALOG)
-        self.assertIn('cart.Clear();', CATALOG.split('private async Task OnWarehouseChanged()', 1)[1].split('private async Task LoadProductsAsync()', 1)[0])
+        self.assertIn('cart.Clear();', CATALOG.split('private async Task OnWarehouseChanged()', 1)[1].split(
+            'private async Task LoadProductsAsync(', 1)[0])
 
 
 if __name__ == '__main__':

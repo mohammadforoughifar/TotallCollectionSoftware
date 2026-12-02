@@ -39,9 +39,9 @@ public interface ISalesVisitApi
 
     Task<List<VisCustomerLite>> CustomersAsync(string? search);
     Task<VisCustomerLite> CreateCustomerAsync(VisCustomerLite input);
-    Task<List<VisProductLite>> ProductsAsync(int? warehouseId, string? search);
-    Task<List<VisProductLite>> ProductsPageAsync(int? warehouseId, int page, int pageSize = 100);
-    Task<List<VisProductLite>> ProductPricesAsync(List<int> productIds);
+    Task<VisProductPage> ProductsAsync(int? warehouseId, string? search, int page, int take,
+        string? category = null, bool onlyInStock = false, string? sort = null, bool includeCategories = false);
+    Task<List<VisProductLite>> ProductPricesAsync(List<int> productIds, int? warehouseId);
     Task<List<VisWarehouseLite>> WarehousesAsync();
 }
 
@@ -118,16 +118,16 @@ public class SalesVisitApi : ISalesVisitApi
     public Task<VisCustomerLite> CreateCustomerAsync(VisCustomerLite input) =>
         _api.PostAsync<VisCustomerLite>("api/sales-visit/customers", input);
 
-    public Task<List<VisProductLite>> ProductPricesAsync(List<int> productIds) =>
-        _api.PostAsync<List<VisProductLite>>("api/sales-visit/product-prices", productIds);
+    public Task<List<VisProductLite>> ProductPricesAsync(List<int> productIds, int? warehouseId) =>
+        _api.PostAsync<List<VisProductLite>>($"api/sales-visit/product-prices?warehouseId={warehouseId ?? 0}", productIds);
 
-    public Task<List<VisProductLite>> ProductsAsync(int? warehouseId, string? search) =>
-        _api.GetAsync<List<VisProductLite>>(
-            $"api/sales-visit/products?warehouseId={warehouseId ?? 0}&search={Uri.EscapeDataString(search ?? "")}");
-
-    public Task<List<VisProductLite>> ProductsPageAsync(int? warehouseId, int page, int pageSize = 100) =>
-        _api.GetAsync<List<VisProductLite>>(
-            $"api/sales-visit/products?warehouseId={warehouseId ?? 0}&page={Math.Max(1, page)}&take={Math.Clamp(pageSize, 1, 100)}");
+    public Task<VisProductPage> ProductsAsync(int? warehouseId, string? search, int page, int take,
+        string? category = null, bool onlyInStock = false, string? sort = null, bool includeCategories = false) =>
+        _api.GetAsync<VisProductPage>(
+            $"api/sales-visit/products?warehouseId={warehouseId ?? 0}&search={Uri.EscapeDataString(search ?? "")}" +
+            $"&page={page}&take={take}&category={Uri.EscapeDataString(category ?? "")}" +
+            $"&onlyInStock={onlyInStock.ToString().ToLowerInvariant()}&sort={Uri.EscapeDataString(sort ?? "name")}" +
+            $"&includeCategories={includeCategories.ToString().ToLowerInvariant()}");
 
     public Task<List<VisWarehouseLite>> WarehousesAsync() =>
         _api.GetAsync<List<VisWarehouseLite>>("api/sales-visit/warehouses");

@@ -4946,6 +4946,14 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-mb-total small { font-size: .64rem; font-weight: 500; opacity: .8; }
 
 .catord-empty { padding: 2.5rem 1rem; }
+.catord-pagination {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem;
+    margin-top: .8rem; padding: .6rem .75rem;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text-muted); font-size: .75rem;
+}
+.catord-page-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.catord-page-actions .btn { font-size: .75rem; }
 
 /* ---------- واکنش‌گرا ---------- */
 @media (max-width: 1199.98px) {

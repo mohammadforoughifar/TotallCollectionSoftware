@@ -197,7 +197,9 @@ class VisitFormsDesignTests(unittest.TestCase):
         self.assertIn("comboLine = line;", self.form)
         self.assertIn("CloseCombo();", self.form)
         self.assertIn("private List<LookupItem> ComboMatches()", self.form)
-        self.assertIn(".Take(5).ToList()", self.form)
+        self.assertIn("private const int ComboPageSize = 5;", self.form)
+        self.assertIn("Api.ProductsAsync(model.WarehouseId, comboQuery.Trim(), page, ComboPageSize)", self.form)
+        self.assertNotIn(".Take(5).ToList()", self.form)
         self.assertIn('@onclick="AddEmptyLine"', self.form_markup)
 
     def test_combo_has_no_fixed_menu_focus_or_js_positioning(self):
@@ -384,7 +386,7 @@ class ZeroStockAlarmTests(unittest.TestCase):
         self.assertIn("zs-qty-input", self.form)
         self.assertIn("data-zero-stock-alert", self.form)
         self.assertIn("zs-alert zs-alert--warn", self.form)
-        self.assertIn("zeroStockIds = list.Where(p => !p.IsService && p.Stock <= 0)", self.form)
+        self.assertIn("zeroStockIds = comboProducts.Items.Where(p => !p.IsService && p.Stock <= 0)", self.form)
         self.assertIn('<em class="zs-opt">ناموجود</em>', self.form)
         self.assertIn("data-zero-count", self.form)
         self.assertIn("private async Task ProceedWithShortage()", self.form)

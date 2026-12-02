@@ -161,7 +161,7 @@ public static class Tests
 
         var avatar = await Render<UserAvatar>(new() { ["LoginUserId"] = 21, ["CacheBust"] = 123L });
         html = await Html(avatar);
-        Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=123") && html.Contains("onerror=") && html.Contains("/uploads/users/default.jpg"),
+        Check(html.Contains("https://api.test.invalid/api/auth/users/photo/21?t=123") && html.Contains("onerror=") && System.Net.WebUtility.HtmlDecode(html).Contains(Inventory.Shared.UserPhotoDefaults.DataUrl),
             "shared avatar retains separate API base, cache key and missing-photo fallback");
         Console.WriteLine($"ALL {checks} OUTGOING-LETTER AVATAR CHECKS PASSED.");
     }

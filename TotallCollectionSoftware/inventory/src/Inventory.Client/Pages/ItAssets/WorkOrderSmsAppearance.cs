@@ -46,7 +46,7 @@ internal static class WorkOrderSmsAppearance
         WorkOrderSmsStatus.InvalidMobile => "موبایل گیرنده ثبت نشده یا معتبر نیست؛ ارسال نشد",
         WorkOrderSmsStatus.Disabled => "ارسال پیامک در سرور غیرفعال است؛ ارسال نشد",
         WorkOrderSmsStatus.NotConfigured => "کلید API یا نام الگوی پیامک تنظیم نشده است؛ ارسال نشد",
-        WorkOrderSmsStatus.Cancelled => "اطلاعات گیرنده یا دستور کار پیش از ارسال تغییر کرده بود؛ ارسال نشد",
+        WorkOrderSmsStatus.Cancelled => "اطلاعات گیرنده، دستور کار یا تنظیمات ارسال پیامک پیش از ارسال تغییر کرده بود؛ ارسال نشد",
         WorkOrderSmsStatus.ModuleDisabled => "مجوز پیامک «دستور کار» برای این شرکت غیرفعال بود یا لغو شد؛ ارسال نشد",
         WorkOrderSmsStatus.InvalidCompanyName => "نام شرکت با محدودیت الگوی پیامک سازگار نیست؛ ارسال نشد",
         WorkOrderSmsStatus.InvalidOrderNumber => "شمارهٔ دستور کار با الگوی پیامک سازگار نیست؛ ارسال نشد",
