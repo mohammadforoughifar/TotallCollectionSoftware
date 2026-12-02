@@ -70,7 +70,9 @@ class SharedHeaderTests(unittest.TestCase):
 
     def test_back_button_is_shared_accessible_and_responsive(self):
         self.assertIn('data-hotkey="esc"', HEADER)
-        self.assertIn('Nav.NavigateTo("/sales/visits")', HEADER)
+        self.assertIn('@onclick="GoBack"', HEADER)
+        self.assertIn('private void GoBack() => Nav.NavigateTo("/sales/visits");', HEADER)
+        self.assertNotIn('@onclick="() => Nav.NavigateTo("', HEADER)
         self.assertIn('visit-order-back-icon', HEADER)
         self.assertIn('<span>بازگشت</span>\n                <span class="visit-order-back-icon" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>', HEADER)
         self.assertIn('aria-label="بازگشت به سفارش‌ها"', HEADER)
