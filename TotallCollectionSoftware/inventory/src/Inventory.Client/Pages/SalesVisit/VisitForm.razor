@@ -474,12 +474,12 @@ else
                             </div>
                             <div class="col-12 col-md-4">
                                 <label class="form-label fs-8">صندوق/بانک</label>
-                                <div class="input-group input-group-sm">
+                                <div class="vis-pay-account" data-vis-cash-account>
                                     <SearchSelect Items="@CashAccountLookup" Value="@(trsAccountId ?? 0)"
                                                   ValueChanged="OnCashAccountPicked" Placeholder="انتخاب صندوق/بانک…"
                                                   ConstrainToModal="true" />
                                     <button type="button" class="btn btn-outline-primary"
-                                            title="تعریف صندوق/بانک جدید"
+                                            title="تعریف صندوق/بانک جدید" aria-label="تعریف صندوق/بانک جدید"
                                             @onclick="() => OpenQuickBank(CashKind == CashType.Cash ? TreasuryAccountKind.Cash : TreasuryAccountKind.Bank)">
                                         <i class="bi bi-plus-lg"></i>
                                     </button>
@@ -1463,6 +1463,19 @@ else
 .vis-form .vis-pay-part .form-label { margin-bottom: .15rem; }
 .vis-form .vis-pay-part .fs-8 { font-size: .76rem; }
 .vis-form .vis-pay-part .fs-9 { font-size: .7rem; }
+/* صندوق/بانک: SearchSelect یک div است، نه input مستقیمِ Bootstrap input-group.
+   عرض آن باید قبل از دکمهٔ افزودن محاسبه شود تا در گوشی دکمه و علامت پاک‌کردن جابه‌جا نشوند. */
+.vis-form .vis-pay-account { display: flex; align-items: stretch; width: 100%; min-width: 0; }
+.vis-form .vis-pay-account > .ss { flex: 1 1 0; min-width: 0; }
+.vis-form .vis-pay-account > .ss > .form-control {
+    width: 100%; min-width: 0; height: 100%;
+    padding-left: 2.35rem; /* جای دکمهٔ پاک‌کردن در انتهای ورودی RTL */
+}
+.vis-form .vis-pay-account > .btn {
+    flex: 0 0 auto; min-width: 2.5rem; display: inline-flex;
+    align-items: center; justify-content: center;
+    margin-inline-start: .4rem; border-radius: 9px;
+}
 @@media (max-width: 576px) {
     .vis-form .vis-pay-card { padding: .6rem .55rem; }
     .vis-form .vis-pay-summary { font-size: .72rem; }
