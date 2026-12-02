@@ -82,7 +82,7 @@
                 <div class="catord-toolbar">
                     <div class="catord-search">
                         <i class="bi bi-search"></i>
-                        <input placeholder="جستجوی کالا، کد یا گروه…" @bind="search" @bind:event="oninput" />
+                        <input placeholder="جستجوی کالا، کد یا گروه…" @bind="search" @bind:event="oninput" @bind:after="OnSearchChanged" />
                         @if (!string.IsNullOrWhiteSpace(search))
                         {
                             <button class="catord-search-x" @onclick="ClearSearch" title="پاک کردن"><i class="bi bi-x-lg"></i></button>
@@ -90,11 +90,11 @@
                     </div>
                     <div class="catord-toolbar-side">
                         <label class="catord-switch" title="فقط کالاهای موجود در انبار">
-                            <input type="checkbox" checked="@onlyInStock" @onchange="e => onlyInStock = e.Value is bool b && b" />
+                            <input type="checkbox" checked="@onlyInStock" @onchange="OnStockChanged" />
                             <span class="catord-switch-track"><span class="catord-switch-dot"></span></span>
                             <span class="fs-8">فقط موجود</span>
                         </label>
-                        <select class="form-select form-select-sm catord-sort" @bind="sort">
+                        <select class="form-select form-select-sm catord-sort" @bind="sort" @bind:after="OnSortChanged">
                             <option value="name">ترتیب: نام</option>
                             <option value="price-asc">ارزان‌ترین</option>
                             <option value="price-desc">گران‌ترین</option>
@@ -107,7 +107,7 @@
                 {
                     <div class="catord-chips">
                         <button class="catord-chip @(category.Length == 0 ? "is-on" : "")" @onclick="AllCategories">
-                            همه <span class="catord-chip-n">@products.Count.Num()</span>
+                            همه <span class="catord-chip-n">@productPage.AllCount.Num()</span>
                         </button>
                         @foreach (var c in categories)
                         {
@@ -118,7 +118,11 @@
                     </div>
                 }
 
-                @if (visible.Count == 0)
+                @if (loadingProducts)
+                {
+                    <div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></div>
+                }
+                else if (products.Count == 0)
                 {
                     <div class="empty-state catord-empty">
                         <i class="bi bi-search"></i>
@@ -129,7 +133,7 @@
                 else
                 {
                     <div class="catord-grid">
-                        @foreach (var p in visible)
+                        @foreach (var p in products)
                         {
                             var qty = QtyOf(p.Id);
                             <div class="catord-card @(qty > 0 ? "is-in-cart" : "") @(justAdded == p.Id ? "is-flash" : "")" @key="p.Id">
@@ -193,6 +197,20 @@
                             </div>
                         }
                     </div>
+                }
+
+                @if (!loadingProducts && productPage.TotalCount > 0)
+                {
+                    <nav class="catord-pagination" aria-label="صفحه‌بندی کالاها" data-products-pagination>
+                        <span>نمایش @(((page - 1) * PageSize + 1).Num()) تا @((Math.Min(page * PageSize, productPage.TotalCount)).Num()) از @productPage.TotalCount.Num() کالا</span>
+                        <div class="catord-page-actions">
+                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(loadingProducts || page <= 1)" @onclick="() => LoadProductsAsync(1)">اول</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(loadingProducts || page <= 1)" @onclick="() => LoadProductsAsync(page - 1)">قبلی</button>
+                            <span>صفحه @(page.Num()) از @productPage.PageCount.Num()</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(loadingProducts || page >= productPage.PageCount)" @onclick="() => LoadProductsAsync(page + 1)">بعدی</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(loadingProducts || page >= productPage.PageCount)" @onclick="() => LoadProductsAsync(productPage.PageCount)">آخر</button>
+                        </div>
+                    </nav>
                 }
             </section>
 
@@ -552,7 +570,7 @@
                     }
                     <div class="catord-sum total"><span>مبلغ نهایی</span><b class="num">@Net.Num() <small>ریال</small></b></div>
 
-                    <button class="btn btn-primary catord-submit" disabled="@(cart.Count == 0 || customerId == 0 || saving)" @onclick="OpenReview">
+                    <button class="btn btn-primary catord-submit" disabled="@(cart.Count == 0 || customerId == 0 || saving || checkingDiscountCap)" @onclick="OpenReview">
                         @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
                         <i class="bi bi-bag-check"></i> ثبت سفارش
                     </button>
@@ -632,10 +650,10 @@
     </ChildContent>
     <Footer>
         <button class="btn btn-light" @onclick="() => showReview = false">انصراف</button>
-        <button class="btn btn-outline-primary" disabled="@saving" @onclick="() => SaveAsync(false)">
+        <button class="btn btn-outline-primary" disabled="@(saving || checkingDiscountCap)" @onclick="() => SaveAsync(false)">
             <i class="bi bi-save"></i> ذخیرهٔ پیش‌نویس
         </button>
-        <button class="btn btn-primary" disabled="@saving" @onclick="() => SaveAsync(true)">
+        <button class="btn btn-primary" disabled="@(saving || checkingDiscountCap)" @onclick="() => SaveAsync(true)">
             @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
             <i class="bi bi-send-check"></i> ثبت و ارسال برای تأیید
         </button>
@@ -664,7 +682,9 @@
         }
     }
 
-    private List<VisProductLite> products = new();
+    private const int PageSize = 24;
+    private VisProductPage productPage = new();
+    private List<VisProductLite> products => productPage.Items;
     private List<VisWarehouseLite> warehouses = new();
     private List<VisCustomerLite> customers = new();
     private List<TrsAccount> accounts = new();
@@ -672,7 +692,9 @@
     private VisActorInfo? me;
     private VisOrderDto? lastSaved;
 
-    private bool loading = true, saving, onlyInStock, cartOpen, showReview, lastSubmitted;
+    private bool loading = true, loadingProducts, saving, checkingDiscountCap, onlyInStock, cartOpen, showReview, lastSubmitted;
+    private int page = 1, productRequestVersion;
+    private CancellationTokenSource? searchDebounce;
 
     // ---------- روش پرداخت ترکیبی (هم‌ارز فرم سطری: نقدی / چک / اقساطی / نسیه) ----------
     private bool useCash = true, useCheque, useInstallment, useCredit;
@@ -920,6 +942,18 @@
     private decimal CapPercent => me?.IsSalesManager == true ? 100m : Math.Max(0m, me?.MaxDiscountPercent ?? 0m);
     private string CapText => me?.IsSalesManager == true ? "بدون محدودیت (مدیر فروش)" : $"{CapPercent.Num()}٪";
 
+    private async Task<bool> RefreshDiscountCapAsync()
+    {
+        try
+        {
+            var current = await Api.MeAsync();
+            if (current is null) throw new InvalidOperationException("اطلاعات سقف تخفیف دریافت نشد.");
+            me = current;
+            return true;
+        }
+        catch (Exception ex) { Toast.Error($"بازخوانی سقف تخفیف ممکن نشد: {ex.Message}"); return false; }
+    }
+
     private decimal TotalQty => cart.Sum(l => l.Qty);
 
     private decimal DiscOf(Line l) => l.Discount(CapPercent, out _);
@@ -941,34 +975,9 @@
     private string CustomerName => customers.FirstOrDefault(c => c.Id == customerId)?.Name ?? "—";
     private string WarehouseName => warehouses.FirstOrDefault(w => w.Id == warehouseId)?.Name ?? "—";
 
-    private List<string> categories =>
-        products.Select(p => p.Category ?? "").Where(c => c != "").Distinct().OrderBy(c => c).ToList();
+    private List<string> categories => productPage.CategoryCounts.Keys.OrderBy(c => c).ToList();
 
-    private int CountOf(string c) => products.Count(p => (p.Category ?? "") == c);
-
-    // ---------------- فهرست ----------------
-    private List<VisProductLite> visible
-    {
-        get
-        {
-            IEnumerable<VisProductLite> q = products;
-            var s = search.Trim();
-            if (s.Length > 0)
-                q = q.Where(p => p.Name.Contains(s, StringComparison.CurrentCultureIgnoreCase)
-                                 || (p.Code ?? "").Contains(s, StringComparison.CurrentCultureIgnoreCase)
-                                 || (p.Category ?? "").Contains(s, StringComparison.CurrentCultureIgnoreCase));
-            if (category.Length > 0) q = q.Where(p => (p.Category ?? "") == category);
-            if (onlyInStock) q = q.Where(p => p.IsService || p.Stock > 0);
-            q = sort switch
-            {
-                "price-asc" => q.OrderBy(p => p.SalePrice),
-                "price-desc" => q.OrderByDescending(p => p.SalePrice),
-                "stock" => q.OrderByDescending(p => p.Stock),
-                _ => q.OrderBy(p => p.Name, StringComparer.CurrentCulture)
-            };
-            return q.ToList();
-        }
-    }
+    private int CountOf(string c) => productPage.CategoryCounts.GetValueOrDefault(c);
 
     private static string InitialOf(VisProductLite p)
     {
@@ -1025,8 +1034,12 @@
                    System.Globalization.CultureInfo.InvariantCulture, out var q) ? q : 0m;
     }
 
-    private void toggleDiscount(int productId) =>
-        openDiscountId = openDiscountId == productId ? null : productId;
+    private async Task toggleDiscount(int productId)
+    {
+        if (openDiscountId == productId) { openDiscountId = null; return; }
+        if (!await RefreshDiscountCapAsync()) return;
+        openDiscountId = productId;
+    }
 
     private void SetDiscount(Line l, string? raw)
     {
@@ -1037,9 +1050,38 @@
         openDiscountId = null;
     }
 
-    private void ClearSearch() => search = "";
-    private void AllCategories() => category = "";
-    private void PickCategory(string c) => category = c;
+    private async Task OnSearchChanged()
+    {
+        searchDebounce?.Cancel();
+        var debounce = searchDebounce = new CancellationTokenSource();
+        productRequestVersion++;
+        loadingProducts = true;
+        category = "";
+        try
+        {
+            await Task.Delay(250, debounce.Token);
+            await LoadProductsAsync(1);
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task ClearSearch()
+    {
+        searchDebounce?.Cancel();
+        search = "";
+        await LoadProductsAsync(1);
+    }
+
+    private async Task OnStockChanged(ChangeEventArgs e)
+    {
+        onlyInStock = e.Value is bool b && b;
+        category = "";
+        await LoadProductsAsync(1);
+    }
+
+    private Task OnSortChanged() => LoadProductsAsync(1);
+    private Task AllCategories() { category = ""; return LoadProductsAsync(1); }
+    private Task PickCategory(string c) { category = c; return LoadProductsAsync(1); }
 
     private void ClearCart()
     {
@@ -1057,8 +1099,9 @@
     }
 
     // ---------------- ثبت ----------------
-    private void OpenReview()
+    private async Task OpenReview()
     {
+        if (!await RefreshDiscountCapAsync()) return;
         var problem = ValidateOrder();
         if (problem is not null) { Toast.Error(problem); return; }
         problem = ValidatePayment();
@@ -1156,7 +1199,10 @@
 
     private async Task SaveAsync(bool submit)
     {
-        if (saving) return;
+        if (saving || checkingDiscountCap) return;
+        checkingDiscountCap = true;
+        try { if (!await RefreshDiscountCapAsync()) return; }
+        finally { checkingDiscountCap = false; }
         var problem = ValidateOrder();
         if (problem is not null) { Toast.Error(problem); return; }
         problem = ValidatePayment();
@@ -1284,14 +1330,24 @@
     private async Task OnWarehouseChanged()
     {
         cart.Clear();
-        await LoadProductsAsync();
+        category = "";
+        await LoadProductsAsync(1);
     }
 
-    private async Task LoadProductsAsync()
+    private async Task LoadProductsAsync(int requestedPage = 0)
     {
-        loading = true;
-        try { products = await Api.ProductsAsync(warehouseId, null) ?? new(); }
-        catch (Exception ex) { Toast.Error(ex.Message); }
-        finally { loading = false; }
+        if (requestedPage > 0) page = requestedPage;
+        var version = ++productRequestVersion;
+        loadingProducts = true;
+        try
+        {
+            var result = await Api.ProductsAsync(warehouseId, search.Trim(), page, PageSize,
+                category, onlyInStock, sort, includeCategories: true);
+            if (version != productRequestVersion) return;
+            productPage = result ?? new VisProductPage();
+            page = productPage.Page;
+        }
+        catch (Exception ex) { if (version == productRequestVersion) Toast.Error(ex.Message); }
+        finally { if (version == productRequestVersion) loadingProducts = false; }
     }
 }

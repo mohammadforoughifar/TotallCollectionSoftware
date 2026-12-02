@@ -72,6 +72,34 @@ class SalesManagerDiscountPolicyTests(unittest.TestCase):
         self.assertIn('if (me?.IsSalesManager != true && me != null)', ui)
         self.assertIn('public bool IsSalesManager { get; set; }', read('Inventory.Shared/Dtos/SalesVisitDtos.cs'))
 
+class VisitorDiscountCapRefreshTests(unittest.TestCase):
+    def test_exact_percent_at_cap_is_allowed_by_existing_checks(self):
+        service = read('Inventory.Api/Services/SalesVisit/VisOrderService.cs')
+        save = service[service.index('public async Task<VisOrderDto> SaveAsync'):service.index('public async Task<VisOrderDto> SubmitAsync')]
+        submit = service[service.index('public async Task<VisOrderDto> SubmitAsync'):service.index('public async Task<VisOrderDto> ApproveAsync')]
+        self.assertIn('l.DiscountPercent > actorCap', save)
+        self.assertIn('l.DiscountPercent > cap', submit)
+        self.assertIn('line.DiscountPercent > cap', read('Inventory.Client/Pages/SalesVisit/VisitForm.razor'))
+        self.assertIn('l.DiscountPercent > CapPercent', read('Inventory.Client/Pages/SalesVisit/VisitCatalog.razor'))
+
+    def test_row_form_reloads_cap_before_client_validation(self):
+        form = read('Inventory.Client/Pages/SalesVisit/VisitForm.razor')
+        save = form[form.index('private async Task SaveAsync(bool submit)'):form.index('private async Task DoSaveAsync')]
+        self.assertIn('var current = await Api.MeAsync();', form)
+        self.assertIn('@onfocus="RefreshDiscountOnFocus"', form)
+        self.assertLess(save.index('checkingDiscountCap = true;'), save.index('if (!await RefreshDiscountCapAsync()) return;'))
+        self.assertLess(save.index('if (!await RefreshDiscountCapAsync()) return;'),
+                        save.index('var invalidLine = model.Lines.FirstOrDefault'))
+
+    def test_photo_form_reloads_cap_before_review_and_save(self):
+        catalog = read('Inventory.Client/Pages/SalesVisit/VisitCatalog.razor')
+        review = catalog[catalog.index('private async Task OpenReview()'):catalog.index('private string? ValidatePayment()')]
+        save = catalog[catalog.index('private async Task SaveAsync(bool submit)'):catalog.index('private void ResetPaymentPlan()')]
+        self.assertIn('var current = await Api.MeAsync();', catalog)
+        self.assertLess(review.index('if (!await RefreshDiscountCapAsync()) return;'), review.index('ValidateOrder()'))
+        self.assertLess(save.index('checkingDiscountCap = true;'), save.index('if (!await RefreshDiscountCapAsync()) return;'))
+        self.assertLess(save.index('if (!await RefreshDiscountCapAsync()) return;'), save.index('ValidateOrder()'))
+
 class VisitorReportAndPriceTests(unittest.TestCase):
     def test_report_is_filtered_in_query_before_all_aggregations(self):
         service = read('Inventory.Api/Services/SalesVisit/VisOrderService.cs')
@@ -94,7 +122,7 @@ class VisitorReportAndPriceTests(unittest.TestCase):
         ui = read('Inventory.Client/Pages/SalesVisit/VisitForm.razor')
         self.assertIn('ReadOnly="@(me?.CanEditVisitPrice != true)"', ui)
         self.assertIn('bg-light text-muted', ui)
-        self.assertIn('Api.ProductPricesAsync(ids)', ui)
+        self.assertIn('Api.ProductPricesAsync(ids, warehouseId)', ui)
         self.assertIn('line.UnitPrice = prices[line.ProductId]', ui)
         self.assertIn('if (me?.CanEditVisitPrice != true) return;', ui)
 

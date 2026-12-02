@@ -70,7 +70,7 @@ public class SalesVisitController : ControllerBase
             CompanyId = actor.CompanyId,
             CompanyName = actor.CompanyName,
             WarehouseCount = warehouses.Count,
-            ProductCount = (await _svc.ProductsAsync(actor, warehouses.FirstOrDefault()?.Id, null, 1)).Count,
+            ProductCount = (await _svc.ProductsAsync(actor, warehouses.FirstOrDefault()?.Id, null, take: 1)).TotalCount,
             DefaultWarehouseId = warehouses.FirstOrDefault()?.Id ?? 0
         });
     }
@@ -169,20 +169,25 @@ public class SalesVisitController : ControllerBase
 
     /// <summary>کالاها با قیمت و موجودی انبار انتخابی (جایگزین endpointهای «فقط اپراتور»).</summary>
     [HttpGet("products")]
-    public async Task<ActionResult<List<VisProductLite>>> Products([FromQuery] int? warehouseId, [FromQuery] string? search)
+    public async Task<ActionResult<VisProductPage>> Products([FromQuery] int? warehouseId, [FromQuery] string? search,
+        [FromQuery] int page = 1, [FromQuery] int take = 50, [FromQuery] string? category = null,
+        [FromQuery] bool onlyInStock = false, [FromQuery] string? sort = null,
+        [FromQuery] bool includeCategories = false)
     {
         if (!await HasAnyAsync("Create", "Approve", "View")) return Forbid();
         var actor = await _svc.ResolveActorAsync(User);
-        return Ok(await _svc.ProductsAsync(actor, warehouseId, search));
+        return Ok(await _svc.ProductsAsync(actor, warehouseId, search, page, take, category,
+            onlyInStock, sort, includeCategories));
     }
 
-    /// <summary>قیمت جاری کالاهای سفارش موجود برای نمایش در فرم ویرایش.</summary>
+    /// <summary>قیمت، واحد و موجودی کالاهای انتخاب‌شده (حتی خارج از صفحهٔ جاری) برای ویرایش.</summary>
     [HttpPost("product-prices")]
-    public async Task<ActionResult<List<VisProductLite>>> ProductPrices([FromBody] List<int> productIds)
+    public async Task<ActionResult<List<VisProductLite>>> ProductPrices([FromBody] List<int> productIds,
+        [FromQuery] int? warehouseId)
     {
         if (!await HasAnyAsync("Create", "Update", "Approve", "View")) return Forbid();
         var actor = await _svc.ResolveActorAsync(User);
-        return Ok(await _svc.ProductPricesAsync(actor, productIds));
+        return Ok(await _svc.ProductPricesAsync(actor, productIds, warehouseId));
     }
 
     /// <summary>انبارهای فعال.</summary>

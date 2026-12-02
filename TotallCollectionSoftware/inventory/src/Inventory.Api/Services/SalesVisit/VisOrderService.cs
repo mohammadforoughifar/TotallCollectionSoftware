@@ -110,8 +110,10 @@ public interface IVisOrderService
 
     Task<VisCustomerLite> CreateCustomerAsync(VisActor actor, string name, string? phone, string? mobile, string? address);
 
-    Task<List<VisProductLite>> ProductsAsync(VisActor actor, int? warehouseId, string? search, int take = 50);
-    Task<List<VisProductLite>> ProductPricesAsync(VisActor actor, List<int> productIds);
+    Task<VisProductPage> ProductsAsync(VisActor actor, int? warehouseId, string? search,
+        int page = 1, int take = 50, string? category = null, bool onlyInStock = false,
+        string? sort = null, bool includeCategories = false);
+    Task<List<VisProductLite>> ProductPricesAsync(VisActor actor, List<int> productIds, int? warehouseId);
 
     /// <summary>انبارهای فعالِ شرکتِ کاربر.</summary>
     Task<List<VisWarehouseLite>> WarehousesAsync(VisActor actor);
@@ -1823,7 +1825,9 @@ public class VisOrderService : IVisOrderService
         };
     }
 
-    public async Task<List<VisProductLite>> ProductsAsync(VisActor actor, int? warehouseId, string? search, int take = 50)
+    public async Task<VisProductPage> ProductsAsync(VisActor actor, int? warehouseId, string? search,
+        int page = 1, int take = 50, string? category = null, bool onlyInStock = false,
+        string? sort = null, bool includeCategories = false)
     {
         // کالاهای شرکتِ همان ویزیتور/مدیر + کالاهای بدون شرکت (میراثی).
         var q = _db.Products.IgnoreQueryFilters().AsNoTracking().Where(p => p.IsActive);
@@ -1841,12 +1845,50 @@ public class VisOrderService : IVisOrderService
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var s = search.Trim();
-            q = q.Where(p => p.Name.Contains(s) || p.Code.Contains(s)
-                             || (p.Barcode != null && p.Barcode.Contains(s)));
+            var s = search.Trim().ToLowerInvariant();
+            q = q.Where(p => p.Name.ToLower().Contains(s) || p.Code.ToLower().Contains(s)
+                             || (p.Barcode != null && p.Barcode.ToLower().Contains(s))
+                             || (p.Category != null && p.Category.ToLower().Contains(s)));
         }
 
-        var list = await q.OrderBy(p => p.Name).Take(Math.Clamp(take, 1, 100))
+        if (onlyInStock)
+            q = warehouseId is > 0
+                ? q.Where(p => p.IsService || _db.Stocks.Any(s => s.WarehouseId == warehouseId
+                    && s.ProductId == p.Id && s.Quantity > 0))
+                : q.Where(p => p.IsService);
+
+        take = Math.Clamp(take, 1, 100);
+        var allCount = await q.CountAsync();
+        var categoryCounts = includeCategories
+            ? await q.Where(p => p.Category != null && p.Category != "")
+                .GroupBy(p => p.Category!)
+                .Select(g => new { Name = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Name, g => g.Count)
+            : new Dictionary<string, int>();
+
+        if (!string.IsNullOrEmpty(category)) q = q.Where(p => p.Category == category);
+        var total = string.IsNullOrEmpty(category) ? allCount : await q.CountAsync();
+        page = Math.Min(Math.Max(1, page), Math.Max(1, (int)Math.Ceiling(total / (double)take)));
+
+        var tomorrow = DateTime.Today.AddDays(1);
+        // Sort before paging; price must match the dated shop price shown on each card.
+        var ordered = sort switch
+        {
+            "price-asc" => q.OrderBy(p => _db.ShopSalePrices
+                .Where(h => h.ProductId == p.Id && h.EffectiveDate < tomorrow)
+                .OrderByDescending(h => h.EffectiveDate).ThenByDescending(h => h.Id)
+                .Select(h => (double?)h.Price).FirstOrDefault() ?? (double)p.SalePrice).ThenBy(p => p.Id),
+            "price-desc" => q.OrderByDescending(p => _db.ShopSalePrices
+                .Where(h => h.ProductId == p.Id && h.EffectiveDate < tomorrow)
+                .OrderByDescending(h => h.EffectiveDate).ThenByDescending(h => h.Id)
+                .Select(h => (double?)h.Price).FirstOrDefault() ?? (double)p.SalePrice).ThenBy(p => p.Id),
+            "stock" => q.OrderByDescending(p => _db.Stocks
+                .Where(s => s.WarehouseId == warehouseId && s.ProductId == p.Id)
+                .Select(s => (double?)s.Quantity).FirstOrDefault() ?? 0d).ThenBy(p => p.Id),
+            _ => q.OrderBy(p => p.Name).ThenBy(p => p.Id)
+        };
+
+        var list = await ordered.Skip(Paging.Offset(page, take)).Take(take)
             .Select(p => new VisProductLite
             {
                 Id = p.Id,
@@ -1860,6 +1902,16 @@ public class VisOrderService : IVisOrderService
             })
             .ToListAsync();
 
+        await PopulateProductDetailsAsync(list, warehouseId);
+        return new VisProductPage
+        {
+            Items = list, TotalCount = total, AllCount = allCount,
+            CategoryCounts = categoryCounts, Page = page, PageSize = take
+        };
+    }
+
+    private async Task PopulateProductDetailsAsync(List<VisProductLite> list, int? warehouseId)
+    {
         var effectivePrices = await ShopPricingService.ResolveAsync(_db, list.Select(p => p.Id), DateTime.Today);
         foreach (var product in list) if (effectivePrices.TryGetValue(product.Id, out var price)) product.SalePrice = price.Price;
 
@@ -1877,12 +1929,10 @@ public class VisOrderService : IVisOrderService
             var stocks = await _db.Stocks.AsNoTracking()
                 .Where(s => s.WarehouseId == warehouseId && ids.Contains(s.ProductId))
                 .Select(s => new { s.ProductId, s.Quantity })
-                .ToListAsync();
+                .ToDictionaryAsync(s => s.ProductId, s => s.Quantity);
             foreach (var p in list)
-                p.Stock = stocks.Where(s => s.ProductId == p.Id).Select(s => s.Quantity).FirstOrDefault();
+                p.Stock = stocks.GetValueOrDefault(p.Id);
         }
-
-        return list;
     }
 
     /// <summary>
@@ -1920,17 +1970,21 @@ public class VisOrderService : IVisOrderService
         return result;
     }
 
-    public async Task<List<VisProductLite>> ProductPricesAsync(VisActor actor, List<int> productIds)
+    public async Task<List<VisProductLite>> ProductPricesAsync(VisActor actor, List<int> productIds, int? warehouseId)
     {
         if (actor.CompanyId is not > 0) throw new InvalidOperationException("شرکت فعال انتخاب نشده است.");
         var ids = (productIds ?? new()).Where(id => id > 0).Distinct().ToList();
         if (ids.Count > 500) throw new InvalidOperationException("تعداد کالاهای سفارش بیش از حد مجاز است.");
         var products = await _db.Products.IgnoreQueryFilters().AsNoTracking()
             .Where(p => ids.Contains(p.Id) && (p.CompanyId == null || p.CompanyId == actor.CompanyId))
-            .Select(p => new VisProductLite { Id = p.Id, SalePrice = p.SalePrice })
+            .Select(p => new VisProductLite
+            {
+                Id = p.Id, Code = p.Code, Name = p.Name, Unit = p.Unit,
+                SalePrice = p.SalePrice, IsService = p.IsService,
+                Category = p.Category, ImageUrl = p.ImageUrl
+            })
             .ToListAsync();
-        var prices = await ShopPricingService.ResolveAsync(_db, ids, DateTime.Today);
-        foreach (var p in products) if (prices.TryGetValue(p.Id, out var price)) p.SalePrice = price.Price;
+        await PopulateProductDetailsAsync(products, warehouseId);
         return products;
     }
 
