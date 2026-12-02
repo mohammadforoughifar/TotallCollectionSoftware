@@ -2,6 +2,7 @@
 @inject IShopPricingClient PricingClient
 @inject IAuthState Auth
 @inject IToastService Toast
+@inject IJSRuntime JS
 
 <PageTitle>قیمت‌گذاری و حداقل سود</PageTitle>
 
@@ -55,7 +56,7 @@ else
             <div class="card-body">
                 <p class="pricing-intro">قیمت جدید از تاریخ انتخابی اعمال می‌شود؛ مبلغ فاکتورهای ثبت‌شده تغییر نمی‌کند.</p>
                 <div class="pricing-fields">
-                    <div><label class="form-label" for="priceGroup">گروه کالا</label><select id="priceGroup" class="form-select" @bind="categoryId" disabled="@(!CanManage || busy)"><option value="0">انتخاب گروه…</option>@foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }</select></div>
+                    <div><label class="form-label" for="priceGroup">محدودهٔ کالاها</label><select id="priceGroup" class="form-select" @bind="categoryId" @bind:after="OnScopeChanged" disabled="@(!CanManage || busy)"><option value="-1">انتخاب محدوده…</option><option value="0">همهٔ کالاها (تمام گروه‌ها)</option>@foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }</select></div>
                     @* بایند مستقیم select روی مقدار bool در بلیزور پشتیبانی نمیشود (تبدیل رشته به bool
                        شکست میخورد و گزینهٔ «کاهش» هرگز اعمال نمیشد). مقدار بهصورت رشته نگه
                        داشته میشود و صریحاً به bool تبدیل میگردد. *@
@@ -63,15 +64,20 @@ else
                     <div><label class="form-label" for="changePercent">درصد</label><div class="input-group"><input id="changePercent" class="form-control num" dir="ltr" inputmode="decimal" @bind="percentText" disabled="@(!CanManage || busy)" /><span class="input-group-text">٪</span></div></div>
                     <div><label class="form-label">تاریخ اجرا</label><DatePicker @bind-Value="effectiveDate" OpenOnFocus="true" /></div>
                 </div>
+                <p class="pricing-intro">«همهٔ کالاها» شامل کالاهای بدون گروهِ شرکت فعال هم می‌شود؛ خدمات و کالاهای بدون قیمت معتبر تغییر نمی‌کنند.</p>
                 <div class="pricing-actions">
-                    <div class="form-check"><input id="includeChildren" class="form-check-input" type="checkbox" @bind="includeDescendants" disabled="@(!CanManage || busy)" /><label for="includeChildren" class="form-check-label">زیرگروه‌ها نیز اعمال شوند</label></div>
+                    <div class="form-check"><input id="includeChildren" class="form-check-input" type="checkbox" @bind="includeDescendants" disabled="@(!CanManage || busy || categoryId <= 0)" /><label for="includeChildren" class="form-check-label">زیرگروه‌ها نیز اعمال شوند</label></div>
                     @if (CanManage) { <button class="btn btn-outline-primary" @onclick="LoadPreview" disabled="@busy"><i class="bi bi-eye"></i> پیش‌نمایش تغییرات</button> }
                 </div>
                 @if (preview is not null)
                 {
-                    <div class="pricing-preview-header"><strong>پیش‌نمایش (@(increase ? "افزایش" : "کاهش") @percentText٪)</strong><span>@preview.Rows.Count.Num() کالا · @(preview.Rows.Count(r => r.NewPrice.HasValue).Num()) قابل تغییر</span></div>
+                    <div class="pricing-preview-header"><strong>پیش‌نمایش @(previewRequest?.CategoryId == 0 ? "همهٔ کالاها" : "گروه انتخابی") (@(increase ? "افزایش" : "کاهش") @percentText٪)</strong><span>@preview.Rows.Count.Num() کالا · @(preview.Rows.Count(r => r.NewPrice.HasValue).Num()) قابل تغییر</span></div>
+                    @if (previewRequest?.CategoryId == 0 && preview.Rows.Count > 200)
+                    {
+                        <p class="pricing-intro">برای خوانایی، ۲۰۰ کالای اول نمایش داده شده است؛ تغییر پس از تأیید روی همهٔ کالاهای قابل تغییر در پیش‌نمایش اعمال می‌شود.</p>
+                    }
                     <div class="table-responsive pricing-table"><table class="table table-sm align-middle mb-0"><thead><tr><th>کالا</th><th>قیمت قبلی</th><th>قیمت جدید</th><th>وضعیت</th></tr></thead><tbody>
-                        @foreach (var row in preview.Rows)
+                        @foreach (var row in preview.Rows.Take(previewRequest?.CategoryId == 0 ? 200 : int.MaxValue))
                         {
                             <tr><td><strong>@row.Name</strong><small class="d-block text-muted">@row.Code @(!row.IsActive ? "· غیرفعال" : "")</small></td>
                                 <td class="num">@(row.PreviousPrice.HasValue ? row.PreviousPrice.Value.MoneyExact() : "—")</td><td class="num">@(row.NewPrice.HasValue ? row.NewPrice.Value.MoneyExact() : "—")</td><td>@(row.Reason ?? "آماده")</td></tr>
@@ -112,7 +118,8 @@ else
     private string markupText = "0", percentText = "";
     private List<LookupItem> categories = new();
     private List<ShopPriceHistoryItem> history = new();
-    private int categoryId;
+    // -1 = هنوز انتخاب نشده، 0 = همهٔ کالاهای شرکت فعال، مثبت = گروه مشخص
+    private int categoryId = -1;
     // «کاهش» باید واقعاً اعمال شود: bool مستقیماً به select بایند نمیشود، چون بایندر
     // بلیزور رشتهٔ "false" را به bool تبدیل نمیکند (همیشه «افزایش» میماند).
     private string priceDirection = "increase";
@@ -122,6 +129,12 @@ else
     private ShopPriceAdjustmentPreview? preview;
     private ShopPriceAdjustmentRequest? previewRequest;
     private Guid operationId;
+    private void OnScopeChanged()
+    {
+        if (categoryId <= 0) includeDescendants = false;
+        preview = null;
+        previewRequest = null;
+    }
     private bool CanManage => Auth.IsAdmin || ShopAccess.CanManage(Auth, "Pricing");
 
     protected override async Task OnInitializedAsync()
@@ -162,14 +175,14 @@ else
     }
     private ShopPriceAdjustmentRequest? BuildRequest()
     {
-        if (categoryId <= 0 || !effectiveDate.HasValue || !TryPercent(percentText, out var percent) || percent <= 0 || percent > (increase ? 10000 : 100))
+        if (categoryId < 0 || !effectiveDate.HasValue || !TryPercent(percentText, out var percent) || percent <= 0 || percent > (increase ? 10000 : 100))
             return null;
-        return new() { CategoryId = categoryId, IncludeDescendants = includeDescendants, Increase = increase, Percent = percent, EffectiveDate = effectiveDate.Value.Date };
+        return new() { CategoryId = categoryId, IncludeDescendants = categoryId > 0 && includeDescendants, Increase = increase, Percent = percent, EffectiveDate = effectiveDate.Value.Date };
     }
     private async Task LoadPreview()
     {
         var request = BuildRequest();
-        if (request is null) { Toast.ShowAtTopRight("گروه، تاریخ و درصد معتبر را وارد کنید.", "error"); return; }
+        if (request is null) { Toast.ShowAtTopRight("محدودهٔ کالاها، تاریخ و درصد معتبر را وارد کنید.", "error"); return; }
         busy = true; preview = null;
         try { preview = await PricingClient.PreviewAsync(request); previewRequest = request; operationId = Guid.NewGuid(); }
         catch (Exception ex) { Toast.ShowAtTopRight(ex.Message, "error"); }
@@ -177,11 +190,17 @@ else
     }
     private async Task Apply()
     {
+        if (busy) return;
         var current = BuildRequest();
         if (preview is null || previewRequest is null || current is null || current.CategoryId != previewRequest.CategoryId ||
             current.IncludeDescendants != previewRequest.IncludeDescendants || current.Increase != previewRequest.Increase ||
             current.Percent != previewRequest.Percent || current.EffectiveDate != previewRequest.EffectiveDate)
         { Toast.ShowAtTopRight("مشخصات تغییر کرده‌اند؛ دوباره پیش‌نمایش بگیرید.", "error"); return; }
+        if (current.CategoryId == 0 && !await JS.InvokeAsync<bool>("confirm",
+            $"آیا تغییر قیمت {preview.Rows.Count(r => r.NewPrice.HasValue).Num()} کالا از تمام گروه‌های شرکت فعال " +
+            $"به میزان {current.Percent}٪ {(current.Increase ? "افزایش" : "کاهش")} از تاریخ {current.EffectiveDate.ToFa()} را تأیید می‌کنید؟"))
+            return;
+        if (busy) return;
         busy = true;
         try
         {

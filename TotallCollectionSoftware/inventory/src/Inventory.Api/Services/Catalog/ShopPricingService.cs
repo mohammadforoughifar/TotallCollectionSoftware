@@ -183,24 +183,30 @@ public class ShopPricingService
 
     public async Task<ShopPriceAdjustmentPreview> PreviewAsync(ShopPriceAdjustmentRequest request)
     {
-        if (request.CategoryId <= 0 || request.EffectiveDate == default || request.EffectiveDate.Date == DateTime.MaxValue.Date ||
+        // CategoryId=0 یعنی همهٔ کالاهای شرکت فعال؛ مقادیر منفی (انتخاب‌نشده) نامعتبرند.
+        if (request.CategoryId < 0 || request.EffectiveDate == default || request.EffectiveDate.Date == DateTime.MaxValue.Date ||
             request.Percent <= 0 || request.Percent > (request.Increase ? 10000 : 100) || request.Percent != decimal.Round(request.Percent, 2))
-            throw new InvalidOperationException("گروه، تاریخ و درصد تغییر معتبر را وارد کنید.");
+            throw new InvalidOperationException("محدوده، تاریخ و درصد تغییر معتبر را وارد کنید.");
         var company = Company;
-        var cats = await _db.ProductCategories.AsNoTracking().Where(c => c.CompanyId == company).ToListAsync();
-        if (cats.All(c => c.Id != request.CategoryId)) throw new InvalidOperationException("گروه کالا یافت نشد.");
+        var cats = request.CategoryId > 0
+            ? await _db.ProductCategories.AsNoTracking().Where(c => c.CompanyId == company).ToListAsync()
+            : new List<Db.ProductCategory>();
+        if (request.CategoryId > 0 && cats.All(c => c.Id != request.CategoryId)) throw new InvalidOperationException("گروه کالا یافت نشد.");
         var selected = new HashSet<int> { request.CategoryId };
-        if (request.IncludeDescendants)
+        if (request.CategoryId > 0 && request.IncludeDescendants)
         {
             bool changed;
             do { changed = false; foreach (var c in cats) if (c.ParentId.HasValue && selected.Contains(c.ParentId.Value)) changed |= selected.Add(c.Id); } while (changed);
         }
         var names = cats.Where(c => selected.Contains(c.Id)).Select(c => c.Name).ToList();
         var ids = selected.ToList();
-        // ID takes precedence over legacy text: mismatched text must not select a product from another group.
-        var products = await _db.Products.AsNoTracking().Where(p => p.CompanyId == company && !p.IsService &&
-            ((p.CategoryId != null && ids.Contains(p.CategoryId.Value)) || (p.CategoryId == null && p.Category != null && names.Contains(p.Category))))
-            .OrderBy(p => p.Name).ThenBy(p => p.Id).ToListAsync();
+        // همه: بدون محدودیت دسته، شامل کالاهای بدون دسته/گروه متنی مبهم؛ خدمات همچنان مستثنا هستند.
+        var productsQuery = _db.Products.AsNoTracking().Where(p => p.CompanyId == company && !p.IsService);
+        if (request.CategoryId > 0)
+            // ID takes precedence over legacy text: mismatched text must not select a product from another group.
+            productsQuery = productsQuery.Where(p => (p.CategoryId != null && ids.Contains(p.CategoryId.Value)) ||
+                (p.CategoryId == null && p.Category != null && names.Contains(p.Category)));
+        var products = await productsQuery.OrderBy(p => p.Name).ThenBy(p => p.Id).ToListAsync();
         var prices = await ResolveAsync(_db, products.Select(p => p.Id), request.EffectiveDate);
         var result = new ShopPriceAdjustmentPreview();
         var fingerprint = new StringBuilder().Append(request.CategoryId).Append('|').Append(request.IncludeDescendants)
@@ -211,7 +217,7 @@ public class ShopPricingService
             prices.TryGetValue(p.Id, out var old);
             var row = new ShopPriceAdjustmentRow { ProductId = p.Id, Name = p.Name, Code = p.Code, IsActive = p.IsActive,
                 PreviousPrice = old?.Price };
-            if (p.CategoryId == null && p.Category != null && cats.Count(c => c.Name == p.Category) > 1)
+            if (request.CategoryId > 0 && p.CategoryId == null && p.Category != null && cats.Count(c => c.Name == p.Category) > 1)
                 row.Reason = "گروه متنی مبهم است؛ ابتدا گروه کالا را مشخص کنید";
             else if (old == null || old.Price <= 0) row.Reason = "قیمت معتبر در این تاریخ موجود نیست";
             else
@@ -244,7 +250,7 @@ public class ShopPricingService
         if (!string.Equals(preview.PreviewHash, cmd.PreviewHash, StringComparison.Ordinal))
             throw new InvalidOperationException("قیمت‌ها یا کالاهای گروه تغییر کرده‌اند؛ پیش‌نمایش را دوباره دریافت کنید.");
         var changed = preview.Rows.Where(r => r.NewPrice.HasValue).ToList();
-        if (changed.Count == 0) throw new InvalidOperationException("برای این گروه قیمت قابل تغییری در تاریخ انتخاب‌شده وجود ندارد.");
+        if (changed.Count == 0) throw new InvalidOperationException("برای این محدوده قیمت قابل تغییری در تاریخ انتخاب‌شده وجود ندارد.");
         foreach (var row in changed)
             _db.ShopSalePrices.Add(new Db.ShopSalePrice { CompanyId = Company, ProductId = row.ProductId,
                 EffectiveDate = cmd.EffectiveDate.Date, Price = row.NewPrice!.Value, PreviousPrice = row.PreviousPrice,
