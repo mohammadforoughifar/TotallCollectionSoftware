@@ -4968,8 +4968,12 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
         z-index: 1050;
         box-shadow: 0 -18px 50px rgba(15,23,42,.25);
     }
-    .catord-cart.is-open { transform: translateY(0); }
+    /* تقویمِ fixed داخل سبد باید نسبت به viewport جای‌گذاری شود. حتی
+       translateY(0) یک containing block می‌سازد و overflow:hidden آن را می‌بُرد. */
+    .catord-cart.is-open { transform: none; transition: none; overflow: visible; }
+    .catord-cart-head { border-radius: 18px 18px 0 0; }
     .catord-cart-body { min-height: 0; }
+    .catord-cart .dp-popover { overflow-y: auto; overscroll-behavior: contain; }
     .catord-mobilebar { display: flex; }
     .catord-cart.is-open ~ .catord-mobilebar { display: none; }
     .catord { padding-bottom: 4.5rem; }

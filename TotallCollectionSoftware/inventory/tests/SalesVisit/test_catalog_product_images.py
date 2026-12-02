@@ -28,7 +28,7 @@ class VisitorCatalogImages(unittest.TestCase):
             self.assertIn('onerror="this.style.display=\'none\'"', piece)
         self.assertIn('.catord-thumb img { position: absolute; inset: 0;', CSS)
         self.assertIn('.catord-line-thumb img { position: absolute; inset: 0;', CSS)
-        self.assertIn('href="css/app.css?v=40"', HTML)
+        self.assertRegex(HTML, r'href="css/app\.css\?v=(?:4[1-9]|[5-9][0-9])"')
 
 
 if __name__ == "__main__":
