@@ -33,7 +33,7 @@ class CatalogPaginationTests(unittest.TestCase):
         self.assertIn('private const int PageSize = 24;', CATALOG)
         self.assertIn('@foreach (var p in products)', CATALOG)
         self.assertIn('private List<VisProductLite> products => productPage.Items;', CATALOG)
-        self.assertRegex(CATALOG, r'<img src="@p.ImageUrlResolved"[^>]*loading="lazy"[^>]*decoding="async"')
+        self.assertRegex(CATALOG, r'<img src="@ProductImageUrl\(p\)"[^>]*loading="lazy"[^>]*decoding="async"')
         self.assertIn('data-products-pagination', CATALOG)
         self.assertIn('LoadProductsAsync(page + 1)', CATALOG)
         self.assertIn('LoadProductsAsync(page - 1)', CATALOG)
