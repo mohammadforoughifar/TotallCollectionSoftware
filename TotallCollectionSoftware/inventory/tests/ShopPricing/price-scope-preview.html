@@ -20,21 +20,22 @@ body { font-family: Tahoma, sans-serif; background: #f1f5f9; color: #0f172a; lin
 <div class="pricing-layout"><section class="card pricing-card">
 <div class="card-header">تغییر گروهی قیمت فروش</div><div class="card-body">
 <p class="pricing-intro">قیمت جدید از تاریخ انتخابی اعمال می‌شود؛ مبلغ فاکتورهای ثبت‌شده تغییر نمی‌کند.</p>
+<div class="pricing-select-all">
+<input id="priceSelectAllGroups" class="form-check-input" type="checkbox"><label class="form-check-label" for="priceSelectAllGroups">انتخاب همهٔ گروه‌های کالا</label>
+<small>قیمت تمام کالاهای شرکت فعال، حتی کالاهای بدون گروه، تغییر می‌کند.</small></div>
 <div class="pricing-fields">
-<div><label class="form-label" for="priceGroup">گروه کالا</label><div class="pricing-group-picker"><select class="form-select" id="priceGroup"><option value="-1">انتخاب گروه…</option><option value="1">لوازم خانگی</option><option value="2">لوازم خانگی / آشپزخانه</option><option value="3">کالای دیجیتال</option></select><button type="button" id="priceSelectAllGroups" class="btn btn-sm btn-outline-primary" aria-label="انتخاب همهٔ گروه‌های کالا" aria-pressed="false">همه</button></div></div>
+<div><label class="form-label" for="priceGroup">گروه کالا</label><select class="form-select" id="priceGroup"><option value="-1">انتخاب گروه…</option><option value="1">لوازم خانگی</option><option value="2">لوازم خانگی / آشپزخانه</option><option value="3">کالای دیجیتال</option></select></div>
 <div><label class="form-label" for="priceDirection">نوع تغییر</label><select class="form-select" id="priceDirection"><option>افزایش</option><option>کاهش</option></select></div>
 <div><label class="form-label" for="changePercent">درصد</label><div class="input-group"><input class="form-control" id="changePercent" inputmode="decimal" value="۱۰"><span class="input-group-text">٪</span></div></div>
 <div><label class="form-label" for="priceDate">تاریخ اجرا</label><input id="priceDate" class="form-control" value="۱۴۰۵/۰۹/۱۰"></div>
 </div>
-<p class="pricing-intro">دکمهٔ «همه» شامل کالاهای بدون گروهِ شرکت فعال هم می‌شود؛ خدمات و کالاهای بدون قیمت معتبر تغییر نمی‌کنند.</p>
+<p class="pricing-intro">خدمات و کالاهای بدون قیمت معتبر تغییر نمی‌کنند.</p>
 <div class="pricing-actions"><div class="form-check"><input class="form-check-input" type="checkbox" id="includeChildren"><label class="form-check-label" for="includeChildren">زیرگروه‌ها نیز اعمال شوند</label></div><button type="button" class="btn btn-outline-primary" id="preview">پیش‌نمایش تغییرات</button></div>
 <div class="pricing-preview-header" id="status" role="status">برای نمونه، محدوده و نوع تغییر را انتخاب کنید.</div>
 </div></section></div></main>
 <script>
 const all=document.getElementById('priceSelectAllGroups'), group=document.getElementById('priceGroup'), children=document.getElementById('includeChildren'), status=document.getElementById('status');
-const groupOptions='<option value="-1">انتخاب گروه…</option><option value="1">لوازم خانگی</option><option value="2">لوازم خانگی / آشپزخانه</option><option value="3">کالای دیجیتال</option>';
-function updateScope() { const active=group.value==='0'; all.classList.toggle('btn-primary',active); all.classList.toggle('btn-outline-primary',!active); all.setAttribute('aria-pressed',String(active)); all.setAttribute('aria-label',active?'لغو انتخاب همهٔ گروه‌های کالا':'انتخاب همهٔ گروه‌های کالا'); children.disabled=active; if(active) children.checked=false; status.textContent='محدوده تغییر کرد؛ دوباره پیش‌نمایش بگیرید.'; }
-all.addEventListener('click', () => { if(group.value==='0'){ group.innerHTML=groupOptions; group.value='-1'; } else {group.innerHTML=groupOptions+'<option value="0">همهٔ گروه‌ها انتخاب شده‌اند</option>'; group.value='0';} updateScope(); });
-group.addEventListener('change', () => { if(group.value!=='0') group.querySelector('option[value="0"]')?.remove(); updateScope(); });
-document.getElementById('preview').addEventListener('click', () => {status.textContent=(group.value==='0'?'پیش‌نمایش همهٔ کالاهای شرکت فعال':group.value==='-1'?'ابتدا گروه کالا را انتخاب کنید.':'پیش‌نمایش گروه '+group.selectedOptions[0].textContent)+' — '+document.getElementById('priceDirection').value+' '+document.getElementById('changePercent').value+'٪ (نمونهٔ نمایشی)';});
+all.addEventListener('change', () => { group.disabled=all.checked; children.disabled=all.checked; children.checked=false; group.innerHTML=all.checked ? '<option value="0">همهٔ گروه‌ها انتخاب شده‌اند</option>' : '<option value="-1">انتخاب گروه…</option><option value="1">لوازم خانگی</option><option value="2">لوازم خانگی / آشپزخانه</option><option value="3">کالای دیجیتال</option>'; status.textContent='محدوده تغییر کرد؛ دوباره پیش‌نمایش بگیرید.'; });
+group.addEventListener('change', () => {status.textContent='محدوده تغییر کرد؛ دوباره پیش‌نمایش بگیرید.';});
+document.getElementById('preview').addEventListener('click', () => {status.textContent=(all.checked?'پیش‌نمایش همهٔ کالاهای شرکت فعال':group.value==='-1'?'ابتدا گروه کالا را انتخاب کنید.':'پیش‌نمایش گروه '+group.selectedOptions[0].textContent)+' — '+document.getElementById('priceDirection').value+' '+document.getElementById('changePercent').value+'٪ (نمونهٔ نمایشی)';});
 </script></body></html>
