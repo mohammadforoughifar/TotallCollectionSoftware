@@ -299,7 +299,7 @@ class Bug9DatedStock(unittest.TestCase):
         css = (CLIENT / 'Pages/Orders/OrderForm.razor.css').read_text(encoding='utf-8')
         self.assertIn('.invoice-stock-asof', css)
         index = (CLIENT / 'wwwroot/index.html').read_text(encoding='utf-8')
-        self.assertIn('Inventory.Client.styles.css?v=15', index)
+        self.assertRegex(index, r'Inventory\.Client\.styles\.css\?v=(?:1[6-9]|[2-9][0-9])')
 
     def test_create_edit_and_warranty_checks_use_document_date(self):
         self.assertIn('GetStockQuantitiesAsOfAsync(date, cmd.WarehouseId, productIds)', SERVICE)
