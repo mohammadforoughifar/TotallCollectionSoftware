@@ -7,10 +7,9 @@
 .pricing-switch { margin: .75rem 0 1rem; font-weight: 600; font-size: .86rem; }
 .pricing-policy-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
 .pricing-policy-row > div { width: min(100%, 180px); }
-.pricing-select-all { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .1rem .55rem; margin: .65rem 0 .85rem; padding: .65rem .8rem; border: 1px solid #dbe4ff; border-radius: 10px; background: #f5f7ff; }
-.pricing-select-all .form-check-input { margin: 0; }
-.pricing-select-all .form-check-label { font-size: .85rem; font-weight: 700; color: #334155; cursor: pointer; }
-.pricing-select-all small { grid-column: 2; font-size: .73rem; color: #64748b; line-height: 1.65; }
+.pricing-group-picker { display: flex; align-items: stretch; gap: .35rem; min-width: 0; }
+.pricing-group-picker .form-select { flex: 1 1 0; width: 1%; min-width: 0; }
+.pricing-group-picker .btn { flex: 0 0 auto; min-width: 3.4rem; border-radius: 9px; font-size: .76rem; }
 .pricing-fields { display: grid; grid-template-columns: 1.5fr .8fr .7fr 1fr; gap: .7rem; }
 .pricing-fields > div { min-width: 0; }
 .pricing-card .form-label { font-size: .78rem; color: #475569; font-weight: 600; }
