@@ -165,6 +165,15 @@ public class OperationsReportsService : IOperationsReportsService
         {
             var query = _db.Transactions.AsNoTracking()
                 .Where(t => t.Type == TransactionType.Purchase || t.Type == TransactionType.Sale || t.Type == TransactionType.SaleReturn);
+            // اسناد افتتاحیه ([OPENING:...]، شرح‌های قدیمی یا کالای ساختگی OPN) خرید/فروش
+            // واقعی نیستند؛ از جمع‌های داشبورد عملیاتی کنار گذاشته می‌شوند. قاعده:
+            // OpeningBalanceEdit.StrictSectionOf (همان قاعدهٔ OrderQuery و فهرست اسناد).
+            query = query.Where(t => !((t.Description != null &&
+                    (t.Description.StartsWith("[OPENING:") ||
+                     t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                     t.Description == "موجودی اولیه اول دوره انبار")) ||
+                t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                    (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))));
             query = ApplyDateRange(query, from, to);
             var rows = await query.Select(t => new { t.Id, t.Type, t.Date, t.Amount, t.ReferrerId }).ToListAsync();
             var chargeQuery = _db.SaleChequeCharges.AsNoTracking()
@@ -352,6 +361,15 @@ public class OperationsReportsService : IOperationsReportsService
         int? partyId, int? warehouseId)
     {
         var query = _db.Transactions.AsNoTracking().Where(t => t.Type == type);
+        // اسناد افتتاحیه ([OPENING:...]، شرح‌های قدیمی یا کالای ساختگی OPN-SVC/OPN-GDS)
+        // ماندهٔ اول دوره‌اند نه فاکتور واقعی خرید/فروش؛ از گزارش‌ها کنار گذاشته می‌شوند
+        // تا جمع‌ها، روند و برترین طرف‌حساب متورم نشوند. قاعده: OpeningBalanceEdit.StrictSectionOf.
+        query = query.Where(t => !((t.Description != null &&
+                (t.Description.StartsWith("[OPENING:") ||
+                 t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                 t.Description == "موجودی اولیه اول دوره انبار")) ||
+            t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))));
         query = ApplyDateRange(query, from, to);
         if (partyId is > 0) query = query.Where(t => t.PartyId == partyId.Value);
         if (warehouseId is > 0) query = query.Where(t => t.WarehouseId == warehouseId.Value);

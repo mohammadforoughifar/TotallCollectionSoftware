@@ -716,6 +716,24 @@ public class InventoryService : IInventoryService
                           ?? new Dictionary<int, decimal?>();
         order.HasEstimatedSaleCost = order.Lines.Any(l => !l.IsService &&
             (!snapshotMap.TryGetValue(l.Id, out var cost) || !cost.HasValue));
+        // اسناد افتتاحیه (مانده طرف حساب / دفترچهٔ اقساط) فروش واقعی نیستند؛ «سود» آن‌ها
+        // همیشه صفر است تا مبلغ ماندهٔ افتتاحیه هیچ‌جای سامانه به‌عنوان سود شناسایی نشود.
+        // قاعده همان OpeningBalanceEdit.StrictSectionOf است (پیشوند، شرح قدیمی یا کالای ساختگی).
+        var hasOpeningProductLine = order.Lines.Any(l => products.TryGetValue(l.ProductId, out var op) &&
+            (op.Code == OpeningBalanceEdit.ServiceProductCode || op.Code == OpeningBalanceEdit.GoodsProductCode));
+        if (OpeningBalanceEdit.IsOpeningDocument(order.Description, order.PaymentMethod, hasOpeningProductLine))
+        {
+            foreach (var l in order.Lines)
+            {
+                l.Profit = 0;
+                l.Commission = 0;
+            }
+            order.TotalProfit = 0;
+            order.CommissionAmount = 0;
+            order.NetProfit = 0;
+            order.HasEstimatedSaleCost = false;
+            return;
+        }
         if (await _db.SaleChequeCancellations.AsNoTracking().AnyAsync(c => c.SaleTransactionId == order.Id))
         {
             foreach (var l in order.Lines)
@@ -3047,6 +3065,18 @@ public class InventoryService : IInventoryService
                      t.Description == "موجودی اولیه اول دوره انبار")) ||
                 t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
                     (p.Code == "OPN-SVC" || p.Code == "OPN-GDS"))));
+        else
+            // اسناد افتتاحیه ([OPENING:...]، شرح‌های قدیمی یا دو کالای ساختگی OPN-SVC/OPN-GDS)
+            // ماندهٔ اول دوره‌اند نه فاکتور واقعی خرید/فروش؛ از فهرست عادی کنار گذاشته می‌شوند
+            // تا ارقام خرید/فروش تورم ندهند و به‌عنوان «فروش با سود» نمایش داده نشوند.
+            // قاعده همان OpeningBalanceEdit.StrictSectionOf است: فاکتور عادی که فقط واژهٔ
+            // «افتتاح» در شرحش آمده، همچنان در فهرست می‌ماند.
+            q = q.Where(t => !((t.Description != null &&
+                    (t.Description.StartsWith("[OPENING:") ||
+                     t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                     t.Description == "موجودی اولیه اول دوره انبار")) ||
+                t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                    (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))));
 
         var total = await q.CountAsync();
         var pageItems = await q.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
@@ -3676,6 +3706,13 @@ public class InventoryService : IInventoryService
     public async Task<List<KardexRow>> GetKardexAsync(int productId, int? warehouseId, DateTime? from, DateTime? to, Paging.Request? pagination = null)
     {
         DateRangeFilter.EnsureValid(from, to);
+        // دو کالای ساختگی افتتاحیه (OPN-SVC/OPN-GDS) گردش انبار واقعی ندارند؛ «فروش/خرید»
+        // آن‌ها در کاردکس فقط جای‌گیرندهٔ ماندهٔ افتتاح حساب است. سند موجودی اولیهٔ واقعی
+        // ([OPENING:STOCK] با کالای واقعی) همچنان در کاردکس می‌ماند.
+        var isOpeningPlaceholder = await _db.Products.AsNoTracking()
+            .AnyAsync(p => p.Id == productId &&
+                (p.Code == OpeningBalanceEdit.ServiceProductCode || p.Code == OpeningBalanceEdit.GoodsProductCode));
+        if (isOpeningPlaceholder) return new List<KardexRow>();
         var source = _db.Transactions.AsNoTracking()
             .Where(t => !warehouseId.HasValue || t.WarehouseId == warehouseId.Value)
             .SelectMany(t => t.Lines.Where(l => l.ProductId == productId), (t, l) => new
@@ -3807,7 +3844,17 @@ public class InventoryService : IInventoryService
 
         var invValue = stocks.Sum(s => s.Quantity * s.AvgCost);
 
-        var txns = await _db.Transactions.ToListAsync();
+        // اسناد افتتاحیه ([OPENING:...]، شرح‌های قدیمی یا کالای ساختگی OPN) ماندهٔ اول دوره‌اند
+        // نه خرید/فروش واقعی؛ از KPI امروز/ماه داشبورد کنار گذاشته می‌شوند تا ثبت افتتاح حساب
+        // فروش امروز را متورم نکند. قاعده همان OpeningBalanceEdit.StrictSectionOf است.
+        var txns = await _db.Transactions
+            .Where(t => !((t.Description != null &&
+                    (t.Description.StartsWith("[OPENING:") ||
+                     t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                     t.Description == "موجودی اولیه اول دوره انبار")) ||
+                t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                    (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))))
+            .ToListAsync();
         var chequeIncomes = await LoadSaleChequeIncomesAsync();
         var todaySales = txns.Where(t => t.Type == TransactionType.Sale && t.Date.Date == now.Date).Sum(t => GoodsAmount(t, chequeIncomes))
                        - txns.Where(t => t.Type == TransactionType.SaleReturn && t.Date.Date == now.Date).Sum(t => t.Amount);
@@ -3839,7 +3886,17 @@ public class InventoryService : IInventoryService
 
     public async Task<List<RecentActivity>> GetRecentAsync(int count)
     {
-        var txns = await _db.Transactions.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).Take(count).ToListAsync();
+        // اسناد افتتاحیه ([OPENING:...]، شرح‌های قدیمی یا کالای ساختگی OPN) فروش/خرید واقعی
+        // نیستند؛ در فید «فعالیت‌های اخیر» هم به‌عنوان سند عادی نشان داده نمی‌شوند تا با
+        // لیست فاکتورها و داشبورد یکسان رفتار کنند. سابقهٔ کامل آن‌ها در ماژول افتتاح حساب است.
+        var txns = await _db.Transactions
+            .Where(t => !((t.Description != null &&
+                    (t.Description.StartsWith("[OPENING:") ||
+                     t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                     t.Description == "موجودی اولیه اول دوره انبار")) ||
+                t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                    (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))))
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).Take(count).ToListAsync();
         var parties = await _db.Parties.ToDictionaryAsync(p => p.Id);
 
         return txns.Select(t => new RecentActivity
@@ -4106,10 +4163,19 @@ public class InventoryService : IInventoryService
 
         // A week or the 30-day window may cross the current Persian quarter boundary.
         var salesStart = new[] { quarterStart, weekStart, today.AddDays(-29) }.Min();
+        // اسناد افتتاحیه ([OPENING:...]، شرح‌های قدیمی یا کالای ساختگی OPN) فروش واقعی نیستند؛
+        // از همهٔ ارقام فروش/سود/روند داشبورد مالی کنار گذاشته می‌شوند تا ثبت افتتاح حساب
+        // سود امروز/هفته/ماه/فصل را متورم نکند. قاعده: OpeningBalanceEdit.StrictSectionOf.
         var sales = await _db.Transactions
             .Include(t => t.Cheques)
             .Include(t => t.Installments)
-            .Where(t => t.Type == TransactionType.Sale && t.Date >= salesStart && t.Date < tomorrow)
+            .Where(t => t.Type == TransactionType.Sale && t.Date >= salesStart && t.Date < tomorrow &&
+                !((t.Description != null &&
+                    (t.Description.StartsWith("[OPENING:") ||
+                     t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                     t.Description == "موجودی اولیه اول دوره انبار")) ||
+                t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                    (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))))
             .ToListAsync();
         var returnsQuarter = await _db.Transactions.AsNoTracking()
             .Where(t => t.Type == TransactionType.SaleReturn && t.Date >= salesStart && t.Date < tomorrow)
@@ -4161,7 +4227,13 @@ public class InventoryService : IInventoryService
 
         // ۶ ماه شمسی اخیر — نیاز به همه اسناد ۶ ماه (فراتر از فصل)
         var sales6m = await _db.Transactions
-            .Where(t => t.Type == TransactionType.Sale && t.Date >= sixMonthStart && t.Date < tomorrow)
+            .Where(t => t.Type == TransactionType.Sale && t.Date >= sixMonthStart && t.Date < tomorrow &&
+                !((t.Description != null &&
+                    (t.Description.StartsWith("[OPENING:") ||
+                     t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                     t.Description == "موجودی اولیه اول دوره انبار")) ||
+                t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                    (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))))
             .ToListAsync();
         var returns6m = await _db.Transactions.AsNoTracking()
             .Where(t => t.Type == TransactionType.SaleReturn && t.Date >= sixMonthStart && t.Date < tomorrow)
