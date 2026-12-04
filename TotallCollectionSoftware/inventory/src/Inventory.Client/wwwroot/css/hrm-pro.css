@@ -1,0 +1,1192 @@
+/* ============================================================================
+   HRM Bento Executive Pro — Unified Design System (Phases 1–16)
+   3 Live Palettes: Indigo Ocean (Default) | Emerald Fintech | Midnight Obsidian
+   ============================================================================ */
+
+:root,
+:root[data-hrm-theme="indigo"] {
+    --hb-font: 'Vazirmatn', 'IRANYekanX', 'Sahel', 'Segoe UI', Tahoma, sans-serif;
+    --hb-bg: #f4f6fb;
+    --hb-glow-1: rgba(99, 102, 241, 0.085);
+    --hb-glow-2: rgba(16, 185, 129, 0.06);
+    --hb-surface: #ffffff;
+    --hb-surface-2: #f8fafc;
+    --hb-surface-glass: rgba(255, 255, 255, 0.86);
+    --hb-border: rgba(15, 23, 42, 0.075);
+    --hb-border-strong: rgba(15, 23, 42, 0.14);
+    --hb-ink-1: #0f172a;
+    --hb-ink-2: #475569;
+    --hb-ink-3: #94a3b8;
+
+    --hb-brand: #4f46e5;
+    --hb-brand-2: #7c3aed;
+    --hb-brand-soft: rgba(79, 70, 229, 0.10);
+    --hb-brand-glow: rgba(79, 70, 229, 0.28);
+
+    --hb-hero-bg:
+        radial-gradient(460px 280px at 10% 15%, rgba(56, 189, 248, 0.30), transparent 65%),
+        radial-gradient(400px 280px at 90% 90%, rgba(167, 139, 250, 0.34), transparent 65%),
+        linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #1e293b 100%);
+
+    --hb-ok: #059669;   --hb-ok-soft: rgba(16, 185, 129, 0.12);
+    --hb-warn: #d97706; --hb-warn-soft: rgba(245, 158, 11, 0.13);
+    --hb-bad: #dc2626;  --hb-bad-soft: rgba(239, 68, 68, 0.12);
+    --hb-info: #0284c7; --hb-info-soft: rgba(14, 165, 233, 0.12);
+
+    --hb-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04);
+    --hb-shadow-md: 0 10px 30px -10px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.03);
+    --hb-shadow-lg: 0 24px 48px -14px rgba(15, 23, 42, 0.18);
+    --hb-r-xl: 20px;
+    --hb-r-lg: 14px;
+    --hb-r-md: 10px;
+
+    /* Legacy compatibility aliases */
+    --hp-ink: var(--hb-ink-1);
+    --hp-muted: var(--hb-ink-2);
+    --hp-accent: var(--hb-brand);
+    --hp-accent-soft: var(--hb-brand-soft);
+    --hp-emerald: var(--hb-ok);
+    --hp-shadow-md: var(--hb-shadow-md);
+}
+
+:root[data-hrm-theme="emerald"] {
+    --hb-bg: #f3f7f6;
+    --hb-glow-1: rgba(13, 148, 136, 0.09);
+    --hb-glow-2: rgba(245, 158, 11, 0.06);
+    --hb-brand: #0d9488;
+    --hb-brand-2: #059669;
+    --hb-brand-soft: rgba(13, 148, 136, 0.11);
+    --hb-brand-glow: rgba(13, 148, 136, 0.28);
+    --hb-hero-bg:
+        radial-gradient(460px 280px at 10% 15%, rgba(52, 211, 153, 0.30), transparent 65%),
+        radial-gradient(400px 280px at 90% 90%, rgba(251, 191, 36, 0.22), transparent 65%),
+        linear-gradient(135deg, #042f2e 0%, #115e59 55%, #0f172a 100%);
+}
+
+:root[data-hrm-theme="obsidian"] {
+    --hb-bg: #090d16;
+    --hb-glow-1: rgba(99, 102, 241, 0.16);
+    --hb-glow-2: rgba(16, 185, 129, 0.09);
+    --hb-surface: #111827;
+    --hb-surface-2: #172033;
+    --hb-surface-glass: rgba(17, 24, 39, 0.84);
+    --hb-border: rgba(255, 255, 255, 0.075);
+    --hb-border-strong: rgba(255, 255, 255, 0.15);
+    --hb-ink-1: #f8fafc;
+    --hb-ink-2: #94a3b8;
+    --hb-ink-3: #64748b;
+
+    --hb-brand: #6366f1;
+    --hb-brand-2: #8b5cf6;
+    --hb-brand-soft: rgba(99, 102, 241, 0.17);
+    --hb-brand-glow: rgba(99, 102, 241, 0.38);
+
+    --hb-hero-bg:
+        radial-gradient(460px 280px at 10% 15%, rgba(99, 102, 241, 0.34), transparent 65%),
+        radial-gradient(400px 280px at 90% 90%, rgba(16, 185, 129, 0.22), transparent 65%),
+        linear-gradient(135deg, #0f172a 0%, #1e1b4b 58%, #0b1120 100%);
+
+    --hb-ok: #34d399;   --hb-ok-soft: rgba(52, 211, 153, 0.15);
+    --hb-warn: #fbbf24; --hb-warn-soft: rgba(251, 191, 36, 0.15);
+    --hb-bad: #f87171;  --hb-bad-soft: rgba(248, 113, 113, 0.15);
+    --hb-info: #38bdf8; --hb-info-soft: rgba(56, 189, 248, 0.15);
+
+    --hb-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --hb-shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.58);
+    --hb-shadow-lg: 0 28px 60px -12px rgba(0, 0, 0, 0.78);
+}
+
+/* ============================================================================
+   Root Container (.hrm-pro) — Applies to ALL 16 HRM Phases Automatically
+   ============================================================================ */
+.hrm-pro {
+    font-family: var(--hb-font);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "ss01", "tnum";
+    color: var(--hb-ink-1);
+    background:
+        radial-gradient(900px 460px at 88% -4%, var(--hb-glow-1), transparent 60%),
+        radial-gradient(700px 420px at 10% 12%, var(--hb-glow-2), transparent 58%),
+        var(--hb-bg);
+    border-radius: 22px;
+    padding: 20px 22px 28px;
+    min-height: calc(100vh - 90px);
+    transition: background .25s ease, color .2s ease;
+    -webkit-font-smoothing: antialiased;
+}
+
+@media (max-width: 768px) {
+    .hrm-pro { padding: 14px 12px 22px; border-radius: 14px; }
+}
+
+/* Live 3-Palette Theme Switcher Bar */
+.hrm-theme-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.hrm-theme-lbl {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.85);
+    margin-left: 2px;
+}
+
+.hrm-t-dot {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.45);
+    cursor: pointer;
+    padding: 0;
+    transition: transform .15s ease, border-color .15s ease;
+}
+
+.hrm-t-dot:hover { transform: scale(1.16); }
+.hrm-t-dot.active {
+    border-color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+    transform: scale(1.14);
+}
+
+/* ============================================================================
+   Unified Bento Mesh Hero for ALL 16 Phases ([class$="-hero"])
+   ============================================================================ */
+.hrm-pro [class$="-hero"],
+.hrm-pro .page-head {
+    position: relative;
+    overflow: hidden;
+    background: var(--hb-hero-bg) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border-radius: var(--hb-r-xl) !important;
+    padding: 20px 24px !important;
+    box-shadow: var(--hb-shadow-md) !important;
+}
+
+.hrm-pro [class$="-hero-ring"],
+.hrm-pro [class$="-hero-glow"],
+.hrm-pro [class$="-hero-blob"] {
+    display: none !important;
+}
+
+.hrm-pro [class$="-hero-title"],
+.hrm-pro .page-head h1 {
+    font-size: 1.32rem !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+    letter-spacing: -0.35px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+}
+
+.hrm-pro [class$="-hero-title"] > i,
+.hrm-pro .page-head h1 > i {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.15);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    color: #ffffff;
+}
+
+.hrm-pro [class$="-hero-sub"],
+.hrm-pro .page-head .lead {
+    font-size: 0.82rem !important;
+    color: rgba(255, 255, 255, 0.78) !important;
+    margin-top: 6px !important;
+    font-weight: 500;
+}
+
+.hrm-pro [class$="-hero-sub"] code,
+.hrm-pro .page-head .lead code {
+    background: rgba(255, 255, 255, 0.14);
+    color: #e0e7ff;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 0.76rem;
+}
+
+.hrm-pro .pay-period-picker,
+.hrm-pro .att-month-pick,
+.hrm-pro [class$="-pill"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.14) !important;
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.22) !important;
+    color: #ffffff !important;
+    border-radius: 999px !important;
+    padding: 5px 13px !important;
+    font-size: 0.78rem !important;
+    font-weight: 700 !important;
+}
+
+.hrm-pro .pay-period-sel,
+.hrm-pro .att-period-sel {
+    background: transparent !important;
+    color: #ffffff !important;
+    border: none !important;
+    font-weight: 700;
+    outline: none;
+}
+
+.hrm-pro .pay-period-sel option,
+.hrm-pro .att-period-sel option {
+    color: #0f172a;
+    background: #ffffff;
+}
+
+.hrm-pro .pay-ghost,
+.hrm-pro .att-btn-ghost,
+.hrm-pro [class$="-btn-ghost"],
+.hrm-pro [class$="-ghost"] {
+    background: rgba(255, 255, 255, 0.14) !important;
+    border: 1px solid rgba(255, 255, 255, 0.24) !important;
+    color: #ffffff !important;
+    border-radius: 11px !important;
+    font-size: 0.8rem !important;
+    font-weight: 700 !important;
+    padding: 7px 14px !important;
+    transition: all .18s ease !important;
+}
+
+.hrm-pro .pay-ghost:hover:not(:disabled),
+.hrm-pro .att-btn-ghost:hover:not(:disabled),
+.hrm-pro [class$="-btn-ghost"]:hover:not(:disabled),
+.hrm-pro [class$="-ghost"]:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.24) !important;
+    transform: translateY(-1px);
+}
+
+.hrm-pro .pay-solid,
+.hrm-pro .att-btn-solid,
+.hrm-pro [class$="-btn-solid"],
+.hrm-pro [class$="-solid"] {
+    background: linear-gradient(135deg, var(--hb-brand), var(--hb-brand-2)) !important;
+    border: none !important;
+    color: #ffffff !important;
+    border-radius: 11px !important;
+    font-weight: 700 !important;
+    box-shadow: 0 6px 18px -6px var(--hb-brand-glow) !important;
+}
+
+/* ============================================================================
+   Modern Segmented Pill Tabs Across ALL 16 Phases
+   ============================================================================ */
+.hrm-pro ul.nav-tabs,
+.hrm-pro ul.nav-pills,
+.hrm-pro [class$="-tabs"] {
+    display: flex !important;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px !important;
+    padding: 6px !important;
+    background: var(--hb-surface) !important;
+    border: 1px solid var(--hb-border) !important;
+    border-radius: 16px !important;
+    box-shadow: var(--hb-shadow-sm) !important;
+    scrollbar-width: thin;
+}
+
+.hrm-pro ul.nav-tabs .nav-link,
+.hrm-pro ul.nav-pills .nav-link,
+.hrm-pro [class$="-tabs"] .nav-link {
+    border: none !important;
+    border-radius: 11px !important;
+    padding: 8px 15px !important;
+    font-size: 0.82rem !important;
+    font-weight: 700 !important;
+    color: var(--hb-ink-2) !important;
+    background: transparent !important;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: all .18s cubic-bezier(.2, .8, .2, 1) !important;
+}
+
+.hrm-pro ul.nav-tabs .nav-link::after,
+.hrm-pro [class$="-tabs"] .nav-link::after {
+    display: none !important;
+}
+
+.hrm-pro ul.nav-tabs .nav-link:hover:not(.active),
+.hrm-pro ul.nav-pills .nav-link:hover:not(.active),
+.hrm-pro [class$="-tabs"] .nav-link:hover:not(.active) {
+    background: var(--hb-surface-2) !important;
+    color: var(--hb-ink-1) !important;
+}
+
+.hrm-pro ul.nav-tabs .nav-link.active,
+.hrm-pro ul.nav-pills .nav-link.active,
+.hrm-pro [class$="-tabs"] .nav-link.active {
+    background: linear-gradient(135deg, var(--hb-brand) 0%, var(--hb-brand-2) 100%) !important;
+    color: #ffffff !important;
+    box-shadow: 0 6px 16px -4px var(--hb-brand-glow) !important;
+}
+
+/* ============================================================================
+   Bento Cards, KPIs, Panels — Unified Across ALL 16 Phases
+   ============================================================================ */
+.hrm-pro [class$="-kpi"],
+.hrm-pro .card,
+.hrm-pro [class$="-panel"],
+.hrm-pro [class$="-card"],
+.hrm-pro .stat-health,
+.hrm-pro .stat-table-card,
+.hrm-pro .acc-status-bar,
+.hrm-pro .alr-radar {
+    background: var(--hb-surface) !important;
+    color: var(--hb-ink-1) !important;
+    border: 1px solid var(--hb-border) !important;
+    border-radius: var(--hb-r-xl) !important;
+    box-shadow: var(--hb-shadow-md) !important;
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease !important;
+}
+
+.hrm-pro [class$="-kpi"] {
+    padding: 16px 18px !important;
+    position: relative;
+    overflow: hidden;
+}
+
+.hrm-pro [class$="-kpi"]:hover {
+    transform: translateY(-2px);
+    border-color: var(--hb-border-strong) !important;
+}
+
+.hrm-pro [class$="-kpi-l"] {
+    font-size: 0.77rem !important;
+    font-weight: 700 !important;
+    color: var(--hb-ink-2) !important;
+}
+
+.hrm-pro [class$="-kpi-v"] {
+    font-size: 1.48rem !important;
+    font-weight: 800 !important;
+    color: var(--hb-ink-1) !important;
+    letter-spacing: -0.4px;
+    margin: 4px 0 2px;
+}
+
+.hrm-pro [class$="-kpi-f"] {
+    font-size: 0.73rem !important;
+    color: var(--hb-ink-3) !important;
+}
+
+.hrm-pro [class$="-panel-head"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 15px 20px !important;
+    background: var(--hb-surface) !important;
+    border-bottom: 1px solid var(--hb-border) !important;
+    font-weight: 800 !important;
+    font-size: 0.92rem !important;
+    color: var(--hb-ink-1) !important;
+}
+
+/* ============================================================================
+   Modern Airy Tables Across ALL 16 Phases
+   ============================================================================ */
+.hrm-pro table.table,
+.hrm-pro .hrm-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0 !important;
+    color: var(--hb-ink-1) !important;
+    background: transparent !important;
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--hb-ink-1);
+    --bs-table-hover-bg: var(--hb-surface-2);
+    --bs-table-hover-color: var(--hb-ink-1);
+    --bs-table-border-color: var(--hb-border);
+}
+
+.hrm-pro table.table thead th,
+.hrm-pro .hrm-table thead th {
+    background: var(--hb-surface-2) !important;
+    color: var(--hb-ink-3) !important;
+    font-size: 0.74rem !important;
+    font-weight: 800 !important;
+    padding: 12px 16px !important;
+    border-bottom: 1px solid var(--hb-border) !important;
+    border-top: none !important;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.hrm-pro table.table tbody td,
+.hrm-pro .hrm-table tbody td {
+    padding: 13px 16px !important;
+    border-bottom: 1px solid var(--hb-border) !important;
+    color: var(--hb-ink-1) !important;
+    font-size: 0.84rem;
+    vertical-align: middle;
+    background: transparent !important;
+}
+
+.hrm-pro table.table tbody tr:last-child td,
+.hrm-pro .hrm-table tbody tr:last-child td {
+    border-bottom: none !important;
+}
+
+.hrm-pro table.table tbody tr:hover td,
+.hrm-pro .hrm-table tbody tr:hover td {
+    background: var(--hb-surface-2) !important;
+}
+
+/* ============================================================================
+   Bento Pro Components (Cards, KPIs, Forms, Buttons, Badges, Drawer, Timeline)
+   ============================================================================ */
+.hrm-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.hrm-kpi {
+    background: var(--hb-surface);
+    border: 1px solid var(--hb-border);
+    border-radius: var(--hb-r-xl);
+    padding: 18px 20px;
+    box-shadow: var(--hb-shadow-md);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    transition: transform .18s ease, border-color .18s ease;
+}
+
+.hrm-kpi:hover {
+    transform: translateY(-2px);
+    border-color: var(--hb-border-strong);
+}
+
+.hrm-kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.hrm-duotone {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+}
+
+.hrm-duotone.brand { background: var(--hb-brand-soft); color: var(--hb-brand); }
+.hrm-duotone.green { background: var(--hb-ok-soft); color: var(--hb-ok); }
+.hrm-duotone.amber { background: var(--hb-warn-soft); color: var(--hb-warn); }
+.hrm-duotone.red   { background: var(--hb-bad-soft); color: var(--hb-bad); }
+.hrm-duotone.teal  { background: var(--hb-info-soft); color: var(--hb-info); }
+
+.hrm-kpi .k-lbl {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--hb-ink-2);
+}
+
+.hrm-kpi .k-val {
+    font-size: 1.48rem;
+    font-weight: 800;
+    color: var(--hb-ink-1);
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+}
+
+.hrm-kpi .k-sub {
+    font-size: 0.74rem;
+    color: var(--hb-ink-3);
+}
+
+.hrm-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 18px;
+}
+
+@media (max-width: 992px) {
+    .hrm-grid-2 { grid-template-columns: 1fr; }
+}
+
+.hrm-card {
+    background: var(--hb-surface);
+    border: 1px solid var(--hb-border);
+    border-radius: var(--hb-r-xl);
+    box-shadow: var(--hb-shadow-md);
+    margin-bottom: 18px;
+    overflow: hidden;
+}
+
+.hrm-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 22px;
+    background: var(--hb-surface);
+    border-bottom: 1px solid var(--hb-border);
+}
+
+.hrm-card-header h4 {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--hb-ink-1);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.hrm-card-body {
+    padding: 20px 22px;
+}
+
+.hrm-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px 16px;
+    align-items: end;
+}
+
+.hrm-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.hrm-field label {
+    font-size: 0.77rem;
+    font-weight: 700;
+    color: var(--hb-ink-2);
+    margin: 0;
+}
+
+.hrm-field input,
+.hrm-field select,
+.hrm-field textarea,
+.hrm-pro .form-control,
+.hrm-pro .form-select {
+    width: 100%;
+    border: 1px solid var(--hb-border-strong) !important;
+    border-radius: 11px !important;
+    padding: 8px 12px !important;
+    font-size: 0.84rem !important;
+    background: var(--hb-surface-2) !important;
+    color: var(--hb-ink-1) !important;
+    transition: border-color .15s ease, box-shadow .15s ease, background .15s ease !important;
+}
+
+.hrm-field input:focus,
+.hrm-field select:focus,
+.hrm-field textarea:focus,
+.hrm-pro .form-control:focus,
+.hrm-pro .form-select:focus {
+    outline: none !important;
+    background: var(--hb-surface) !important;
+    border-color: var(--hb-brand) !important;
+    box-shadow: 0 0 0 4px var(--hb-brand-soft) !important;
+}
+
+.hrm-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+/* Filter Pill Chips */
+.hrm-chip-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.hrm-chip {
+    border: 1px solid var(--hb-border);
+    background: var(--hb-surface-2);
+    color: var(--hb-ink-2);
+    border-radius: 999px;
+    padding: 5px 13px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all .15s ease;
+}
+
+.hrm-chip:hover { color: var(--hb-ink-1); border-color: var(--hb-border-strong); }
+.hrm-chip.active {
+    background: var(--hb-brand);
+    color: #ffffff;
+    border-color: var(--hb-brand);
+    box-shadow: 0 4px 12px -3px var(--hb-brand-glow);
+}
+
+/* Modern Buttons */
+.hrm-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px solid var(--hb-border-strong);
+    background: var(--hb-surface);
+    color: var(--hb-ink-1);
+    border-radius: 11px;
+    padding: 8px 15px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all .18s cubic-bezier(.2, .8, .2, 1);
+    white-space: nowrap;
+}
+
+.hrm-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--hb-brand);
+    color: var(--hb-brand);
+}
+
+.hrm-btn:disabled { opacity: 0.52; cursor: not-allowed; }
+.hrm-btn.sm { padding: 5px 11px; font-size: 0.76rem; border-radius: 9px; }
+
+.hrm-btn.primary {
+    background: linear-gradient(135deg, var(--hb-brand) 0%, var(--hb-brand-2) 100%);
+    border-color: transparent;
+    color: #ffffff;
+    box-shadow: 0 8px 18px -6px var(--hb-brand-glow);
+}
+.hrm-btn.primary:hover:not(:disabled) { color: #ffffff; filter: brightness(1.06); }
+
+.hrm-btn.soft {
+    background: var(--hb-brand-soft);
+    border-color: transparent;
+    color: var(--hb-brand);
+}
+.hrm-btn.soft:hover:not(:disabled) { background: var(--hb-brand); color: #ffffff; }
+
+.hrm-btn.success {
+    background: linear-gradient(135deg, #059669, #10b981);
+    border-color: transparent;
+    color: #ffffff;
+}
+.hrm-btn.success:hover:not(:disabled) { color: #ffffff; filter: brightness(1.06); }
+
+.hrm-btn.warning {
+    background: linear-gradient(135deg, #d97706, #f59e0b);
+    border-color: transparent;
+    color: #ffffff;
+}
+.hrm-btn.warning:hover:not(:disabled) { color: #ffffff; filter: brightness(1.06); }
+
+.hrm-btn.danger {
+    background: linear-gradient(135deg, #dc2626, #ef4444);
+    border-color: transparent;
+    color: #ffffff;
+}
+.hrm-btn.danger:hover:not(:disabled) { color: #ffffff; filter: brightness(1.06); }
+
+.hrm-btn.ghost {
+    background: var(--hb-surface-2);
+    border-color: var(--hb-border);
+    color: var(--hb-ink-2);
+}
+.hrm-btn.ghost:hover:not(:disabled) { color: var(--hb-ink-1); border-color: var(--hb-border-strong); }
+
+/* Soft Pill Badges + Live Pulse Dot */
+.hrm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 0.73rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.hrm-badge.green  { background: var(--hb-ok-soft); color: var(--hb-ok); }
+.hrm-badge.amber  { background: var(--hb-warn-soft); color: var(--hb-warn); }
+.hrm-badge.red    { background: var(--hb-bad-soft); color: var(--hb-bad); }
+.hrm-badge.blue   { background: var(--hb-brand-soft); color: var(--hb-brand); }
+.hrm-badge.violet { background: rgba(139, 92, 246, 0.14); color: #7c3aed; }
+.hrm-badge.gray   { background: var(--hb-surface-2); color: var(--hb-ink-2); }
+
+.hrm-pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    position: relative;
+    display: inline-block;
+}
+
+.hrm-pulse-dot.live::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .35;
+    animation: hrmPulseRing 1.8s infinite;
+}
+
+@keyframes hrmPulseRing {
+    0% { transform: scale(.8); opacity: .5; }
+    100% { transform: scale(2); opacity: 0; }
+}
+
+.hrm-sub { font-size: 0.75rem; color: var(--hb-ink-3); }
+.hrm-empty { text-align: center; padding: 34px 16px; color: var(--hb-ink-3); font-size: 0.86rem; }
+
+/* Activity Timeline (Bento Pro) */
+.hrm-timeline {
+    position: relative;
+    padding-right: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.hrm-timeline::before {
+    content: "";
+    position: absolute;
+    right: 7px;
+    top: 6px;
+    bottom: 6px;
+    width: 2px;
+    background: var(--hb-border-strong);
+    border-radius: 99px;
+}
+
+.hrm-tl-item { position: relative; }
+.hrm-tl-dot {
+    position: absolute;
+    right: -21px;
+    top: 5px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 3px solid var(--hb-surface);
+    box-shadow: 0 0 0 2px currentColor;
+}
+
+/* Slide-Over Drawer (Preferred over Heavy Centered Modals) */
+.hrm-drawer-backdrop,
+.hrm-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 13, 22, 0.52);
+    backdrop-filter: blur(5px);
+    z-index: 1060;
+    display: flex;
+    justify-content: flex-end;
+    align-items: stretch;
+    padding: 0;
+}
+
+.hrm-drawer-panel,
+.hrm-modal-card {
+    background: var(--hb-surface);
+    color: var(--hb-ink-1);
+    width: 460px;
+    max-width: 95vw;
+    height: 100vh;
+    overflow-y: auto;
+    border-right: 1px solid var(--hb-border);
+    box-shadow: var(--hb-shadow-lg);
+    display: flex;
+    flex-direction: column;
+    animation: hrmSlideIn .22s cubic-bezier(.2, .8, .2, 1);
+}
+
+@keyframes hrmSlideIn {
+    from { transform: translateX(-28px); opacity: 0.6; }
+    to   { transform: translateX(0); opacity: 1; }
+}
+
+.hrm-risk-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--hb-surface-2);
+    overflow: hidden;
+    min-width: 96px;
+}
+
+.hrm-risk-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width .3s ease;
+}
+
+/* Chart Cards */
+.hrm-chart-card {
+    background: var(--hb-surface);
+    border: 1px solid var(--hb-border);
+    border-radius: var(--hb-r-xl);
+    padding: 20px 22px;
+    box-shadow: var(--hb-shadow-md);
+    display: flex;
+    flex-direction: column;
+    transition: transform .18s ease, border-color .18s ease;
+}
+
+.hrm-chart-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--hb-border-strong);
+}
+
+.hrm-chart-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.hrm-chart-title {
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: var(--hb-ink-1);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.hrm-chart-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--hb-ok);
+    flex-shrink: 0;
+}
+
+.hrm-chart-sub { font-size: 0.75rem; color: var(--hb-ink-3); margin-top: 2px; }
+.hrm-chart-badge {
+    background: var(--hb-brand-soft);
+    color: var(--hb-brand);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+.hrm-chart-box { position: relative; width: 100%; flex: 1; min-height: 225px; }
+
+/* Obsidian Dark Mode Bootstrap Utility Fixes inside .hrm-pro */
+:root[data-hrm-theme="obsidian"] .hrm-pro .bg-light,
+:root[data-hrm-theme="obsidian"] .hrm-pro .bg-white {
+    background-color: var(--hb-surface-2) !important;
+    color: var(--hb-ink-1) !important;
+}
+:root[data-hrm-theme="obsidian"] .hrm-pro .text-muted,
+:root[data-hrm-theme="obsidian"] .hrm-pro .text-secondary {
+    color: var(--hb-ink-2) !important;
+}
+:root[data-hrm-theme="obsidian"] .hrm-pro .btn-light {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.18) !important;
+    color: #f8fafc !important;
+}
+:root[data-hrm-theme="obsidian"] .hrm-pro .border,
+:root[data-hrm-theme="obsidian"] .hrm-pro .border-top,
+:root[data-hrm-theme="obsidian"] .hrm-pro .border-bottom {
+    border-color: var(--hb-border) !important;
+}
+
+
+.hrm-portal-bar {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-right: 4px solid #2563eb;
+    border-radius: 14px;
+    padding: 14px 18px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.hrm-portal-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.3rem;
+    flex-shrink: 0;
+}
+
+.hrm-leaflet-box {
+    width: 100%;
+    border-radius: 12px;
+    border: 1.5px solid #cbd5e1;
+    overflow: hidden;
+    background: #f1f5f9;
+    z-index: 1;
+}
+
+.hrm-cam-panel {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 12px;
+}
+
+.hrm-cam-stage {
+    position: relative;
+    width: 100%;
+    min-height: 190px;
+    max-height: 260px;
+    border-radius: 10px;
+    background: #0f172a;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.hrm-cam-video {
+    width: 100%;
+    max-height: 260px;
+    object-fit: cover;
+    transform: scaleX(-1);
+    display: block;
+}
+
+.hrm-cam-oval {
+    position: absolute;
+    width: 138px;
+    height: 175px;
+    border: 2px dashed rgba(255, 255, 255, 0.72);
+    border-radius: 50%;
+    pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.28);
+}
+
+.hrm-cam-preview {
+    width: 100%;
+    max-height: 250px;
+    object-fit: contain;
+    display: block;
+}
+
+.hrm-cam-ok-badge {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    background: rgba(5, 150, 105, 0.92);
+    color: #fff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.hrm-seg-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    background: #f1f5f9;
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+}
+
+.hrm-seg-btn {
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-size: 0.84rem;
+    font-weight: 700;
+    padding: 7px 10px;
+    border-radius: 8px;
+    transition: all 0.18s ease;
+    cursor: pointer;
+}
+
+.hrm-seg-btn.active {
+    background: #ffffff;
+    color: #2563eb;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+.hrm-bal-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 5px 11px;
+}
+
+/* ── Training ISO 10015: Heatmap Matrix & 3-Step Approval Stepper ────────── */
+.hrm-mx-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+
+.hrm-mx-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border-radius: 8px;
+    padding: 5px 7px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.2;
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.hrm-mx-cell.mx-gap { cursor: pointer; }
+.hrm-mx-cell.mx-gap:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 3px 10px rgba(225, 29, 72, 0.24);
+}
+
+.mx-done { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.mx-prog { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.mx-exp  { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+.mx-gap  { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
+
+.hrm-wf-stepper {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+
+.hrm-wf-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 0.55;
+}
+
+.hrm-wf-step.active,
+.hrm-wf-step.done,
+.hrm-wf-step.rejected {
+    opacity: 1;
+}
+
+.hrm-wf-step .dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    color: #334155;
+    font-size: 0.74rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.hrm-wf-step.active .dot {
+    background: #2563eb;
+    color: #fff;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16);
+}
+
+.hrm-wf-step.done .dot {
+    background: #10b981;
+    color: #fff;
+}
+
+.hrm-wf-step.rejected .dot {
+    background: #e11d48;
+    color: #fff;
+}
+
+.hrm-wf-step .title {
+    font-size: 0.76rem;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.15;
+}
+
+.hrm-wf-step .sub {
+    font-size: 0.69rem;
+    color: #64748b;
+}
+
+.hrm-wf-line {
+    flex: 1;
+    min-width: 18px;
+    height: 2px;
+    background: #cbd5e1;
+}
+
+.hrm-wf-line.done {
+    background: #10b981;
+}
+
+/* ============================================================================
+   Phase 6 Stage 2: 12-Month Gantt & Classroom Attendance Matrix
+   ============================================================================ */
+.hrm-gantt-tbl th,
+.hrm-gantt-tbl td {
+    border-color: #e2e8f0 !important;
+}
+
+.hrm-gantt-bar {
+    background: linear-gradient(135deg, #2563eb, #3b82f6);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    border-radius: 6px;
+    padding: 4px 6px;
+    min-width: 28px;
+    display: inline-block;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+}
+
+.hrm-gantt-bar.hrm-gantt-conflict {
+    background: linear-gradient(135deg, #dc2626, #f43f5e);
+    box-shadow: 0 2px 8px rgba(220, 38, 38, 0.35);
+}
+
+.hrm-att-pill {
+    font-size: 0.74rem !important;
+    padding: 3px 6px !important;
+    min-height: 28px;
+}
+
+/* ============================================================================

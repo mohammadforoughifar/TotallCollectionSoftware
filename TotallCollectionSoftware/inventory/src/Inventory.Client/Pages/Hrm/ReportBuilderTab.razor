@@ -1,0 +1,267 @@
+@namespace Inventory.Client.Pages
+@using System.Text.Json
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="hrm-card" style="margin-bottom:14px;">
+    <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            <h3>🛠️ گزارش‌ساز پویا و خروجی واقعی Excel / CSV / چاپ A4</h3>
+            <div class="hrm-sub">استخراج زنده از ۹ جدول اصلی فازهای ۱ تا ۸، فیلتر واحد سازمانی و بازه تاریخ شمسی، جمع خودکار ستون‌های ریالی و خروجی واقعی اکسل فارسی</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="hrm-btn primary" @onclick="PreviewAsync" disabled="@_running">@(_running ? "در حال اجرا..." : "▶ اجرای گزارش و پیش‌نمایش")</button>
+            <button class="hrm-btn" @onclick="ExportExcelAsync" disabled="@_exporting">📗 دانلود اکسل واقعی (.xlsx)</button>
+            <button class="hrm-btn" @onclick="ExportCsvAsync" disabled="@_exporting">📄 دانلود CSV فارسی</button>
+            <button class="hrm-btn" @onclick="PrintReportAsync" disabled="@(_result == null)">🖨️ چاپ رسمی A4</button>
+        </div>
+    </div>
+
+    <div class="hrm-card-body" style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+        <div class="hrm-form-grid">
+            <div class="hrm-field" style="grid-column:span 2;">
+                <label>منبع داده (ماژول‌های فاز ۱ تا ۸)</label>
+                <select @bind="_source">
+                    @foreach (var s in _sources)
+                    {
+                        <option value="@s.Code">[@s.Category] @s.Title</option>
+                    }
+                </select>
+            </div>
+            <div class="hrm-field">
+                <label>فیلتر واحد سازمانی</label>
+                <select @bind="_orgUnitId">
+                    <option value="0">همهٔ واحدهای سازمانی</option>
+                    @foreach (var u in _units) { <option value="@u.Id">@u.Name</option> }
+                </select>
+            </div>
+            <div class="hrm-field"><label>از تاریخ (شمسی)</label><HrmShamsiDateInput @bind-Value="_fromDate" Placeholder="اختیاری (مثلاً 1405/01/01)" /></div>
+            <div class="hrm-field"><label>تا تاریخ (شمسی)</label><HrmShamsiDateInput @bind-Value="_toDate" Placeholder="اختیاری (مثلاً 1405/12/29)" /></div>
+            <div class="hrm-field">
+                <label>سال شمسی (برای حقوق/کارکرد)</label>
+                <select @bind="_year">
+                    <option value="0">همه سال‌ها</option>
+                    <option value="1403">۱۴۰۳</option><option value="1404">۱۴۰۴</option><option value="1405">۱۴۰۵</option>
+                </select>
+            </div>
+            <div class="hrm-field">
+                <label>ماه شمسی (برای حقوق/کارکرد)</label>
+                <select @bind="_monthNo">
+                    <option value="0">همه ماه‌ها</option>
+                    @for (byte m = 1; m <= 12; m++) { <option value="@m">ماه @m</option> }
+                </select>
+            </div>
+            <div class="hrm-field"><label>جستجوی متنی در نتایج</label><input @bind="_query" placeholder="نام، کد پرسنلی، وضعیت..." /></div>
+        </div>
+        @if (CurrentMeta != null)
+        {
+            <div class="hrm-sub" style="margin-top:8px;">
+                ℹ️ <strong>@CurrentMeta.Title:</strong> @CurrentMeta.Description
+                @if (CurrentMeta.HasMoney) { <span class="hrm-badge green" style="margin-right:6px;">واحد مبالغ: ریال</span> }
+            </div>
+        }
+    </div>
+
+    <div class="hrm-card-body">
+        @if (_result == null)
+        {
+            <div class="hrm-empty">برای مشاهدهٔ داده‌های زنده، روی دکمه «اجرای گزارش و پیش‌نمایش» کلیک کنید.</div>
+        }
+        else
+        {
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                <div>
+                    <strong>@_result.Title</strong>
+                    <span class="hrm-sub" style="margin-right:8px;">@_result.Rows.Count ردیف · تاریخ استخراج (شمسی): @_result.GeneratedAt · فیلتر: @_result.FilterSummary</span>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                    <input class="form-control form-control-sm" style="width:200px" @bind="_saveTitle" placeholder="عنوان ذخیره در کتابخانه گزارش‌ها..." />
+                    <button class="hrm-btn sm primary" @onclick="SaveAsCustomReportAsync">💾 ذخیره گزارش سفارشی</button>
+                </div>
+            </div>
+
+            @if (_result.Rows.Count == 0)
+            {
+                <div class="hrm-empty">با فیلترهای انتخاب‌شده ردیفی یافت نشد.</div>
+            }
+            else
+            {
+                <div class="hrm-table-wrap" style="max-height:460px;overflow-y:auto;">
+                    <table class="hrm-table">
+                        <thead>
+                            <tr>
+                                @foreach (var col in _result.Columns) { <th>@col.Header</th> }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _result.Rows)
+                            {
+                                <tr>
+                                    @foreach (var col in _result.Columns)
+                                    {
+                                        row.TryGetValue(col.Key, out var val);
+                                        if (col.IsNumber && val is JsonElement je && je.ValueKind == JsonValueKind.Number && je.TryGetDecimal(out var dec))
+                                        {
+                                            <td dir="ltr" style="font-weight:@(col.IsMoney ? "600" : "400")">@(col.IsMoney ? dec.ToString("N0") : dec.ToString("N1"))</td>
+                                        }
+                                        else
+                                        {
+                                            <td>@(val?.ToString() ?? "—")</td>
+                                        }
+                                    }
+                                </tr>
+                            }
+                            @if (_result.Totals.Count > 0)
+                            {
+                                <tr style="background:#ecfdf5;font-weight:700;border-top:2px solid #059669;">
+                                    @for (var i = 0; i < _result.Columns.Count; i++)
+                                    {
+                                        var col = _result.Columns[i];
+                                        if (i == 0) { <td>جمع کل</td> }
+                                        else if (_result.Totals.TryGetValue(col.Key, out var tot))
+                                        {
+                                            <td dir="ltr">@(col.IsMoney ? tot.ToString("N0") + " ریال" : tot.ToString("N1"))</td>
+                                        }
+                                        else { <td></td> }
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private bool _running, _exporting;
+    private string _source = "Hrm_PAY_Payslip", _fromDate = "", _toDate = "", _query = "", _saveTitle = "";
+    private int _orgUnitId;
+    private short _year;
+    private byte _monthNo;
+
+    private List<SourceMetaDto> _sources = new();
+    private List<UnitDto> _units = new();
+    private DynamicResultDto? _result;
+
+    private SourceMetaDto? CurrentMeta => _sources.FirstOrDefault(s => s.Code == _source);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var meta = await Http.GetFromJsonAsync<MetaResp>("/api/hrm/HrReport/builder/meta");
+            if (meta != null)
+            {
+                _sources = meta.Sources;
+                _units = meta.Units;
+                if (_sources.Count > 0 && string.IsNullOrEmpty(_source)) _source = _sources[0].Code;
+            }
+            await PreviewAsync();
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری گزارش‌ساز: " + ex.Message); }
+    }
+
+    private object BuildFilterPayload() => new
+    {
+        source = _source,
+        orgUnitId = _orgUnitId > 0 ? (int?)_orgUnitId : null,
+        fromDate = string.IsNullOrWhiteSpace(_fromDate) ? null : _fromDate.Trim(),
+        toDate = string.IsNullOrWhiteSpace(_toDate) ? null : _toDate.Trim(),
+        year = _year > 1300 ? (short?)_year : null,
+        monthNo = _monthNo is >= 1 and <= 12 ? (byte?)_monthNo : null,
+        query = string.IsNullOrWhiteSpace(_query) ? null : _query.Trim()
+    };
+
+    private async Task PreviewAsync()
+    {
+        _running = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrReport/builder/preview", BuildFilterPayload());
+            if (res.IsSuccessStatusCode)
+            {
+                _result = await res.Content.ReadFromJsonAsync<DynamicResultDto>();
+            }
+            else Toast.Error("خطا در اجرای گزارش.");
+        }
+        finally { _running = false; }
+    }
+
+    private async Task ExportExcelAsync()
+    {
+        _exporting = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrReport/builder/export/xlsx", BuildFilterPayload());
+            if (res.IsSuccessStatusCode)
+            {
+                var bytes = await res.Content.ReadAsByteArrayAsync();
+                var b64 = Convert.ToBase64String(bytes);
+                await JS.InvokeVoidAsync("hrmPrint.downloadBase64", $"HRM_{_source}.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", b64);
+                Toast.Success("فایل اکسل فارسی (.xlsx) دانلود شد.");
+                await OnChanged.InvokeAsync();
+            }
+            else Toast.Error("خطا در تولید فایل اکسل.");
+        }
+        finally { _exporting = false; }
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        _exporting = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrReport/builder/export/csv", BuildFilterPayload());
+            if (res.IsSuccessStatusCode)
+            {
+                var bytes = await res.Content.ReadAsByteArrayAsync();
+                var b64 = Convert.ToBase64String(bytes);
+                await JS.InvokeVoidAsync("hrmPrint.downloadBase64", $"HRM_{_source}.csv", "text/csv; charset=utf-8", b64);
+                Toast.Success("فایل CSV فارسی دانلود شد.");
+                await OnChanged.InvokeAsync();
+            }
+            else Toast.Error("خطا در تولید فایل CSV.");
+        }
+        finally { _exporting = false; }
+    }
+
+    private async Task PrintReportAsync()
+    {
+        if (_result == null) return;
+        await JS.InvokeVoidAsync("hrmPrint.dynamicReport", _result);
+    }
+
+    private async Task SaveAsCustomReportAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_saveTitle)) { Toast.Warning("عنوان گزارش سفارشی را وارد کنید."); return; }
+        var cols = _result != null ? string.Join(",", _result.Columns.Select(c => c.Header)) : "همه ستون‌ها";
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrReport/reports", new
+        {
+            title = _saveTitle.Trim(),
+            category = CurrentMeta?.Category ?? "عمومی",
+            source = _source,
+            columns = cols.Length > 290 ? cols[..290] : cols,
+            filterText = _result?.FilterSummary,
+            format = "Excel",
+            description = $"ساخته‌شده در گزارش‌ساز پویا ({CurrentMeta?.Title})"
+        });
+        if (res.IsSuccessStatusCode)
+        {
+            Toast.Success("گزارش سفارشی در کتابخانه گزارش‌ها ذخیره شد.");
+            _saveTitle = "";
+            await OnChanged.InvokeAsync();
+        }
+        else Toast.Error("خطا در ذخیره گزارش.");
+    }
+
+    private sealed class MetaResp { public string Today { get; set; } = ""; public short Year { get; set; } public List<SourceMetaDto> Sources { get; set; } = new(); public List<UnitDto> Units { get; set; } = new(); }
+    private sealed class SourceMetaDto { public string Code { get; set; } = ""; public string Title { get; set; } = ""; public string Category { get; set; } = ""; public string Description { get; set; } = ""; public bool HasMoney { get; set; } }
+    private sealed class UnitDto { public int Id { get; set; } public string Name { get; set; } = ""; }
+    private sealed class ColDto { public string Key { get; set; } = ""; public string Header { get; set; } = ""; public bool IsMoney { get; set; } public bool IsNumber { get; set; } }
+    private sealed class DynamicResultDto { public string Source { get; set; } = ""; public string Title { get; set; } = ""; public string Category { get; set; } = ""; public string GeneratedAt { get; set; } = ""; public string FilterSummary { get; set; } = ""; public List<ColDto> Columns { get; set; } = new(); public List<Dictionary<string, object?>> Rows { get; set; } = new(); public Dictionary<string, decimal> Totals { get; set; } = new(); }
+}

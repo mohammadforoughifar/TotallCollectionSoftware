@@ -221,6 +221,29 @@
         </div>
     }
 
+    @* ============ منابع انسانی پیشرفته (HRM — ماژول ۱۶ فازی مستقل) ============ *@
+    @if (HrmItems.Length > 0)
+    {
+        <div class="nav-group group-hrm">
+            <button type="button" class="nav-section-title nav-toggle @(gHrm ? "open" : "")" @onclick="() => gHrm = !gHrm">
+                <span><i class="bi bi-buildings"></i>منابع انسانی پیشرفته (HRM)</span>
+                <i class="bi bi-chevron-down nav-chevron"></i>
+            </button>
+            @if (gHrm)
+            {
+                <div class="nav-group-items">
+                    @foreach (var item in HrmItems)
+                    {
+                        var active = HrmSelected == item;
+                        <a class="nav-link @(active ? "active" : "")" href="@item.Href" @onclick="NotifyClose">
+                            <i class="bi @item.Icon"></i><span>@item.Title</span>
+                        </a>
+                    }
+                </div>
+            }
+        </div>
+    }
+
     <HrWorkspaceNav OnNavigate="NotifyClose" />
 
     @* ============ منابع انسانی فروغ آریا (برنامهٔ پیشین) ============ *@
@@ -978,9 +1001,20 @@
     private bool CanSeeMoadianBasicInfo => CanSeeMoadian
         || MoadianBasicInfoActions.Any(a => Auth.Has($"Moadian.{a}"));
 
-    private bool gDash, gOps, gProjects, gAdmin, gReports, gBase, gSys, gWo, gDevTeam, gBonHr, gFaHr, gLetters, gDocs, gChat, gMisc, gPersonal, gMoadian;
+    private bool gDash, gOps, gProjects, gAdmin, gReports, gBase, gSys, gWo, gDevTeam, gBonHr, gHrm, gFaHr, gLetters, gDocs, gChat, gMisc, gPersonal, gMoadian;
     private bool gVis;   // زیرمنوی «فروش و ویزیتوری» داخل فروشگاهی کایر
     private bool _hasMindFlowAccess;
+
+    // ================== منابع انسانی پیشرفته (HRM — ۱۶ فاز مستقل) ==================
+    private HrmNavigation.Entry[] HrmItems = [];
+    private HrmNavigation.Entry? HrmSelected;
+
+    private void RefreshHrm()
+    {
+        var p = HrmNavigation.Path(NavManager.ToBaseRelativePath(NavManager.Uri));
+        HrmItems = HrmNavigation.Visible(Auth.Has, Auth.IsAdmin);
+        HrmSelected = HrmNavigation.Find(p);
+    }
 
     // ================== منابع انسانی فروغ آریا (برنامهٔ پیشین) ==================
     private HrNavigation.Entry[] FaHrItems = [];
@@ -996,7 +1030,9 @@
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
         => _ = InvokeAsync(() =>
         {
-            RefreshFaHr();
+            RefreshHrm();
+            RefreshHrm();
+        RefreshFaHr();
             _ = RefreshMindFlowAccessAsync();
             var path = NavManager.ToBaseRelativePath(NavManager.Uri).TrimEnd('/').ToLowerInvariant();
             // تغییر آدرس منوهای باز را دستکاری نمی‌کند تا رفتار کاربر حفظ شود
@@ -1075,6 +1111,7 @@
         gWo = false;
         gDevTeam = false;
         gBonHr = false;
+        gHrm = false;
         gFaHr = false;
         gLetters = false;
         gMisc = false;
@@ -1101,6 +1138,7 @@
 
         NavManager.LocationChanged += OnLocationChanged;
         Auth.Changed += OnAuthChanged;
+        RefreshHrm();
         RefreshFaHr();
         _ = RefreshMindFlowAccessAsync();
 
@@ -1109,7 +1147,7 @@
         
     }
 
-    private void OnAuthChanged() => _ = InvokeAsync(async () => { CloseAllGroups(); await RefreshMindFlowAccessAsync(); StateHasChanged(); });
+    private void OnAuthChanged() => _ = InvokeAsync(async () => { CloseAllGroups(); RefreshHrm(); RefreshFaHr(); await RefreshMindFlowAccessAsync(); StateHasChanged(); });
 
     private async Task RefreshMindFlowAccessAsync()
     {

@@ -666,25 +666,7 @@ public partial class AppDbContext : DbContext
         mb.Entity<Invoice>().Property(i => i.ImportReference).HasMaxLength(128);
         mb.Entity<Invoice>().HasIndex(i => new { i.CpInfo, i.ImportReference }).IsUnique()
             .HasFilter("[ImportReference] IS NOT NULL");
-
-        // ==================== منابع انسانی اصلی — پنج فاز ماژول Hrm ====================
-        // هر فاز نگاشت جدول‌های خودش را دارد تا مدل هسته به جدول‌های Hrm_ وابسته نشود.
-        HrmPhase1Model.Apply(mb);   // پایه و سازمان      (Hrm_BAS_*)
-        HrmPhase2Model.Apply(mb);   // پرونده پرسنلی      (Hrm_EMP_*)
-        HrmPhase3Model.Apply(mb);   // حضور و غیاب        (Hrm_ATT_*)
-        HrmPhase4Model.Apply(mb);   // حقوق و دستمزد      (Hrm_PAY_*)
-        HrmPhase5Model.Apply(mb);   // ارزیابی عملکرد     (Hrm_PRF_*)
-        HrmPhase6Model.Apply(mb);   // آموزش و توسعه      (Hrm_LMS_*)
-        HrmPhase7Model.Apply(mb);   // رفاه و خدمات       (Hrm_WEL_*)
-        HrmPhase8Model.Apply(mb);   // روابط کار و انضباط (Hrm_IRC_*)
-        HrmPhase9Model.Apply(mb);   // گزارش‌ها و داشبورد (Hrm_RPT_*)
-        HrmPhase10Model.Apply(mb);  // خودخدمتی کارکنان (Hrm_SSP_*)
-        HrmPhase11Model.Apply(mb);  // مهاجرت داده (Hrm_MIG_*)
-        HrmPhase12Model.Apply(mb);  // تحلیل استعداد و هوش مصنوعی (Hrm_AIT_*)
-        HrmPhase13Model.Apply(mb);  // کارگزینی و جذب استعداد (Hrm_REC_*)
-        HrmPhase14Model.Apply(mb);  // توسعه و جانشین‌پروری (Hrm_SUC_*)
-        HrmPhase15Model.Apply(mb);
-        HrmPhase16Model.Apply(mb);  // داشبورد تحلیلی منابع انسانی (Hrm_ANL_*)
+        // ماژول مستقل «منابع انسانی پیشرفته (HRM — ۱۶ فاز، جداول Hrm_*)» به HrmDbContext در Modules/Hrm/Data منتقل شد.
         // بک‌آپ خودکار: کلیدهای رشته‌ای و تک‌ردیفی تنظیمات نباید Identity بگیرند.
         mb.Entity<BackupSetting>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<BackupBrowserSession>().HasKey(x => x.Id);

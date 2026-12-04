@@ -1,4 +1,4 @@
-﻿@page "/settings/roles"
+@page "/settings/roles"
 @inject HttpClient Http
 @inject IToastService Toast
 @inject IJSRuntime JS
@@ -571,6 +571,7 @@
         new() { Title = "داشبوردها و صفحات شخصی", Icon = "bi-speedometer2", Modules = new[] { "Dashboards", "MyCartable", "MyArchive", "MyDashboards" } },
         new() { Title = "گزارش‌ها", Icon = "bi-journal-text", Modules = new[] { "ReportPages", "Reports", "ReportStudio" } },
         new() { Title = "تجهیزات و تعمیرات", Icon = "bi-tools", Modules = new[] { "Repairs", "CctvCameras", "CctvNvrs" } },
+        new() { Title = "منابع انسانی پیشرفته (HRM)", Icon = "bi-buildings", Modules = new[] { "Hrm" } },
         new() { Title = "منابع انسانی اصلی", Icon = "bi-person-vcard", Modules = new[] { "HrMain", "HrCore", "HrPay", "FaPay", "FaCom", "FaLms" } },
         new() { Title = "منابع انسانی فروغ آریا", Icon = "bi-stopwatch", Modules = new[] { "FaAtt", "LeaveRequests", "Attendance" } },
         new() { Title = "منابع انسانی بن‌سازه (هر بخش جداگانه)", Icon = "bi-building", Modules = new[] { "RadisHr" } },
@@ -660,6 +661,7 @@
         // ==================== آرشیو اسناد و پیام‌رسان ====================
         ["DocArchive"] = "آرشیو اسناد و مدارک",
         ["Chat"] = "پیام رسان میها",
+        ["Hrm"] = "منابع انسانی پیشرفته (HRM — ۱۶ فاز)",
         ["HrMain"] = "اطلاعات پایه سازمانی",
         ["HrCore"] = "کارگزینی (پرسنل، قراردادها، احکام)",
         ["HrPay"] = "حقوق و دستمزد (سامانه قبلی)",
@@ -804,6 +806,24 @@
         ["Chat.View"] = "مشاهده گفتگوها و پیام‌ها",
         ["Chat.Send"] = "ارسال پیام",
         ["Chat.Manage"] = "مدیریت گفتگوها (حذف پیام / گروه)",
+        ["Hrm.Access"] = "دسترسی کامل به ماژول منابع انسانی پیشرفته (HRM)",
+        ["Hrm.Manage"] = "مدیریت کامل منابع انسانی پیشرفته (HRM)",
+        ["Hrm.Base"] = "فاز ۱ — پایه و سازمان",
+        ["Hrm.Personnel"] = "فاز ۲ — پرسنل و پرونده",
+        ["Hrm.Attendance"] = "فاز ۳ — حضور و کارکرد",
+        ["Hrm.Payroll"] = "فاز ۴ — حقوق و دستمزد",
+        ["Hrm.Performance"] = "فاز ۵ — ارزیابی عملکرد",
+        ["Hrm.Training"] = "فاز ۶ — آموزش و توسعه",
+        ["Hrm.Welfare"] = "فاز ۷ — رفاه و خدمات",
+        ["Hrm.Labor"] = "فاز ۸ — روابط کار و انضباط",
+        ["Hrm.Reports"] = "فاز ۹ — گزارش‌ها و داشبورد",
+        ["Hrm.SelfService"] = "فاز ۱۰ — میز کار پرسنلی من",
+        ["Hrm.Migration"] = "فاز ۱۱ — مهاجرت داده",
+        ["Hrm.TalentAi"] = "فاز ۱۲ — تحلیل استعداد و هوش مصنوعی",
+        ["Hrm.Recruitment"] = "فاز ۱۳ — کارگزینی و جذب استعداد",
+        ["Hrm.Succession"] = "فاز ۱۴ — توسعه و جانشین‌پروری",
+        ["Hrm.Analytics"] = "فاز ۱۵ — داشبورد تحلیلی منابع انسانی",
+        ["Hrm.DashboardStudio"] = "فاز ۱۶ — استودیوی داشبورد بصری",
         ["HrMain.Manage"] = "مدیریت پایه سازمانی",
         ["HrCore.Manage"] = "مدیریت کارگزینی",
         ["HrPay.Manage"] = "مدیریت حقوق (سامانه قبلی)",

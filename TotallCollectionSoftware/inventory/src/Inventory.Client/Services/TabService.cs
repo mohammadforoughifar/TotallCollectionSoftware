@@ -269,6 +269,14 @@ public sealed class TabService
 
         // مسیرهای «منابع انسانی فروغ آریا» (برنامهٔ پیشین) — پیش از بررسی منوی اصلی،
         // چون دو نمای پیشین (فهرست پرسنل / چارت سازمانی) درون hr-core جا دارند.
+        // مسیرهای «منابع انسانی پیشرفته (HRM)» — ماژول ۱۶ فازی مستقل
+        if (HrmNavigation.IsWorkspace(key))
+        {
+            var hrmTitle = HrmNavigation.Title(key);
+            var hrmIcon = HrmNavigation.Find(key)?.Icon ?? "bi-buildings";
+            if (!string.IsNullOrWhiteSpace(hrmTitle)) return (hrmTitle, hrmIcon);
+        }
+
         if (ForoughAryaHrNavigation.IsWorkspace(key))
         {
             var fa = ForoughAryaHrNavigation.Title(key);

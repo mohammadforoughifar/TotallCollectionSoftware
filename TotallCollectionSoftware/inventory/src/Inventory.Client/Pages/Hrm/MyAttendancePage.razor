@@ -1,0 +1,36 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/my-attendance"
+@inject IAuthState Auth
+
+<PageTitle>ورود، خروج و مرخصی من — HRM</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به پنل حضور و مرخصی کارمند برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="hrm-pro">
+    <div class="att-hero mb-4">
+        <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+            <div>
+                <div class="att-hero-title"><i class="bi bi-geo-alt-fill"></i> پنل حضور، خروج و مرخصی من</div>
+                <div class="att-hero-sub">
+                    ثبت ورود و خروج با موقعیت جغرافیایی روی نقشه + دوربین سلفی زنده (موبایل و وب‌کم) + درخواست مرخصی ساعتی و روزانه
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <EmployeePunchLeavePanel />
+</div>
+
+@code {
+    private bool canRead;
+
+    protected override void OnInitialized()
+    {
+        canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage")
+               || Auth.Has("Hrm.SelfService") || Auth.Has("Hrm.Attendance");
+    }
+}

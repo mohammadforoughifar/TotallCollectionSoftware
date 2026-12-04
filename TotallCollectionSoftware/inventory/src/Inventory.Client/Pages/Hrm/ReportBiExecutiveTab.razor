@@ -1,0 +1,150 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="hrm-card" style="margin-bottom:14px;">
+    <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            <h3>🏛️ هوش تجاری سرمایه انسانی و بستهٔ مدیریتی هیئت‌مدیره (ریال)</h3>
+            <div class="hrm-sub">تجمیع زندهٔ هزینه‌های فاز ۴ (حقوق)، فاز ۶ (آموزش)، فاز ۷ (وام و بیمه تکمیلی) و فاز ۸ (انضباطی و سنوات) به تفکیک واحد سازمانی</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select class="form-select form-select-sm" style="width:92px" @bind="_year">
+                <option value="1403">۱۴۰۳</option><option value="1404">۱۴۰۴</option><option value="1405">۱۴۰۵</option>
+            </select>
+            <select class="form-select form-select-sm" style="width:110px" @bind="_month">
+                @for (byte m = 1; m <= 12; m++) { <option value="@m">ماه @m</option> }
+            </select>
+            <button class="hrm-btn" @onclick="LoadAsync" disabled="@_loading">🔄 بازخوانی BI</button>
+            <button class="hrm-btn primary" @onclick="PrintBoardPackAsync" disabled="@(_pack == null)">🖨️ چاپ بسته هیئت‌مدیره A4</button>
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="hrm-card"><div class="hrm-card-body"><div class="hrm-empty">در حال تجمیع داده‌های هوش تجاری فازهای ۱ تا ۸...</div></div></div>
+}
+else if (_pack != null)
+{
+    <div class="hrm-kpi-row">
+        <div class="hrm-kpi primary"><div class="hrm-kpi-label">پرسنل فعال سازمان</div><div class="hrm-kpi-value">@_pack.Headline.ActiveHeadcount</div><div class="hrm-kpi-sub">کل پرونده‌ها: @_pack.Headline.TotalHeadcount نفر</div></div>
+        <div class="hrm-kpi indigo"><div class="hrm-kpi-label">کل هزینه ماهانه HR (ریال)</div><div class="hrm-kpi-value">@Fmt(_pack.Headline.TotalMonthlyHrCost)</div><div class="hrm-kpi-sub">سرانه: @Fmt(_pack.Headline.CostPerActiveHead) ریال</div></div>
+        <div class="hrm-kpi amber"><div class="hrm-kpi-label">مانده سبد وام فاز ۷ (ریال)</div><div class="hrm-kpi-value">@Fmt(_pack.Headline.ActiveLoanPortfolio)</div><div class="hrm-kpi-sub">تسهیلات در جریان بازپرداخت</div></div>
+        <div class="hrm-kpi emerald"><div class="hrm-kpi-label">ذخیره سنوات خروج (ریال)</div><div class="hrm-kpi-value">@Fmt(_pack.Headline.SeveranceProvision)</div><div class="hrm-kpi-sub">اخطارهای فعال: @_pack.Headline.ActiveWarnings مورد</div></div>
+    </div>
+
+    <div class="hrm-grid-2" style="margin-bottom:14px;">
+        <div class="hrm-card">
+            <div class="hrm-card-header"><h3>📊 هزینه ماهانه سرمایه انسانی به تفکیک واحد (میلیون ریال)</h3></div>
+            <div class="hrm-card-body"><canvas id="rpt-bi-units-chart" style="max-height:250px;"></canvas></div>
+        </div>
+        <div class="hrm-card">
+            <div class="hrm-card-header"><h3>🍩 ترکیب کل هزینه ماهانه HR (میلیون ریال)</h3></div>
+            <div class="hrm-card-body"><canvas id="rpt-bi-mix-chart" style="max-height:250px;"></canvas></div>
+        </div>
+    </div>
+
+    <div class="hrm-card">
+        <div class="hrm-card-header">
+            <h3>🏆 کارت امتیاز زنده و مقایسه بهره‌وری واحدهای سازمانی — @_pack.PeriodLabel</h3>
+            <div class="hrm-sub">محاسبه خودکار از داده‌های زندهٔ حضور (۳۵٪)، عملکرد (۳۵٪)، آموزش (۳۰٪) و جریمه ریسک انضباطی</div>
+        </div>
+        <div class="hrm-card-body">
+            @if (_pack.UnitScorecards.Count == 0)
+            {
+                <div class="hrm-empty">داده‌ای برای واحدهای سازمانی ثبت نشده است.</div>
+            }
+            else
+            {
+                <div class="hrm-table-wrap">
+                    <table class="hrm-table">
+                        <thead>
+                            <tr>
+                                <th>رتبه</th><th>واحد سازمانی</th><th>نفرات فعال</th><th>هزینه ماهانه (ریال)</th>
+                                <th>سرانه هر نفر (ریال)</th><th>نرخ حضور</th><th>عملکرد</th><th>آموزش</th>
+                                <th>اخطار فعال</th><th>امتیاز و درجه</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{ var rank = 1; }
+                            @foreach (var u in _pack.UnitScorecards)
+                            {
+                                <tr>
+                                    <td><strong>#@rank</strong></td>
+                                    <td><strong>@u.UnitName</strong></td>
+                                    <td>@u.Headcount نفر</td>
+                                    <td><strong>@Fmt(u.MonthlyCost)</strong></td>
+                                    <td>@Fmt(u.CostPerHead)</td>
+                                    <td>@u.AttendanceRate%</td>
+                                    <td>@u.PerformanceScore</td>
+                                    <td>@u.TrainingRate%</td>
+                                    <td>@u.ActiveWarnings</td>
+                                    <td><span class="hrm-badge @(u.Grade == "A" ? "green" : u.Grade == "B" ? "blue" : u.Grade == "C" ? "amber" : "red")">@u.Score — درجه @u.Grade</span></td>
+                                </tr>
+                                rank++;
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private short _year = 1405;
+    private byte _month = 9;
+    private BoardPackResp? _pack;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _pack = await Http.GetFromJsonAsync<BoardPackResp>($"/api/hrm/HrReport/bi/executive-pack?year={_year}&monthNo={_month}");
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری بسته هوش تجاری: " + ex.Message); }
+        finally { _loading = false; StateHasChanged(); await RenderChartsAsync(); }
+    }
+
+    private async Task RenderChartsAsync()
+    {
+        if (_pack == null) return;
+        try
+        {
+            if (_pack.UnitScorecards.Count > 0)
+            {
+                await JS.InvokeVoidAsync("hrmCharts.renderBar", "rpt-bi-units-chart",
+                    _pack.UnitScorecards.Select(x => x.UnitName).ToArray(),
+                    _pack.UnitScorecards.Select(x => Math.Round((double)(x.MonthlyCost / 1_000_000m), 1)).ToArray(),
+                    "هزینه ماهانه (میلیون ریال)", "#0f766e");
+            }
+            var nonZeroMix = _pack.CostMix.Where(x => x.Amount > 0).ToList();
+            if (nonZeroMix.Count > 0)
+            {
+                await JS.InvokeVoidAsync("hrmCharts.renderDoughnut", "rpt-bi-mix-chart",
+                    nonZeroMix.Select(x => x.Label).ToArray(),
+                    nonZeroMix.Select(x => Math.Round((double)(x.Amount / 1_000_000m), 1)).ToArray());
+            }
+        }
+        catch { }
+    }
+
+    private async Task PrintBoardPackAsync()
+    {
+        if (_pack == null) return;
+        await JS.InvokeVoidAsync("hrmPrint.executiveBoardPack", _pack);
+    }
+
+    private static string Fmt(decimal v) => v.ToString("N0");
+
+    private sealed class BoardPackResp { public short Year { get; set; } public byte MonthNo { get; set; } public string PeriodLabel { get; set; } = ""; public string GeneratedAt { get; set; } = ""; public HeadlineDto Headline { get; set; } = new(); public List<MixDto> CostMix { get; set; } = new(); public List<UnitScoreDto> UnitScorecards { get; set; } = new(); }
+    private sealed class HeadlineDto { public int TotalHeadcount { get; set; } public int ActiveHeadcount { get; set; } public decimal TotalMonthlyHrCost { get; set; } public decimal CostPerActiveHead { get; set; } public decimal ActiveLoanPortfolio { get; set; } public int ActiveWarnings { get; set; } public decimal SeveranceProvision { get; set; } }
+    private sealed class MixDto { public string Label { get; set; } = ""; public decimal Amount { get; set; } }
+    private sealed class UnitScoreDto { public string UnitName { get; set; } = ""; public int Headcount { get; set; } public decimal MonthlyCost { get; set; } public decimal CostPerHead { get; set; } public decimal AttendanceRate { get; set; } public decimal PerformanceScore { get; set; } public decimal TrainingRate { get; set; } public int ActiveWarnings { get; set; } public decimal Score { get; set; } public string Grade { get; set; } = ""; }
+}

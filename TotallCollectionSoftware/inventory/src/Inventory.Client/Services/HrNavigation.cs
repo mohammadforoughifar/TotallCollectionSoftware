@@ -91,38 +91,7 @@ public static class HrNavigation
             E("fa-pay/settings", "تنظیمات حقوق و مالیات", "bi-gear", "FaPay.Manage"),
             E("fa-lms/instructors", "مدرس‌ها", "bi-person-video3", "FaLms.Read"),
             E("fa-lms/banks", "بانک سؤال", "bi-collection", "FaLms.Manage")]),
-        new("base", "پایه و سازمان (Hrm)", "bi-buildings", [
-            // فاز ۱ بازسازی منابع انسانی: جدول‌های مستقل Hrm_BAS_* (شرکت، شعب، واحد، پست، رتبه، تقویم، فرهنگ داده)
-            E("hr-main/base", "پایه و سازمان", "bi-diagram-3", "HrMain.Read", "HrMain.Org", "HrMain.Company"),
-            // فاز ۲ بازسازی منابع انسانی: جدول‌های مستقل Hrm_EMP_* (هویت، اشتغال، تحصیلات، سابقه، بانک، بیمه، مدارک، خانواده)
-            E("hr-main/personnel", "پرسنل و پرونده", "bi-person-vcard", "HrMain.Read", "HrCore.Read", "HrMain.Personnel"),
-            // فاز ۳ بازسازی منابع انسانی: جدول‌های مستقل Hrm_ATT_* (شیفت، تردد، کارکرد روزانه/ماهانه، مرخصی)
-            E("hr-main/attendance", "حضور و کارکرد", "bi-fingerprint", "HrMain.Read", "FaAtt.Read", "HrMain.Attendance"),
-            // فاز ۴ بازسازی منابع انسانی: جدول‌های مستقل Hrm_PAY_* (دوره، فیش، اجزا، وام، تعدیلات)
-            E("hr-main/payroll", "حقوق و دستمزد", "bi-cash-coin", "HrMain.Read", "FaPay.Read", "HrMain.Payroll"),
-            // فاز ۵ بازسازی منابع انسانی: جدول‌های مستقل Hrm_PRF_* (دوره، معیار، هدف، ارزیابی، شایستگی، برنامه)
-            E("hr-main/performance", "ارزیابی عملکرد", "bi-graph-up-arrow", "HrMain.Read", "HrCore.Read", "HrMain.Performance"),
-            // فاز ۶ بازسازی منابع انسانی: جدول‌های مستقل Hrm_LMS_* (دوره، جلسه، ثبت‌نام، آزمون، مهارت، برنامهٔ توسعه)
-            E("hr-main/training", "آموزش و توسعه", "bi-mortarboard", "HrMain.Read", "HrCore.Read", "HrMain.Training"),
-            // فاز ۷ بازسازی منابع انسانی: جدول‌های مستقل Hrm_WEL_* (سبد رفاهی، سهمیه، درخواست، پرداخت، ایاب‌وذهاب، امکانات)
-            E("hr-main/welfare", "رفاه و خدمات", "bi-gift", "HrMain.Read", "HrCore.Read", "HrMain.Welfare"),
-            // فاز ۸ بازسازی منابع انسانی: جدول‌های مستقل Hrm_IRC_* (پرونده، اخطار، کمیته، رأی، جریمه، شکایت، پایان خدمت)
-            E("hr-main/labor", "روابط کار و انضباط", "bi-shield-shaded", "HrMain.Read", "HrCore.Read", "HrMain.Labor"),
-            // فاز ۹ بازسازی منابع انسانی: جدول‌های مستقل Hrm_RPT_* (شاخص، داشبورد، گزارش، زمان‌بندی، هشدار)
-            E("hr-main/reports", "گزارش‌ها و داشبورد", "bi-graph-up-arrow", "HrMain.Read", "HrCore.Read", "HrMain.Reports"),
-            // فاز ۱۰ بازسازی منابع انسانی: جدول‌های مستقل Hrm_SSP_* (حساب کارمند، درخواست، اعلان، مدرک، تغییر اطلاعات)
-            E("hr-main/self-service", "خودخدمتی کارکنان", "bi-person-badge", "HrMain.Read", "HrCore.Read", "HrMain.SelfService"),
-            // فاز ۱۱ بازسازی منابع انسانی: جدول‌های مستقل Hrm_MIG_* (منبع، دسته، نگاشت، خطا، پیوند، همگام‌سازی)
-            E("hr-main/migration", "مهاجرت داده", "bi-arrow-left-right", "HrMain.Read", "HrCore.Read", "HrMain.Migration"),
-            E("hr-main/talent-ai", "تحلیل استعداد و هوش مصنوعی", "bi-stars", "HrMain.Read", "HrCore.Read", "HrMain.TalentAi"),
-            // فاز ۱۳ بازسازی منابع انسانی: جدول‌های مستقل Hrm_REC_* (درخواست نیرو، آگهی، کاندید، درخواست شغلی، مصاحبه، آزمون، پیشنهاد، استخدام)
-            E("hr-main/recruitment", "کارگزینی و جذب استعداد", "bi-person-plus", "HrMain.Read", "HrCore.Read", "HrMain.Recruitment"),
-            // فاز ۱۴: توسعه و جانشین‌پروری (Hrm_SUC_*)
-            E("hr-main/succession", "توسعه و جانشین‌پروری", "bi-diagram-3", "HrMain.Read", "HrCore.Read", "HrMain.Succession"),
-            // فاز ۱۵: داشبورد تحلیلی منابع انسانی (Hrm_ANL_*)
-            E("hr-main/analytics", "داشبورد تحلیلی منابع انسانی", "bi-bar-chart-line", "HrMain.Read", "HrCore.Read", "HrMain.Analytics"),
-            // فاز ۱۶: استودیوی داشبورد بصری (Hrm_DBV_*)
-            E("hr-main/dashboard-studio", "استودیوی داشبورد بصری", "bi-grid-1x2", "HrMain.Read", "HrCore.Read", "HrMain.DashboardStudio")]),
+        // ماژول مستقل ۱۶ فازی «منابع انسانی پیشرفته (HRM)» از این فهرست خارج شد و به HrmNavigation منتقل گردید.
     ];
     // «سامانه‌های پیشین» (برنامهٔ پیشین منابع انسانی) از این فهرست خارج شد و
     // به‌صورت منوی مستقل «منابع انسانی فروغ آریا» نمایش داده می‌شود

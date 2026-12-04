@@ -1,4 +1,4 @@
-﻿using Inventory.Client;
+using Inventory.Client;
 using Inventory.Client.Services;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
@@ -14,10 +14,18 @@ builder.Services.AddScoped(sp =>
     var opts = sp.GetRequiredService<ApiOptions>();
     var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "http://localhost:5100" : opts.BaseUrl;
     var baseAddress = new Uri(baseUrl.TrimEnd('/') + "/");
-    // PathBaseHandler: اگر برنامه روی IIS زیر یک Application/Virtual Directory نصب شود (مثلاً /erp/)،
-    // درخواست‌هایی که با «/api/...» (اسلش اول) نوشته شده‌اند از ریشهٔ سایت خوانده می‌شدند و 404 می‌گرفتند.
-    // روی ریشهٔ سایت هیچ اثری ندارد.
-    return new HttpClient(new PathBaseHandler(baseAddress) { InnerHandler = new HttpClientHandler() })
+    var auth = sp.GetRequiredService<IAuthState>();
+    // PathBaseHandler + AuthHeaderHandler:
+    // ۱) اگر برنامه زیر مسیر پایه در IIS نصب باشد، مسیر پایه را حفظ می‌کند.
+    // ۲) هدر Bearer JWT کاربر لاگین‌شده را به‌صورت خودکار روی تمام درخواست‌ها تزریق می‌کند.
+    var handler = new AuthHeaderHandler(auth)
+    {
+        InnerHandler = new PathBaseHandler(baseAddress)
+        {
+            InnerHandler = new HttpClientHandler()
+        }
+    };
+    return new HttpClient(handler)
     {
         BaseAddress = baseAddress,
         // سقف پشتیبان؛ سقف واقعی هر فراخوانی در ApiClient (۱۰۰ ثانیه معمولی، ۱۰ دقیقه برای AI) اعمال می‌شود

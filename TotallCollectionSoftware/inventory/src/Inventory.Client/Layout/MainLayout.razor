@@ -718,6 +718,7 @@ else
     private string TopbarTitle()
     {
         var p = Nav.ToBaseRelativePath(Nav.Uri);
+        if (HrmNavigation.IsWorkspace(p)) return HrmNavigation.Title(p);
         if (ForoughAryaHrNavigation.IsWorkspace(p)) return ForoughAryaHrNavigation.Title(p);
         if (HrNavigation.IsWorkspace(p)) return HrNavigation.Title(p);
         return Layout.Title;
@@ -1593,7 +1594,8 @@ else
         ("office-machines",     "SystemUsers.",            "ماشین‌های اداری"),
         ("network-scan",        "SystemUsers.",            "اسکن شبکه"),
         ("system-",             "SystemUsers.",            "مدیریت سیستم"),
-        ("hr-main",              "HrMain.",                 "منابع انسانی اصلی")
+        ("hr-main",              "HrMain.",                 "منابع انسانی اصلی"),
+        ("hrm",                  "Hrm.",                    "منابع انسانی پیشرفته (HRM)")
     };
 
     private bool RouteAllowed(out string deniedTitle)

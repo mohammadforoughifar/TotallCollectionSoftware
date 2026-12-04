@@ -1,0 +1,84 @@
+@namespace Inventory.Client.Pages
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="hrm-chart-card">
+    <div class="hrm-chart-head">
+        <div>
+            <div class="hrm-chart-title">
+                <span class="hrm-chart-dot"></span>
+                <span>@Title</span>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(Subtitle))
+            {
+                <div class="hrm-chart-sub">@Subtitle</div>
+            }
+        </div>
+        @if (!string.IsNullOrWhiteSpace(Badge))
+        {
+            <span class="hrm-chart-badge">@Badge</span>
+        }
+    </div>
+    <div class="hrm-chart-box" style="min-height:@(HeightPx)px">
+        <canvas id="@canvasId"></canvas>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Kind { get; set; } = "donut"; // donut | bar | hbar
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string? Badge { get; set; }
+    [Parameter] public int HeightPx { get; set; } = 235;
+    [Parameter] public string[] Labels { get; set; } = Array.Empty<string>();
+    [Parameter] public double[] Values { get; set; } = Array.Empty<double>();
+    [Parameter] public string[]? Colors { get; set; }
+    [Parameter] public string? CenterTitle { get; set; }
+    [Parameter] public string? CenterValue { get; set; }
+    [Parameter] public string? Unit { get; set; }
+    [Parameter] public List<BarDataset>? Datasets { get; set; }
+
+    private readonly string canvasId = "hrm-ch-" + Guid.NewGuid().ToString("N")[..10];
+    private string? lastSig;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var sig = BuildSignature();
+        if (sig == lastSig) return;
+        lastSig = sig;
+
+        try
+        {
+            if (Kind == "donut")
+            {
+                await JS.InvokeVoidAsync("hrmCharts.renderDonut", canvasId, Labels, Values, Colors, CenterTitle, CenterValue, Unit);
+            }
+            else if (Kind == "hbar")
+            {
+                var ds = Datasets ?? new List<BarDataset> { new(Title, Values, Colors?.FirstOrDefault() ?? "#2563eb") };
+                await JS.InvokeVoidAsync("hrmCharts.renderBar", canvasId, Labels, ds, Unit, true);
+            }
+            else
+            {
+                var ds = Datasets ?? new List<BarDataset> { new(Title, Values, Colors?.FirstOrDefault() ?? "#2563eb") };
+                await JS.InvokeVoidAsync("hrmCharts.renderBar", canvasId, Labels, ds, Unit, false);
+            }
+        }
+        catch { }
+    }
+
+    private string BuildSignature()
+    {
+        var dsPart = Datasets == null
+            ? string.Join(",", Values)
+            : string.Join("|", Datasets.Select(d => d.Label + ":" + string.Join(",", d.Data)));
+        return $"{Kind}|{string.Join(",", Labels)}|{dsPart}|{CenterTitle}|{CenterValue}";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("hrmCharts.destroy", canvasId); } catch { }
+    }
+
+    public sealed record BarDataset(string Label, double[] Data, string Color);
+}

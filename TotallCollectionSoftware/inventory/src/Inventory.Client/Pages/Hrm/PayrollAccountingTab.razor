@@ -1,0 +1,524 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IJSRuntime JS
+@using System.Net.Http.Json
+
+<div class="acc-wrap" dir="rtl">
+    @if (!string.IsNullOrEmpty(notice))
+    {
+        <div class="acc-toast @(noticeIsErr ? "err" : "ok")">
+            <i class="bi @(noticeIsErr ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i>
+            <span>@notice</span>
+            <button type="button" class="acc-toast-x" @onclick="() => notice = null"><i class="bi bi-x"></i></button>
+        </div>
+    }
+
+    @if (loading && preview == null)
+    {
+        <div class="acc-skeleton">
+            <div class="spinner-border text-primary"></div>
+            <div>در حال آماده‌سازی پیش‌نمایش سند حسابداری و کدینگ حساب‌ها...</div>
+        </div>
+    }
+    else if (preview != null)
+    {
+        <!-- نوار وضعیت سند حسابداری دوره -->
+        <div class="acc-status-bar @(preview.ExistingVoucher != null ? "posted" : "ready")">
+            <div class="d-flex align-items-center gap-3">
+                <div class="acc-status-ico">
+                    <i class="bi @(preview.ExistingVoucher != null ? "bi-patch-check-fill" : "bi-journal-check")"></i>
+                </div>
+                <div>
+                    @if (preview.ExistingVoucher != null)
+                    {
+                        <div class="acc-status-title">
+                            سند حسابداری شماره <b>#@preview.ExistingVoucher.Number</b> برای @preview.PeriodTitle ثبت شده است
+                            <span class="acc-pill @(preview.ExistingVoucher.Status == "Confirmed" ? "confirmed" : "draft")">
+                                @preview.ExistingVoucher.StatusTitle
+                            </span>
+                        </div>
+                        <div class="acc-status-sub">
+                            جمع سند: <b>@Money(preview.ExistingVoucher.TotalDebit) ریال</b> ·
+                            منشأ: <b>حقوق و دستمزد (HRM)</b>
+                            @if (!string.IsNullOrWhiteSpace(preview.ExistingVoucher.ConfirmedBy))
+                            {
+                                <span> · تأییدکننده: @preview.ExistingVoucher.ConfirmedBy</span>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="acc-status-title">
+                            پیش‌نویس سند دوطرفهٔ @preview.PeriodTitle آمادهٔ صدور است
+                            <span class="acc-pill balanced"><i class="bi bi-check2-circle"></i> تراز کامل (اختلاف ۰ ریال)</span>
+                        </div>
+                        <div class="acc-status-sub">
+                            تعداد فیش: <b>@preview.SlipCount نفر</b> ·
+                            جمع بدهکار و بستانکار: <b>@Money(preview.TotalDebit) ریال</b> ·
+                            وضعیت دوره: <b>@preview.PeriodStatus</b>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                <a class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold" href="/accounting/vouchers">
+                    <i class="bi bi-box-arrow-up-left"></i> اسناد حسابداری
+                </a>
+                <button class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-bold" @onclick="DownloadJournalCsv" disabled="@(downloading || preview.SlipCount == 0)">
+                    <i class="bi bi-file-earmark-spreadsheet"></i> خروجی اکسل سند
+                </button>
+            </div>
+        </div>
+
+        <!-- ۴ کارت خلاصه مالی سند -->
+        <div class="row g-3 mb-3">
+            <div class="col-6 col-xl-3">
+                <div class="acc-kpi violet">
+                    <div class="acc-kpi-l">هزینه حقوق و دستمزد (بد)</div>
+                    <div class="acc-kpi-v">@Money(preview.EffectiveSalaryExpense)</div>
+                    <div class="acc-kpi-s">ناخالص: @Money(preview.TotalGross) · کسور غیبت/جریمه: @Money(preview.TotalOtherDeductions)</div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="acc-kpi rose">
+                    <div class="acc-kpi-l">هزینه بیمه کارفرما ۲۳٪ (بد)</div>
+                    <div class="acc-kpi-v">@Money(preview.EmployerInsuranceExpense)</div>
+                    <div class="acc-kpi-s">بیمه پرداختنی کل (۳۰٪): @Money(preview.TotalInsurancePayable)</div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="acc-kpi emerald">
+                    <div class="acc-kpi-l">حقوق پرداختنی پرسنل (بس)</div>
+                    <div class="acc-kpi-v">@Money(preview.TotalNetPayable)</div>
+                    <div class="acc-kpi-s">خالص واریزی به حساب‌های بانکی پرسنل</div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="acc-kpi indigo">
+                    <div class="acc-kpi-l">مالیات و کسر اقساط وام (بس)</div>
+                    <div class="acc-kpi-v">@Money(preview.TotalTaxPayable + preview.TotalLoanRecovery)</div>
+                    <div class="acc-kpi-s">مالیات: @Money(preview.TotalTaxPayable) · وام: @Money(preview.TotalLoanRecovery)</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            <!-- ستون راست: نگاشت کدینگ حساب‌ها و تنظیمات سند -->
+            <div class="col-lg-5">
+                <div class="acc-card">
+                    <div class="acc-card-head">
+                        <div>
+                            <div class="fw-bold"><i class="bi bi-diagram-3-fill text-primary me-1"></i> نگاشت کدینگ حساب‌ها</div>
+                            <div class="small text-muted">اتصال خودکار آرتیکل‌های حقوق به حساب‌های معین/تفصیلی سیستم مالی</div>
+                        </div>
+                    </div>
+                    <div class="acc-card-body">
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="form-label small fw-bold">سال مالی</label>
+                                <select class="form-select form-select-sm" @bind="fiscalYearId">
+                                    @foreach (var fy in preview.FiscalYears)
+                                    {
+                                        <option value="@fy.Id">@fy.Title @(fy.IsCurrent ? "(جاری)" : "") @(fy.IsClosed ? "[بسته]" : "")</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-bold">تاریخ سند (شمسی)</label>
+                                <PersianDatePicker @bind-Value="voucherDate" />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">شرح کلی سند</label>
+                            <input class="form-control form-control-sm" @bind="description" />
+                        </div>
+
+                        <div class="acc-map-group debit">
+                            <div class="acc-map-lbl"><i class="bi bi-arrow-up-right-circle-fill"></i> حساب‌های بدهکار (هزینه‌ها)</div>
+                            <div class="mb-2">
+                                <label class="form-label small">۱. هزینه حقوق و مزایای پرسنل (@Money(preview.EffectiveSalaryExpense))</label>
+                                <select class="form-select form-select-sm" @bind="salaryExpenseAccountId">
+                                    <option value="0">— انتخاب حساب قابل ثبت —</option>
+                                    @foreach (var a in preview.Accounts)
+                                    {
+                                        <option value="@a.Id">@a.Code — @a.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            @if (preview.EmployerInsuranceExpense > 0)
+                            {
+                                <div>
+                                    <label class="form-label small">۲. هزینه بیمه سهم کارفرما ۲۳٪ (@Money(preview.EmployerInsuranceExpense))</label>
+                                    <select class="form-select form-select-sm" @bind="employerInsuranceAccountId">
+                                        <option value="0">— انتخاب حساب قابل ثبت —</option>
+                                        @foreach (var a in preview.Accounts)
+                                        {
+                                            <option value="@a.Id">@a.Code — @a.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="acc-map-group credit">
+                            <div class="acc-map-lbl"><i class="bi bi-arrow-down-left-circle-fill"></i> حساب‌های بستانکار (پرداختنی‌ها و وام)</div>
+                            <div class="mb-2">
+                                <label class="form-label small">۳. حقوق و دستمزد پرداختنی (@Money(preview.TotalNetPayable))</label>
+                                <select class="form-select form-select-sm" @bind="salaryPayableAccountId">
+                                    <option value="0">— انتخاب حساب قابل ثبت —</option>
+                                    @foreach (var a in preview.Accounts)
+                                    {
+                                        <option value="@a.Id">@a.Code — @a.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            @if (preview.TotalInsurancePayable > 0)
+                            {
+                                <div class="mb-2">
+                                    <label class="form-label small">۴. بیمه تأمین اجتماعی پرداختنی ۳۰٪ (@Money(preview.TotalInsurancePayable))</label>
+                                    <select class="form-select form-select-sm" @bind="insurancePayableAccountId">
+                                        <option value="0">— انتخاب حساب قابل ثبت —</option>
+                                        @foreach (var a in preview.Accounts)
+                                        {
+                                            <option value="@a.Id">@a.Code — @a.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+                            @if (preview.TotalTaxPayable > 0)
+                            {
+                                <div class="mb-2">
+                                    <label class="form-label small">۵. مالیات حقوق پرداختنی (@Money(preview.TotalTaxPayable))</label>
+                                    <select class="form-select form-select-sm" @bind="taxPayableAccountId">
+                                        <option value="0">— انتخاب حساب قابل ثبت —</option>
+                                        @foreach (var a in preview.Accounts)
+                                        {
+                                            <option value="@a.Id">@a.Code — @a.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+                            @if (preview.TotalLoanRecovery > 0)
+                            {
+                                <div>
+                                    <label class="form-label small">۶. حساب وام و مساعده کارکنان (@Money(preview.TotalLoanRecovery))</label>
+                                    <select class="form-select form-select-sm" @bind="loanReceivableAccountId">
+                                        <option value="0">— انتخاب حساب قابل ثبت —</option>
+                                        @foreach (var a in preview.Accounts)
+                                        {
+                                            <option value="@a.Id">@a.Code — @a.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="form-check form-switch my-3">
+                            <input class="form-check-input" type="checkbox" id="accAutoConfirm" @bind="autoConfirm" />
+                            <label class="form-check-label small fw-semibold" for="accAutoConfirm">
+                                تأیید و قطعی‌سازی خودکار سند بلافاصله پس از صدور
+                            </label>
+                        </div>
+
+                        @if (CanWrite)
+                        {
+                            var alreadyConfirmed = preview.ExistingVoucher?.Status == "Confirmed";
+                            <button class="btn acc-post-btn w-100"
+                                    disabled="@(posting || alreadyConfirmed || !preview.IsBalanced || preview.SlipCount == 0)"
+                                    @onclick="PostVoucher">
+                                @if (posting) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                                <i class="bi @(alreadyConfirmed ? "bi-lock-fill" : "bi-send-check-fill")"></i>
+                                @(alreadyConfirmed
+                                    ? $"سند قطعی #{preview.ExistingVoucher!.Number} قبلاً ثبت شده"
+                                    : preview.ExistingVoucher != null
+                                        ? $"به‌روزرسانی سند پیش‌نویس #{preview.ExistingVoucher.Number}"
+                                        : "صدور سند حسابداری در سیستم مالی")
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- ستون چپ: پیش‌نمایش رسمی جدول سند دوطرفه -->
+            <div class="col-lg-7">
+                <div class="acc-card h-100">
+                    <div class="acc-card-head">
+                        <div>
+                            <div class="fw-bold"><i class="bi bi-table text-primary me-1"></i> پیش‌نمایش آرتیکل‌های سند حسابداری</div>
+                            <div class="small text-muted">ساختار استاندارد دوطرفه (بدهکار / بستانکار) آمادهٔ ثبت در دفتر روزنامه</div>
+                        </div>
+                        <span class="acc-pill @(preview.IsBalanced ? "balanced" : "err")">
+                            @(preview.IsBalanced ? "تراز ✓" : "ناتراز !")
+                        </span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table align-middle mb-0 acc-tbl">
+                            <thead>
+                                <tr>
+                                    <th style="width:44px">#</th>
+                                    <th>آرتیکل و حساب انتخاب‌شده</th>
+                                    <th class="text-end">بدهکار (ریال)</th>
+                                    <th class="text-end">بستانکار (ریال)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{ var rowNo = 1; }
+                                @foreach (var l in preview.Lines)
+                                {
+                                    var selLabel = SelectedAccountName(l.Key);
+                                    <tr>
+                                        <td class="text-muted fw-bold">@(rowNo++)</td>
+                                        <td>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="acc-side @(l.Debit > 0 ? "dr" : "cr")">@(l.Debit > 0 ? "بد" : "بس")</span>
+                                                <span class="fw-bold">@l.Title</span>
+                                            </div>
+                                            <div class="small text-muted mt-1">@l.Description</div>
+                                            <div class="acc-chosen @(selLabel == null ? "missing" : "")">
+                                                <i class="bi @(selLabel == null ? "bi-exclamation-circle" : "bi-check-circle-fill")"></i>
+                                                @(selLabel ?? "حساب معین انتخاب نشده است")
+                                            </div>
+                                        </td>
+                                        <td class="text-end fw-bold @(l.Debit > 0 ? "text-danger" : "text-muted")">
+                                            @(l.Debit > 0 ? Money(l.Debit) : "—")
+                                        </td>
+                                        <td class="text-end fw-bold @(l.Credit > 0 ? "text-success" : "text-muted")">
+                                            @(l.Credit > 0 ? Money(l.Credit) : "—")
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr class="acc-total-row">
+                                    <td colspan="2" class="fw-bold">جمع کل سند حسابداری</td>
+                                    <td class="text-end fw-bolder">@Money(preview.TotalDebit)</td>
+                                    <td class="text-end fw-bolder">@Money(preview.TotalCredit)</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    @if (preview.TotalOtherDeductions > 0)
+                    {
+                        <div class="acc-foot-note">
+                            <i class="bi bi-info-circle-fill"></i>
+                            مبلغ <b>@Money(preview.TotalOtherDeductions) ریال</b> بابت کسور غیبت و جرائم از ناخالص حقوق کسر و خالص هزینه حقوق در سند لحاظ شده است.
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+.acc-wrap { padding-bottom: 12px; }
+.acc-toast { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 12px; margin-bottom: 14px; font-size: .88rem; font-weight: 600; }
+.acc-toast.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.acc-toast.err { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+.acc-toast-x { margin-right: auto; background: none; border: 0; color: inherit; font-size: 1.1rem; cursor: pointer; }
+.acc-skeleton { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 48px; text-align: center; color: #64748b; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+
+.acc-status-bar { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px 20px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; box-shadow: 0 4px 18px rgba(15,23,42,.04); border-right: 5px solid #6d28d9; }
+.acc-status-bar.posted { border-right-color: #10b981; background: linear-gradient(90deg, #ffffff 70%, #ecfdf5 100%); }
+.acc-status-ico { width: 46px; height: 46px; border-radius: 13px; background: #f5f3ff; color: #6d28d9; display: grid; place-items: center; font-size: 1.35rem; flex-shrink: 0; }
+.acc-status-bar.posted .acc-status-ico { background: #d1fae5; color: #059669; }
+.acc-status-title { font-weight: 800; font-size: .98rem; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.acc-status-sub { font-size: .8rem; color: #64748b; margin-top: 3px; }
+.acc-pill { font-size: .72rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+.acc-pill.balanced, .acc-pill.confirmed { background: #ecfdf5; color: #047857; }
+.acc-pill.draft { background: #fef3c7; color: #92400e; }
+.acc-pill.err { background: #fef2f2; color: #b91c1c; }
+
+.acc-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 16px; border-top: 3px solid; height: 100%; }
+.acc-kpi.violet { border-top-color: #7c3aed; }
+.acc-kpi.rose { border-top-color: #e11d48; }
+.acc-kpi.emerald { border-top-color: #10b981; }
+.acc-kpi.indigo { border-top-color: #4f46e5; }
+.acc-kpi-l { font-size: .76rem; color: #64748b; font-weight: 600; }
+.acc-kpi-v { font-size: 1.22rem; font-weight: 800; color: #0f172a; margin: 5px 0 3px; }
+.acc-kpi-s { font-size: .72rem; color: #64748b; }
+
+.acc-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 18px rgba(15,23,42,.04); }
+.acc-card-head { padding: 14px 18px; border-bottom: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.acc-card-body { padding: 16px 18px; }
+
+.acc-map-group { border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid; }
+.acc-map-group.debit { background: #fff7ed; border-color: #fed7aa; }
+.acc-map-group.credit { background: #f0fdf4; border-color: #bbf7d0; }
+.acc-map-lbl { font-size: .78rem; font-weight: 800; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.acc-map-group.debit .acc-map-lbl { color: #c2410c; }
+.acc-map-group.credit .acc-map-lbl { color: #047857; }
+.acc-map-group .form-label { font-size: .75rem; font-weight: 600; color: #334155; margin-bottom: 3px; }
+
+.acc-post-btn { background: linear-gradient(135deg, #4c1d95, #6d28d9); color: #fff; border: 0; border-radius: 12px; padding: 11px; font-weight: 700; font-size: .9rem; }
+.acc-post-btn:hover:not(:disabled) { opacity: .94; color: #fff; }
+
+.acc-tbl thead th { background: #f8fafc; font-size: .76rem; color: #64748b; font-weight: 700; padding: 10px 14px; border-bottom: 1px solid #e2e8f0; }
+.acc-tbl tbody td { font-size: .83rem; padding: 11px 14px; border-bottom: 1px solid #f1f5f9; }
+.acc-side { font-size: .7rem; font-weight: 800; padding: 2px 7px; border-radius: 6px; }
+.acc-side.dr { background: #fee2e2; color: #b91c1c; }
+.acc-side.cr { background: #d1fae5; color: #047857; }
+.acc-chosen { font-size: .74rem; color: #059669; margin-top: 4px; display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.acc-chosen.missing { color: #d97706; }
+.acc-total-row td { background: #f5f3ff; color: #3b0764; padding: 12px 14px; font-size: .9rem; border-top: 2px solid #ddd6fe; }
+.acc-foot-note { padding: 10px 16px; background: #f8fafc; border-top: 1px solid #f1f5f9; font-size: .77rem; color: #475569; display: flex; align-items: center; gap: 8px; }
+</style>
+
+@code {
+    [Parameter] public short Year { get; set; }
+    [Parameter] public byte Month { get; set; }
+    [Parameter] public bool CanWrite { get; set; }
+
+    private short loadedYear;
+    private byte loadedMonth;
+    private bool loading;
+    private bool posting;
+    private bool downloading;
+    private string? notice;
+    private bool noticeIsErr;
+
+    private PreviewDto? preview;
+    private int fiscalYearId;
+    private DateTime voucherDate = DateTime.Today;
+    private string description = "";
+    private bool autoConfirm = false;
+
+    private int salaryExpenseAccountId;
+    private int employerInsuranceAccountId;
+    private int salaryPayableAccountId;
+    private int insurancePayableAccountId;
+    private int taxPayableAccountId;
+    private int loanReceivableAccountId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Year != loadedYear || Month != loadedMonth)
+        {
+            loadedYear = Year;
+            loadedMonth = Month;
+            await LoadPreview();
+        }
+    }
+
+    private async Task LoadPreview()
+    {
+        loading = true;
+        notice = null;
+        try
+        {
+            preview = await Http.GetFromJsonAsync<PreviewDto>($"/api/hrm/HrPayroll/accounting/preview?year={Year}&month={Month}");
+            if (preview != null)
+            {
+                description = preview.SuggestedDescription;
+                voucherDate = preview.SuggestedDate;
+                var curFy = preview.FiscalYears.FirstOrDefault(f => f.IsCurrent && !f.IsClosed) ?? preview.FiscalYears.FirstOrDefault();
+                if (curFy != null) fiscalYearId = curFy.Id;
+
+                salaryExpenseAccountId = SuggestedId("salary_expense");
+                employerInsuranceAccountId = SuggestedId("employer_insurance");
+                salaryPayableAccountId = SuggestedId("salary_payable");
+                insurancePayableAccountId = SuggestedId("insurance_payable");
+                taxPayableAccountId = SuggestedId("tax_payable");
+                loanReceivableAccountId = SuggestedId("loan_recovery");
+            }
+        }
+        catch (Exception ex)
+        {
+            notice = "خطا در دریافت پیش‌نمایش سند حسابداری: " + ex.Message;
+            noticeIsErr = true;
+        }
+        finally { loading = false; }
+    }
+
+    private int SuggestedId(string key)
+        => preview?.Lines.FirstOrDefault(l => l.Key == key)?.SuggestedAccountId ?? 0;
+
+    private string? SelectedAccountName(string key)
+    {
+        var id = key switch
+        {
+            "salary_expense" => salaryExpenseAccountId,
+            "employer_insurance" => employerInsuranceAccountId,
+            "salary_payable" => salaryPayableAccountId,
+            "insurance_payable" => insurancePayableAccountId,
+            "tax_payable" => taxPayableAccountId,
+            "loan_recovery" => loanReceivableAccountId,
+            _ => 0
+        };
+        if (id <= 0 || preview == null) return null;
+        var a = preview.Accounts.FirstOrDefault(x => x.Id == id);
+        return a == null ? null : $"{a.Code} — {a.Name}";
+    }
+
+    private async Task PostVoucher()
+    {
+        if (preview == null) return;
+        posting = true;
+        notice = null;
+        try
+        {
+            var payload = new
+            {
+                Year,
+                MonthNo = Month,
+                FiscalYearId = fiscalYearId > 0 ? (int?)fiscalYearId : null,
+                VoucherDate = voucherDate,
+                Description = description,
+                AutoConfirm = autoConfirm,
+                SalaryExpenseAccountId = salaryExpenseAccountId,
+                EmployerInsuranceExpenseAccountId = employerInsuranceAccountId,
+                SalaryPayableAccountId = salaryPayableAccountId,
+                InsurancePayableAccountId = insurancePayableAccountId,
+                TaxPayableAccountId = taxPayableAccountId,
+                LoanReceivableAccountId = loanReceivableAccountId
+            };
+            var resp = await Http.PostAsJsonAsync("/api/hrm/HrPayroll/accounting/post", payload);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var err = await resp.Content.ReadFromJsonAsync<ErrDto>();
+                notice = err?.Message ?? $"صدور سند حسابداری ناموفق بود (کد {(int)resp.StatusCode}).";
+                noticeIsErr = true;
+                return;
+            }
+            var res = await resp.Content.ReadFromJsonAsync<PostResultDto>();
+            notice = res?.Message ?? "سند حسابداری با موفقیت صادر شد.";
+            noticeIsErr = false;
+            await LoadPreview();
+        }
+        catch (Exception ex)
+        {
+            notice = "خطا در صدور سند حسابداری: " + ex.Message;
+            noticeIsErr = true;
+        }
+        finally { posting = false; }
+    }
+
+    private async Task DownloadJournalCsv()
+    {
+        downloading = true;
+        try
+        {
+            var resp = await Http.GetAsync($"/api/hrm/HrPayroll/accounting/journal-csv?year={Year}&month={Month}");
+            if (!resp.IsSuccessStatusCode) return;
+            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            await JS.InvokeVoidAsync("downloadFileFromBase64", $"Payroll_Voucher_{Year}_{Month:00}.csv", "text/csv;charset=utf-8", Convert.ToBase64String(bytes));
+        }
+        finally { downloading = false; }
+    }
+
+    private static string Money(decimal v) => string.Format("{0:N0}", v);
+
+    public sealed record AccountOptDto(int Id, string Code, string Name);
+    public sealed record FyOptDto(int Id, string Title, DateTime StartDate, DateTime EndDate, bool IsCurrent, bool IsClosed);
+    public sealed record ExistingVoucherDto(int Id, int Number, string Status, string StatusTitle, DateTime Date, decimal TotalDebit, decimal TotalCredit, string? ConfirmedBy);
+    public sealed record LineSpecDto(string Key, string Side, string Title, string Description, decimal Debit, decimal Credit, int? SuggestedAccountId, string? SuggestedAccountLabel);
+    public sealed record PreviewDto(
+        short Year, byte MonthNo, string PeriodTitle, string PeriodStatus, int SlipCount,
+        decimal TotalGross, decimal TotalOtherDeductions, decimal EffectiveSalaryExpense, decimal EmployerInsuranceExpense,
+        decimal TotalNetPayable, decimal TotalInsurancePayable, decimal TotalTaxPayable, decimal TotalLoanRecovery,
+        decimal TotalDebit, decimal TotalCredit, bool IsBalanced, string SuggestedDescription, DateTime SuggestedDate,
+        ExistingVoucherDto? ExistingVoucher, List<LineSpecDto> Lines, List<AccountOptDto> Accounts, List<FyOptDto> FiscalYears);
+    public sealed record PostResultDto(int VoucherId, int VoucherNumber, string StatusTitle, decimal TotalDebit, decimal TotalCredit, string Message);
+    public sealed record ErrDto(string? Message);
+}

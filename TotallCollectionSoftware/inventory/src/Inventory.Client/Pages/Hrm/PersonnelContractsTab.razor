@@ -1,0 +1,409 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h5 class="fw-bold mb-1"><i class="bi bi-file-earmark-ruled text-primary"></i> مدیریت چرخه قراردادهای کار و هشدار انقضا</h5>
+        <div class="hrm-sub">پایش هوشمند سررسید قراردادها (منقضی / ۱۵ روزه / ۳۰ روزه)، تمدید تکی و گروهی، کنترل امضاء و چاپ رسمی</div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="hrm-btn ghost" @onclick="LoadAsync" disabled="@_loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+        @if (CanWrite && _selectedIds.Count > 0)
+        {
+            <button class="hrm-btn warning" @onclick="() => _showBulkRenew = true">
+                <i class="bi bi-arrow-repeat"></i> تمدید گروهی (@_selectedIds.Count قرارداد)
+            </button>
+        }
+        @if (CanWrite)
+        {
+            <button class="hrm-btn primary" @onclick="() => _showNew = true"><i class="bi bi-plus-lg"></i> ثبت قرارداد جدید</button>
+        }
+    </div>
+</div>
+
+<!-- کارت‌های هشدار قراردادها -->
+<div class="hrm-kpi-row">
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone red"><i class="bi bi-exclamation-octagon"></i></span>
+            <span class="hrm-badge red"><span class="hrm-pulse-dot live"></span> منقضی</span>
+        </div>
+        <div>
+            <div class="k-val">@_expiredCount قرارداد</div>
+            <div class="k-lbl">قراردادهای منقضی‌شده نیازمند اقدام</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone amber"><i class="bi bi-clock-history"></i></span>
+            <span class="hrm-badge amber">≤ ۳۰ روز</span>
+        </div>
+        <div>
+            <div class="k-val">@_expiringCount قرارداد</div>
+            <div class="k-lbl">در آستانه انقضا (۱۵ و ۳۰ روز آینده)</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone brand"><i class="bi bi-pen"></i></span>
+            <span class="hrm-badge blue">امضاء</span>
+        </div>
+        <div>
+            <div class="k-val">@_unsignedCount قرارداد</div>
+            <div class="k-lbl">فعال ولی در انتظار امضای کارمند</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone green"><i class="bi bi-check2-circle"></i></span>
+            <span class="hrm-badge green">کل</span>
+        </div>
+        <div>
+            <div class="k-val">@_items.Count قرارداد</div>
+            <div class="k-lbl">مجموع قراردادهای ثبت‌شده</div>
+        </div>
+    </div>
+</div>
+
+<div class="hrm-card">
+    <div class="hrm-card-header">
+        <h4><i class="bi bi-table text-primary"></i> دفتر قراردادهای پرسنلی</h4>
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <div class="hrm-chip-group">
+                <button type="button" class="hrm-chip @(_filter == "" ? "active" : "")" @onclick='() => _filter = ""'>همه</button>
+                <button type="button" class="hrm-chip @(_filter == "expired" ? "active" : "")" @onclick='() => _filter = "expired"'>منقضی</button>
+                <button type="button" class="hrm-chip @(_filter == "expiring" ? "active" : "")" @onclick='() => _filter = "expiring"'>رو به انقضا</button>
+                <button type="button" class="hrm-chip @(_filter == "unsigned" ? "active" : "")" @onclick='() => _filter = "unsigned"'>فاقد امضاء</button>
+            </div>
+            <input class="form-control form-control-sm" style="width:190px" placeholder="جستجو پرسنل یا شماره…" @bind="_search" @bind:event="oninput" />
+        </div>
+    </div>
+    <div class="hrm-table-wrap">
+        <table class="hrm-table">
+            <thead>
+                <tr>
+                    <th style="width:36px">انتخاب</th>
+                    <th>شماره قرارداد</th>
+                    <th>پرسنل</th>
+                    <th>نوع</th>
+                    <th>شروع / پایان</th>
+                    <th>مانده</th>
+                    <th>حقوق ناخالص (ریال)</th>
+                    <th>امضاء</th>
+                    <th>عملیات</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in FilteredItems)
+                {
+                    var isSel = _selectedIds.Contains(c.Id);
+                    <tr>
+                        <td>
+                            <input type="checkbox" class="form-check-input" checked="@isSel"
+                                   @onchange="(e) => ToggleSelect(c.Id, (bool)(e.Value ?? false))" />
+                        </td>
+                        <td><strong>@c.ContractNo</strong></td>
+                        <td><strong>@c.PersonName</strong><div class="hrm-sub">@c.PersonnelCode</div></td>
+                        <td><span class="hrm-badge gray">@c.ContractType</span></td>
+                        <td dir="ltr">@c.StartDate → <strong>@(c.EndDate ?? "نامحدود")</strong></td>
+                        <td>
+                            <span class="hrm-badge @AlertTone(c.Alert)">
+                                <span class="hrm-pulse-dot @(c.Alert == "منقضی" || c.Alert == "هشدار فوری" ? "live" : "")"></span>
+                                @c.Alert @(c.DaysLeft.HasValue && c.Status == "فعال" ? $"({c.DaysLeft} روز)" : "")
+                            </span>
+                        </td>
+                        <td dir="ltr">@c.MonthlyGross.ToString("N0")</td>
+                        <td>
+                            @if (c.SignedByEmployee)
+                            {
+                                <span class="hrm-badge green">امضاشده @c.SignedDate</span>
+                            }
+                            else
+                            {
+                                <span class="hrm-badge amber">در انتظار امضاء</span>
+                            }
+                        </td>
+                        <td>
+                            <div class="d-flex gap-1 flex-wrap">
+                                <button class="hrm-btn sm soft" @onclick="() => PrintAsync(c.Id)"><i class="bi bi-printer"></i> چاپ</button>
+                                @if (CanWrite && !c.SignedByEmployee && c.Status == "فعال")
+                                {
+                                    <button class="hrm-btn sm success" @onclick="() => SignAsync(c.Id)">ثبت امضاء</button>
+                                }
+                                @if (CanWrite && (c.Status == "فعال" || c.Status == "منقضی"))
+                                {
+                                    <button class="hrm-btn sm warning" @onclick="() => OpenRenewSingle(c)">تمدید</button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+                @if (!FilteredItems.Any())
+                {
+                    <tr><td colspan="9" class="hrm-empty">قراردادی مطابق این فیلتر ثبت نشده است.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Drawer: ثبت قرارداد جدید -->
+@if (_showNew)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _showNew = false">
+        <div class="hrm-modal-card p-4" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-file-earmark-plus text-primary"></i> ثبت قرارداد کار جدید</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _showNew = false">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="hrm-field">
+                    <label>پرسنل *</label>
+                    <select @bind="_nPersonId">
+                        <option value="0">— انتخاب پرسنل —</option>
+                        @foreach (var p in _persons) { <option value="@p.Id">@p.Code — @p.Name</option> }
+                    </select>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field">
+                        <label>نوع قرارداد</label>
+                        <select @bind="_nType">
+                            <option>موقت</option><option>دائم</option><option>آزمایشی</option><option>کار معین</option><option>پیمانی</option><option>مشاوره‌ای</option>
+                        </select>
+                    </div>
+                    <div class="hrm-field"><label>ساعات کار هفتگی</label><input type="number" @bind="_nHours" /></div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>تاریخ شروع (شمسی)</label><HrmShamsiDateInput @bind-Value="_nStart" /></div>
+                    <div class="hrm-field"><label>تاریخ پایان (شمسی)</label><HrmShamsiDateInput @bind-Value="_nEnd" /></div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>جمع ناخالص ماهانه (ریال)</label><input type="number" @bind="_nGross" /></div>
+                    <div class="hrm-field"><label>محل خدمت</label><input @bind="_nLocation" /></div>
+                </div>
+                <div class="hrm-field"><label>شروط اختصاصی قرارداد</label><textarea rows="2" @bind="_nTerms"></textarea></div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="cSigned" @bind="_nSigned" />
+                    <label class="form-check-label small" for="cSigned">قرارداد توسط کارمند امضا شده است</label>
+                </div>
+                <div class="d-flex gap-2 justify-content-end mt-2">
+                    <button class="hrm-btn ghost" @onclick="() => _showNew = false">انصراف</button>
+                    <button class="hrm-btn primary" @onclick="SaveNewAsync" disabled="@_saving">ثبت قرارداد</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Drawer: تمدید تکی -->
+@if (_renewTarget != null)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _renewTarget = null">
+        <div class="hrm-modal-card p-4" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-arrow-repeat text-warning"></i> تمدید قرارداد @_renewTarget.ContractNo</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _renewTarget = null">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="p-3 rounded-3" style="background:var(--hb-surface-2);">
+                    <div>پرسنل: <strong>@_renewTarget.PersonName</strong></div>
+                    <div class="hrm-sub">پایان فعلی: @_renewTarget.EndDate · حقوق فعلی: @_renewTarget.MonthlyGross.ToString("N0") ریال</div>
+                </div>
+                <div class="hrm-field">
+                    <label>مدت تمدید (ماه)</label>
+                    <select @bind="_renewMonths">
+                        <option value="3">۳ ماهه</option>
+                        <option value="6">۶ ماهه</option>
+                        <option value="12">۱۲ ماهه (یکساله)</option>
+                    </select>
+                </div>
+                <div class="hrm-field"><label>حقوق ناخالص جدید (ریال)</label><input type="number" @bind="_renewGross" /></div>
+                <div class="hrm-field"><label>توضیحات تمدید</label><input @bind="_renewNote" /></div>
+                <div class="d-flex gap-2 justify-content-end">
+                    <button class="hrm-btn ghost" @onclick="() => _renewTarget = null">انصراف</button>
+                    <button class="hrm-btn primary" @onclick="ConfirmRenewSingleAsync" disabled="@_saving">ثبت تمدید قرارداد</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Drawer: تمدید گروهی -->
+@if (_showBulkRenew)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _showBulkRenew = false">
+        <div class="hrm-modal-card p-4" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-layers text-warning"></i> تمدید گروهی @_selectedIds.Count قرارداد</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _showBulkRenew = false">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="hrm-field">
+                    <label>مدت تمدید همزمان برای همه قراردادهای انتخاب‌شده</label>
+                    <select @bind="_bulkMonths">
+                        <option value="3">۳ ماهه</option>
+                        <option value="6">۶ ماهه</option>
+                        <option value="12">۱۲ ماهه</option>
+                    </select>
+                </div>
+                <div class="d-flex gap-2 justify-content-end">
+                    <button class="hrm-btn ghost" @onclick="() => _showBulkRenew = false">انصراف</button>
+                    <button class="hrm-btn primary" @onclick="ConfirmBulkRenewAsync" disabled="@_saving">اجرای تمدید گروهی</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool CanWrite { get; set; }
+
+    private bool _loading, _saving, _showNew, _showBulkRenew;
+    private string _filter = "", _search = "";
+    private int _expiredCount, _expiringCount, _unsignedCount;
+    private List<ContractItem> _items = new();
+    private List<PersonOpt> _persons = new();
+    private HashSet<int> _selectedIds = new();
+
+    // New contract
+    private int _nPersonId, _nHours = 44;
+    private string _nType = "موقت", _nStart = "", _nEnd = "", _nLocation = "دفتر مرکزی", _nTerms = "تابع قانون کار جمهوری اسلامی ایران و آیین‌نامه انضباطی شرکت.";
+    private decimal _nGross = 158_000_000m;
+    private bool _nSigned = true;
+
+    // Renew
+    private ContractItem? _renewTarget;
+    private int _renewMonths = 6, _bulkMonths = 6;
+    private decimal _renewGross;
+    private string _renewNote = "";
+
+    private IEnumerable<ContractItem> FilteredItems => _items.Where(c =>
+        (_filter == "" ||
+            (_filter == "expired" && c.Alert == "منقضی") ||
+            (_filter == "expiring" && (c.Alert == "هشدار فوری" || c.Alert == "رو به انقضا")) ||
+            (_filter == "unsigned" && !c.SignedByEmployee && c.Status == "فعال")) &&
+        (string.IsNullOrWhiteSpace(_search) ||
+            c.PersonName.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            c.PersonnelCode.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            c.ContractNo.Contains(_search, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var dash = await Http.GetFromJsonAsync<DashResp>("/api/hrm/personnel-enterprise/dashboard");
+            if (dash != null)
+            {
+                _persons = dash.Persons ?? new();
+                if (string.IsNullOrEmpty(_nStart)) _nStart = dash.Today;
+            }
+            var res = await Http.GetFromJsonAsync<ContractListResp>("/api/hrm/personnel-enterprise/contracts");
+            _items = res?.Items ?? new();
+            _expiredCount = _items.Count(x => x.Alert == "منقضی");
+            _expiringCount = _items.Count(x => x.Alert == "هشدار فوری" || x.Alert == "رو به انقضا");
+            _unsignedCount = _items.Count(x => !x.SignedByEmployee && x.Status == "فعال");
+            _selectedIds.Clear();
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری قراردادها: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private void ToggleSelect(int id, bool chk) { if (chk) _selectedIds.Add(id); else _selectedIds.Remove(id); }
+    private void OpenRenewSingle(ContractItem c) { _renewTarget = c; _renewGross = c.MonthlyGross; _renewNote = ""; }
+
+    private async Task SaveNewAsync()
+    {
+        if (_nPersonId <= 0) { Toast.Warning("پرسنل را انتخاب کنید."); return; }
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/contracts", new
+            {
+                personId = _nPersonId, contractType = _nType, startDate = _nStart, endDate = _nEnd,
+                monthlyGross = _nGross, workHoursPerWeek = _nHours, workLocation = _nLocation,
+                termsNote = _nTerms, signedByEmployee = _nSigned
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success("قرارداد کار با موفقیت ثبت شد.");
+            _showNew = false;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task ConfirmRenewSingleAsync()
+    {
+        if (_renewTarget == null) return;
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"/api/hrm/personnel-enterprise/contracts/{_renewTarget.Id}/renew", new
+            {
+                months = _renewMonths, newMonthlyGross = _renewGross, termsNote = _renewNote
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success("قرارداد با موفقیت تمدید شد.");
+            _renewTarget = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task ConfirmBulkRenewAsync()
+    {
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/contracts/bulk-renew", new
+            {
+                contractIds = _selectedIds.ToList(), months = _bulkMonths
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success($"تمدید گروهی {_selectedIds.Count} قرارداد برای {_bulkMonths} ماه انجام شد.");
+            _showBulkRenew = false;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task SignAsync(int id)
+    {
+        var res = await Http.PutAsync($"/api/hrm/personnel-enterprise/contracts/{id}/sign", null);
+        if (res.IsSuccessStatusCode) { Toast.Success("امضای کارمند ثبت شد."); await LoadAsync(); }
+    }
+
+    private async Task PrintAsync(int id)
+    {
+        try
+        {
+            var data = await Http.GetFromJsonAsync<object>($"/api/hrm/personnel-enterprise/contracts/{id}/print-data");
+            await JS.InvokeVoidAsync("hrmPrint.employmentContract", data);
+        }
+        catch (Exception ex) { Toast.Error("خطا در چاپ قرارداد: " + ex.Message); }
+    }
+
+    private static string AlertTone(string a) => a switch
+    {
+        "منقضی" or "هشدار فوری" => "red",
+        "رو به انقضا" => "amber",
+        "فعال" or "دائم / نامحدود" => "green",
+        _ => "gray"
+    };
+
+    private sealed class DashResp { public string Today { get; set; } = ""; public List<PersonOpt>? Persons { get; set; } }
+    private sealed class PersonOpt { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
+    private sealed class ContractListResp { public List<ContractItem>? Items { get; set; } }
+    private sealed class ContractItem
+    {
+        public int Id { get; set; } public int PersonId { get; set; } public string PersonnelCode { get; set; } = "";
+        public string PersonName { get; set; } = ""; public string ContractNo { get; set; } = ""; public string ContractType { get; set; } = "";
+        public string StartDate { get; set; } = ""; public string? EndDate { get; set; } public decimal MonthlyGross { get; set; }
+        public string Status { get; set; } = ""; public bool SignedByEmployee { get; set; } public string? SignedDate { get; set; }
+        public int? DaysLeft { get; set; } public string Alert { get; set; } = "";
+    }
+}

@@ -1,0 +1,326 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="hrm-kpi-row">
+    <div class="hrm-kpi primary"><div class="hrm-kpi-label">پرونده‌های پایان خدمت</div><div class="hrm-kpi-value">@(_kpis?.Total ?? 0)</div><div class="hrm-kpi-sub">در جریان: @(_kpis?.InProgress ?? 0) · اجراشده: @(_kpis?.Executed ?? 0)</div></div>
+    <div class="hrm-kpi indigo"><div class="hrm-kpi-label">جمع سنوات خدمت (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.TotalSeverance ?? 0)</div><div class="hrm-kpi-sub">مطابق ماده ۲۴ قانون کار</div></div>
+    <div class="hrm-kpi amber"><div class="hrm-kpi-label">کسر مانده وام فاز ۷ (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.TotalLoanOffsets ?? 0)</div><div class="hrm-kpi-sub">استعلام خودکار از ماژول رفاه</div></div>
+    <div class="hrm-kpi emerald"><div class="hrm-kpi-label">چک‌لیست مفاصاحساب</div><div class="hrm-kpi-value">۵ واحدی</div><div class="hrm-kpi-sub">IT · اموال · مالی · رفاه · منابع انسانی</div></div>
+</div>
+
+<div class="hrm-card" style="margin-bottom:14px;">
+    <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            <h3>⚖️ پرونده‌های پایان خدمت، تسویه‌حساب قانون کار و مفاصاحساب (ریال)</h3>
+            <div class="hrm-sub">محاسبه خودکار سنوات، بازخرید مرخصی، عیدی متناسب، کسر مانده وام‌های فاز ۷، کنترل مفاصاحساب ۵ واحدی و چاپ رسمی A4</div>
+        </div>
+        <button class="hrm-btn primary" @onclick="() => _showNew = !_showNew">@(_showNew ? "بستن فرم" : "+ ثبت پرونده پایان خدمت جدید")</button>
+    </div>
+
+    @if (_showNew)
+    {
+        <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+            <div class="hrm-form-grid">
+                <div class="hrm-field">
+                    <label>پرسنل</label>
+                    <select @bind="_newPersonId">
+                        <option value="0">-- انتخاب پرسنل --</option>
+                        @foreach (var p in _persons) { <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option> }
+                    </select>
+                </div>
+                <div class="hrm-field">
+                    <label>نوع خاتمه همکاری</label>
+                    <select @bind="_newKind">
+                        <option value="استعفا">استعفا</option>
+                        <option value="پایان قرارداد">پایان قرارداد</option>
+                        <option value="بازنشستگی">بازنشستگی</option>
+                        <option value="اخراج">اخراج (رأی کمیته)</option>
+                    </select>
+                </div>
+                <div class="hrm-field"><label>تاریخ درخواست (شمسی)</label><HrmShamsiDateInput @bind-Value="_newReqDate" /></div>
+                <div class="hrm-field"><label>تاریخ قطع همکاری (شمسی)</label><HrmShamsiDateInput @bind-Value="_newEffDate" /></div>
+                <div class="hrm-field"><label>مرخصی ذخیره‌شده (روز)</label><input type="number" min="0" max="120" @bind="_newLeaveDays" /></div>
+                <div class="hrm-field"><label>علت / توضیحات</label><input @bind="_newReason" placeholder="شرح کوتاه علت پایان همکاری" /></div>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:8px;">
+                <button class="hrm-btn primary" @onclick="CreateTerminationAsync" disabled="@_saving">ثبت پرونده و ایجاد چک‌لیست ۵ واحدی</button>
+                <button class="hrm-btn" @onclick="() => _showNew = false">انصراف</button>
+            </div>
+        </div>
+    }
+
+    <div class="hrm-card-body">
+        @if (_loading) { <div class="hrm-empty">در حال بارگذاری پرونده‌های تسویه‌حساب...</div> }
+        else if (_rows.Count == 0) { <div class="hrm-empty">پروندهٔ پایان خدمتی ثبت نشده است.</div> }
+        else
+        {
+            <div class="hrm-table-wrap">
+                <table class="hrm-table">
+                    <thead>
+                        <tr>
+                            <th>کد</th><th>پرسنل</th><th>نوع / تاریخ شمسی</th><th>آخرین مزد (ریال)</th>
+                            <th>سنوات + مرخصی (ریال)</th><th>مانده وام فاز ۷ (ریال)</th><th>مفاصاحساب ۵ واحدی</th><th>وضعیت</th><th>عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _rows)
+                        {
+                            <tr>
+                                <td><code>@r.Code</code></td>
+                                <td><strong>@r.PersonName</strong><div class="hrm-sub">@r.PersonnelCode</div></td>
+                                <td>@r.Kind<div class="hrm-sub">اجرا: @r.EffectiveDate · اطلاع: @r.NoticeDays روز</div></td>
+                                <td>@Fmt(r.LastSalary)</td>
+                                <td>@Fmt(r.SeverancePay + r.LeavePay)</td>
+                                <td style="color:@(r.LoanRemainingDebt > 0 ? "#b91c1c" : "#0f766e")"><strong>@Fmt(r.LoanRemainingDebt)</strong></td>
+                                <td><span class="hrm-badge @(r.ClearanceDone == r.ClearanceTotal && r.ClearanceTotal > 0 ? "green" : "amber")">@r.ClearanceDone از @r.ClearanceTotal واحد</span></td>
+                                <td><span class="hrm-badge @(r.Status == "اجراشده" ? "green" : "blue")">@r.Status</span></td>
+                                <td style="white-space:nowrap;">
+                                    <button class="hrm-btn sm primary" @onclick="() => SelectSettlementAsync(r.Id)">📋 ریز تسویه و مفاصاحساب</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@if (_detail != null)
+{
+    <div class="hrm-card">
+        <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+                <h3>🧾 ریز تسویه‌حساب قانون کار و چک‌لیست ۵ واحدی — @_detail.Termination.PersonName (<code>@_detail.Termination.Code</code>)</h3>
+                <div class="hrm-sub">استخدام: @_detail.Termination.HireDate · قطع همکاری: @_detail.Termination.EffectiveDate · سابقه: <strong>@_detail.Breakdown.ServiceYears سال (@_detail.Breakdown.ServiceDays روز)</strong></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="hrm-btn" @onclick="PrintSettlementAsync">🖨️ چاپ برگه مفاصاحساب A4</button>
+                @if (_detail.Termination.Status != "اجراشده")
+                {
+                    <button class="hrm-btn primary" @onclick="FinalizeAsync" disabled="@(!_detail.IsClearanceComplete || _finalizing)">
+                        @(_detail.IsClearanceComplete ? "✓ نهایی‌سازی تسویه و تسویه وام‌ها" : "🔒 نیازمند تأیید هر ۵ واحد")
+                    </button>
+                }
+            </div>
+        </div>
+        <div class="hrm-card-body">
+            <div class="hrm-form-grid" style="background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:14px;">
+                <div class="hrm-field"><label>مرخصی ذخیره‌شده (روز)</label><input type="number" min="0" max="150" @bind="_simLeaveDays" /></div>
+                <div class="hrm-field"><label>کارکرد سال جاری برای عیدی (روز)</label><input type="number" min="0" max="365" @bind="_simCyDays" /></div>
+                <div class="hrm-field"><label>حقوق معوق ماه آخر (ریال)</label><input type="number" step="5000000" @bind="_simUnpaidSalary" /></div>
+                <div class="hrm-field"><label>سایر کسور قانونی (ریال)</label><input type="number" step="1000000" @bind="_simOtherDed" /></div>
+                <div class="hrm-field" style="display:flex;align-items:flex-end;">
+                    <button class="hrm-btn primary" @onclick="RecalcSelectedAsync">🔄 بازمحاسبه تسویه‌حساب</button>
+                </div>
+            </div>
+
+            <div class="hrm-grid-2" style="margin-bottom:14px;">
+                <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;">
+                    <h4 style="margin:0 0 8px;font-size:14px;color:#0f766e;">مطالبات قانونی پایان خدمت (ریال)</h4>
+                    <table class="hrm-table">
+                        <tbody>
+                            <tr><td>سنوات خدمت (ماده ۲۴ قانون کار)</td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.SeverancePay) ریال</strong></td></tr>
+                            <tr><td>بازخرید مرخصی استحقاقی (@_detail.Breakdown.UnusedLeaveDays روز × @Fmt(_detail.Breakdown.DailyWage))</td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.LeaveEncashmentPay) ریال</strong></td></tr>
+                            <tr><td>عیدی پایان‌سال متناسب (@_detail.Breakdown.CurrentYearWorkedDays روز کارکرد)</td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.ProRataEidBonus) ریال</strong></td></tr>
+                            <tr><td>حقوق و مزایای معوق ماه آخر</td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.UnpaidSalary) ریال</strong></td></tr>
+                            <tr style="background:#f0fdf4"><td><strong>جمع کل مطالبات</strong></td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.GrossEntitlement) ریال</strong></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;">
+                    <h4 style="margin:0 0 8px;font-size:14px;color:#b91c1c;">کسور قانونی و بدهی‌ها (ریال)</h4>
+                    <table class="hrm-table">
+                        <tbody>
+                            <tr><td>مانده وام‌های فعال رفاهی (فاز ۷ — @_detail.ActiveLoans.Count فقره)</td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.LoanRemainingDeduction) ریال</strong></td></tr>
+                            <tr><td>بدهی‌های ثبت‌شده در چک‌لیست ۵ واحدی</td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.ClearanceDebtDeduction) ریال</strong></td></tr>
+                            <tr><td>سایر کسور و جرایم</td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.OtherDeductions) ریال</strong></td></tr>
+                            <tr style="background:#fef2f2"><td><strong>جمع کل کسور</strong></td><td style="text-align:left"><strong>@Fmt(_detail.Breakdown.TotalDeductions) ریال</strong></td></tr>
+                            <tr style="background:#ecfdf5"><td><strong>خالص قابل پرداخت</strong></td><td style="text-align:left;color:#047857;font-size:15px;"><strong>@Fmt(_detail.Breakdown.NetPayable) ریال</strong></td></tr>
+                        </tbody>
+                    </table>
+                    <div class="hrm-sub" style="margin-top:6px;">به حروف: <strong>@_detail.Breakdown.NetPayableWords</strong></div>
+                </div>
+            </div>
+
+            <h4 style="margin:10px 0 8px;font-size:14px;">✅ چک‌لیست مفاصاحساب ۵ واحدی (امضای واحدها)</h4>
+            <div class="hrm-table-wrap">
+                <table class="hrm-table">
+                    <thead><tr><th>#</th><th>واحد سازمانی</th><th>شرح تحویل / کنترل</th><th>بدهی واحد (ریال)</th><th>امضاکننده و تاریخ شمسی</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in _detail.Clearances)
+                        {
+                            <tr>
+                                <td>@c.SortOrder</td>
+                                <td><strong>@c.UnitName</strong></td>
+                                <td>@c.CheckItem</td>
+                                <td>@Fmt(c.DebtAmount)</td>
+                                <td>@(c.SignerName ?? "—") <span class="hrm-sub">@(c.SignedDate ?? "")</span></td>
+                                <td><span class="hrm-badge @(c.Status == "تأییدشده" ? "green" : c.Status == "دارای بدهی" ? "red" : "amber")">@c.Status</span></td>
+                                <td style="white-space:nowrap;">
+                                    @if (c.Status != "تأییدشده")
+                                    {
+                                        <button class="hrm-btn sm primary" @onclick='() => SetClearanceAsync(c.Id, "تأییدشده", 0m)'>تأیید مفاصاحساب ✓</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="hrm-btn sm" @onclick='() => SetClearanceAsync(c.Id, "در انتظار", c.DebtAmount)'>بازگردانی</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private bool _loading = true, _showNew, _saving, _finalizing;
+    private int _newPersonId, _newLeaveDays = 10, _selectedId;
+    private string _newKind = "استعفا", _newReqDate = "1405/09/14", _newEffDate = "1405/10/14", _newReason = "";
+
+    private int _simLeaveDays = 10, _simCyDays = 255;
+    private decimal _simUnpaidSalary, _simOtherDed;
+
+    private SetKpis? _kpis;
+    private List<SetRow> _rows = new();
+    private List<PersonRef> _persons = new();
+    private SettlementDetailResp? _detail;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var resp = await Http.GetFromJsonAsync<SetListResp>("/api/hrm/HrLabor/settlements");
+            if (resp != null)
+            {
+                _kpis = resp.Kpis; _rows = resp.Rows; _persons = resp.Persons;
+                if (!string.IsNullOrWhiteSpace(resp.Today)) { _newReqDate = resp.Today; _newEffDate = resp.Today; }
+                if (_newPersonId == 0 && _persons.Count > 0) _newPersonId = _persons[0].Id;
+                if (_selectedId == 0 && _rows.Count > 0) await SelectSettlementAsync(_rows[0].Id);
+            }
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری تسویه‌حساب‌ها: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task SelectSettlementAsync(int id)
+    {
+        _selectedId = id;
+        try
+        {
+            _detail = await Http.GetFromJsonAsync<SettlementDetailResp>($"/api/hrm/HrLabor/terminations/{id}/settlement");
+            if (_detail != null)
+            {
+                _simLeaveDays = _detail.Breakdown.UnusedLeaveDays;
+                _simCyDays = _detail.Breakdown.CurrentYearWorkedDays;
+                _simUnpaidSalary = _detail.Breakdown.UnpaidSalary;
+                _simOtherDed = _detail.Breakdown.OtherDeductions;
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در دریافت جزئیات تسویه‌حساب: " + ex.Message);
+        }
+    }
+
+    private async Task RecalcSelectedAsync()
+    {
+        if (_selectedId <= 0) return;
+        try
+        {
+            var u = System.Globalization.CultureInfo.InvariantCulture;
+            var url = $"/api/hrm/HrLabor/terminations/{_selectedId}/settlement?unusedLeaveDays={_simLeaveDays}&currentYearWorkedDays={_simCyDays}&unpaidSalary={_simUnpaidSalary.ToString(u)}&otherDeductions={_simOtherDed.ToString(u)}";
+            _detail = await Http.GetFromJsonAsync<SettlementDetailResp>(url);
+            Toast.Info("تسویه‌حساب بر اساس مقادیر جدید بازمحاسبه شد.");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در بازمحاسبه تسویه‌حساب: " + ex.Message);
+        }
+    }
+
+    private async Task CreateTerminationAsync()
+    {
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrLabor/terminations", new
+            {
+                personId = _newPersonId, kind = _newKind, requestDate = _newReqDate,
+                effectiveDate = _newEffDate, unusedLeaveDays = _newLeaveDays, reason = _newReason
+            });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("پرونده پایان خدمت و چک‌لیست ۵ واحدی ایجاد شد.");
+                _showNew = false; _newReason = "";
+                await LoadAsync(); await OnChanged.InvokeAsync();
+            }
+            else Toast.Error("خطا در ثبت پرونده پایان خدمت: " + await res.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex) { Toast.Error("خطا در ثبت پرونده: " + ex.Message); }
+        finally { _saving = false; }
+    }
+
+    private async Task SetClearanceAsync(int cid, string status, decimal debt)
+    {
+        if (_selectedId <= 0) return;
+        try
+        {
+            var res = await Http.PutAsJsonAsync($"/api/hrm/HrLabor/terminations/{_selectedId}/clearance/{cid}", new { status, debtAmount = debt });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("وضعیت واحد در چک‌لیست مفاصاحساب ثبت شد.");
+                await RecalcSelectedAsync();
+                await LoadAsync();
+            }
+            else Toast.Error("خطا در ثبت وضعیت واحد: " + await res.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private async Task FinalizeAsync()
+    {
+        if (_selectedId <= 0) return;
+        _finalizing = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"/api/hrm/HrLabor/terminations/{_selectedId}/finalize", new { settleActiveLoans = true });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("تسویه‌حساب پایان خدمت نهایی و مانده وام‌های فعال تسویه شد.");
+                await RecalcSelectedAsync(); await LoadAsync(); await OnChanged.InvokeAsync();
+            }
+            else Toast.Error("ابتدا هر ۵ واحد چک‌لیست مفاصاحساب را تأیید کنید.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { _finalizing = false; }
+    }
+
+    private async Task PrintSettlementAsync()
+    {
+        if (_detail == null) return;
+        await JS.InvokeVoidAsync("hrmPrint.exitSettlement", _detail);
+    }
+
+    private static string Fmt(decimal v) => v.ToString("N0");
+
+    private sealed class SetListResp { public string Today { get; set; } = ""; public SetKpis? Kpis { get; set; } public List<SetRow> Rows { get; set; } = new(); public List<PersonRef> Persons { get; set; } = new(); }
+    private sealed class SetKpis { public int Total { get; set; } public int InProgress { get; set; } public int Executed { get; set; } public decimal TotalSeverance { get; set; } public decimal TotalLoanOffsets { get; set; } }
+    private sealed class SetRow { public int Id { get; set; } public string Code { get; set; } = ""; public string PersonName { get; set; } = ""; public string PersonnelCode { get; set; } = ""; public string Kind { get; set; } = ""; public string EffectiveDate { get; set; } = ""; public int NoticeDays { get; set; } public decimal LastSalary { get; set; } public decimal SeverancePay { get; set; } public decimal LeavePay { get; set; } public decimal LoanRemainingDebt { get; set; } public int ClearanceTotal { get; set; } public int ClearanceDone { get; set; } public string Status { get; set; } = ""; }
+    private sealed class PersonRef { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string FullName { get; set; } = ""; }
+    private sealed class SettlementDetailResp { public TermInfo Termination { get; set; } = new(); public BreakdownInfo Breakdown { get; set; } = new(); public List<LoanRef> ActiveLoans { get; set; } = new(); public List<ClearanceItem> Clearances { get; set; } = new(); public bool IsClearanceComplete { get; set; } public string PrintedAt { get; set; } = ""; }
+    private sealed class TermInfo { public int Id { get; set; } public string Code { get; set; } = ""; public string Kind { get; set; } = ""; public string EffectiveDate { get; set; } = ""; public string HireDate { get; set; } = ""; public string Status { get; set; } = ""; public string PersonName { get; set; } = ""; public string PersonnelCode { get; set; } = ""; public string NationalId { get; set; } = ""; public string OrgUnit { get; set; } = ""; }
+    private sealed class BreakdownInfo { public decimal MonthlyBaseSalary { get; set; } public decimal DailyWage { get; set; } public int ServiceDays { get; set; } public decimal ServiceYears { get; set; } public decimal SeverancePay { get; set; } public int UnusedLeaveDays { get; set; } public decimal LeaveEncashmentPay { get; set; } public int CurrentYearWorkedDays { get; set; } public decimal ProRataEidBonus { get; set; } public decimal UnpaidSalary { get; set; } public decimal GrossEntitlement { get; set; } public decimal LoanRemainingDeduction { get; set; } public decimal ClearanceDebtDeduction { get; set; } public decimal OtherDeductions { get; set; } public decimal TotalDeductions { get; set; } public decimal NetPayable { get; set; } public string NetPayableWords { get; set; } = ""; }
+    private sealed class LoanRef { public string Code { get; set; } = ""; public decimal Remaining { get; set; } }
+    private sealed class ClearanceItem { public int Id { get; set; } public int SortOrder { get; set; } public string UnitName { get; set; } = ""; public string CheckItem { get; set; } = ""; public string Status { get; set; } = ""; public string? SignerName { get; set; } public string? SignedDate { get; set; } public decimal DebtAmount { get; set; } }
+}

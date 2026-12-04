@@ -189,6 +189,15 @@ public static class RbacSeeder
         //   Calendar  → زبان/تقویم + تعطیلات رسمی
         //   Rules     → قوانین پیش‌فرض مرخصی/تأخیر/اضافه‌کاری (عمداً از Update عمومی جداست
         //               چون این پارامترها محاسبات همه پرسنل را تحت‌تأثیر قرار می‌دهند)
+        // ================== منابع انسانی پیشرفته (HRM — ۱۶ فاز مستقل) ==================
+        // کاملاً جدا از HrMain / HrCore / Fa* و RadisHr.
+        ["Hrm"] = new[]
+        {
+            "Access", "Read", "Create", "Update", "Delete", "Manage",
+            "Base", "Personnel", "Attendance", "Payroll", "Performance", "Training",
+            "Welfare", "Labor", "Reports", "SelfService", "Migration", "TalentAi",
+            "Recruitment", "Succession", "Analytics", "DashboardStudio"
+        },
         ["HrMain"] = new[] { "Read", "Create", "Update", "Delete", "Manage", "Overview", "Company", "Org", "Positions", "Branches", "Calendar", "Rules" },
         // ================== حضور و غیاب فروغ آریا (ماژول جدید و مستقل) ==================
         // Read: مشاهده شیفت/وضعیت روزانه/گزارش‌ها | Create: وب‌کلاک و ثبت تردد

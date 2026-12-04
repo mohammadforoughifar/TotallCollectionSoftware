@@ -1,0 +1,146 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h5 class="fw-bold mb-1"><i class="bi bi-clipboard2-check-fill text-primary"></i> تکمیل‌سنجی پرونده پرسنلی و گزارش نواقص</h5>
+        <div class="hrm-sub">ارزیابی خودکار ۱۰ شاخص اجباری کارگزینی (عکس، شبا، بیمه و کد شغل، قرارداد امضاشده، حکم، سفته، طب کار و مدارک)</div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="hrm-btn ghost" @onclick="LoadAsync" disabled="@_loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+        <a class="hrm-btn success text-decoration-none" href="/api/hrm/personnel-enterprise/export/personnel-xlsx" target="_blank">
+            <i class="bi bi-file-earmark-excel"></i> خروجی اکسل بانک پرسنل
+        </a>
+    </div>
+</div>
+
+<div class="hrm-kpi-row">
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone brand"><i class="bi bi-speedometer2"></i></span>
+            <span class="hrm-badge @(_avg >= 80 ? "green" : _avg >= 60 ? "amber" : "red")">شاخص کل</span>
+        </div>
+        <div>
+            <div class="k-val">@_avg.ToString("0.#")٪</div>
+            <div class="k-lbl">میانگین تکمیل پرونده‌های سازمان</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone green"><i class="bi bi-patch-check"></i></span>
+            <span class="hrm-badge green">تکمیل</span>
+        </div>
+        <div>
+            <div class="k-val">@_items.Count(x => x.Score >= 90) نفر</div>
+            <div class="k-lbl">پرونده‌های آماده ممیزی (۹۰٪ به بالا)</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone red"><i class="bi bi-exclamation-triangle"></i></span>
+            <span class="hrm-badge red">نیازمند پیگیری</span>
+        </div>
+        <div>
+            <div class="k-val">@_items.Count(x => x.Score < 70) نفر</div>
+            <div class="k-lbl">پرونده‌های دارای نقص جدی (زیر ۷۰٪)</div>
+        </div>
+    </div>
+</div>
+
+<div class="hrm-card">
+    <div class="hrm-card-header">
+        <h4><i class="bi bi-list-check text-primary"></i> ماتریس نواقص پرونده پرسنل</h4>
+        <div class="hrm-chip-group">
+            <button type="button" class="hrm-chip @(_defectFilter == "" ? "active" : "")" @onclick='() => _defectFilter = ""'>همه (@_items.Count)</button>
+            <button type="button" class="hrm-chip @(_defectFilter == "عکس پرسنلی" ? "active" : "")" @onclick='() => _defectFilter = "عکس پرسنلی"'>فاقد عکس</button>
+            <button type="button" class="hrm-chip @(_defectFilter == "شماره شبا" ? "active" : "")" @onclick='() => _defectFilter = "شماره شبا"'>فاقد شبا</button>
+            <button type="button" class="hrm-chip @(_defectFilter == "بیمه / کد شغل" ? "active" : "")" @onclick='() => _defectFilter = "بیمه / کد شغل"'>فاقد بیمه/کد شغل</button>
+            <button type="button" class="hrm-chip @(_defectFilter == "قرارداد امضاشده" ? "active" : "")" @onclick='() => _defectFilter = "قرارداد امضاشده"'>فاقد قرارداد امضاشده</button>
+            <button type="button" class="hrm-chip @(_defectFilter == "سفته / تضمین" ? "active" : "")" @onclick='() => _defectFilter = "سفته / تضمین"'>فاقد سفته</button>
+            <button type="button" class="hrm-chip @(_defectFilter == "معاینه طب کار" ? "active" : "")" @onclick='() => _defectFilter = "معاینه طب کار"'>فاقد طب کار</button>
+        </div>
+    </div>
+    <div class="hrm-table-wrap">
+        <table class="hrm-table">
+            <thead>
+                <tr>
+                    <th>پرسنل</th>
+                    <th>واحد سازمانی</th>
+                    <th style="width:180px">درصد تکمیل پرونده</th>
+                    <th>فهرست نواقص باقی‌مانده</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Filtered)
+                {
+                    var color = r.Score >= 80 ? "#059669" : r.Score >= 60 ? "#d97706" : "#dc2626";
+                    <tr>
+                        <td><strong>@r.PersonName</strong><div class="hrm-sub">@r.PersonnelCode</div></td>
+                        <td>@r.UnitName</td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <strong style="color:@color;min-width:38px">@r.Score٪</strong>
+                                <div class="hrm-risk-bar flex-fill">
+                                    <div class="hrm-risk-fill" style="width:@(r.Score)%;background:@color;"></div>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            @if (r.Missing.Count == 0)
+                            {
+                                <span class="hrm-badge green"><i class="bi bi-check-lg"></i> پرونده کاملاً تکمیل است</span>
+                            }
+                            else
+                            {
+                                <div class="d-flex flex-wrap gap-1">
+                                    @foreach (var m in r.Missing)
+                                    {
+                                        <span class="hrm-badge red">@m</span>
+                                    }
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (!Filtered.Any())
+                {
+                    <tr><td colspan="4" class="hrm-empty">موردی مطابق فیلتر انتخاب‌شده یافت نشد.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private bool _loading;
+    private double _avg;
+    private string _defectFilter = "";
+    private List<CompItem> _items = new();
+
+    private IEnumerable<CompItem> Filtered => string.IsNullOrEmpty(_defectFilter)
+        ? _items
+        : _items.Where(x => x.Missing.Contains(_defectFilter));
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var res = await Http.GetFromJsonAsync<CompResp>("/api/hrm/personnel-enterprise/completeness");
+            _avg = res?.AverageScore ?? 0;
+            _items = res?.Items ?? new();
+        }
+        catch (Exception ex) { Toast.Error("خطا در تکمیل‌سنجی پرونده: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private sealed class CompResp { public double AverageScore { get; set; } public List<CompItem>? Items { get; set; } }
+    private sealed class CompItem
+    {
+        public int PersonId { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public string UnitName { get; set; } = ""; public int Score { get; set; } public List<string> Missing { get; set; } = new();
+    }
+}

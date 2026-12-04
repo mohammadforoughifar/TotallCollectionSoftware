@@ -197,3 +197,23 @@ window.moadianInvoiceFocusCell = function (rowKey, focusIndex) {
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     target.focus({ preventScroll: true });
 };
+
+// باز کردن سند HTML رسمی (مثل فیش حقوقی) در پنجرهٔ چاپ/ذخیره PDF
+window.openHtmlForPrint = function (html, fallbackFileName) {
+    try {
+        var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var win = window.open(url, '_blank');
+        if (!win) {
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = fallbackFileName || 'payslip.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    } catch (e) {
+        console.error('openHtmlForPrint failed', e);
+    }
+};

@@ -1,0 +1,434 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border text-primary"></span>
+        <div class="mt-2 small">در حال بارگذاری ارزیابی اثربخشی ۴ سطحی کرک‌پاتریک…</div>
+    </div>
+}
+else if (data != null)
+{
+    <!-- کارت‌های ۴ سطح کرک‌پاتریک -->
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100 border-top border-3 border-primary">
+                <div class="small text-muted">سطح ۱ · واکنش و رضایت (Reaction)</div>
+                <div class="fs-4 fw-bold text-primary mt-1">@data.Summary.L1Avg%</div>
+                <div class="small text-muted">@data.Summary.L1Count فرم نظرسنجی ثبت‌شده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100 border-top border-3 border-info">
+                <div class="small text-muted">سطح ۲ · یادگیری (Pre/Post Test)</div>
+                <div class="fs-4 fw-bold text-info-emphasis mt-1">@data.Summary.L2Avg <span class="fs-6 fw-normal text-muted">/ ۱۰۰</span></div>
+                <div class="small text-success fw-semibold">میانگین رشد علمی: +@data.Summary.L2AvgGain نمره</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100 border-top border-3 border-warning">
+                <div class="small text-muted">سطح ۳ · تغییر رفتار شغلی (سرپرست)</div>
+                <div class="fs-4 fw-bold text-warning-emphasis mt-1">@data.Summary.L3Avg%</div>
+                <div class="small text-muted">@data.Summary.L3Count ارزیابی · @data.PendingL3.Count در انتظار پیگیری</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100 border-top border-3 border-success">
+                <div class="small text-muted">سطح ۴ · نتایج سازمانی و ROI</div>
+                <div class="fs-4 fw-bold text-success mt-1">@data.Summary.L4AvgRoi% <span class="fs-6 fw-normal">ROI</span></div>
+                <div class="small text-muted">@data.Summary.L4Count گزارش اثربخشی کلان</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- نمودار مقایسه‌ای + صف ارزیابی سرپرست L3 -->
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-xl-6">
+            <HrmChartCanvas Kind="bar"
+                            Title="پروفایل اثربخشی ۴ سطحی کرک‌پاتریک"
+                            Subtitle="مقایسهٔ میانگین امتیاز نرمال‌شده از ۱۰۰ در سطوح L1 تا L4"
+                            Badge="ISO 10015"
+                            HeightPx="230"
+                            Labels="@KirkLabels"
+                            Datasets="@KirkDatasets"
+                            Unit="امتیاز از ۱۰۰" />
+        </div>
+        <div class="col-12 col-xl-6">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-warning"></i> صف پیگیری ارزیابی رفتار سرپرست (سطح ۳ · ۳۰ تا ۹۰ روز)</h6>
+                    <span class="badge text-bg-warning">@data.PendingL3.Count مورد</span>
+                </div>
+                @if (data.PendingL3.Count == 0)
+                {
+                    <div class="text-center text-muted small py-4">
+                        <i class="bi bi-check-circle-fill text-success fs-4 d-block mb-1"></i>
+                        همهٔ دوره‌های تکمیل‌شده ارزیابی رفتار شغلی (سطح ۳) را دریافت کرده‌اند.
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2" style="max-height:215px;overflow:auto;">
+                        @foreach (var p in data.PendingL3)
+                        {
+                            <div class="d-flex align-items-center justify-content-between bg-light rounded-2 px-3 py-2 small">
+                                <div>
+                                    <div class="fw-semibold">@p.PersonName — <span class="text-primary">@p.CourseTitle</span></div>
+                                    <div class="text-muted" style="font-size:11px;">تاریخ سررسید ارزیابی سرپرست: <span dir="ltr">@p.DueDate</span></div>
+                                </div>
+                                @if (CanWrite)
+                                {
+                                    <button class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => StartL3For(p)">
+                                        ثبت L3
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- نوار فیلتر و دکمه ثبت ارزیابی جدید -->
+    <div class="card border-0 shadow-sm p-3 mb-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-4">
+                <label class="form-label small text-muted mb-1">فیلتر دوره</label>
+                <select class="form-select form-select-sm" @bind="filterCourseId" @bind:after="LoadAsync">
+                    <option value="0">همهٔ دوره‌ها</option>
+                    @foreach (var c in data.Courses)
+                    {
+                        <option value="@c.Id">@c.Code — @c.Title</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small text-muted mb-1">سطح کرک‌پاتریک</label>
+                <select class="form-select form-select-sm" @bind="filterLevel" @bind:after="LoadAsync">
+                    <option value="0">همهٔ سطوح (L1–L4)</option>
+                    <option value="1">سطح ۱ — واکنش و رضایت</option>
+                    <option value="2">سطح ۲ — یادگیری (پیش/پس‌آزمون)</option>
+                    <option value="3">سطح ۳ — رفتار شغلی (سرپرست)</option>
+                    <option value="4">سطح ۴ — نتایج سازمانی و ROI</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-5 d-flex justify-content-end gap-2">
+                <button class="btn btn-sm btn-outline-secondary" @onclick="LoadAsync"><i class="bi bi-arrow-clockwise"></i></button>
+                @if (CanWrite)
+                {
+                    <button class="btn btn-sm btn-primary" @onclick="() => showForm = !showForm">
+                        <i class="bi bi-plus-lg"></i> ثبت ارزیابی جدید
+                    </button>
+                }
+            </div>
+        </div>
+
+        @if (CanWrite && showForm)
+        {
+            <hr class="my-3" />
+            <div class="row g-2">
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1">سطح ارزیابی</label>
+                    <select class="form-select form-select-sm" @bind="fLevel">
+                        <option value="1">L1 — واکنش و رضایت فراگیر</option>
+                        <option value="2">L2 — یادگیری (پیش‌آزمون / پس‌آزمون)</option>
+                        <option value="3">L3 — ارزیابی رفتار توسط سرپرست</option>
+                        <option value="4">L4 — نتایج سازمانی (KPI &amp; ROI)</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1">دوره</label>
+                    <select class="form-select form-select-sm" @bind="fCourseId">
+                        @foreach (var c in data.Courses)
+                        {
+                            <option value="@c.Id">@c.Title</option>
+                        }
+                    </select>
+                </div>
+                @if (fLevel != 4)
+                {
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">فراگیر</label>
+                        <select class="form-select form-select-sm" @bind="fPersonId">
+                            <option value="0">انتخاب فراگیر…</option>
+                            @foreach (var p in data.Persons)
+                            {
+                                <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1">نام ارزیابی‌کننده</label>
+                    <input class="form-control form-control-sm" @bind="fEvaluator" placeholder="مثلاً سرپرست واحد / فراگیر" />
+                </div>
+
+                @if (fLevel is 1 or 3)
+                {
+                    var labels = fLevel == 1
+                        ? new[] { "کیفیت محتوا (۱ تا ۵)", "تسلط مدرس (۱ تا ۵)", "کاربردی بودن (۱ تا ۵)", "امکانات و زمان‌بندی (۱ تا ۵)" }
+                        : new[] { "به‌کارگیری مهارت در کار (۱ تا ۵)", "کاهش خطای شغلی (۱ تا ۵)", "بهبود سرعت و کیفیت (۱ تا ۵)", "انتقال دانش به همکاران (۱ تا ۵)" };
+
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">@labels[0]</label>
+                        <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="fM1" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">@labels[1]</label>
+                        <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="fM2" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">@labels[2]</label>
+                        <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="fM3" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">@labels[3]</label>
+                        <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="fM4" dir="ltr" />
+                    </div>
+                }
+                else if (fLevel == 2)
+                {
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">نمره پیش‌آزمون (۰ تا ۱۰۰)</label>
+                        <input type="number" min="0" max="100" class="form-control form-control-sm" @bind="fPre" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">نمره پس‌آزمون (۰ تا ۱۰۰)</label>
+                        <input type="number" min="0" max="100" class="form-control form-control-sm" @bind="fPost" dir="ltr" />
+                    </div>
+                    <div class="col-12 col-md-6 d-flex align-items-end">
+                        <div class="alert alert-info py-1 px-3 mb-0 small w-100">
+                            رشد یادگیری محاسبه‌شده: <b>@($"{(fPost - fPre):+0.#;-0.#;0}") نمره</b>
+                        </div>
+                    </div>
+                }
+                else if (fLevel == 4)
+                {
+                    <div class="col-12 col-md-4">
+                        <label class="form-label small mb-1">عنوان شاخص کلیدی (KPI)</label>
+                        <input class="form-control form-control-sm" @bind="fKpiTitle" placeholder="مثلاً کاهش نرخ خطای عملیاتی (%)" />
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-1">مقدار قبل</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm" @bind="fKpiBefore" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-1">مقدار بعد</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm" @bind="fKpiAfter" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-1">هزینه دوره (ریال)</label>
+                        <input type="number" class="form-control form-control-sm" @bind="fBaseCost" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-1">منافع ریالی (ریال)</label>
+                        <input type="number" class="form-control form-control-sm" @bind="fBenefit" dir="ltr" />
+                    </div>
+                }
+
+                <div class="col-12 col-md-9">
+                    <label class="form-label small mb-1">توضیحات و مشاهدات ارزیاب</label>
+                    <input class="form-control form-control-sm" @bind="fComment" placeholder="جمع‌بندی کیفی ارزیابی…" />
+                </div>
+                <div class="col-12 col-md-3 d-flex align-items-end gap-2">
+                    <button class="btn btn-sm btn-primary flex-fill" @onclick="SaveEvalAsync" disabled="@saving">
+                        <i class="bi bi-check-lg"></i> ذخیره ارزیابی
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => showForm = false">انصراف</button>
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- جدول رکوردهای ارزیابی -->
+    <div class="card border-0 shadow-sm p-3">
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>سطح</th>
+                        <th>دوره</th>
+                        <th>فراگیر / هدف</th>
+                        <th>ارزیاب</th>
+                        <th>تاریخ</th>
+                        <th>شاخص کلیدی / جزئیات</th>
+                        <th class="text-center">امتیاز کل</th>
+                        @if (CanWrite) { <th style="width:48px;"></th> }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in data.Rows)
+                    {
+                        <tr>
+                            <td><span class="badge @LevelBadge(r.Level)">L@r.Level · @LevelTitle(r.Level)</span></td>
+                            <td class="fw-semibold small">@r.CourseTitle</td>
+                            <td class="small">@r.PersonName</td>
+                            <td class="small text-muted">@r.EvaluatorName</td>
+                            <td dir="ltr" class="small">@r.EvalDate</td>
+                            <td class="small">
+                                @if (r.Level == 2)
+                                {
+                                    <span>پیش: <b>@r.PreTestScore</b> → پس: <b>@r.PostTestScore</b></span>
+                                    <span class="badge text-bg-success-subtle text-success ms-1">رشد @($"{(r.LearningGain ?? 0):+0.#;-0.#;0}")</span>
+                                }
+                                else if (r.Level == 4)
+                                {
+                                    <div><b>@r.KpiTitle</b> (@r.KpiBefore → @r.KpiAfter)</div>
+                                    @if (r.RoiPercent.HasValue)
+                                    {
+                                        <span class="badge text-bg-success">ROI: @r.RoiPercent%</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted">معیارها: @r.Metric1 / @r.Metric2 / @r.Metric3 / @r.Metric4 از ۵</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(r.Comment))
+                                {
+                                    <div class="text-muted" style="font-size:11px;">@r.Comment</div>
+                                }
+                            </td>
+                            <td class="text-center fw-bold">@r.OverallScore%</td>
+                            @if (CanWrite)
+                            {
+                                <td class="text-center">
+                                    <button class="btn btn-sm btn-outline-danger py-0 px-1" @onclick="() => DeleteAsync(r.Id)" title="حذف">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool CanWrite { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool loading = true;
+    private bool saving;
+    private bool showForm;
+    private int filterCourseId;
+    private int filterLevel;
+    private EvalResp? data;
+
+    private int fLevel = 1;
+    private int fCourseId;
+    private int fPersonId;
+    private int? fEnrollId;
+    private string fEvaluator = "";
+    private int fM1 = 5, fM2 = 4, fM3 = 5, fM4 = 4;
+    private decimal fPre = 45, fPost = 82;
+    private string fKpiTitle = "";
+    private decimal fKpiBefore = 10, fKpiAfter = 5;
+    private decimal fBaseCost = 50_000_000, fBenefit = 110_000_000;
+    private string fComment = "";
+
+    private static readonly string[] KirkLabels = new[]
+    {
+        "L1 واکنش و رضایت", "L2 یادگیری (پس‌آزمون)", "L3 تغییر رفتار (سرپرست)", "L4 نتایج سازمانی"
+    };
+
+    private List<HrmChartCanvas.BarDataset> KirkDatasets => data == null
+        ? new List<HrmChartCanvas.BarDataset>()
+        : new List<HrmChartCanvas.BarDataset>
+        {
+            new HrmChartCanvas.BarDataset("میانگین امتیاز اثربخشی",
+                new double[] { (double)data.Summary.L1Avg, (double)data.Summary.L2Avg, (double)data.Summary.L3Avg, (double)data.Summary.L4Avg },
+                "#4f46e5")
+        };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            var url = "/api/hrm/HrTraining/evaluations?";
+            if (filterCourseId > 0) url += $"courseId={filterCourseId}&";
+            if (filterLevel > 0) url += $"level={filterLevel}&";
+            data = await Http.GetFromJsonAsync<EvalResp>(url);
+            if (data != null && fCourseId == 0 && data.Courses.Count > 0)
+                fCourseId = data.Courses[0].Id;
+        }
+        catch (Exception ex) { Toast.Error("خطا در خواندن ارزیابی‌ها: " + ex.Message); }
+        finally { loading = false; }
+    }
+
+    private void StartL3For(PendingL3Dto p)
+    {
+        fLevel = 3;
+        fCourseId = p.CourseId;
+        fPersonId = p.PersonId;
+        fEnrollId = p.EnrollmentId;
+        fEvaluator = "سرپرست مستقیم واحد";
+        showForm = true;
+    }
+
+    private async Task SaveEvalAsync()
+    {
+        if (fCourseId <= 0) { Toast.Warning("دوره را انتخاب کنید."); return; }
+        saving = true;
+        try
+        {
+            var r = await Http.PostAsJsonAsync("/api/hrm/HrTraining/evaluations", new
+            {
+                courseId = fCourseId,
+                personId = fLevel == 4 ? (int?)null : (fPersonId > 0 ? fPersonId : (int?)null),
+                enrollmentId = fEnrollId,
+                level = fLevel,
+                evaluatorName = fEvaluator,
+                metric1 = fM1, metric2 = fM2, metric3 = fM3, metric4 = fM4,
+                preTestScore = fLevel == 2 ? fPre : (decimal?)null,
+                postTestScore = fLevel == 2 ? fPost : (decimal?)null,
+                kpiTitle = fLevel == 4 ? fKpiTitle : null,
+                kpiBefore = fLevel == 4 ? fKpiBefore : (decimal?)null,
+                kpiAfter = fLevel == 4 ? fKpiAfter : (decimal?)null,
+                baseCost = fLevel == 4 ? fBaseCost : (decimal?)null,
+                estimatedBenefit = fLevel == 4 ? fBenefit : (decimal?)null,
+                comment = fComment
+            });
+            if (r.IsSuccessStatusCode)
+            {
+                Toast.Success("ارزیابی اثربخشی با موفقیت ثبت شد.");
+                fComment = "";
+                fEnrollId = null;
+                showForm = false;
+                await LoadAsync();
+                await OnChanged.InvokeAsync();
+            }
+            else Toast.Error(await r.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        var r = await Http.DeleteAsync($"/api/hrm/HrTraining/evaluations/{id}");
+        if (r.IsSuccessStatusCode) { Toast.Success("حذف شد."); await LoadAsync(); }
+        else Toast.Error("خطا در حذف رکورد.");
+    }
+
+    private static string LevelTitle(int lv) => lv switch { 1 => "واکنش", 2 => "یادگیری", 3 => "رفتار", _ => "نتایج/ROI" };
+    private static string LevelBadge(int lv) => lv switch { 1 => "text-bg-primary", 2 => "text-bg-info", 3 => "text-bg-warning", _ => "text-bg-success" };
+
+    private sealed record EvalResp(EvalSummary Summary, List<EvalRow> Rows, List<PendingL3Dto> PendingL3, List<CourseOpt> Courses, List<PersonOpt> Persons);
+    private sealed record EvalSummary(int Total, int L1Count, int L2Count, int L3Count, int L4Count,
+        decimal L1Avg, decimal L2Avg, decimal L2AvgGain, decimal L3Avg, decimal L4Avg, decimal L4AvgRoi);
+    private sealed record EvalRow(int Id, int CourseId, string CourseTitle, int? PersonId, string PersonName, int? EnrollmentId,
+        int Level, string EvalDate, string EvaluatorName, int Metric1, int Metric2, int Metric3, int Metric4, decimal OverallScore,
+        decimal? PreTestScore, decimal? PostTestScore, decimal? LearningGain, decimal? NormalizedGain, string? FollowUpDueDate,
+        string? KpiTitle, decimal? KpiBefore, decimal? KpiAfter, decimal? EstimatedBenefit, decimal? BaseCost, decimal? RoiPercent, string? Comment);
+    private sealed record PendingL3Dto(int EnrollmentId, int CourseId, string CourseTitle, int PersonId, string PersonName, string EnrolledDate, string DueDate);
+    private sealed record CourseOpt(int Id, string Code, string Title, decimal Cost);
+    private sealed record PersonOpt(int Id, string PersonnelCode, string FullName);
+}

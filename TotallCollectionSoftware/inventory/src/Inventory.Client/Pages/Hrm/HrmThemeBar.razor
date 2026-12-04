@@ -1,0 +1,46 @@
+@namespace Inventory.Client.Pages
+@inject IJSRuntime JS
+
+<div class="hrm-theme-bar" title="تغییر پالت رنگی ماژول منابع انسانی پیشرفته">
+    <span class="hrm-theme-lbl">تم:</span>
+    <button type="button" class="hrm-t-dot @(_theme == "indigo" ? "active" : "")"
+            style="background:linear-gradient(135deg,#4f46e5,#818cf8);"
+            title="اقیانوس لاجوردی (روشن)"
+            @onclick='() => SetThemeAsync("indigo")'></button>
+    <button type="button" class="hrm-t-dot @(_theme == "emerald" ? "active" : "")"
+            style="background:linear-gradient(135deg,#0d9488,#34d399);"
+            title="زمرد فین‌تک (روشن)"
+            @onclick='() => SetThemeAsync("emerald")'></button>
+    <button type="button" class="hrm-t-dot @(_theme == "obsidian" ? "active" : "")"
+            style="background:linear-gradient(135deg,#0f172a,#6366f1);"
+            title="شب ابسیدین (تاریک)"
+            @onclick='() => SetThemeAsync("obsidian")'></button>
+</div>
+
+@code {
+    private string _theme = "indigo";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var cur = await JS.InvokeAsync<string>("hrmTheme.get");
+                if (!string.IsNullOrWhiteSpace(cur) && cur != _theme)
+                {
+                    _theme = cur;
+                    StateHasChanged();
+                }
+            }
+            catch { }
+        }
+    }
+
+    private async Task SetThemeAsync(string theme)
+    {
+        _theme = theme;
+        try { await JS.InvokeAsync<string>("hrmTheme.set", theme); }
+        catch { }
+    }
+}

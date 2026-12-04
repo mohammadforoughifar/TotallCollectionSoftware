@@ -1,0 +1,244 @@
+@namespace Inventory.Client.Pages
+@using Microsoft.AspNetCore.Components.Forms
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="hrm-card mt-3">
+    <div class="hrm-card-header">
+        <h4><i class="bi bi-person-badge-fill text-primary"></i> عکس پرسنلی، کد شغل بیمه‌ای، معافیت مالیاتی و آپلود اسکن مدرک</h4>
+        @if (_loading) { <span class="hrm-badge gray">در حال بارگذاری…</span> }
+    </div>
+    <div class="hrm-card-body">
+        <div class="row g-3 align-items-start">
+            <!-- ستون عکس پرسنلی -->
+            <div class="col-md-3 text-center">
+                <div class="mx-auto mb-2 d-flex align-items-center justify-content-center overflow-hidden"
+                     style="width:128px;height:148px;border-radius:18px;border:2px dashed var(--hb-border-strong);background:var(--hb-surface-2);">
+                    @if (!string.IsNullOrWhiteSpace(_photoDataUrl))
+                    {
+                        <img src="@_photoDataUrl" alt="عکس پرسنلی" style="width:100%;height:100%;object-fit:cover;" />
+                    }
+                    else
+                    {
+                        <div class="text-center p-2">
+                            <i class="bi bi-person-bounding-box fs-1" style="color:var(--hb-ink-3);"></i>
+                            <div class="hrm-sub mt-1">بدون عکس</div>
+                        </div>
+                    }
+                </div>
+                @if (CanWrite)
+                {
+                    <label class="hrm-btn sm soft" style="cursor:pointer;">
+                        <i class="bi bi-camera"></i> @(_uploadingPhoto ? "در حال آپلود…" : "آپلود عکس پرسنلی")
+                        <InputFile OnChange="OnPhotoSelectedAsync" accept="image/png,image/jpeg,image/webp" style="display:none;" />
+                    </label>
+                    <div class="hrm-sub mt-1">JPG / PNG — حداکثر ۱.۵ مگابایت</div>
+                }
+            </div>
+
+            <!-- ستون مشخصات قانونی و بیمه‌ای ایران -->
+            <div class="col-md-9">
+                <div class="hrm-form-grid">
+                    <div class="hrm-field">
+                        <label>کد شغل بیمه‌ای (تأمین اجتماعی)</label>
+                        <input @bind="_jobCode" placeholder="مثلاً 025120" disabled="@(!CanWrite)" />
+                    </div>
+                    <div class="hrm-field">
+                        <label>عنوان شغل بیمه‌ای</label>
+                        <input @bind="_jobTitle" placeholder="مثلاً برنامه‌نویس نرم‌افزار" disabled="@(!CanWrite)" />
+                    </div>
+                    <div class="hrm-field">
+                        <label>کد کارگاهی تأمین اجتماعی</label>
+                        <input @bind="_workshopCode" placeholder="۱۰ رقمی" disabled="@(!CanWrite)" />
+                    </div>
+                    <div class="hrm-field">
+                        <label>نوع معافیت مالیاتی</label>
+                        <select @bind="_taxExemption" disabled="@(!CanWrite)">
+                            <option value="ندارد">ندارد (عادی)</option>
+                            <option value="ایثارگری / جانبازی">ایثارگری / جانبازی</option>
+                            <option value="مناطق محروم / کمترتوسعه‌یافته">مناطق محروم (۵۰٪ معافیت)</option>
+                            <option value="دانش‌بنیان">شرکت دانش‌بنیان</option>
+                            <option value="معلولیت">معلولیت (قانون حمایت)</option>
+                        </select>
+                    </div>
+                    <div class="hrm-field">
+                        <label>گروه خونی</label>
+                        <select @bind="_bloodGroup" disabled="@(!CanWrite)">
+                            <option value="">—</option>
+                            <option>O+</option><option>O-</option><option>A+</option><option>A-</option>
+                            <option>B+</option><option>B-</option><option>AB+</option><option>AB-</option>
+                        </select>
+                    </div>
+                    <div class="hrm-field">
+                        <label>سایز لباس کار / کفش</label>
+                        <input @bind="_uniformSize" placeholder="مثلاً L / کفش ۴۲" disabled="@(!CanWrite)" />
+                    </div>
+                    <div class="hrm-field">
+                        <label>شماره گواهینامه</label>
+                        <input @bind="_drivingNo" disabled="@(!CanWrite)" />
+                    </div>
+                    <div class="hrm-field">
+                        <label>شماره گذرنامه</label>
+                        <input @bind="_passportNo" disabled="@(!CanWrite)" />
+                    </div>
+                </div>
+                @if (CanWrite)
+                {
+                    <div class="d-flex justify-content-end mt-3">
+                        <button class="hrm-btn primary sm" @onclick="SaveLegalAsync" disabled="@_saving">
+                            <i class="bi bi-check2"></i> @(_saving ? "در حال ذخیره…" : "ذخیره مشخصات بیمه‌ای و تکمیلی")
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+
+        @if (CanWrite)
+        {
+            <hr class="my-3" />
+            <div class="d-flex flex-wrap align-items-end gap-2">
+                <div class="hrm-field" style="min-width:160px;">
+                    <label>نوع مدرک اسکن‌شده</label>
+                    <select @bind="_docType">
+                        <option>کارت ملی</option><option>شناسنامه</option><option>مدرک تحصیلی</option>
+                        <option>کارت پایان خدمت</option><option>قرارداد امضاشده</option><option>عدم سوءپیشینه</option><option>سایر مدارک</option>
+                    </select>
+                </div>
+                <div class="hrm-field flex-fill" style="min-width:180px;">
+                    <label>عنوان مدرک</label>
+                    <input @bind="_docTitle" placeholder="مثلاً: اسکن رو و پشت کارت ملی" />
+                </div>
+                <div class="hrm-field" style="min-width:150px;">
+                    <label>تاریخ انقضا (اختیاری)</label>
+                    <HrmShamsiDateInput @bind-Value="_docExpire" />
+                </div>
+                <label class="hrm-btn success" style="cursor:pointer;">
+                    <i class="bi bi-cloud-arrow-up"></i> @(_uploadingDoc ? "در حال آپلود…" : "انتخاب و آپلود فایل اسکن (PDF/تصویر)")
+                    <InputFile OnChange="OnDocSelectedAsync" accept="image/*,application/pdf" style="display:none;" />
+                </label>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public int PersonId { get; set; }
+    [Parameter] public bool CanWrite { get; set; }
+    [Parameter] public EventCallback OnDocumentUploaded { get; set; }
+
+    private int _loadedPersonId;
+    private bool _loading, _saving, _uploadingPhoto, _uploadingDoc;
+    private string? _photoDataUrl;
+    private string _jobCode = "", _jobTitle = "", _workshopCode = "", _taxExemption = "ندارد", _bloodGroup = "", _uniformSize = "", _drivingNo = "", _passportNo = "";
+    private string _docType = "کارت ملی", _docTitle = "", _docExpire = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PersonId > 0 && PersonId != _loadedPersonId)
+        {
+            _loadedPersonId = PersonId;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var res = await Http.GetFromJsonAsync<LegalDto>($"/api/hrm/personnel-enterprise/persons/{PersonId}/legal-profile");
+            if (res != null)
+            {
+                _photoDataUrl = res.PhotoDataUrl;
+                _jobCode = res.InsuranceJobCode ?? "";
+                _jobTitle = res.InsuranceJobTitle ?? "";
+                _workshopCode = res.WorkshopCode ?? "";
+                _taxExemption = string.IsNullOrWhiteSpace(res.TaxExemptionType) ? "ندارد" : res.TaxExemptionType;
+                _bloodGroup = res.BloodGroup ?? "";
+                _uniformSize = res.UniformSize ?? "";
+                _drivingNo = res.DrivingLicenseNo ?? "";
+                _passportNo = res.PassportNo ?? "";
+            }
+        }
+        catch { }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveLegalAsync()
+    {
+        _saving = true;
+        try
+        {
+            var res = await Http.PutAsJsonAsync($"/api/hrm/personnel-enterprise/persons/{PersonId}/legal-profile", new
+            {
+                insuranceJobCode = _jobCode, insuranceJobTitle = _jobTitle, workshopCode = _workshopCode,
+                taxExemptionType = _taxExemption, bloodGroup = _bloodGroup, uniformSize = _uniformSize,
+                drivingLicenseNo = _drivingNo, passportNo = _passportNo
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success("مشخصات بیمه‌ای و تکمیلی پرسنل ذخیره شد.");
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task OnPhotoSelectedAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+        if (file.Size > 1_500_000) { Toast.Warning("حجم عکس نباید بیشتر از ۱.۵ مگابایت باشد."); return; }
+        _uploadingPhoto = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(1_600_000).CopyToAsync(ms);
+            var dataUrl = $"data:{file.ContentType};base64,{Convert.ToBase64String(ms.ToArray())}";
+            var res = await Http.PostAsJsonAsync($"/api/hrm/personnel-enterprise/persons/{PersonId}/photo", new { photoDataUrl = dataUrl });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            _photoDataUrl = dataUrl;
+            Toast.Success("عکس پرسنلی با موفقیت ذخیره شد.");
+        }
+        catch (Exception ex) { Toast.Error("خطا در آپلود عکس: " + ex.Message); }
+        finally { _uploadingPhoto = false; }
+    }
+
+    private async Task OnDocSelectedAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+        if (file.Size > 3_000_000) { Toast.Warning("حجم اسکن مدرک باید کمتر از ۳ مگابایت باشد."); return; }
+        _uploadingDoc = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(3_100_000).CopyToAsync(ms);
+            var dataUrl = $"data:{file.ContentType};base64,{Convert.ToBase64String(ms.ToArray())}";
+            var res = await Http.PostAsJsonAsync($"/api/hrm/personnel-enterprise/persons/{PersonId}/documents/upload", new
+            {
+                docType = _docType,
+                title = string.IsNullOrWhiteSpace(_docTitle) ? file.Name : _docTitle,
+                expireDate = _docExpire,
+                fileName = file.Name,
+                fileDataUrl = dataUrl,
+                mimeType = file.ContentType,
+                fileSizeKb = (int)Math.Max(1, file.Size / 1024),
+                isVerified = true
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success($"اسکن مدرک «{file.Name}» با موفقیت در پرونده ذخیره شد.");
+            _docTitle = "";
+            if (OnDocumentUploaded.HasDelegate) await OnDocumentUploaded.InvokeAsync();
+        }
+        catch (Exception ex) { Toast.Error("خطا در آپلود اسکن: " + ex.Message); }
+        finally { _uploadingDoc = false; }
+    }
+
+    private sealed class LegalDto
+    {
+        public string? PhotoDataUrl { get; set; } public string? InsuranceJobCode { get; set; }
+        public string? InsuranceJobTitle { get; set; } public string? WorkshopCode { get; set; }
+        public string? TaxExemptionType { get; set; } public string? BloodGroup { get; set; }
+        public string? UniformSize { get; set; } public string? DrivingLicenseNo { get; set; }
+        public string? PassportNo { get; set; }
+    }
+}

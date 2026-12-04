@@ -1,3 +1,4 @@
+using Inventory.Api.Modules.Hrm;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -183,6 +184,10 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 // RADIS-HR از همان Connection String و همان دیتابیس استفاده می‌کند، ولی DbContext و
 // Migration History مستقلش را حفظ می‌کند تا موجودیت‌ها و منطق بک‌اند اصلی تغییر نکنند.
 builder.Services.AddRadisHrModule(builder.Configuration, provider, connectionString);
+
+// ماژول مستقل «منابع انسانی پیشرفته (HRM — ۱۶ فاز، ۱۶۰ جدول با پیشوند Hrm_*)»:
+// دارای HrmDbContext، کنترلرها، سرویس‌ها و مجوزهای کاملاً تفکیک‌شده از سایر ماژول‌های منابع انسانی.
+builder.Services.AddHrmModule(provider, connectionString);
 
 // ثبت سرویس‌ها با اینترفیس (اصل وارونگی وابستگی — DIP)
 builder.Services.AddScoped<IInventoryService, InventoryService>();
@@ -484,6 +489,14 @@ builder.Services.AddAuthorization(options =>
                   || ctx.User.Claims.Any(c => c.Type == "permission"
                                               && c.Value.StartsWith("RadisHr.", StringComparison.OrdinalIgnoreCase))));
 
+    // دسترسی مستقل به APIهای ماژول «منابع انسانی پیشرفته (HRM)»:
+    options.AddPolicy("HrmAccess", policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireAssertion(ctx => ctx.User.IsInRole("Admin")
+                  || ctx.User.HasClaim("permission", "Hrm.Access")
+                  || ctx.User.Claims.Any(c => c.Type == "permission"
+                                              && c.Value.StartsWith("Hrm.", StringComparison.OrdinalIgnoreCase))));
+
     // تمام endpointهای API به‌صورت پیش‌فرض JWT می‌خواهند؛ مسیرهای عمومی باید
     // صراحتاً با [AllowAnonymous] علامت‌گذاری شده باشند (Login، درخواست عمومی و ...).
     // ⚠️ FallbackPolicy حذف شد: این سیاست علاوه بر endpointها، درخواست‌های «بدون endpoint»
@@ -732,6 +745,7 @@ if (updateDatabaseOnly)
     {
         await DbInitializer.InitializeAsync(app);
         await app.InitializeRadisHrAsync(isDesignTime: false, failOnError: true);
+        await app.InitializeHrmModuleAsync(isDesignTime: false, failOnError: true);
         Console.WriteLine("[DB] به‌روزرسانی هسته و RADIS-HR پایان یافت؛ هشدارهای احتمالی اسکیما را در لاگ بررسی کنید.");
     }
     return;
@@ -791,6 +805,9 @@ if (!EF.IsDesignTime)
 
 // اجرای Migration و Seed اصلی RADIS-HR روی همان دیتابیس برنامه.
 await app.InitializeRadisHrAsync(EF.IsDesignTime);
+
+// راه‌اندازی مستقل اسکیما و داده‌های اولیهٔ ماژول «منابع انسانی پیشرفته (HRM)» (۱۶۰ جدول Hrm_*).
+await app.InitializeHrmModuleAsync(EF.IsDesignTime);
 schemaInitializing = false;
 
 // سازماندهی پیوست‌ها در پوشه‌های اختصاصی هر پروژه (کد پروژه ← تصاویر/مستندات) — فقط فایل‌های قدیمیِ بدون‌پوشه
@@ -934,6 +951,7 @@ foreach (var moduleFolder in new[]
     "hr/employee/documents",
     "hr/employee/photos",
     "hr/logo",
+    "hrm/selfies",
     "itassets/workorders",
     "itassets/requests",
     "cctv",
@@ -969,7 +987,8 @@ app.Use(async (ctx, next) =>
     var path = ctx.Request.Path;
 
     if (path.StartsWithSegments("/SecureFiles", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWithSegments("/uploads/projects", StringComparison.OrdinalIgnoreCase))
+        path.StartsWithSegments("/uploads/projects", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/uploads/hrm/selfies", StringComparison.OrdinalIgnoreCase))
     {
         ctx.Response.StatusCode = StatusCodes.Status404NotFound;
         return;

@@ -1,0 +1,632 @@
+@namespace Inventory.Client.Pages
+@implements IAsyncDisposable
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject IToastService Toast
+
+<div class="row g-3 mb-4">
+    <!-- ستون راست: فرم تعریف و ویرایش محدوده + نقشه OpenStreetMap + Leaflet -->
+    <div class="col-12 col-xl-7">
+        <div class="card border-0 shadow-sm p-3 h-100">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div>
+                    <h6 class="fw-bold mb-0"><i class="bi bi-map-fill text-primary"></i> تعیین محدودهٔ جغرافیایی مجاز روی نقشه (OpenStreetMap)</h6>
+                    <div class="small text-muted">روی نقشه کلیک کنید یا نشانگر آبی را بکشید؛ با اسلایدر شعاع مجاز (متر) را تنظیم کنید</div>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-primary" @onclick="UseMyCurrentLocationAsync" disabled="@locating">
+                        <i class="bi bi-crosshair"></i> @(locating ? "در حال یافتن…" : "موقعیت فعلی من")
+                    </button>
+                    @if (editId > 0)
+                    {
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="ResetFormAsync">
+                            <i class="bi bi-plus-lg"></i> محدودهٔ جدید
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div id="@pickerMapId" class="hrm-leaflet-box mb-3" style="height:290px;"></div>
+
+            <div class="row g-2">
+                <div class="col-md-5">
+                    <label class="form-label small fw-semibold mb-1">نام محدوده / شعبه / کارگاه</label>
+                    <input class="form-control form-control-sm" @bind="fTitle" maxlength="80" placeholder="مثلاً دفتر مرکزی تهران" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">کد محدوده</label>
+                    <input class="form-control form-control-sm" @bind="fCode" dir="ltr" maxlength="20" placeholder="GEO-01" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">تخصیص به واحد سازمانی</label>
+                    <select class="form-select form-select-sm" @bind="fOrgUnitId">
+                        <option value="0">همهٔ پرسنل سازمان</option>
+                        @foreach (var u in orgUnits)
+                        {
+                            <option value="@u.Id">@u.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">عرض جغرافیایی (Lat)</label>
+                    <input type="number" step="0.000001" class="form-control form-control-sm" dir="ltr"
+                           value="@fLat.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                           @onchange="OnLatInputChanged" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">طول جغرافیایی (Lng)</label>
+                    <input type="number" step="0.000001" class="form-control form-control-sm" dir="ltr"
+                           value="@fLng.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                           @onchange="OnLngInputChanged" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">شعاع مجاز: <b class="text-primary">@fRadius متر</b></label>
+                    <input type="range" class="form-range" min="30" max="2000" step="10"
+                           value="@fRadius" @oninput="OnRadiusChanged" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1">سیاست تردد خارج از محدوده</label>
+                    <select class="form-select form-select-sm" @bind="fPolicy">
+                        <option value="AllowWithFlag">اجازهٔ ثبت با برچسب «خارج از محدوده / نیازمند تأیید مدیر»</option>
+                        <option value="Block">مسدود کردن ثبت تردد خارج از محدوده</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold mb-1">IP وای‌فای دفتر (اختیاری — برای ضعف GPS داخل ساختمان)</label>
+                    <input class="form-control form-control-sm" @bind="fAllowedIps" dir="ltr" placeholder="192.168.1., 5.160.20." />
+                </div>
+
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold mb-1">آدرس / توضیح</label>
+                    <input class="form-control form-control-sm" @bind="fAddress" maxlength="200" placeholder="نشانی دقیق شعبه یا پروژه…" />
+                </div>
+                <div class="col-md-4 d-flex flex-column justify-content-end gap-1">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="chkGeoSelfie" @bind="fRequireSelfie" />
+                        <label class="form-check-label small" for="chkGeoSelfie">سلفی دوربین (موبایل/وب‌کم) اجباری</label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="chkGeoActive" @bind="fIsActive" />
+                        <label class="form-check-label small" for="chkGeoActive">محدوده فعال باشد</label>
+                    </div>
+                </div>
+
+                <div class="col-12 mt-2 d-flex gap-2">
+                    <button class="btn btn-primary btn-sm px-4 fw-semibold" @onclick="SaveGeofenceAsync" disabled="@saving">
+                        <i class="bi bi-check2-circle"></i>
+                        @(saving ? "در حال ذخیره…" : (editId > 0 ? "ذخیرهٔ تغییرات محدوده" : "ثبت محدودهٔ جدید"))
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ستون چپ: لیست محدوده‌های ثبت‌شده -->
+    <div class="col-12 col-xl-5">
+        <div class="card border-0 shadow-sm p-3 h-100">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-pin-map-fill text-primary"></i> محدوده‌های تعریف‌شده (@zones.Count)</h6>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="LoadAllAsync"><i class="bi bi-arrow-clockwise"></i></button>
+            </div>
+            <div class="d-flex flex-column gap-2" style="max-height:460px;overflow:auto;">
+                @foreach (var z in zones)
+                {
+                    <div class="border rounded-3 p-2 @(editId == z.Id ? "border-primary bg-primary-subtle bg-opacity-10" : "bg-white")">
+                        <div class="d-flex align-items-start justify-content-between gap-2">
+                            <div>
+                                <div class="fw-bold small">
+                                    @z.Title
+                                    <span class="badge @(z.IsActive ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary") ms-1">@(z.IsActive ? "فعال" : "غیرفعال")</span>
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    <span class="me-2"><i class="bi bi-bullseye"></i> شعاع <b>@z.RadiusMeters متر</b></span>
+                                    <span class="me-2"><i class="bi bi-diagram-3"></i> @z.OrgUnitName</span>
+                                </div>
+                                <div class="small text-muted">
+                                    <span class="me-2"><i class="bi bi-camera"></i> @(z.RequireSelfie ? "سلفی اجباری" : "سلفی اختیاری")</span>
+                                    <span><i class="bi bi-shield-check"></i> @(z.OutsidePolicy == "Block" ? "مسدود خارج از شعاع" : "خارج از شعاع با تأیید مدیر")</span>
+                                </div>
+                                <div class="small text-muted mt-1" dir="ltr">@($"{z.Latitude:0.00000}, {z.Longitude:0.00000}")</div>
+                            </div>
+                            <div class="d-flex flex-column gap-1">
+                                <button class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => EditZoneAsync(z)" title="ویرایش">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger py-0 px-2" @onclick="() => DeleteZoneAsync(z.Id)" title="حذف">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                }
+                @if (zones.Count == 0)
+                {
+                    <div class="text-center text-muted py-4 small">هنوز محدودهٔ مکانی ثبت نشده است.</div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- کارتابل نظارت و تأیید ترددهای مکانی و سلفی -->
+<div class="card border-0 shadow-sm p-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div>
+            <h6 class="fw-bold mb-0">
+                <i class="bi bi-person-check text-primary"></i> کارتابل ترددهای موبایل/وب و خارج از محدوده
+                @if (pendingCount > 0)
+                {
+                    <span class="badge bg-warning text-dark ms-1">@pendingCount در انتظار تأیید</span>
+                }
+            </h6>
+            <div class="small text-muted">مشاهدهٔ تصویر سلفی، موقعیت دقیق ثبت‌شده روی نقشه، فاصله تا شعبه و تأیید یا رد تردد</div>
+        </div>
+        <div class="d-flex gap-2 align-items-center">
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="chkOnlyPendingGeo" checked="@onlyPending"
+                       @onchange="OnFilterPendingChanged" />
+                <label class="form-check-label small fw-semibold" for="chkOnlyPendingGeo">فقط خارج از محدوده / در انتظار تأیید</label>
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="LoadReviewAsync">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>پرسنل</th>
+                    <th>تاریخ و ساعت</th>
+                    <th>نوع</th>
+                    <th>محدوده و فاصله</th>
+                    <th>برچسب ریسک / دستگاه</th>
+                    <th>وضعیت</th>
+                    <th class="text-end">اقدام</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in reviews)
+                {
+                    <tr class="@(r.ApprovalStatus == "در انتظار تأیید" ? "table-warning bg-opacity-25" : "")">
+                        <td>
+                            <div class="fw-semibold small">@r.FirstName @r.LastName</div>
+                            <div class="text-muted" style="font-size:11px;">@r.PersonnelCode</div>
+                        </td>
+                        <td dir="ltr" class="small">
+                            <b>@r.PunchTime</b>
+                            <div class="text-muted" style="font-size:11px;">@r.WorkDate</div>
+                        </td>
+                        <td>
+                            <span class="badge @(r.Kind == "ورود" ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger")">@r.Kind</span>
+                        </td>
+                        <td class="small">
+                            @if (r.IsOutsideGeofence)
+                            {
+                                <span class="badge bg-warning-subtle text-warning-emphasis">خارج از محدوده</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success-subtle text-success">داخل محدوده</span>
+                            }
+                            <div class="text-muted mt-1" style="font-size:11px;">
+                                @(r.GeofenceTitle ?? "—")
+                                @if (r.DistanceMeters.HasValue)
+                                {
+                                    <span> · @Math.Round(r.DistanceMeters.Value) متر</span>
+                                }
+                            </div>
+                        </td>
+                        <td class="small">
+                            @if (!string.IsNullOrWhiteSpace(r.RiskFlag))
+                            {
+                                <div class="text-danger fw-semibold" style="font-size:11px;"><i class="bi bi-exclamation-triangle"></i> @r.RiskFlag</div>
+                            }
+                            <div class="text-muted" style="font-size:11px;">@(r.DeviceInfo ?? r.Source) @(string.IsNullOrWhiteSpace(r.ClientIp) ? "" : $"· {r.ClientIp}")</div>
+                            @if (!string.IsNullOrWhiteSpace(r.Note))
+                            {
+                                <div class="text-muted" style="font-size:11px;">«@r.Note»</div>
+                            }
+                        </td>
+                        <td>
+                            <span class="badge @(r.ApprovalStatus == "تأیید" ? "bg-success-subtle text-success" : r.ApprovalStatus == "رد" ? "bg-danger-subtle text-danger" : "bg-warning-subtle text-warning-emphasis")">
+                                @r.ApprovalStatus
+                            </span>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <button class="btn btn-sm btn-outline-primary py-0 px-2 me-1" @onclick="() => InspectPunchAsync(r)" title="مشاهده سلفی و نقشه">
+                                <i class="bi @(r.HasSelfie ? "bi-camera-fill" : "bi-geo-alt-fill")"></i> بررسی
+                            </button>
+                            @if (r.ApprovalStatus != "تأیید")
+                            {
+                                <button class="btn btn-sm btn-success py-0 px-2 me-1" @onclick="() => DecidePunchAsync(r.Id, true)" title="تأیید تردد">
+                                    <i class="bi bi-check-lg"></i>
+                                </button>
+                            }
+                            @if (r.ApprovalStatus != "رد")
+                            {
+                                <button class="btn btn-sm btn-outline-danger py-0 px-2" @onclick="() => DecidePunchAsync(r.Id, false)" title="رد تردد">
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (reviews.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4 small">ترددی برای بررسی در این فیلتر وجود ندارد.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- مودال مشاهده سلفی + نقشه مقایسه نقطه تردد با دایره محدوده -->
+@if (inspectItem != null)
+{
+    <div class="modal fade show d-block" style="background:rgba(15,23,42,.58);backdrop-filter:blur(4px);" @onclick="CloseInspectAsync">
+        <div class="modal-dialog modal-lg modal-dialog-centered" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title fw-bold">
+                        <i class="bi bi-shield-check text-primary"></i>
+                        بررسی تردد: @inspectItem.FirstName @inspectItem.LastName — @inspectItem.Kind (@inspectItem.WorkDate · @inspectItem.PunchTime)
+                    </h6>
+                    <button type="button" class="btn-close" @onclick="CloseInspectAsync"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="row g-3">
+                        <div class="col-md-5 text-center">
+                            <div class="small fw-semibold mb-2 text-muted">تصویر سلفی زنده</div>
+                            @if (inspectSelfieLoading)
+                            {
+                                <div class="py-5 text-muted"><span class="spinner-border spinner-border-sm"></span></div>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(inspectSelfieUrl))
+                            {
+                                <img src="@inspectSelfieUrl" class="img-fluid rounded-3 shadow-sm border" alt="سلفی کارمند" />
+                            }
+                            else
+                            {
+                                <div class="border rounded-3 py-5 text-muted small bg-light">تصویر سلفی برای این تردد ثبت نشده است.</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(inspectItem.RiskFlag))
+                            {
+                                <div class="alert alert-warning py-2 px-2 small mt-2 mb-0">@inspectItem.RiskFlag</div>
+                            }
+                        </div>
+                        <div class="col-md-7">
+                            <div class="small fw-semibold mb-2 text-muted">موقعیت ثبت تردد (قرمز) در مقایسه با محدودهٔ مجاز (سبز)</div>
+                            <div id="@inspectMapId" class="hrm-leaflet-box" style="height:280px;"></div>
+                            <div class="small text-muted mt-2 d-flex justify-content-between">
+                                <span>فاصله از مرکز شعبه: <b>@(inspectItem.DistanceMeters.HasValue ? $"{Math.Round(inspectItem.DistanceMeters.Value)} متر" : "نامشخص")</b></span>
+                                <span dir="ltr">@(inspectItem.Latitude.HasValue ? $"{inspectItem.Latitude:0.00000}, {inspectItem.Longitude:0.00000}" : "بدون GPS")</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button class="btn btn-sm btn-success" @onclick="async () => { await DecidePunchAsync(inspectItem.Id, true); await CloseInspectAsync(); }">
+                        <i class="bi bi-check-lg"></i> تأیید تردد
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" @onclick="async () => { await DecidePunchAsync(inspectItem.Id, false); await CloseInspectAsync(); }">
+                        <i class="bi bi-x-lg"></i> رد تردد
+                    </button>
+                    <button class="btn btn-sm btn-secondary" @onclick="CloseInspectAsync">بستن</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private readonly string pickerMapId = $"hrm-geo-picker-{Guid.NewGuid():N}";
+    private readonly string inspectMapId = $"hrm-geo-inspect-{Guid.NewGuid():N}";
+    private DotNetObjectReference<AttendanceGeofenceTab>? dotNetRef;
+
+    private List<GeofenceRow> zones = new();
+    private List<OrgUnitRow> orgUnits = new();
+    private List<ReviewRow> reviews = new();
+    private int pendingCount;
+    private bool onlyPending;
+
+    // Form fields
+    private int editId;
+    private string fCode = "";
+    private string fTitle = "";
+    private string fAddress = "";
+    private double fLat = 35.7219;
+    private double fLng = 51.3347;
+    private int fRadius = 150;
+    private bool fRequireSelfie = true;
+    private string fPolicy = "AllowWithFlag";
+    private string fAllowedIps = "";
+    private int fOrgUnitId;
+    private bool fIsActive = true;
+    private bool saving;
+    private bool locating;
+    private bool mapReady;
+
+    // Inspect modal
+    private ReviewRow? inspectItem;
+    private bool inspectSelfieLoading;
+    private string? inspectSelfieUrl;
+
+    protected override async Task OnInitializedAsync()
+    {
+        dotNetRef = DotNetObjectReference.Create(this);
+        await LoadAllAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !mapReady)
+        {
+            mapReady = true;
+            await JS.InvokeVoidAsync("hrmGeo.initPickerMap", pickerMapId, fLat, fLng, fRadius, dotNetRef);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnMapPicked(double lat, double lng)
+    {
+        fLat = Math.Round(lat, 6);
+        fLng = Math.Round(lng, 6);
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadAllAsync()
+    {
+        await LoadGeofencesAsync();
+        await LoadReviewAsync();
+    }
+
+    private async Task LoadGeofencesAsync()
+    {
+        try
+        {
+            var res = await Http.GetFromJsonAsync<GeoListDto>("/api/hrm/HrAttendance/geofences");
+            zones = res?.Items ?? new();
+            orgUnits = res?.OrgUnits ?? new();
+            if (editId == 0 && zones.Count > 0 && string.IsNullOrWhiteSpace(fTitle))
+            {
+                var first = zones[0];
+                fLat = first.Latitude;
+                fLng = first.Longitude;
+                if (mapReady)
+                    await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در بارگذاری محدوده‌های جغرافیایی: " + ex.Message);
+        }
+    }
+
+    private async Task LoadReviewAsync()
+    {
+        try
+        {
+            var res = await Http.GetFromJsonAsync<ReviewListDto>($"/api/hrm/HrAttendance/punches/review?onlyPending={onlyPending.ToString().ToLowerInvariant()}");
+            reviews = res?.Items ?? new();
+            pendingCount = res?.PendingCount ?? 0;
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در بارگذاری ترددهای مکانی: " + ex.Message);
+        }
+    }
+
+    private async Task OnFilterPendingChanged(ChangeEventArgs e)
+    {
+        onlyPending = e.Value is bool b && b;
+        await LoadReviewAsync();
+    }
+
+    private async Task OnLatInputChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var v))
+        {
+            fLat = Math.Round(v, 6);
+            await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+        }
+    }
+
+    private async Task OnLngInputChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var v))
+        {
+            fLng = Math.Round(v, 6);
+            await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+        }
+    }
+
+    private async Task OnRadiusChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var r))
+        {
+            fRadius = Math.Clamp(r, 30, 5000);
+            await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+        }
+    }
+
+    private async Task UseMyCurrentLocationAsync()
+    {
+        locating = true;
+        try
+        {
+            var pos = await JS.InvokeAsync<GeoPosDto>("hrmGeo.getCurrentPosition");
+            if (pos.Ok)
+            {
+                fLat = pos.Latitude;
+                fLng = pos.Longitude;
+                await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+                Toast.Success($"موقعیت فعلی روی نقشه تنظیم شد (دقت ~{pos.Accuracy} متر).");
+            }
+            else
+            {
+                Toast.Warning(pos.Error ?? "امکان دریافت موقعیت فعلی وجود ندارد.");
+            }
+        }
+        finally { locating = false; }
+    }
+
+    private async Task EditZoneAsync(GeofenceRow z)
+    {
+        editId = z.Id;
+        fCode = z.Code;
+        fTitle = z.Title;
+        fAddress = z.Address ?? "";
+        fLat = z.Latitude;
+        fLng = z.Longitude;
+        fRadius = z.RadiusMeters;
+        fRequireSelfie = z.RequireSelfie;
+        fPolicy = string.IsNullOrWhiteSpace(z.OutsidePolicy) ? "AllowWithFlag" : z.OutsidePolicy;
+        fAllowedIps = z.AllowedIpPrefixes ?? "";
+        fOrgUnitId = z.OrgUnitId ?? 0;
+        fIsActive = z.IsActive;
+        await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+    }
+
+    private async Task ResetFormAsync()
+    {
+        editId = 0;
+        fCode = "";
+        fTitle = "";
+        fAddress = "";
+        fRadius = 150;
+        fRequireSelfie = true;
+        fPolicy = "AllowWithFlag";
+        fAllowedIps = "";
+        fOrgUnitId = 0;
+        fIsActive = true;
+        await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+    }
+
+    private async Task SaveGeofenceAsync()
+    {
+        if (string.IsNullOrWhiteSpace(fTitle))
+        {
+            Toast.Error("نام محدوده / شعبه را وارد کنید.");
+            return;
+        }
+        saving = true;
+        try
+        {
+            var payload = new
+            {
+                code = fCode,
+                title = fTitle,
+                address = fAddress,
+                latitude = fLat,
+                longitude = fLng,
+                radiusMeters = fRadius,
+                requireSelfie = fRequireSelfie,
+                outsidePolicy = fPolicy,
+                allowedIpPrefixes = fAllowedIps,
+                orgUnitId = fOrgUnitId > 0 ? (int?)fOrgUnitId : null,
+                isActive = fIsActive
+            };
+            HttpResponseMessage res = editId > 0
+                ? await Http.PutAsJsonAsync($"/api/hrm/HrAttendance/geofences/{editId}", payload)
+                : await Http.PostAsJsonAsync("/api/hrm/HrAttendance/geofences", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success(editId > 0 ? "محدودهٔ جغرافیایی به‌روزرسانی شد." : "محدودهٔ جغرافیایی جدید ثبت شد.");
+                await ResetFormAsync();
+                await LoadGeofencesAsync();
+            }
+            else
+            {
+                Toast.Error("ذخیرهٔ محدوده ناموفق بود.");
+            }
+        }
+        finally { saving = false; }
+    }
+
+    private async Task DeleteZoneAsync(int id)
+    {
+        var res = await Http.DeleteAsync($"/api/hrm/HrAttendance/geofences/{id}");
+        if (res.IsSuccessStatusCode)
+        {
+            Toast.Success("محدوده حذف شد.");
+            if (editId == id) await ResetFormAsync();
+            await LoadGeofencesAsync();
+        }
+        else
+        {
+            Toast.Error("حذف محدوده ناموفق بود.");
+        }
+    }
+
+    private async Task InspectPunchAsync(ReviewRow r)
+    {
+        inspectItem = r;
+        inspectSelfieUrl = null;
+        inspectSelfieLoading = r.HasSelfie;
+        StateHasChanged();
+
+        await Task.Delay(80);
+        try
+        {
+            await JS.InvokeVoidAsync("hrmGeo.initInspectMap", inspectMapId,
+                r.Latitude, r.Longitude, r.ZoneLatitude, r.ZoneLongitude, r.ZoneRadiusMeters ?? 150, r.GeofenceTitle ?? "محدوده");
+        }
+        catch { }
+
+        if (r.HasSelfie)
+        {
+            try
+            {
+                var res = await Http.GetFromJsonAsync<SelfieDto>($"/api/hrm/HrAttendance/punches/{r.Id}/selfie");
+                inspectSelfieUrl = res?.DataUrl;
+            }
+            catch { }
+            finally { inspectSelfieLoading = false; StateHasChanged(); }
+        }
+    }
+
+    private async Task CloseInspectAsync()
+    {
+        inspectItem = null;
+        inspectSelfieUrl = null;
+        try { await JS.InvokeVoidAsync("hrmGeo.destroyMap", inspectMapId); } catch { }
+    }
+
+    private async Task DecidePunchAsync(int id, bool approve)
+    {
+        var url = approve ? $"/api/hrm/HrAttendance/punches/{id}/approve" : $"/api/hrm/HrAttendance/punches/{id}/reject";
+        var res = await Http.PostAsJsonAsync(url, new { });
+        if (res.IsSuccessStatusCode)
+        {
+            Toast.Success(approve ? "تردد تأیید شد و کارکرد روز بازمحاسبه گردید." : "تردد رد شد و از کارکرد روز حذف گردید.");
+            await LoadReviewAsync();
+            if (OnChanged.HasDelegate) await OnChanged.InvokeAsync();
+        }
+        else
+        {
+            Toast.Error("تغییر وضعیت تردد ناموفق بود.");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("hrmGeo.destroyMap", pickerMapId); } catch { }
+        try { await JS.InvokeVoidAsync("hrmGeo.destroyMap", inspectMapId); } catch { }
+        dotNetRef?.Dispose();
+    }
+
+    private sealed class GeoListDto { public List<GeofenceRow> Items { get; set; } = new(); public List<OrgUnitRow> OrgUnits { get; set; } = new(); }
+    private sealed class OrgUnitRow { public int Id { get; set; } public string Name { get; set; } = ""; }
+    private sealed class GeofenceRow { public int Id { get; set; } public string Code { get; set; } = ""; public string Title { get; set; } = ""; public string? Address { get; set; } public double Latitude { get; set; } public double Longitude { get; set; } public int RadiusMeters { get; set; } public bool RequireSelfie { get; set; } public string OutsidePolicy { get; set; } = ""; public string? AllowedIpPrefixes { get; set; } public int? OrgUnitId { get; set; } public string OrgUnitName { get; set; } = ""; public bool IsActive { get; set; } }
+    private sealed class ReviewListDto { public List<ReviewRow> Items { get; set; } = new(); public int PendingCount { get; set; } }
+    private sealed class ReviewRow { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string FirstName { get; set; } = ""; public string LastName { get; set; } = ""; public string WorkDate { get; set; } = ""; public string PunchTime { get; set; } = ""; public string Kind { get; set; } = ""; public string Source { get; set; } = ""; public double? Latitude { get; set; } public double? Longitude { get; set; } public string? GeofenceTitle { get; set; } public double? DistanceMeters { get; set; } public bool IsOutsideGeofence { get; set; } public string ApprovalStatus { get; set; } = ""; public string? RiskFlag { get; set; } public string? ClientIp { get; set; } public string? DeviceInfo { get; set; } public string? Note { get; set; } public bool HasSelfie { get; set; } public double? ZoneLatitude { get; set; } public double? ZoneLongitude { get; set; } public int? ZoneRadiusMeters { get; set; } }
+    private sealed class GeoPosDto { public bool Ok { get; set; } public double Latitude { get; set; } public double Longitude { get; set; } public double Accuracy { get; set; } public string? Error { get; set; } }
+    private sealed class SelfieDto { public string? DataUrl { get; set; } }
+}

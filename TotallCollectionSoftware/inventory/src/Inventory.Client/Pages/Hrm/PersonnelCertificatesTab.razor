@@ -1,0 +1,207 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h5 class="fw-bold mb-1"><i class="bi bi-envelope-paper-fill text-primary"></i> گواهی‌ها و مکاتبات رسمی کارگزینی</h5>
+        <div class="hrm-sub">صدور و چاپ خودکار گواهی اشتغال به کار، گواهی کسر از حقوق (بانک)، معرفی‌نامه بیمه/افتتاح حساب با سربرگ و کد استعلام QR</div>
+    </div>
+    <div class="d-flex gap-2">
+        <button class="hrm-btn ghost" @onclick="LoadAsync" disabled="@_loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+        @if (CanWrite)
+        {
+            <button class="hrm-btn primary" @onclick="() => _showNew = true"><i class="bi bi-plus-lg"></i> صدور گواهی / نامه جدید</button>
+        }
+    </div>
+</div>
+
+<div class="hrm-card">
+    <div class="hrm-card-header">
+        <h4><i class="bi bi-archive text-primary"></i> بایگانی گواهی‌های صادرشده (@_items.Count)</h4>
+    </div>
+    <div class="hrm-table-wrap">
+        <table class="hrm-table">
+            <thead>
+                <tr>
+                    <th>شماره نامه</th>
+                    <th>پرسنل</th>
+                    <th>نوع گواهی</th>
+                    <th>مخاطب (بانک / سازمان)</th>
+                    <th>تاریخ صدور</th>
+                    <th>حقوق مبنا (ریال)</th>
+                    <th>جزئیات کسر از حقوق</th>
+                    <th>عملیات</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in _items)
+                {
+                    <tr>
+                        <td><strong>@c.LetterNo</strong></td>
+                        <td><strong>@c.PersonName</strong><div class="hrm-sub">@c.PersonnelCode</div></td>
+                        <td><span class="hrm-badge blue">@c.CertType</span></td>
+                        <td>@c.RecipientName</td>
+                        <td dir="ltr">@c.IssueDate<div class="hrm-sub">اعتبار تا @(c.ValidUntil ?? "—")</div></td>
+                        <td dir="ltr">@(c.IncludeSalary ? c.MonthlyGrossSnapshot.ToString("N0") : "درج نشود")</td>
+                        <td>
+                            @if (c.LoanAmountRial is > 0)
+                            {
+                                <span>وام @c.LoanAmountRial.Value.ToString("N0") ریال</span>
+                                <div class="hrm-sub">@(c.InstallmentsCount ?? 0) قسط · @((c.MonthlyDeductionRial ?? 0).ToString("N0")) ریال</div>
+                            }
+                            else
+                            {
+                                <span class="hrm-sub">—</span>
+                            }
+                        </td>
+                        <td>
+                            <button class="hrm-btn sm soft" @onclick="() => PrintAsync(c.Id)">
+                                <i class="bi bi-printer"></i> چاپ رسمی A4
+                            </button>
+                        </td>
+                    </tr>
+                }
+                @if (!_items.Any())
+                {
+                    <tr><td colspan="8" class="hrm-empty">هنوز گواهی رسمی صادر نشده است.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (_showNew)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _showNew = false">
+        <div class="hrm-modal-card p-4" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-envelope-plus text-primary"></i> صدور گواهی / معرفی‌نامه رسمی</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _showNew = false">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="hrm-field">
+                    <label>پرسنل *</label>
+                    <select @bind="_personId">
+                        <option value="0">— انتخاب پرسنل —</option>
+                        @foreach (var p in _persons) { <option value="@p.Id">@p.Code — @p.Name</option> }
+                    </select>
+                </div>
+                <div class="hrm-field">
+                    <label>نوع گواهی / نامه</label>
+                    <select @bind="_certType">
+                        <option>گواهی اشتغال به کار</option>
+                        <option>گواهی کسر از حقوق</option>
+                        <option>معرفی‌نامه افتتاح حساب بانکی</option>
+                        <option>معرفی‌نامه بیمه تکمیلی</option>
+                        <option>گواهی سابقه کار</option>
+                    </select>
+                </div>
+                <div class="hrm-field">
+                    <label>مخاطب محترم (بانک / سفارت / سازمان مقصد) *</label>
+                    <input @bind="_recipient" placeholder="مثلاً: بانک ملت — شعبه مرکزی" />
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>تاریخ صدور</label><HrmShamsiDateInput @bind-Value="_issueDate" /></div>
+                    <div class="hrm-field"><label>اعتبار تا</label><HrmShamsiDateInput @bind-Value="_validUntil" /></div>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="incSal" @bind="_includeSalary" />
+                    <label class="form-check-label small" for="incSal">درج مبلغ حقوق ناخالص ماهانه (خوانده‌شده از آخرین حکم اجرایی)</label>
+                </div>
+                @if (_certType == "گواهی کسر از حقوق")
+                {
+                    <div class="hrm-form-grid p-3 rounded-3" style="background:var(--hb-surface-2);">
+                        <div class="hrm-field"><label>مبلغ تسهیلات / وام (ریال)</label><input type="number" @bind="_loanAmount" /></div>
+                        <div class="hrm-field"><label>تعداد اقساط</label><input type="number" @bind="_installments" /></div>
+                        <div class="hrm-field"><label>مبلغ هر قسط (ریال)</label><input type="number" @bind="_monthlyDed" /></div>
+                    </div>
+                }
+                <div class="hrm-field">
+                    <label>توضیحات تکمیلی متن نامه</label>
+                    <textarea rows="2" @bind="_bodyNote" placeholder="بنا به درخواست نامبرده جهت ارائه به مرجع فوق صادر گردید."></textarea>
+                </div>
+                <div class="d-flex gap-2 justify-content-end mt-2">
+                    <button class="hrm-btn ghost" @onclick="() => _showNew = false">انصراف</button>
+                    <button class="hrm-btn primary" @onclick="SaveAsync" disabled="@_saving">صدور و بایگانی گواهی</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool CanWrite { get; set; }
+
+    private bool _loading, _saving, _showNew, _includeSalary = true;
+    private List<CertItem> _items = new();
+    private List<PersonOpt> _persons = new();
+
+    private int _personId;
+    private string _certType = "گواهی اشتغال به کار", _recipient = "", _issueDate = "", _validUntil = "", _bodyNote = "";
+    private decimal? _loanAmount, _monthlyDed;
+    private int? _installments = 36;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var dash = await Http.GetFromJsonAsync<DashResp>("/api/hrm/personnel-enterprise/dashboard");
+            if (dash != null)
+            {
+                _persons = dash.Persons ?? new();
+                if (string.IsNullOrEmpty(_issueDate)) _issueDate = dash.Today;
+            }
+            _items = await Http.GetFromJsonAsync<List<CertItem>>("/api/hrm/personnel-enterprise/certificates") ?? new();
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری گواهی‌ها: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_personId <= 0 || string.IsNullOrWhiteSpace(_recipient)) { Toast.Warning("پرسنل و عنوان مخاطب الزامی است."); return; }
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/certificates", new
+            {
+                personId = _personId, certType = _certType, recipientName = _recipient,
+                issueDate = _issueDate, validUntil = _validUntil, includeSalary = _includeSalary,
+                loanAmountRial = _loanAmount, installmentsCount = _installments, monthlyDeductionRial = _monthlyDed,
+                bodyNote = _bodyNote
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success("گواهی رسمی صادر و آماده چاپ شد.");
+            _showNew = false;
+            _recipient = "";
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task PrintAsync(int id)
+    {
+        try
+        {
+            var data = await Http.GetFromJsonAsync<object>($"/api/hrm/personnel-enterprise/certificates/{id}/print-data");
+            await JS.InvokeVoidAsync("hrmPrint.hrCertificate", data);
+        }
+        catch (Exception ex) { Toast.Error("خطا در چاپ گواهی: " + ex.Message); }
+    }
+
+    private sealed class DashResp { public string Today { get; set; } = ""; public List<PersonOpt>? Persons { get; set; } }
+    private sealed class PersonOpt { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
+    private sealed class CertItem
+    {
+        public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public string LetterNo { get; set; } = ""; public string CertType { get; set; } = ""; public string RecipientName { get; set; } = "";
+        public string IssueDate { get; set; } = ""; public string? ValidUntil { get; set; } public bool IncludeSalary { get; set; }
+        public decimal? LoanAmountRial { get; set; } public int? InstallmentsCount { get; set; } public decimal? MonthlyDeductionRial { get; set; }
+        public decimal MonthlyGrossSnapshot { get; set; }
+    }
+}

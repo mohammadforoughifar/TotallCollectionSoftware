@@ -1,0 +1,241 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="hrm-kpi-row">
+    <div class="hrm-kpi primary"><div class="hrm-kpi-label">پرسنل تحت پوشش</div><div class="hrm-kpi-value">@(_kpis?.InsuredEmployees ?? 0)</div><div class="hrm-kpi-sub">کل افراد (با تکفل): @(_kpis?.TotalCoveredLives ?? 0) نفر</div></div>
+    <div class="hrm-kpi indigo"><div class="hrm-kpi-label">سهم ماهانه شرکت (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.MonthlyCompanyCost ?? 0)</div><div class="hrm-kpi-sub">قرارداد گروهی سال @_year</div></div>
+    <div class="hrm-kpi amber"><div class="hrm-kpi-label">کسر ماهانه سهم کارمند (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.MonthlyEmployeeDeduction ?? 0)</div><div class="hrm-kpi-sub">انتقال خودکار به کسور حقوق</div></div>
+    <div class="hrm-kpi emerald"><div class="hrm-kpi-label">خسارت پرداخت‌شده (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.TotalClaimsApproved ?? 0)</div><div class="hrm-kpi-sub">پرونده در بررسی: @(_kpis?.PendingClaimsCount ?? 0)</div></div>
+</div>
+
+<div class="hrm-card" style="margin-bottom:14px;">
+    <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            <h3>🏥 بیمه‌نامه‌های تکمیلی درمان (پرسنل و افراد تحت تکفل — ریال)</h3>
+            <div class="hrm-sub">محاسبه خودکار سهم کارفرما و کارمند، سقف تعهدات (بستری/دندان/عینک) و انتقال کسور به فاز ۴ حقوق</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select class="form-select form-select-sm" style="width:110px" @bind="_postMonth">
+                @for (byte m = 1; m <= 12; m++) { <option value="@m">ماه @m</option> }
+            </select>
+            <button class="hrm-btn primary" @onclick="PostInsuranceToPayrollAsync" disabled="@_posting">💸 انتقال سهم کارمند به حقوق</button>
+            <button class="hrm-btn" @onclick="() => _showPolicyForm = !_showPolicyForm">@(_showPolicyForm ? "بستن فرم" : "+ ثبت / ویرایش بیمه‌نامه")</button>
+        </div>
+    </div>
+
+    @if (_showPolicyForm)
+    {
+        <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+            <div class="hrm-form-grid">
+                <div class="hrm-field"><label>پرسنل</label><select @bind="_pPersonId">@foreach (var p in _persons) { <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option> }</select></div>
+                <div class="hrm-field"><label>شرکت بیمه‌گر</label><input @bind="_pInsurer" /></div>
+                <div class="hrm-field"><label>طرح پوشش</label><select @bind="_pPlan"><option value="طرح پایه">طرح پایه</option><option value="طرح ویژه">طرح ویژه</option><option value="طرح VIP">طرح VIP</option></select></div>
+                <div class="hrm-field"><label>تعداد افراد تحت تکفل</label><input type="number" min="0" max="10" @bind="_pDeps" /></div>
+                <div class="hrm-field"><label>اسامی/نسبت تحت تکفل</label><input @bind="_pDepText" placeholder="همسر، ۱ فرزند" /></div>
+                <div class="hrm-field"><label>حق‌بیمه ماهانه هر نفر (ریال)</label><input type="number" step="500000" @bind="_pPerPerson" /></div>
+                <div class="hrm-field"><label>درصد سهم شرکت (%)</label><input type="number" min="0" max="100" @bind="_pCompPct" /></div>
+                <div class="hrm-field"><label>سقف بستری (ریال)</label><input type="number" step="50000000" @bind="_pHosp" /></div>
+                <div class="hrm-field"><label>سقف دندانپزشکی (ریال)</label><input type="number" step="5000000" @bind="_pDent" /></div>
+                <div class="hrm-field"><label>سقف عینک (ریال)</label><input type="number" step="2000000" @bind="_pOpt" /></div>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:8px;">
+                <button class="hrm-btn primary" @onclick="SavePolicyAsync">ذخیره بیمه‌نامه</button>
+                <button class="hrm-btn" @onclick="() => _showPolicyForm = false">انصراف</button>
+            </div>
+        </div>
+    }
+
+    <div class="hrm-card-body">
+        <div class="hrm-table-wrap">
+            <table class="hrm-table">
+                <thead>
+                    <tr>
+                        <th>شماره بیمه‌نامه</th><th>پرسنل</th><th>طرح / بیمه‌گر</th><th>تحت تکفل</th>
+                        <th>حق‌بیمه کل ماهانه (ریال)</th><th>سهم شرکت (ریال)</th><th>سهم کارمند (ریال)</th>
+                        <th>سقف بستری / دندان (ریال)</th><th>وضعیت</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in _policies)
+                    {
+                        <tr>
+                            <td><code>@p.PolicyNo</code></td>
+                            <td><strong>@p.PersonName</strong><div class="hrm-sub">@p.PersonnelCode</div></td>
+                            <td>@p.PlanName<div class="hrm-sub">@p.InsurerName</div></td>
+                            <td>@(1 + p.DependentsCount) نفر<div class="hrm-sub">@(p.DependentsText ?? "—")</div></td>
+                            <td>@Fmt(p.TotalMonthlyPremium)</td>
+                            <td style="color:#0f766e;">@Fmt(p.CompanyMonthlyShare) (@p.CompanySharePercent%)</td>
+                            <td style="color:#b45309;"><strong>@Fmt(p.EmployeeMonthlyShare)</strong></td>
+                            <td>@Fmt(p.HospitalCeiling)<div class="hrm-sub">دندان: @Fmt(p.DentalCeiling) ریال</div></td>
+                            <td><span class="hrm-badge green">@p.Status</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="hrm-grid-2">
+    <div class="hrm-card">
+        <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;">
+            <h3>🧾 پرونده‌های خسارت درمان</h3>
+            <button class="hrm-btn sm primary" @onclick="() => _showClaimForm = !_showClaimForm">@(_showClaimForm ? "بستن" : "+ ثبت خسارت جدید")</button>
+        </div>
+        @if (_showClaimForm)
+        {
+            <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>پرسنل</label><select @bind="_cPersonId">@foreach (var p in _persons) { <option value="@p.Id">@p.FullName</option> }</select></div>
+                    <div class="hrm-field"><label>نام بیمار</label><input @bind="_cPatient" /></div>
+                    <div class="hrm-field"><label>نسبت</label><select @bind="_cRelation"><option value="خود کارمند">خود کارمند</option><option value="همسر">همسر</option><option value="فرزند">فرزند</option></select></div>
+                    <div class="hrm-field"><label>رشته هزینه</label><select @bind="_cCategory"><option value="دندانپزشکی">دندانپزشکی</option><option value="بستری و جراحی">بستری و جراحی</option><option value="عینک">عینک</option><option value="آزمایش و تصویربرداری">آزمایش و تصویربرداری</option><option value="سرپایی و دارو">سرپایی و دارو</option></select></div>
+                    <div class="hrm-field"><label>تاریخ هزینه (شمسی)</label><HrmShamsiDateInput @bind-Value="_cDate" /></div>
+                    <div class="hrm-field"><label>مبلغ فاکتور (ریال)</label><input type="number" step="1000000" @bind="_cAmount" /></div>
+                    <div class="hrm-field"><label>فرانشیز (%)</label><input type="number" min="0" max="50" @bind="_cDeductible" /></div>
+                    <div class="hrm-field"><label>توضیحات</label><input @bind="_cNote" /></div>
+                </div>
+                <button class="hrm-btn primary sm" style="margin-top:8px;" @onclick="CreateClaimAsync">ثبت پرونده خسارت</button>
+            </div>
+        }
+        <div class="hrm-card-body">
+            <div class="hrm-table-wrap">
+                <table class="hrm-table">
+                    <thead><tr><th>کد</th><th>پرسنل / بیمار</th><th>رشته / تاریخ</th><th>ادعا / مصوب (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in _claims)
+                        {
+                            <tr>
+                                <td><code>@c.Code</code></td>
+                                <td><strong>@c.PersonName</strong><div class="hrm-sub">@c.PatientName (@c.Relation)</div></td>
+                                <td>@c.ClaimCategory<div class="hrm-sub">@c.ExpenseDate</div></td>
+                                <td>@Fmt(c.ClaimedAmount)<div class="hrm-sub" style="color:#0f766e;">مصوب: @Fmt(c.ApprovedAmount) ریال</div></td>
+                                <td><span class="hrm-badge @(c.Status == "تأیید و پرداخت‌شده" ? "green" : c.Status == "ردشده" ? "red" : "amber")">@c.Status</span></td>
+                                <td style="white-space:nowrap;">
+                                    @if (c.Status != "تأیید و پرداخت‌شده")
+                                    {
+                                        <button class="hrm-btn sm primary" @onclick='() => SetClaimStatusAsync(c.Id, "تأیید و پرداخت‌شده")'>پرداخت ✓</button>
+                                    }
+                                    @if (c.Status == "ثبت‌شده")
+                                    {
+                                        <button class="hrm-btn sm" @onclick='() => SetClaimStatusAsync(c.Id, "در بررسی بیمه‌گر")'>ارسال به بیمه‌گر</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="hrm-card">
+        <div class="hrm-card-header"><h3>📊 خسارت‌های درمان به تفکیک رشته (میلیون ریال)</h3></div>
+        <div class="hrm-card-body"><canvas id="wel-ins-chart" style="max-height:260px;"></canvas></div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private short _year = 1405;
+    private byte _postMonth = 9;
+    private bool _showPolicyForm, _showClaimForm, _posting;
+
+    private int _pPersonId, _pDeps = 1, _cPersonId;
+    private string _pInsurer = "بیمهٔ ایران (قرارداد گروهی)", _pPlan = "طرح ویژه", _pDepText = "همسر";
+    private decimal _pPerPerson = 6_200_000m, _pCompPct = 65m, _pHosp = 900_000_000m, _pDent = 80_000_000m, _pOpt = 30_000_000m;
+    private string _cPatient = "", _cRelation = "خود کارمند", _cCategory = "دندانپزشکی", _cDate = "1405/09/14", _cNote = "";
+    private decimal _cAmount = 15_000_000m, _cDeductible = 10m;
+
+    private InsKpisDto? _kpis;
+    private List<PolicyDto> _policies = new();
+    private List<ClaimDto> _claims = new();
+    private List<CatDto> _byCat = new();
+    private List<PersonRefDto> _persons = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var resp = await Http.GetFromJsonAsync<InsRespDto>("/api/hrm/HrWelfare/insurance");
+            if (resp != null)
+            {
+                _year = resp.Year; _kpis = resp.Kpis; _policies = resp.Policies; _claims = resp.Claims; _byCat = resp.ByCategory; _persons = resp.Persons;
+                if (_pPersonId == 0 && _persons.Count > 0) { _pPersonId = _persons[0].Id; _cPersonId = _persons[0].Id; }
+            }
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری بیمه تکمیلی: " + ex.Message); }
+        finally { StateHasChanged(); await RenderChartAsync(); }
+    }
+
+    private async Task RenderChartAsync()
+    {
+        if (_byCat.Count == 0) return;
+        try
+        {
+            await JS.InvokeVoidAsync("hrmCharts.renderDoughnut", "wel-ins-chart",
+                _byCat.Select(x => x.Category).ToArray(),
+                _byCat.Select(x => Math.Round((double)(x.Approved / 1_000_000m), 1)).ToArray());
+        }
+        catch { }
+    }
+
+    private async Task SavePolicyAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/insurance", new
+        {
+            year = _year, personId = _pPersonId, insurerName = _pInsurer, planName = _pPlan,
+            dependentsCount = _pDeps, dependentsText = _pDepText, monthlyPerPerson = _pPerPerson,
+            companySharePercent = _pCompPct, hospitalCeiling = _pHosp, dentalCeiling = _pDent, opticalCeiling = _pOpt
+        });
+        if (res.IsSuccessStatusCode) { Toast.Success("بیمه‌نامه تکمیلی ذخیره شد."); _showPolicyForm = false; await LoadAsync(); await OnChanged.InvokeAsync(); }
+        else Toast.Error("خطا در ذخیره بیمه‌نامه.");
+    }
+
+    private async Task PostInsuranceToPayrollAsync()
+    {
+        _posting = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/insurance/post-payroll", new { year = _year, monthNo = _postMonth });
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<MsgDto>();
+                Toast.Success(body?.Message ?? "حق‌بیمه سهم کارمند منتقل شد.");
+                await OnChanged.InvokeAsync();
+            }
+        }
+        finally { _posting = false; }
+    }
+
+    private async Task CreateClaimAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/insurance/claims", new
+        {
+            insuranceId = 0, personId = _cPersonId, patientName = _cPatient, relation = _cRelation,
+            claimCategory = _cCategory, expenseDate = _cDate, claimedAmount = _cAmount, deductiblePercent = _cDeductible, note = _cNote
+        });
+        if (res.IsSuccessStatusCode) { Toast.Success("پرونده خسارت ثبت شد."); _showClaimForm = false; _cPatient = ""; _cNote = ""; await LoadAsync(); }
+        else Toast.Error("خطا در ثبت خسارت (اطمینان حاصل کنید پرسنل بیمه‌نامه فعال دارد).");
+    }
+
+    private async Task SetClaimStatusAsync(int id, string status)
+    {
+        var res = await Http.PutAsJsonAsync($"/api/hrm/HrWelfare/insurance/claims/{id}/status", new { status });
+        if (res.IsSuccessStatusCode) { Toast.Success("وضعیت پرونده خسارت به‌روزرسانی شد."); await LoadAsync(); }
+    }
+
+    private static string Fmt(decimal v) => v.ToString("N0");
+
+    private sealed class InsRespDto { public short Year { get; set; } public InsKpisDto? Kpis { get; set; } public List<CatDto> ByCategory { get; set; } = new(); public List<PolicyDto> Policies { get; set; } = new(); public List<ClaimDto> Claims { get; set; } = new(); public List<PersonRefDto> Persons { get; set; } = new(); }
+    private sealed class InsKpisDto { public int InsuredEmployees { get; set; } public int TotalCoveredLives { get; set; } public decimal MonthlyCompanyCost { get; set; } public decimal MonthlyEmployeeDeduction { get; set; } public int TotalClaimsCount { get; set; } public decimal TotalClaimsApproved { get; set; } public int PendingClaimsCount { get; set; } }
+    private sealed class CatDto { public string Category { get; set; } = ""; public decimal Approved { get; set; } }
+    private sealed class PolicyDto { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = ""; public string InsurerName { get; set; } = ""; public string PlanName { get; set; } = ""; public string PolicyNo { get; set; } = ""; public int DependentsCount { get; set; } public string? DependentsText { get; set; } public decimal TotalMonthlyPremium { get; set; } public decimal CompanySharePercent { get; set; } public decimal CompanyMonthlyShare { get; set; } public decimal EmployeeMonthlyShare { get; set; } public decimal HospitalCeiling { get; set; } public decimal DentalCeiling { get; set; } public string Status { get; set; } = ""; }
+    private sealed class ClaimDto { public int Id { get; set; } public string Code { get; set; } = ""; public string PersonName { get; set; } = ""; public string PatientName { get; set; } = ""; public string Relation { get; set; } = ""; public string ClaimCategory { get; set; } = ""; public string ExpenseDate { get; set; } = ""; public decimal ClaimedAmount { get; set; } public decimal ApprovedAmount { get; set; } public string Status { get; set; } = ""; }
+    private sealed class PersonRefDto { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string FullName { get; set; } = ""; }
+    private sealed class MsgDto { public string? Message { get; set; } }
+}

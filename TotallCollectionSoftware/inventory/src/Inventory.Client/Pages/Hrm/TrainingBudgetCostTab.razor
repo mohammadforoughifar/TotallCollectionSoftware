@@ -1,0 +1,449 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border text-primary"></span>
+        <div class="mt-2 small">در حال بارگذاری بودجهٔ واحدها و برآورد هزینهٔ دوره‌ها…</div>
+    </div>
+}
+else if (data != null)
+{
+    <!-- KPIهای بودجه و هزینه -->
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">کل بودجهٔ مصوب سال @data.Year</div>
+                <div class="fs-5 fw-bold text-primary mt-1">@MoneyShort(data.Kpis.TotalApproved)</div>
+                <div class="small text-muted" dir="ltr">@($"{data.Kpis.TotalApproved:N0}") ریال</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">مجموع برآورد دوره‌ها</div>
+                <div class="fs-5 fw-bold text-info-emphasis mt-1">@MoneyShort(data.Kpis.TotalEstimated)</div>
+                <div class="small text-muted">نرخ جذب بودجه: <b>@data.Kpis.UtilizationPct%</b></div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">هزینهٔ واقعی صرف‌شده</div>
+                <div class="fs-5 fw-bold text-success mt-1">@MoneyShort(data.Kpis.TotalActual)</div>
+                <div class="small text-muted" dir="ltr">@($"{data.Kpis.TotalActual:N0}") ریال</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">میانگین هزینهٔ هر نفر-ساعت</div>
+                <div class="fs-5 fw-bold mt-1">@($"{data.Kpis.CostPerPersonHour:N0}") <span class="fs-6 fw-normal text-muted">ریال</span></div>
+                <div class="small @(data.Kpis.OverBudgetUnits > 0 ? "text-danger fw-bold" : "text-success")">
+                    @(data.Kpis.OverBudgetUnits > 0 ? $"{data.Kpis.OverBudgetUnits} واحد بالای سقف بودجه" : "همهٔ واحدها در سقف بودجه")
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- نمودار مقایسه‌ای بودجه واحدها + تنظیم بودجه مصوب -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-xl-7">
+            <HrmChartCanvas Kind="bar"
+                            Title="مقایسهٔ بودجهٔ مصوب، برآورد و هزینهٔ واقعی واحدها"
+                            Subtitle="پایش لحظه‌ای سقف بودجهٔ آموزشی هر واحد سازمانی (ریال)"
+                            Badge="@($"سال {data.Year}")"
+                            HeightPx="250"
+                            Labels="@BudgetUnitLabels"
+                            Datasets="@BudgetChartDatasets"
+                            Unit="ریال" />
+        </div>
+        <div class="col-12 col-xl-5">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-wallet2 text-primary"></i> کنترل سقف بودجهٔ واحدها</h6>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="LoadAsync"><i class="bi bi-arrow-clockwise"></i></button>
+                </div>
+
+                @if (CanWrite)
+                {
+                    <div class="row g-1 align-items-end bg-light p-2 rounded-3 mb-2">
+                        <div class="col-5">
+                            <label class="form-label mb-0" style="font-size:11px;">واحد</label>
+                            <select class="form-select form-select-sm" @bind="bUnitId">
+                                <option value="0">انتخاب…</option>
+                                @foreach (var u in data.Units)
+                                {
+                                    <option value="@u.Id">@u.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label mb-0" style="font-size:11px;">بودجه مصوب (ریال)</label>
+                            <input type="number" class="form-control form-control-sm" @bind="bAmount" dir="ltr" />
+                        </div>
+                        <div class="col-3">
+                            <button class="btn btn-sm btn-primary w-100" @onclick="SaveBudgetAsync" disabled="@savingBudget">ثبت</button>
+                        </div>
+                    </div>
+                }
+
+                <div class="d-flex flex-column gap-2" style="max-height:220px;overflow:auto;">
+                    @foreach (var ub in data.UnitBudgets)
+                    {
+                        var pct = Math.Min(100, (int)Math.Round(ub.UtilPct));
+                        var barCls = ub.Alert == "عبور از بودجه" ? "bg-danger" : ub.Alert == "نزدیک سقف" ? "bg-warning" : "bg-success";
+                        <div class="border rounded-2 p-2">
+                            <div class="d-flex justify-content-between align-items-center small">
+                                <span class="fw-bold">@ub.OrgUnitName</span>
+                                <span class="badge @(ub.Alert == "عبور از بودجه" ? "bg-danger-subtle text-danger" : ub.Alert == "نزدیک سقف" ? "bg-warning-subtle text-warning-emphasis" : "bg-success-subtle text-success")">
+                                    @ub.UtilPct% · @ub.Alert
+                                </span>
+                            </div>
+                            <div class="progress my-1" style="height:6px;">
+                                <div class="progress-bar @barCls" style="width:@pct%"></div>
+                            </div>
+                            <div class="d-flex justify-content-between text-muted" style="font-size:11px;">
+                                <span>مصوب: @MoneyShort(ub.Approved)</span>
+                                <span>برآورد: @MoneyShort(ub.Estimated)</span>
+                                <span>واقعی: @MoneyShort(ub.Actual)</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ماشین‌حساب حرفه‌ای ریزبرآورد هزینهٔ دوره -->
+    <div class="card border-0 shadow-sm p-3 mb-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="bi bi-calculator-fill text-primary"></i> ماشین‌حساب ریزبرآورد هزینهٔ دوره (مستقیم + غیرمستقیم)</h6>
+                <div class="small text-muted">محاسبهٔ دقیق حق‌التدریس، سالن/پلتفرم، پذیرایی، جزوه، آزمون/گواهی، هزینهٔ غیرمستقیم و سرانهٔ هر نفر-ساعت</div>
+            </div>
+            @if (editEstId > 0)
+            {
+                <button class="btn btn-sm btn-outline-secondary" @onclick="ResetEstForm">برآورد جدید</button>
+            }
+        </div>
+
+        @if (CanWrite)
+        {
+            <div class="bg-light border rounded-3 p-3 mb-3">
+                <div class="row g-2">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold mb-1">انتخاب دوره (اختیاری)</label>
+                        <select class="form-select form-select-sm" value="@eCourseId" @onchange="OnEstCoursePicked">
+                            <option value="0">-- عنوان آزاد --</option>
+                            @foreach (var c in data.Courses)
+                            {
+                                <option value="@c.Id">@c.Title (@c.Hours س)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold mb-1">عنوان دوره / برآورد</label>
+                        <input class="form-control form-control-sm" @bind="eTitle" maxlength="140" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold mb-1">واحد بهره‌بردار</label>
+                        <select class="form-select form-select-sm" @bind="eOrgUnitId">
+                            <option value="0">سازمانی</option>
+                            @foreach (var u in data.Units)
+                            {
+                                <option value="@u.Id">@u.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold mb-1">تعداد نفرات</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eHeadcount" min="1" dir="ltr" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-semibold mb-1">مدت دوره (ساعت)</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eHours" min="1" dir="ltr" />
+                    </div>
+
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">حق‌التدریس / مؤسسه (ریال)</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eInstructorFee" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">سالن / پلتفرم آنلاین</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eVenueFee" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">پذیرایی (نفر × جلسه)</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eCateringFee" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">جزوه و ملزومات</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eMaterialsFee" dir="ltr" />
+                    </div>
+
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">آزمون و صدور گواهی</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eExamCertFee" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">ایاب‌وذهاب / متفرقه</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eTravelFee" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">هزینه غیرمستقیم (ساعت دوری کار)</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eIndirect" dir="ltr" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-1">هزینه واقعی (پس از اجرا)</label>
+                        <input type="number" class="form-control form-control-sm" @bind="eActual" dir="ltr" />
+                    </div>
+
+                    <!-- نوار جمع زنده حین تایپ -->
+                    <div class="col-12">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 bg-white border rounded-3 px-3 py-2">
+                            <div class="d-flex flex-wrap gap-3 small">
+                                <span>جمع مستقیم: <b class="text-primary">@($"{LiveDirect:N0}")</b> ریال</span>
+                                <span>کل برآورد: <b class="text-success">@($"{LiveTotal:N0}")</b> ریال</span>
+                                <span>سرانه هر نفر: <b>@($"{LivePerPerson:N0}")</b> ریال</span>
+                                <span>هر نفر-ساعت: <b>@($"{LivePerPersonHour:N0}")</b> ریال</span>
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <select class="form-select form-select-sm" style="width:140px;" @bind="eStatus">
+                                    <option value="برآورد اولیه">برآورد اولیه</option>
+                                    <option value="مصوب مالی">مصوب مالی</option>
+                                    <option value="اجرا و تسویه">اجرا و تسویه</option>
+                                </select>
+                                <button class="btn btn-sm btn-primary px-3 fw-semibold" @onclick="SaveEstimateAsync" disabled="@savingEst">
+                                    <i class="bi bi-save"></i> @(editEstId > 0 ? "به‌روزرسانی برآورد" : "ذخیره برآورد")
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>دوره / واحد</th>
+                        <th class="text-center">نفرات × ساعت</th>
+                        <th>جمع مستقیم</th>
+                        <th>کل برآورد</th>
+                        <th>هزینه واقعی</th>
+                        <th>سرانه نفر</th>
+                        <th>وضعیت</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var e in data.Estimates)
+                    {
+                        <tr>
+                            <td>
+                                <div class="fw-semibold small">@e.Title</div>
+                                <div class="text-muted" style="font-size:11px;">@e.OrgUnitName</div>
+                            </td>
+                            <td class="text-center small">@e.Headcount نفر × @e.Hours س</td>
+                            <td dir="ltr" class="small">@($"{e.TotalDirect:N0}")</td>
+                            <td dir="ltr" class="small fw-bold text-primary">@($"{e.TotalEstimated:N0}")</td>
+                            <td dir="ltr" class="small fw-bold @(e.ActualCost > e.TotalEstimated && e.ActualCost > 0 ? "text-danger" : "text-success")">@($"{e.ActualCost:N0}")</td>
+                            <td dir="ltr" class="small">@($"{e.CostPerPerson:N0}")</td>
+                            <td>
+                                <span class="badge @(e.Status == "اجرا و تسویه" ? "bg-success-subtle text-success" : e.Status == "مصوب مالی" ? "bg-primary-subtle text-primary" : "bg-warning-subtle text-warning-emphasis")">
+                                    @e.Status
+                                </span>
+                            </td>
+                            <td class="text-end text-nowrap">
+                                @if (CanWrite)
+                                {
+                                    <button class="btn btn-sm btn-outline-primary py-0 px-2 me-1" @onclick="() => EditEstimate(e)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-outline-danger py-0 px-2" @onclick="() => DeleteEstimateAsync(e.Id)"><i class="bi bi-trash"></i></button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    @if (data.Estimates.Count == 0)
+                    {
+                        <tr><td colspan="8" class="text-center text-muted py-4 small">هنوز برآورد هزینه‌ای ثبت نشده است.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool CanWrite { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool loading = true;
+    private BudgetApiDto? data;
+
+    // Budget upsert
+    private int bUnitId;
+    private decimal bAmount = 200_000_000m;
+    private bool savingBudget;
+
+    // Cost estimate form
+    private int editEstId;
+    private int eCourseId;
+    private string eTitle = "";
+    private int eOrgUnitId;
+    private int eHeadcount = 12;
+    private decimal eHours = 16;
+    private decimal eInstructorFee = 32_000_000m;
+    private decimal eVenueFee = 6_000_000m;
+    private decimal eCateringFee = 9_600_000m;
+    private decimal eMaterialsFee = 3_600_000m;
+    private decimal eExamCertFee = 2_400_000m;
+    private decimal eTravelFee = 2_000_000m;
+    private decimal eIndirect = 0m;
+    private decimal eActual = 0m;
+    private string eStatus = "برآورد اولیه";
+    private bool savingEst;
+
+    private decimal LiveDirect => eInstructorFee + eVenueFee + eCateringFee + eMaterialsFee + eExamCertFee + eTravelFee;
+    private decimal LiveTotal => LiveDirect + eIndirect;
+    private decimal LivePerPerson => eHeadcount > 0 ? Math.Round(LiveTotal / eHeadcount, 0) : 0m;
+    private decimal LivePerPersonHour => (eHeadcount > 0 && eHours > 0) ? Math.Round(LiveTotal / (eHeadcount * eHours), 0) : 0m;
+
+    private string[] BudgetUnitLabels => (data?.UnitBudgets ?? new()).Take(8).Select(u => u.OrgUnitName).ToArray();
+    private List<HrmChartCanvas.BarDataset> BudgetChartDatasets
+    {
+        get
+        {
+            var top = (data?.UnitBudgets ?? new()).Take(8).ToList();
+            return new List<HrmChartCanvas.BarDataset>
+            {
+                new("بودجه مصوب", top.Select(u => (double)u.Approved).ToArray(), "#2563eb"),
+                new("برآورد دوره‌ها", top.Select(u => (double)u.Estimated).ToArray(), "#f59e0b"),
+                new("هزینه واقعی", top.Select(u => (double)u.Actual).ToArray(), "#10b981")
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try { data = await Http.GetFromJsonAsync<BudgetApiDto>("/api/hrm/HrTraining/budget-overview"); }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری بودجه: " + ex.Message); }
+        finally { loading = false; }
+    }
+
+    private async Task SaveBudgetAsync()
+    {
+        if (bUnitId <= 0) { Toast.Error("واحد را انتخاب کنید."); return; }
+        savingBudget = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrTraining/budgets", new { orgUnitId = bUnitId, approvedAmount = bAmount });
+            if (res.IsSuccessStatusCode) { Toast.Success("بودجه مصوب واحد ذخیره شد."); await LoadAsync(); }
+            else Toast.Error("ذخیره بودجه ناموفق بود.");
+        }
+        finally { savingBudget = false; }
+    }
+
+    private void OnEstCoursePicked(ChangeEventArgs e)
+    {
+        eCourseId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        var c = data?.Courses.FirstOrDefault(x => x.Id == eCourseId);
+        if (c != null)
+        {
+            eTitle = c.Title;
+            eHours = c.Hours > 0 ? c.Hours : 16;
+            eInstructorFee = eHours * 2_000_000m;
+        }
+    }
+
+    private void EditEstimate(EstRowDto e)
+    {
+        editEstId = e.Id;
+        eCourseId = e.CourseId ?? 0;
+        eTitle = e.Title;
+        eOrgUnitId = e.OrgUnitId ?? 0;
+        eHeadcount = e.Headcount;
+        eHours = e.Hours;
+        eInstructorFee = e.InstructorFee;
+        eVenueFee = e.VenueFee;
+        eCateringFee = e.CateringFee;
+        eMaterialsFee = e.MaterialsFee;
+        eExamCertFee = e.ExamCertFee;
+        eTravelFee = e.TravelMiscFee;
+        eIndirect = e.IndirectCost;
+        eActual = e.ActualCost;
+        eStatus = e.Status;
+    }
+
+    private void ResetEstForm()
+    {
+        editEstId = 0; eCourseId = 0; eTitle = ""; eOrgUnitId = 0;
+        eHeadcount = 12; eHours = 16; eActual = 0; eStatus = "برآورد اولیه";
+    }
+
+    private async Task SaveEstimateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(eTitle)) { Toast.Error("عنوان دوره/برآورد الزامی است."); return; }
+        savingEst = true;
+        try
+        {
+            var payload = new
+            {
+                courseId = eCourseId > 0 ? (int?)eCourseId : null,
+                title = eTitle,
+                orgUnitId = eOrgUnitId > 0 ? (int?)eOrgUnitId : null,
+                headcount = eHeadcount,
+                hours = eHours,
+                instructorFee = eInstructorFee,
+                venueFee = eVenueFee,
+                cateringFee = eCateringFee,
+                materialsFee = eMaterialsFee,
+                examCertFee = eExamCertFee,
+                travelMiscFee = eTravelFee,
+                indirectCost = eIndirect,
+                actualCost = eActual,
+                status = eStatus
+            };
+            HttpResponseMessage res = editEstId > 0
+                ? await Http.PutAsJsonAsync($"/api/hrm/HrTraining/cost-estimates/{editEstId}", payload)
+                : await Http.PostAsJsonAsync("/api/hrm/HrTraining/cost-estimates", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success(editEstId > 0 ? "برآورد هزینه به‌روزرسانی شد." : "برآورد هزینه ذخیره شد.");
+                ResetEstForm();
+                await LoadAsync();
+                if (OnChanged.HasDelegate) await OnChanged.InvokeAsync();
+            }
+            else Toast.Error("ذخیره برآورد ناموفق بود.");
+        }
+        finally { savingEst = false; }
+    }
+
+    private async Task DeleteEstimateAsync(int id)
+    {
+        var res = await Http.DeleteAsync($"/api/hrm/HrTraining/cost-estimates/{id}");
+        if (res.IsSuccessStatusCode) { Toast.Success("برآورد حذف شد."); await LoadAsync(); }
+    }
+
+    private static string MoneyShort(decimal v) => v >= 1_000_000_000m
+        ? $"{v / 1_000_000_000m:0.##} میلیارد"
+        : v >= 1_000_000m ? $"{v / 1_000_000m:0.#} میلیون" : $"{v:N0}";
+
+    private sealed class BudgetApiDto
+    {
+        public short Year { get; set; }
+        public KpisDto Kpis { get; set; } = new();
+        public List<UnitBudgetRowDto> UnitBudgets { get; set; } = new();
+        public List<EstRowDto> Estimates { get; set; } = new();
+        public List<IdNameDto> Units { get; set; } = new();
+        public List<CourseOptDto> Courses { get; set; } = new();
+    }
+    private sealed class KpisDto { public decimal TotalApproved { get; set; } public decimal TotalEstimated { get; set; } public decimal TotalActual { get; set; } public decimal UtilizationPct { get; set; } public decimal CostPerPersonHour { get; set; } public int OverBudgetUnits { get; set; } }
+    private sealed class UnitBudgetRowDto { public int OrgUnitId { get; set; } public string OrgUnitName { get; set; } = ""; public decimal Approved { get; set; } public decimal Estimated { get; set; } public decimal Actual { get; set; } public decimal UtilPct { get; set; } public string Alert { get; set; } = ""; }
+    private sealed class EstRowDto { public int Id { get; set; } public int? CourseId { get; set; } public string Title { get; set; } = ""; public int? OrgUnitId { get; set; } public string OrgUnitName { get; set; } = ""; public int Headcount { get; set; } public decimal Hours { get; set; } public decimal InstructorFee { get; set; } public decimal VenueFee { get; set; } public decimal CateringFee { get; set; } public decimal MaterialsFee { get; set; } public decimal ExamCertFee { get; set; } public decimal TravelMiscFee { get; set; } public decimal IndirectCost { get; set; } public decimal TotalDirect { get; set; } public decimal TotalEstimated { get; set; } public decimal ActualCost { get; set; } public decimal CostPerPerson { get; set; } public string Status { get; set; } = ""; }
+    private sealed class IdNameDto { public int Id { get; set; } public string Name { get; set; } = ""; }
+    private sealed class CourseOptDto { public int Id { get; set; } public string Title { get; set; } = ""; public decimal Hours { get; set; } }
+}

@@ -1,0 +1,1760 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/payroll"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>حقوق و دستمزد — فاز ۴</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به حقوق و دستمزد برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="hrm-pro">
+
+<div class="pay-hero mb-4">
+    <div class="pay-hero-ring"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="pay-hero-title"><i class="bi bi-cash-coin"></i> حقوق و دستمزد</div>
+            <div class="pay-hero-sub">
+                قانون کار ایران + کارکرد فاز ۳ + پایهٔ فاز ۲ → فیش شفاف · خروجی دیسکت بیمه، مالیات، پایا، عیدی و تسویه‌حساب
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <HrmThemeBar />
+            <div class="pay-period-picker" title="تغییر ماه و سال دورهٔ حقوق">
+                <i class="bi bi-calendar3"></i>
+                <select class="pay-period-sel" value="@month" @onchange="OnMonthChanged">
+                    @for (byte m = 1; m <= 12; m++)
+                    {
+                        <option value="@m">@MonthName(m)</option>
+                    }
+                </select>
+                <span class="pay-period-sep">/</span>
+                <select class="pay-period-sel" value="@year" @onchange="OnYearChanged">
+                    @for (short y = 1403; y <= 1407; y++)
+                    {
+                        <option value="@y">@y</option>
+                    }
+                </select>
+            </div>
+            <button class="btn pay-ghost" @onclick="Load" disabled="@loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+            @if (summary != null && summary.HasData)
+            {
+                <button class="btn pay-ghost" @onclick="PrintAllSlips" disabled="@printing" title="چاپ یا ذخیره PDF تمام فیش‌های دوره">
+                    <i class="bi bi-printer-fill"></i> چاپ گروهی PDF
+                </button>
+            }
+            @if (canWrite)
+            {
+                <button class="btn pay-solid" @onclick="Calculate" disabled="@busy">
+                    @if (busy)
+                    {
+                        <span class="spinner-border spinner-border-sm"></span>
+                    }
+                    <i class="bi bi-calculator"></i> محاسبهٔ حقوق دوره
+                </button>
+                @if (period != null && period.Status != "تأیید")
+                {
+                    <button class="btn pay-ghost" @onclick="Approve" disabled="@busy"><i class="bi bi-patch-check"></i> تأیید دوره</button>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-lg-3">
+            <div class="pay-kpi pay-kpi-gross">
+                <div class="pay-kpi-l">جمع ناخالص</div>
+                <div class="pay-kpi-v">@Money(summary.Gross)</div>
+                <div class="pay-kpi-f">@summary.Persons فیش · میانگین @Money(summary.Gross / summary.Persons)</div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-3">
+            <div class="pay-kpi pay-kpi-ded">
+                <div class="pay-kpi-l">جمع کسورات</div>
+                <div class="pay-kpi-v">@Money(summary.Deduction)</div>
+                <div class="pay-kpi-f">بیمه @Money(summary.InsuranceEmployee) · مالیات @Money(summary.Tax)</div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-3">
+            <div class="pay-kpi pay-kpi-net">
+                <div class="pay-kpi-l">جمع خالص پرداختی</div>
+                <div class="pay-kpi-v">@Money(summary.Net)</div>
+                <div class="pay-kpi-f">بیشترین @Money(summary.MaxNet) · کمترین @Money(summary.MinNet)</div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-3">
+            <div class="pay-kpi pay-kpi-other">
+                <div class="pay-kpi-l">سهم کارفرما / وام</div>
+                <div class="pay-kpi-v">@Money(summary.InsuranceEmployer)</div>
+                <div class="pay-kpi-f">اقساط کسرشده @Money(summary.Loans)</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="pay-mix mb-3">
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <div class="pay-mix-title">ترکیب ناخالص و کسورات دوره</div>
+            <div class="ms-auto pay-mix-legend">
+                <span class="sw sw-blue"></span> ناخالص
+                <span class="sw sw-rose ms-3"></span> کسورات
+                <span class="sw sw-green ms-3"></span> خالص
+            </div>
+        </div>
+        <div class="pay-stack">
+            <div class="pay-stack-net" style="@NetShare"></div>
+            <div class="pay-stack-ded" style="@DedShare"></div>
+        </div>
+        <div class="d-flex gap-4 mt-2 small text-muted">
+            <span>نسبت خالص به ناخالص: <b>@NetPercent%</b></span>
+            <span>میانگین خالص: <b>@Money(summary.AverageNet)</b></span>
+            <span>اضافه‌کاری دوره: <b>@summary.OvertimeHours ساعت</b></span>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-lg-5">
+            <HrmChartCanvas Kind="donut"
+                            Title="ترکیب کل هزینه‌های حقوق دوره"
+                            Subtitle="تفکیک خالص پرداختی، بیمهٔ ۳۰٪، مالیات و کسر اقساط وام"
+                            Badge="@($"{summary.Persons} پرسنل")"
+                            HeightPx="240"
+                            Labels="@PayCostLabels"
+                            Values="@PayCostValues"
+                            Colors="@PayCostColors"
+                            CenterTitle="خالص پرداختی"
+                            CenterValue="@MoneyShort(summary.Net)"
+                            Unit="ریال" />
+        </div>
+        <div class="col-lg-7">
+            <HrmChartCanvas Kind="bar"
+                            Title="مقایسهٔ ناخالص و خالص دریافتی پرسنل"
+                            Subtitle="نمایش مقایسه‌ای بالاترین فیش‌های دوره با جزئیات ریالی"
+                            Badge="@($"{MonthName(month)} {year}")"
+                            HeightPx="240"
+                            Labels="@PayTopLabels"
+                            Datasets="@PayTopDatasets"
+                            Unit="ریال" />
+        </div>
+    </div>
+
+    <ul class="nav pay-tabs mb-3">
+        <li class="nav-item"><button class='@TabBtn("slips")' @onclick="TabSlips"><i class="bi bi-receipt"></i> فیش‌های دوره</button></li>
+        <li class="nav-item"><button class='@TabBtn("comp")' @onclick="TabComp"><i class="bi bi-diagram-2"></i> اجزای حقوق و تعدیلات</button></li>
+        <li class="nav-item"><button class='@TabBtn("loans")' @onclick="TabLoans"><i class="bi bi-cash-stack"></i> وام‌ها</button></li>
+        <li class="nav-item"><button class='@TabBtn("param")' @onclick="TabParam"><i class="bi bi-sliders"></i> پارامترها و مالیات</button></li>
+        <li class="nav-item"><button class='@TabBtn("statutory")' @onclick="TabStatutory"><i class="bi bi-file-earmark-zip"></i> خروجی‌های قانونی و بانکی</button></li>
+        <li class="nav-item"><button class='@TabBtn("benefits")' @onclick="TabBenefits"><i class="bi bi-gift"></i> عیدی، سنوات و تسویه‌حساب</button></li>
+        <li class="nav-item"><button class='@TabBtn("accounting")' @onclick="TabAccounting"><i class="bi bi-journal-check"></i> سند حسابداری</button></li>
+    </ul>
+
+    @if (tab == "slips")
+    {
+        <div class="pay-panel">
+            <div class="pay-panel-head">
+                <div class="fw-bold">فیش‌های @MonthName(month) @year</div>
+                <span class="pay-status @StatusClass(period?.Status)">@(period?.Status ?? "—")</span>
+                <div class="ms-auto small text-muted">@rows.Count فیش · خالص @Money(totalNet)</div>
+            </div>
+            <div class="table-responsive">
+                <table class="table pay-table mb-0">
+                    <thead>
+                        <tr>
+                            <th>کد</th><th>نام و نام خانوادگی</th><th>واحد</th>
+                            <th class="text-center">کارکرد</th><th class="text-center">غیبت</th>
+                            <th class="text-end">پایه</th><th class="text-end">ناخالص</th>
+                            <th class="text-end">بیمه</th><th class="text-end">مالیات</th>
+                            <th class="text-end">وام</th><th class="text-end">خالص</th><th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in rows)
+                        {
+                            <tr>
+                                <td dir="ltr" class="text-start fw-semibold">@r.PersonnelCode</td>
+                                <td>@r.FirstName @r.LastName</td>
+                                <td class="small text-muted">@Or(r.UnitName)</td>
+                                <td class="text-center"><span class="pay-chip">@r.PresentDays/@r.WorkDays</span></td>
+                                <td class="text-center">@r.AbsentDays</td>
+                                <td class="text-end small">@Money(r.BaseSalary)</td>
+                                <td class="text-end">@Money(r.GrossAmount)</td>
+                                <td class="text-end text-muted">@Money(r.InsuranceEmployee)</td>
+                                <td class="text-end text-muted">@Money(r.TaxAmount)</td>
+                                <td class="text-end text-muted">@Money(r.LoanDeduction)</td>
+                                <td class="text-end">
+                                    <div class="d-flex align-items-center justify-content-end gap-2">
+                                        <div class="pay-netbar"><div class="pay-netbar-f" style="@NetBar(r.NetRatio)"></div></div>
+                                        <b>@Money(r.NetAmount)</b>
+                                    </div>
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenSlip(r.Id)">
+                                        <i class="bi bi-file-earmark-text text-primary"></i> فیش
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "comp")
+    {
+        <div class="row g-3">
+            <div class="col-12 col-xl-6">
+                <div class="pay-panel h-100">
+                    <div class="pay-panel-head d-flex align-items-center gap-2">
+                        <div class="fw-bold">جمع هر جزء در این دوره</div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table pay-table mb-0">
+                            <thead><tr><th>جزء</th><th>نوع</th><th class="text-end">جمع</th><th style="width:30%">سهم</th></tr></thead>
+                            <tbody>
+                                @foreach (var c in summary.ByComponent)
+                                {
+                                    <tr>
+                                        <td><span class="pay-code">@c.Code</span> @c.Title</td>
+                                        <td>@KindPill(c.Kind)</td>
+                                        <td class="text-end fw-semibold">@Money(c.Total)</td>
+                                        <td>
+                                            <div class="pay-netbar wide"><div class="pay-netbar-f" style="@CompShare(c.Total)"></div></div>
+                                        </td>
+                                    </tr>
+                                }
+                                @if (summary.ByComponent.Count == 0)
+                                {
+                                    <tr><td colspan="4" class="small text-muted">ردیفی برای این دوره وجود ندارد.</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-xl-6">
+                <div class="pay-panel h-100">
+                    <div class="pay-panel-head d-flex align-items-center gap-2">
+                        <div class="fw-bold">تعدیلات دستی دوره (پاداش/جریمه)</div>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm btn-primary ms-auto" @onclick="OpenNewAdjustment"><i class="bi bi-plus-lg"></i> تعدیل جدید</button>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table pay-table mb-0">
+                            <thead><tr><th>پرسنل</th><th>جزء</th><th class="text-end">مبلغ</th><th>وضعیت</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var a in adjustments)
+                                {
+                                    <tr>
+                                        <td>@a.FirstName @a.LastName</td>
+                                        <td><span class="pay-code">@a.ComponentCode</span> <span class="small text-muted">@Or(a.Kind)</span></td>
+                                        <td class="text-end">@Money(a.Amount)</td>
+                                        <td>@AdjustPill(a.Status)</td>
+                                        <td class="text-end" style="white-space:nowrap">
+                                            @if (canWrite)
+                                            {
+                                                @if (a.Status != "تأیید")
+                                                {
+                                                    <button class="btn btn-sm btn-outline-success" @onclick="() => ApproveAdjustment(a.Id)" disabled="@busy" title="تأیید"><i class="bi bi-check2"></i></button>
+                                                    @if (canDelete)
+                                                {
+                                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteAdjustment(a.Id)" disabled="@busy" title="حذف"><i class="bi bi-trash"></i></button>
+                                                }
+                                                }
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                                @if (adjustments.Count == 0)
+                                {
+                                    <tr><td colspan="5" class="small text-muted">تعدیلی برای این دوره ثبت نشده است.</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="small text-muted p-2">
+                        موتور حقوق فقط تعدیل‌های «تأیید» را در فیش اثر می‌دهد.
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="pay-panel">
+                    <div class="pay-panel-head d-flex align-items-center gap-2">
+                        <div class="fw-bold">فرهنگ اجزای حقوق (مبنا و اثر بیمه/مالیات)</div>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm btn-primary ms-auto" @onclick="OpenNewComponent"><i class="bi bi-plus-lg"></i> جزء جدید</button>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table pay-table mb-0">
+                            <thead>
+                                <tr><th>کد</th><th>عنوان</th><th>نوع</th><th>ماهیت</th><th>مبنا</th>
+                                <th class="text-end">مبلغ ثابت</th><th class="text-end">درصد</th>
+                                <th>بیمه</th><th>مالیات</th><th>فعال</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var c in components)
+                                {
+                                    <tr>
+                                        <td dir="ltr" class="text-start fw-semibold">@c.Code</td>
+                                        <td>@c.Title</td>
+                                        <td>@KindPill(c.Kind)</td>
+                                        <td class="small text-muted">@Or(c.Nature)</td>
+                                        <td class="small text-muted">@Or(c.Basis)</td>
+                                        <td class="text-end small">@(c.Amount == null ? "—" : Money(c.Amount.Value))</td>
+                                        <td class="text-end small">@(c.Percent == null ? "—" : c.Percent + "%")</td>
+                                        <td>@Yes(c.IsInsurable)</td>
+                                        <td>@Yes(c.IsTaxable)</td>
+                                        <td>@Yes(c.IsActive)</td>
+                                        <td class="text-end" style="white-space:nowrap">
+                                            @if (canWrite)
+                                            {
+                                                <button class="btn btn-sm btn-light" @onclick="() => OpenComponent(c)"><i class="bi bi-pencil"></i></button>
+                                                @if (canDelete)
+                                                {
+                                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteComponent(c.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                                }
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="pay-panel">
+                    <div class="pay-panel-head d-flex align-items-center gap-2">
+                        <div class="fw-bold">تخصیص جزء به پرسنل (@empComponents.Count)</div>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm btn-outline-primary ms-auto" @onclick="OpenNewEmpComponent"><i class="bi bi-plus-lg"></i> تخصیص</button>
+                        }
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table pay-table mb-0">
+                            <thead><tr><th>پرسنل</th><th>جزء</th><th class="text-end">مبلغ</th><th class="text-end">درصد</th><th>از</th><th>تا</th><th>یادداشت</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var e in empComponents)
+                                {
+                                    <tr>
+                                        <td>@e.FirstName @e.LastName <span class="small text-muted" dir="ltr">@e.PersonnelCode</span></td>
+                                        <td><span class="pay-code">@e.ComponentCode</span> <span class="small text-muted">@Or(e.Title)</span></td>
+                                        <td class="text-end">@(e.Amount == null ? "—" : Money(e.Amount.Value))</td>
+                                        <td class="text-end">@(e.Percent == null ? "—" : e.Percent + "%")</td>
+                                        <td dir="ltr" class="text-start small">@e.FromDate</td>
+                                        <td dir="ltr" class="text-start small">@Or(e.ToDate)</td>
+                                        <td class="small text-muted">@Or(e.Note)</td>
+                                        <td class="text-end" style="white-space:nowrap">
+                                            @if (canWrite)
+                                            {
+                                                <button class="btn btn-sm btn-light" @onclick="() => OpenEmpComponent(e)"><i class="bi bi-pencil"></i></button>
+                                                @if (canDelete)
+                                                {
+                                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteEmpComponent(e.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                                }
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                                @if (empComponents.Count == 0)
+                                {
+                                    <tr><td colspan="8" class="small text-muted">تخصیصی ثبت نشده است.</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "loans")
+    {
+        <div class="pay-panel">
+            <div class="pay-panel-head d-flex align-items-center gap-2">
+                <div class="fw-bold">وام و مساعده</div>
+                <div class="small text-muted">
+                    @loans.Count وام · ماندهٔ کل @Money(loansTotal) · قسط ماهانه @Money(loansMonthly)
+                </div>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-primary ms-auto" @onclick="OpenNewLoan"><i class="bi bi-plus-lg"></i> وام جدید</button>
+                }
+            </div>
+            <div class="table-responsive">
+                <table class="table pay-table mb-0">
+                    <thead>
+                        <tr><th>پرسنل</th><th>عنوان</th><th class="text-end">مبلغ وام</th>
+                        <th class="text-center">اقساط</th><th class="text-end">قسط ماهانه</th>
+                        <th class="text-end">مانده</th><th style="width:22%">پیشرفت بازپرداخت</th><th>وضعیت</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var l in loans)
+                        {
+                            <tr>
+                                <td>@l.FirstName @l.LastName <span class="small text-muted" dir="ltr">@l.PersonnelCode</span></td>
+                                <td>@l.Title</td>
+                                <td class="text-end">@Money(l.Principal)</td>
+                                <td class="text-center">@l.PaidCount/@l.InstallmentCount</td>
+                                <td class="text-end">@Money(l.InstallmentAmount)</td>
+                                <td class="text-end fw-semibold">@Money(l.Remaining)</td>
+                                <td>
+                                    <div class="pay-netbar wide"><div class="pay-netbar-f green" style="@PaidShare(l)"></div></div>
+                                </td>
+                                <td><span class="pay-status @StatusClass(l.Status)">@l.Status</span></td>
+                                <td class="text-end" style="white-space:nowrap">
+                                    @if (canWrite)
+                                    {
+                                        @if (l.Remaining > 0)
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => PayInstallment(l.Id)" disabled="@busy">ثبت قسط</button>
+                                        }
+                                        @if (canDelete)
+                                                {
+                                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteLoan(l.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                                }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        @if (loans.Count == 0)
+                        {
+                            <tr><td colspan="9" class="small text-muted">وامی ثبت نشده است.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="small text-muted p-2">
+                قسط هر ماه به‌صورت خودکار هنگام «محاسبهٔ حقوق دوره» کسر می‌شود؛ دکمهٔ «ثبت قسط» برای پرداخت/تسویهٔ خارج از دوره است.
+            </div>
+        </div>
+    }
+
+    @if (tab == "param" && settings != null)
+    {
+        <div class="row g-3">
+            <div class="col-12 col-xl-5">
+                <div class="pay-panel h-100">
+                    <div class="pay-panel-head d-flex align-items-center gap-2">
+                        <div class="fw-bold">پارامترهای سال @year</div>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm btn-outline-primary ms-auto" @onclick="OpenSettings">ویرایش</button>
+                        }
+                    </div>
+                    <div class="p-3">
+                        @foreach (var p in ParamRows())
+                        {
+                            <div class="pay-param">
+                                <span>@p.Label</span>
+                                <b>@p.Value</b>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-xl-7">
+                <div class="pay-panel h-100">
+                    <div class="pay-panel-head d-flex align-items-center gap-2">
+                        <div class="fw-bold">پله‌های مالیات بر درآمد (ماهانه)</div>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm btn-outline-primary ms-auto" @onclick="OpenBrackets">ویرایش پله‌ها</button>
+                        }
+                    </div>
+                    <div class="p-3">
+                        @foreach (var b in settings.Brackets)
+                        {
+                            <div class="pay-bracket">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span>پلهٔ @b.OrderNo — از @Money(b.FromAmount) @(b.ToAmount == null ? "به بالا" : "تا " + Money(b.ToAmount.Value))</span>
+                                    <b>@((b.Rate * 100).ToString("0.#"))%</b>
+                                </div>
+                                <div class="pay-bracket-bar"><div class="pay-bracket-fill" style="@BracketWidth(b.Rate)"></div></div>
+                            </div>
+                        }
+                        <div class="small text-muted mt-2">
+                            مالیات به‌صورت پله‌ای روی مبلغ مشمول (ناخالص − بیمهٔ کارمند − معافیت) محاسبه می‌شود.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "statutory")
+    {
+        <PayrollStatutoryTab Year="@year" Month="@month" CanWrite="@canWrite" />
+    }
+
+    @if (tab == "benefits")
+    {
+        <PayrollBenefitsTab Year="@year" Month="@month" Persons="@persons" />
+    }
+
+    @if (tab == "accounting")
+    {
+        <PayrollAccountingTab Year="@year" Month="@month" CanWrite="@canWrite" />
+    }
+}
+else if (!loading)
+{
+    <div class="pay-empty">
+        <div class="pay-empty-icon"><i class="bi bi-receipt-cutoff"></i></div>
+        <div class="fw-bold">فیشی برای این دوره وجود ندارد</div>
+        <div class="text-muted small">دکمهٔ «محاسبهٔ حقوق دوره» را بزنید تا از کارکرد ماهانهٔ فاز ۳ فیش ساخته شود.</div>
+    </div>
+}
+
+@if (slip != null)
+{
+    <div class="pay-drawer-back" @onclick="CloseSlip"></div>
+    <div class="pay-drawer">
+        <div class="pay-drawer-head">
+            <div>
+                <div class="fw-bold fs-5">فیش حقوقی @MonthName(month) @year</div>
+                <div class="pay-meta" dir="ltr">@slip.Person.PersonnelCode</div>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-success fw-bold" @onclick="PrintCurrentSlip" disabled="@printing">
+                    <i class="bi bi-printer-fill"></i> چاپ / PDF رسمی
+                </button>
+                <button class="btn btn-sm btn-light" @onclick="CloseSlip"><i class="bi bi-x-lg"></i></button>
+            </div>
+        </div>
+        <div class="pay-drawer-body">
+            <div class="pay-slip-head">
+                <div>
+                    <div class="pay-slip-name">@slip.Person.FirstName @slip.Person.LastName</div>
+                    <div class="pay-slip-sub">
+                        @Or(slip.Employment?.UnitName) · @Or(slip.Employment?.PositionTitle)
+                        @if (!string.IsNullOrWhiteSpace(slip.Employment?.EmploymentType))
+                        {
+                            <span> · @slip.Employment!.EmploymentType</span>
+                        }
+                    </div>
+                </div>
+                <div class="pay-slip-period">
+                    <div class="small text-muted">دوره</div>
+                    <div class="fw-bold">@MonthName(month) @year</div>
+                </div>
+            </div>
+
+            <div class="row g-2 mb-3">
+                <div class="col-4"><div class="pay-mini"><div class="pay-mini-l">روز کاری</div><div class="pay-mini-v">@slip.Slip.WorkDays</div></div></div>
+                <div class="col-4"><div class="pay-mini"><div class="pay-mini-l">حاضر</div><div class="pay-mini-v">@slip.Slip.PresentDays</div></div></div>
+                <div class="col-4"><div class="pay-mini"><div class="pay-mini-l">غیبت</div><div class="pay-mini-v">@slip.Slip.AbsentDays</div></div></div>
+                <div class="col-4"><div class="pay-mini"><div class="pay-mini-l">اضافه‌کاری</div><div class="pay-mini-v">@slip.Slip.OvertimeHours h</div></div></div>
+                <div class="col-4"><div class="pay-mini"><div class="pay-mini-l">مرخصی</div><div class="pay-mini-v">@slip.Slip.LeaveDays</div></div></div>
+                <div class="col-4"><div class="pay-mini"><div class="pay-mini-l">خالص</div><div class="pay-mini-v green">@Money(slip.Slip.NetAmount)</div></div></div>
+            </div>
+
+            <div class="pay-slip-table">
+                <div class="pay-slip-cap">مزایا</div>
+                @foreach (var e in slip.Earnings)
+                {
+                    <div class="pay-line">
+                        <div><div class="pay-line-t">@e.Title</div><div class="pay-line-b">@Or(e.Basis)</div></div>
+                        <b>@Money(e.Amount)</b>
+                    </div>
+                }
+                <div class="pay-line total">
+                    <div>جمع مزایا</div><b>@Money(slip.Slip.GrossAmount)</b>
+                </div>
+            </div>
+
+            <div class="pay-slip-table">
+                <div class="pay-slip-cap rose">کسورات</div>
+                @foreach (var d in slip.Deductions)
+                {
+                    <div class="pay-line">
+                        <div><div class="pay-line-t">@d.Title</div><div class="pay-line-b">@Or(d.Basis)</div></div>
+                        <b>@Money(d.Amount)</b>
+                    </div>
+                }
+                <div class="pay-line total rose-total">
+                    <div>جمع کسورات</div><b>@Money(TotalDeduction)</b>
+                </div>
+            </div>
+
+            <div class="pay-net-box">
+                <div>
+                    <div class="small">خالص پرداختی</div>
+                    <div class="pay-net-value">@Money(slip.Slip.NetAmount)</div>
+                </div>
+                <div class="text-end small">
+                    <div>سهم بیمهٔ کارفرما: @Money(slip.Slip.InsuranceEmployer)</div>
+                    <div>شبا: <span dir="ltr">@Or(slip.Bank?.Sheba)</span></div>
+                    <div>بانک: @Or(slip.Bank?.BankName)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (editor != null)
+{
+    <div class="pay-drawer-back" @onclick="CloseEditor" style="z-index:1055"></div>
+    <div class="pay-drawer" style="z-index:1060;width:min(680px,96vw)">
+        <div class="pay-drawer-head">
+            <div class="fw-bold">@EditorTitle()</div>
+            <button class="btn btn-sm btn-light" @onclick="CloseEditor"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="pay-drawer-body">
+            @if (editor == "component")
+            {
+                <div class="row g-2">
+                    <div class="col-4">
+                        <label class="form-label small">کد <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="cpForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">عنوان <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="cpForm.Title" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نوع <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="cpForm.Kind">
+                            <option value="مزایا">مزایا</option>
+                            <option value="کسور">کسور</option>
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">ماهیت</label>
+                        <select class="form-select form-select-sm" @bind="cpForm.Nature">
+                            <option value="ثابت">ثابت</option>
+                            <option value="متغیر">متغیر</option>
+                            <option value="محاسباتی">محاسباتی</option>
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مبنا</label>
+                        <select class="form-select form-select-sm" @bind="cpForm.Basis">
+                            <option value="مبلغ ثابت">مبلغ ثابت</option>
+                            <option value="درصد حقوق پایه">درصد حقوق پایه</option>
+                            <option value="ساعتی">ساعتی</option>
+                            <option value="روزانه">روزانه</option>
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مبلغ ثابت (ریال)</label>
+                        <input class="form-control form-control-sm" @bind="cpForm.Amount" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">درصد</label>
+                        <input class="form-control form-control-sm" @bind="cpForm.Percent" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">ترتیب نمایش</label>
+                        <input class="form-control form-control-sm" @bind="cpForm.SortNo" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="cpIns" @bind="cpForm.IsInsurable" /><label class="form-check-label small" for="cpIns">مشمول بیمه</label></div>
+                    </div>
+                    <div class="col-4">
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="cpTax" @bind="cpForm.IsTaxable" /><label class="form-check-label small" for="cpTax">مشمول مالیات</label></div>
+                    </div>
+                    <div class="col-4">
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="cpAct" @bind="cpForm.IsActive" /><label class="form-check-label small" for="cpAct">فعال</label></div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "empComponent")
+            {
+                <div class="row g-2">
+                    <div class="col-12">
+                        <label class="form-label small">پرسنل <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="ecForm.PersonId">
+                            <option value="0">—</option>
+                            @foreach (var p in persons)
+                            {
+                                <option value="@p.Id">@p.PersonnelCode — @p.FirstName @p.LastName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">جزء حقوق <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="ecForm.ComponentCode">
+                            <option value="">—</option>
+                            @foreach (var c in components)
+                            {
+                                <option value="@c.Code">@c.Code — @c.Title (@c.Kind)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">مبلغ (ریال)</label>
+                        <input class="form-control form-control-sm" @bind="ecForm.Amount" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">درصد (٪)</label>
+                        <input class="form-control form-control-sm" @bind="ecForm.Percent" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">از تاریخ <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="ecForm.FromDate" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تا تاریخ</label>
+                        <input class="form-control form-control-sm" @bind="ecForm.ToDate" dir="ltr" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="ecForm.Note" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "adjustment")
+            {
+                <div class="row g-2">
+                    <div class="col-12">
+                        <label class="form-label small">پرسنل <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="ajForm.PersonId">
+                            <option value="0">—</option>
+                            @foreach (var p in persons)
+                            {
+                                <option value="@p.Id">@p.PersonnelCode — @p.FirstName @p.LastName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">سال</label>
+                        <input class="form-control form-control-sm" @bind="ajForm.Year" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">ماه</label>
+                        <input class="form-control form-control-sm" @bind="ajForm.MonthNo" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نوع <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="ajForm.Kind">
+                            <option value="مزایا">مزایا (پاداش)</option>
+                            <option value="کسور">کسور (جریمه)</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">جزء حقوق (اختیاری)</label>
+                        <select class="form-select form-select-sm" @bind="ajForm.ComponentCode">
+                            <option value="">—</option>
+                            @foreach (var c in components)
+                            {
+                                <option value="@c.Code">@c.Code — @c.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">مبلغ (ریال) <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="ajForm.Amount" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">دلیل <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="ajForm.Reason" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "loan")
+            {
+                <div class="row g-2">
+                    <div class="col-12">
+                        <label class="form-label small">پرسنل <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="lnForm.PersonId">
+                            <option value="0">—</option>
+                            @foreach (var p in persons)
+                            {
+                                <option value="@p.Id">@p.PersonnelCode — @p.FirstName @p.LastName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">عنوان وام <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="lnForm.Title" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">تاریخ شروع <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="lnForm.StartDate" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">مبلغ وام (ریال) <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="lnForm.Principal" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تعداد اقساط <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="lnForm.InstallmentCount" dir="ltr" />
+                    </div>
+                    <div class="col-12">
+                        <div class="alert alert-info py-2 small mb-0">
+                            قسط ماهانه = سقف(مبلغ ÷ تعداد اقساط). هر پرسنل هم‌زمان فقط یک وام جاری می‌تواند داشته باشد.
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "setting")
+            {
+                <div class="row g-2">
+                    <div class="col-4">
+                        <label class="form-label small">سال</label>
+                        <input class="form-control form-control-sm" @bind="stForm.Year" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">حداقل حقوق (ریال)</label>
+                        <input class="form-control form-control-sm" @bind="stForm.MinWage" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">ساعت استاندارد ماه</label>
+                        <input class="form-control form-control-sm" @bind="stForm.StandardHours" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نرخ بیمهٔ کارمند (کسر، مثلاً 0.07)</label>
+                        <input class="form-control form-control-sm" @bind="stForm.InsEmployee" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نرخ بیمهٔ کارفرما (مثلاً 0.23)</label>
+                        <input class="form-control form-control-sm" @bind="stForm.InsEmployer" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">سقف بیمه (ریال)</label>
+                        <input class="form-control form-control-sm" @bind="stForm.InsCeiling" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">معافیت مالیات (ریال)</label>
+                        <input class="form-control form-control-sm" @bind="stForm.TaxExemption" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">ضریب اضافه‌کاری</label>
+                        <input class="form-control form-control-sm" @bind="stForm.OvertimeFactor" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">حق مسکن</label>
+                        <input class="form-control form-control-sm" @bind="stForm.Housing" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">کمک‌هزینهٔ غذا</label>
+                        <input class="form-control form-control-sm" @bind="stForm.Food" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">حق تأهل</label>
+                        <input class="form-control form-control-sm" @bind="stForm.Marriage" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">حق اولاد (هر نفر)</label>
+                        <input class="form-control form-control-sm" @bind="stForm.Child" dir="ltr" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "brackets")
+            {
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <div class="small text-muted">نرخ‌ها کسری وارد شوند (0.1 = ۱۰٪). پلهٔ آخر «تا» را خالی بگذارید (به بالا).</div>
+                    <button class="btn btn-sm btn-outline-primary ms-auto" @onclick="AddBracketRow"><i class="bi bi-plus-lg"></i> پله</button>
+                </div>
+                @foreach (var b in brRows)
+                {
+                    <div class="row g-2 mb-2 align-items-end">
+                        <div class="col-2">
+                            <label class="form-label small">ترتیب</label>
+                            <input class="form-control form-control-sm" @bind="b.OrderNo" dir="ltr" />
+                        </div>
+                        <div class="col-3">
+                            <label class="form-label small">از (ریال)</label>
+                            <input class="form-control form-control-sm" @bind="b.From" dir="ltr" />
+                        </div>
+                        <div class="col-3">
+                            <label class="form-label small">تا (خالی = بی‌نهایت)</label>
+                            <input class="form-control form-control-sm" @bind="b.To" dir="ltr" />
+                        </div>
+                        <div class="col-2">
+                            <label class="form-label small">نرخ</label>
+                            <input class="form-control form-control-sm" @bind="b.Rate" dir="ltr" />
+                        </div>
+                        <div class="col-2 text-end">
+                            <button class="btn btn-sm btn-light text-danger" @onclick="() => RemoveBracketRow(b)"><i class="bi bi-trash"></i></button>
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (editorError != null)
+            {
+                <div class="alert alert-danger mt-3 mb-0 py-2 small">@editorError</div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary btn-sm" @onclick="SaveEditor" disabled="@busy">
+                    @(busy ? "در حال ذخیره…" : "ذخیره")
+                </button>
+                <button class="btn btn-light btn-sm" @onclick="CloseEditor">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+</div>
+<style>
+    .pay-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 20px 22px; color: #fff;
+        background: linear-gradient(120deg, #1b1035 0%, #3b1d6e 48%, #6d28d9 100%);
+        box-shadow: 0 18px 44px -26px rgba(56, 20, 110, .9); }
+    .pay-hero-ring { position: absolute; inset: auto -80px -110px auto; width: 300px; height: 300px;
+        border-radius: 50%; border: 34px solid rgba(196,181,253,.25); }
+    .pay-hero-title { font-size: 22px; font-weight: 800; }
+    .pay-hero-sub { font-size: 12.5px; color: #d6c9f5; margin-top: 4px; }
+    .pay-hero-sub code { background: rgba(255,255,255,.14); padding: 1px 6px; border-radius: 6px; direction: ltr; display: inline-block; }
+    .pay-pill { display: inline-flex; align-items: center; gap: 7px; background: rgba(255,255,255,.13);
+        border: 1px solid rgba(255,255,255,.2); border-radius: 11px; padding: 8px 13px; font-size: 12.5px; }
+.pay-period-picker { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.28); backdrop-filter: blur(8px); border-radius: 10px; padding: 4px 12px; color: #fff; }
+.pay-period-sel { background: transparent; border: 0; color: #fff; font-weight: 700; font-size: .84rem; cursor: pointer; outline: none; padding: 2px; }
+.pay-period-sel option { color: #0f172a; background: #fff; }
+.pay-period-sep { opacity: .55; font-size: .8rem; }
+    .pay-ghost { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.24); color: #fff; border-radius: 11px; font-size: 12.5px; }
+    .pay-ghost:hover { background: rgba(255,255,255,.2); color: #fff; }
+    .pay-solid { background: #fff; color: #3b1d6e; font-weight: 800; border: 0; border-radius: 11px; font-size: 12.5px; }
+    .pay-kpi { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; padding: 13px 15px; height: 100%;
+        position: relative; overflow: hidden; box-shadow: 0 12px 30px -28px rgba(30,20,70,.8); }
+    .pay-kpi::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; }
+    .pay-kpi-gross::before { background: linear-gradient(90deg,#6366f1,#818cf8); }
+    .pay-kpi-ded::before { background: linear-gradient(90deg,#f43f5e,#fb7185); }
+    .pay-kpi-net::before { background: linear-gradient(90deg,#10b981,#34d399); }
+    .pay-kpi-other::before { background: linear-gradient(90deg,#0ea5e9,#38bdf8); }
+    .pay-kpi-l { font-size: 11.5px; color: #7c8798; }
+    .pay-kpi-v { font-size: 21px; font-weight: 800; color: #101828; letter-spacing: -.3px; }
+    .pay-kpi-f { font-size: 11px; color: #98a2b3; }
+    .pay-mix { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; padding: 14px 16px; }
+    .pay-mix-title { font-size: 12.5px; font-weight: 700; color: #33415a; }
+    .pay-mix-legend { font-size: 11px; color: #8b95a7; }
+    .sw { width: 11px; height: 11px; border-radius: 4px; display: inline-block; }
+    .sw-blue { background: #6366f1; } .sw-rose { background: #fb7185; } .sw-green { background: #10b981; }
+    .pay-stack { display: flex; height: 16px; border-radius: 999px; overflow: hidden; background: #eef2f9; }
+    .pay-stack-net { background: linear-gradient(90deg, #10b981, #059669); }
+    .pay-stack-ded { background: linear-gradient(90deg, #fb7185, #e11d48); }
+    .pay-tabs { gap: 6px; border-bottom: 1px solid #e8edf6; }
+    .pay-tabs .nav-link { border: 0; border-bottom: 2px solid transparent; color: #5d6a80; font-size: 13px; padding: 10px 14px; background: none; }
+    .pay-tabs .nav-link.active { color: #6d28d9; border-bottom-color: #6d28d9; font-weight: 800; }
+    .pay-panel { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; overflow: hidden; }
+    .pay-panel-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px;
+        border-bottom: 1px solid #f1f4fa; background: #fbfcff; font-size: 13px; flex-wrap: wrap; }
+    .pay-table thead th { background: #fbfcff; color: #7c8798; font-size: 11.5px; font-weight: 700;
+        border-bottom: 1px solid #eef2f9; white-space: nowrap; }
+    .pay-table tbody td { font-size: 12.5px; vertical-align: middle; border-bottom: 1px solid #f4f6fa; }
+    .pay-table tbody tr:hover { background: #fbfaff; }
+    .pay-chip { background: #f4f1ff; color: #6d28d9; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 700; }
+    .pay-netbar { width: 66px; height: 6px; background: #eef2f9; border-radius: 999px; overflow: hidden; }
+    .pay-netbar.wide { width: 100%; }
+    .pay-netbar-f { height: 100%; background: linear-gradient(90deg, #6366f1, #6d28d9); border-radius: 999px; }
+    .pay-netbar-f.green { background: linear-gradient(90deg, #34d399, #059669); }
+    .pay-code { font-family: Consolas, monospace; font-size: 11px; background: #f4f6fb; color: #4b5563;
+        border-radius: 5px; padding: 1px 5px; direction: ltr; display: inline-block; }
+    .pay-status { font-size: 11px; border-radius: 999px; padding: 3px 10px; font-weight: 700; background: #f1f4f9; color: #5a6675; }
+    .st-ok { background: #e9f9f1; color: #0f7b4f; } .st-wait { background: #eaf1ff; color: #1a56db; }
+    .st-draft { background: #fff7e6; color: #a3600a; } .st-live { background: #f4f1ff; color: #6d28d9; }
+    .pay-param { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #f0f3f9; font-size: 12.5px; color: #6b7789; }
+    .pay-param b { color: #22304a; }
+    .pay-bracket { margin-bottom: 12px; }
+    .pay-bracket-bar { height: 9px; background: #eef2f9; border-radius: 999px; overflow: hidden; }
+    .pay-bracket-fill { height: 100%; background: linear-gradient(90deg, #a78bfa, #6d28d9); border-radius: 999px; }
+    .pay-empty { text-align: center; padding: 60px 20px; background: #fff; border-radius: 18px; border: 1px dashed #ded7f2; }
+    .pay-empty-icon { font-size: 34px; color: #cbb9f5; margin-bottom: 8px; }
+    .pay-drawer-back { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1040; }
+    .pay-drawer { position: fixed; top: 0; left: 0; bottom: 0; width: min(600px, 96vw); background: #f7f6fd;
+        z-index: 1050; display: flex; flex-direction: column; box-shadow: 0 0 44px rgba(40,20,80,.3); }
+    .pay-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px;
+        background: #fff; border-bottom: 1px solid #eef2f9; }
+    .pay-meta { font-size: 11px; color: #93a0b4; }
+    .pay-drawer-body { padding: 14px 18px; overflow: auto; }
+    .pay-slip-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+        background: linear-gradient(120deg,#1b1035,#4c1d95); color: #fff; border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+    .pay-slip-name { font-size: 17px; font-weight: 800; }
+    .pay-slip-sub { font-size: 11.5px; color: #d6c9f5; }
+    .pay-slip-period { text-align: center; }
+    .pay-slip-period .text-muted { color: #cbb9f5 !important; }
+    .pay-mini { background: #fff; border: 1px solid #eef2f9; border-radius: 12px; padding: 8px 10px; }
+    .pay-mini-l { font-size: 10.5px; color: #98a2b3; }
+    .pay-mini-v { font-size: 13px; font-weight: 800; color: #22304a; }
+    .pay-mini-v.green { color: #0f7b4f; }
+    .pay-slip-table { background: #fff; border: 1px solid #eef2f9; border-radius: 14px; padding: 10px 13px; margin-bottom: 10px; }
+    .pay-slip-cap { font-size: 12px; font-weight: 800; color: #1a56db; margin-bottom: 6px; }
+    .pay-slip-cap.rose { color: #e11d48; }
+    .pay-line { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px dashed #f1f4fa; font-size: 12.5px; }
+    .pay-line-t { color: #22304a; }
+    .pay-line-b { font-size: 10.5px; color: #98a2b3; }
+    .pay-line.total { border-bottom: 0; border-top: 1px solid #eef2f9; font-weight: 800; color: #101828; padding-top: 9px; }
+    .pay-line.rose-total { color: #b42318; }
+    .pay-net-box { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+        background: #fff; border: 1px solid #d7f0e3; border-radius: 14px; padding: 13px 15px; }
+    .pay-net-value { font-size: 22px; font-weight: 800; color: #0f7b4f; }
+</style>
+
+@code {
+    private bool canRead;
+    private bool canWrite;
+    private bool canDelete;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string tab = "slips";
+    private short year = 1405;
+    private byte month = 9;
+
+    private SummaryDto? summary;
+    private PeriodRowDto? period;
+    private List<SlipRowDto> rows = new();
+    private List<ComponentTotalDto> componentsTotals = new();
+    private List<ComponentDto> components = new();
+    private List<AdjustmentDto> adjustments = new();
+    private List<LoanDto> loans = new();
+    private decimal loansTotal;
+    private decimal loansMonthly;
+    private SettingsDto? settings;
+    private SlipDto? slip;
+
+    // ---- ورود دادهٔ فاز ۴
+    private string? editor;
+    private int editId;
+    private string? editorError;
+    private List<PersonBriefDto> persons = new();
+    private List<EmpComponentDto> empComponents = new();
+    private decimal grandTotal => componentsTotals.Sum(x => Math.Abs(x.Total));
+    private ComponentForm cpForm = new();
+    private EmpComponentForm ecForm = new();
+    private AdjustmentForm ajForm = new();
+    private LoanForm lnForm = new();
+    private SettingForm stForm = new();
+    private List<BracketRow> brRows = new();
+
+    private decimal totalNet => rows.Sum(r => r.NetAmount);
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Payroll");
+        canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Payroll");
+        canDelete = Auth.Has("Hrm.Delete") || Auth.Has("Hrm.Manage");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>($"/api/hrm/HrPayroll/summary?year={year}&month={month}");
+            componentsTotals = summary?.ByComponent ?? new();
+            period = summary?.Period;
+
+            var p = await Get<PeriodListDto>($"/api/hrm/HrPayroll/period?year={year}&month={month}");
+            rows = p?.Rows ?? new();
+
+            var comp = await Get<ComponentsDto>("/api/hrm/HrPayroll/components");
+            components = comp?.Components ?? new();
+            adjustments = comp?.Adjustments ?? new();
+
+            var ln = await Get<LoansDto>("/api/hrm/HrPayroll/loans");
+            loans = ln?.Rows ?? new();
+            loansTotal = ln?.Total ?? 0;
+            loansMonthly = ln?.Monthly ?? 0;
+
+            settings = await Get<SettingsDto>($"/api/hrm/HrPayroll/settings?year={year}");
+            persons = await Get<List<PersonBriefDto>>("/api/hrm/HrPayroll/persons") ?? new();
+            empComponents = await Get<List<EmpComponentDto>>("/api/hrm/HrPayroll/employee-components") ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های حقوق: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task<T?> Get<T>(string url)
+    {
+        try { return await Http.GetFromJsonAsync<T>(url); }
+        catch { return default; }
+    }
+
+    private async Task Calculate()
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrPayroll/calculate", new { year, month, force = false });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("حقوق دوره از کارکرد ماهانه محاسبه شد.");
+                await Load();
+                return;
+            }
+            // 409 = دوره تأییدشده قفل است؛ فقط با تأیید صریح کاربر بازنویسی شود
+            if (res.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                var msg = await ErrorText(res);
+                if (await ConfirmAsync(msg + "\n\nآیا محاسبهٔ مجدد با وجود قفل انجام شود؟"))
+                {
+                    var forced = await Http.PostAsJsonAsync("/api/hrm/HrPayroll/calculate", new { year, month, force = true });
+                    if (forced.IsSuccessStatusCode) { Toast.Success("دوره با تأیید صریح بازمحاسبه شد."); await Load(); }
+                    else Toast.Error(await ErrorText(forced));
+                }
+                return;
+            }
+            Toast.Error(await ErrorText(res));
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Approve()
+    {
+        if (period == null) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsync($"/api/hrm/HrPayroll/period/{period.Id}/approve", null);
+            if (res.IsSuccessStatusCode) Toast.Success("دوره تأیید شد.");
+                else Toast.Error("تأیید انجام نشد.");
+            if (res.IsSuccessStatusCode) await Load();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task OpenSlip(int id)
+    {
+        slip = await Get<SlipDto>($"/api/hrm/HrPayroll/payslip/{id}");
+        if (slip == null) Toast.Error("فیش خوانده نشد.");
+    }
+
+    private void CloseSlip() => slip = null;
+
+    // ================= ورود دادهٔ فاز ۴ =================
+    private static int? PInt(string? v) => int.TryParse((v ?? "").Trim(), out var i) ? i : null;
+    private static decimal? PDec(string? v)
+        => decimal.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+    private static string? NE(string? v) => string.IsNullOrWhiteSpace(v) ? null : v!.Trim();
+
+    private string EditorTitle() => editor switch
+    {
+        "component" => editId > 0 ? "ویرایش جزء حقوق" : "جزء حقوق جدید",
+        "empComponent" => editId > 0 ? "ویرایش تخصیص جزء" : "تخصیص جزء به پرسنل",
+        "adjustment" => "تعدیل دوره (پاداش/جریمه)",
+        "loan" => "وام جدید",
+        "setting" => $"پارامترهای سال {year}",
+        "brackets" => $"پله‌های مالیات سال {year}",
+        _ => "فرم"
+    };
+
+    private void OpenEditor(string kind, int id = 0)
+    {
+        editor = kind;
+        editId = id;
+        editorError = null;
+    }
+
+    private void CloseEditor()
+    {
+        editor = null;
+        editId = 0;
+        editorError = null;
+    }
+
+    private void OpenNewComponent()
+    {
+        cpForm = new ComponentForm { SortNo = ((components.Count + 1) * 10).ToString() };
+        OpenEditor("component");
+    }
+
+    private void OpenComponent(ComponentDto c)
+    {
+        cpForm = new ComponentForm
+        {
+            Code = c.Code, Title = c.Title, Kind = c.Kind ?? "مزایا", Nature = c.Nature ?? "ثابت",
+            Basis = c.Basis ?? "مبلغ ثابت", Amount = c.Amount?.ToString("0") ?? "",
+            Percent = c.Percent?.ToString("0.##") ?? "", SortNo = c.SortNo.ToString(),
+            IsInsurable = c.IsInsurable, IsTaxable = c.IsTaxable, IsActive = c.IsActive
+        };
+        OpenEditor("component", c.Id);
+    }
+
+    private void OpenNewEmpComponent()
+    {
+        ecForm = new EmpComponentForm { FromDate = $"{year}/{month:00}/01" };
+        OpenEditor("empComponent");
+    }
+
+    private void OpenEmpComponent(EmpComponentDto e)
+    {
+        ecForm = new EmpComponentForm
+        {
+            PersonId = e.PersonId, ComponentCode = e.ComponentCode,
+            Amount = e.Amount?.ToString("0") ?? "", Percent = e.Percent?.ToString("0.##") ?? "",
+            FromDate = e.FromDate, ToDate = e.ToDate ?? "", Note = e.Note ?? ""
+        };
+        OpenEditor("empComponent", e.Id);
+    }
+
+    private void OpenNewAdjustment()
+    {
+        ajForm = new AdjustmentForm
+        {
+            Year = year.ToString(), MonthNo = month.ToString(), Kind = "مزایا",
+            ComponentCode = components.FirstOrDefault()?.Code ?? ""
+        };
+        OpenEditor("adjustment");
+    }
+
+    private void OpenNewLoan()
+    {
+        lnForm = new LoanForm { StartDate = $"{year}/{month:00}/01", InstallmentCount = "12" };
+        OpenEditor("loan");
+    }
+
+    private void OpenSettings()
+    {
+        var s = settings?.Setting;
+        stForm = new SettingForm
+        {
+            Year = (s?.Year ?? year).ToString(),
+            MinWage = (s?.MinWage ?? 0).ToString("0"),
+            StandardHours = (s?.StandardHoursPerMonth ?? 220).ToString(),
+            InsEmployee = (s?.InsuranceEmployeeRate ?? 0.07m).ToString("0.####"),
+            InsEmployer = (s?.InsuranceEmployerRate ?? 0.23m).ToString("0.####"),
+            InsCeiling = (s?.InsuranceCeiling ?? 0).ToString("0"),
+            TaxExemption = (s?.TaxExemption ?? 0).ToString("0"),
+            OvertimeFactor = (s?.OvertimeFactor ?? 1.4m).ToString("0.##"),
+            Housing = (s?.HousingAllowance ?? 0).ToString("0"),
+            Food = (s?.FoodAllowance ?? 0).ToString("0"),
+            Marriage = (s?.MarriageAllowance ?? 0).ToString("0"),
+            Child = (s?.ChildAllowance ?? 0).ToString("0")
+        };
+        OpenEditor("setting");
+    }
+
+    private void OpenBrackets()
+    {
+        brRows = (settings?.Brackets ?? new()).Select(b => new BracketRow
+        {
+            OrderNo = b.OrderNo.ToString(), From = b.FromAmount.ToString("0"),
+            To = b.ToAmount?.ToString("0") ?? "", Rate = b.Rate.ToString("0.####")
+        }).ToList();
+        if (brRows.Count == 0) AddBracketRow();
+        OpenEditor("brackets");
+    }
+
+    private void AddBracketRow()
+        => brRows.Add(new BracketRow { OrderNo = (brRows.Count + 1).ToString() });
+
+    private void RemoveBracketRow(BracketRow row) => brRows.Remove(row);
+
+    private async Task<string> ErrorText(HttpResponseMessage res)
+    {
+        var raw = await res.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(raw)) return $"خطا ({(int)res.StatusCode})";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? raw;
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.String) return doc.RootElement.GetString() ?? raw;
+        }
+        catch { }
+        return raw.Length > 300 ? raw[..300] : raw;
+    }
+
+    private async Task SaveEditor()
+    {
+        busy = true;
+        editorError = null;
+        try
+        {
+            HttpResponseMessage res;
+            switch (editor)
+            {
+                case "component":
+                    if (string.IsNullOrWhiteSpace(cpForm.Code) || string.IsNullOrWhiteSpace(cpForm.Title))
+                    { editorError = "کد و عنوان جزء حقوق الزامی است."; return; }
+                    if (PDec(cpForm.Amount) == null && PDec(cpForm.Percent) == null)
+                    { editorError = "یکی از مبلغ یا درصد باید وارد شود."; return; }
+                    var cpPayload = new
+                    {
+                        code = NE(cpForm.Code), title = NE(cpForm.Title), kind = NE(cpForm.Kind),
+                        nature = NE(cpForm.Nature), basis = NE(cpForm.Basis),
+                        amount = PDec(cpForm.Amount), percent = PDec(cpForm.Percent),
+                        sortNo = PInt(cpForm.SortNo) ?? 0,
+                        isInsurable = cpForm.IsInsurable, isTaxable = cpForm.IsTaxable, isActive = cpForm.IsActive
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPayroll/components/{editId}", cpPayload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrPayroll/components", cpPayload);
+                    break;
+
+                case "empComponent":
+                    if (ecForm.PersonId <= 0) { editorError = "انتخاب پرسنل الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(ecForm.ComponentCode)) { editorError = "انتخاب جزء حقوق الزامی است."; return; }
+                    if (PDec(ecForm.Amount) == null && PDec(ecForm.Percent) == null)
+                    { editorError = "یکی از مبلغ یا درصد باید وارد شود."; return; }
+                    var ecPayload = new
+                    {
+                        personId = ecForm.PersonId, componentCode = NE(ecForm.ComponentCode),
+                        amount = PDec(ecForm.Amount), percent = PDec(ecForm.Percent),
+                        fromDate = NE(ecForm.FromDate), toDate = NE(ecForm.ToDate), note = NE(ecForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPayroll/employee-components/{editId}", ecPayload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrPayroll/employee-components", ecPayload);
+                    break;
+
+                case "adjustment":
+                    if (ajForm.PersonId <= 0) { editorError = "انتخاب پرسنل الزامی است."; return; }
+                    if ((PDec(ajForm.Amount) ?? 0) <= 0) { editorError = "مبلغ تعدیل باید بزرگ‌تر از صفر باشد."; return; }
+                    if (string.IsNullOrWhiteSpace(ajForm.Reason)) { editorError = "دلیل تعدیل الزامی است."; return; }
+                    var ajPayload = new
+                    {
+                        personId = ajForm.PersonId,
+                        year = PInt(ajForm.Year) ?? (int)year,
+                        monthNo = PInt(ajForm.MonthNo) ?? (int)month,
+                        componentCode = NE(ajForm.ComponentCode), kind = NE(ajForm.Kind),
+                        amount = PDec(ajForm.Amount) ?? 0, reason = NE(ajForm.Reason)
+                    };
+                    res = await Http.PostAsJsonAsync("/api/hrm/HrPayroll/adjustments", ajPayload);
+                    break;
+
+                case "loan":
+                    if (lnForm.PersonId <= 0) { editorError = "انتخاب پرسنل الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(lnForm.Title)) { editorError = "عنوان وام الزامی است."; return; }
+                    if ((PDec(lnForm.Principal) ?? 0) <= 0) { editorError = "مبلغ وام باید بزرگ‌تر از صفر باشد."; return; }
+                    var lnPayload = new
+                    {
+                        personId = lnForm.PersonId, title = NE(lnForm.Title),
+                        principal = PDec(lnForm.Principal) ?? 0,
+                        installmentCount = PInt(lnForm.InstallmentCount) ?? 0,
+                        startDate = NE(lnForm.StartDate)
+                    };
+                    res = await Http.PostAsJsonAsync("/api/hrm/HrPayroll/loans", lnPayload);
+                    break;
+
+                case "setting":
+                    var stPayload = new
+                    {
+                        year = PInt(stForm.Year) ?? (int)year,
+                        minWage = PDec(stForm.MinWage) ?? 0,
+                        insuranceEmployeeRate = PDec(stForm.InsEmployee) ?? 0,
+                        insuranceEmployerRate = PDec(stForm.InsEmployer) ?? 0,
+                        insuranceCeiling = PDec(stForm.InsCeiling) ?? 0,
+                        taxExemption = PDec(stForm.TaxExemption) ?? 0,
+                        standardHoursPerMonth = PInt(stForm.StandardHours) ?? 0,
+                        overtimeFactor = PDec(stForm.OvertimeFactor) ?? 1,
+                        housingAllowance = PDec(stForm.Housing) ?? 0,
+                        foodAllowance = PDec(stForm.Food) ?? 0,
+                        marriageAllowance = PDec(stForm.Marriage) ?? 0,
+                        childAllowance = PDec(stForm.Child) ?? 0,
+                        isActive = true
+                    };
+                    res = await Http.PutAsJsonAsync("/api/hrm/HrPayroll/settings", stPayload);
+                    break;
+
+                case "brackets":
+                    if (brRows.Count == 0) { editorError = "حداقل یک پله لازم است."; return; }
+                    var payloadRows = brRows.Select((b, idx) => new
+                    {
+                        orderNo = PInt(b.OrderNo) ?? (idx + 1),
+                        fromAmount = PDec(b.From) ?? 0,
+                        toAmount = PDec(b.To),
+                        rate = PDec(b.Rate) ?? 0
+                    }).ToList();
+                    res = await Http.PutAsJsonAsync($"/api/hrm/HrPayroll/settings/{year}/brackets", payloadRows);
+                    break;
+
+                default:
+                    return;
+            }
+
+            if (res.IsSuccessStatusCode)
+            {
+                var wasNew = editId == 0;
+                CloseEditor();
+                Toast.Success(wasNew ? "ثبت شد." : "ویرایش ذخیره شد.");
+                await Load();
+            }
+            else
+            {
+                editorError = await ErrorText(res);
+            }
+        }
+        catch (Exception ex)
+        {
+            editorError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string message) => await JS.InvokeAsync<bool>("confirm", message);
+
+    private async Task DeleteVia(string url, string label)
+    {
+        if (!await ConfirmAsync(label + " حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync(url);
+            if (res.IsSuccessStatusCode) { Toast.Success("حذف شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task DeleteComponent(int id) => DeleteVia($"/api/hrm/HrPayroll/components/{id}", "این جزء حقوق");
+    private Task DeleteEmpComponent(int id) => DeleteVia($"/api/hrm/HrPayroll/employee-components/{id}", "این تخصیص");
+    private Task DeleteAdjustment(int id) => DeleteVia($"/api/hrm/HrPayroll/adjustments/{id}", "این تعدیل");
+    private Task DeleteLoan(int id) => DeleteVia($"/api/hrm/HrPayroll/loans/{id}", "این وام");
+
+    private async Task ApproveAdjustment(int id)
+        => await PostAction($"/api/hrm/HrPayroll/adjustments/{id}/approve", "تعدیل تأیید شد و در محاسبهٔ بعدی اثر می‌کند.",
+            "تأیید تعدیل انجام نشد.");
+
+    private async Task PayInstallment(int id)
+        => await PostAction($"/api/hrm/HrPayroll/loans/{id}/pay", "قسط ثبت شد.", "ثبت قسط انجام نشد.");
+
+    private async Task PostAction(string url, string okMessage, string failMessage)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsync(url, null);
+            if (res.IsSuccessStatusCode) { Toast.Success(okMessage); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void TabSlips() => tab = "slips";
+    private void TabComp() => tab = "comp";
+    private void TabLoans() => tab = "loans";
+    private void TabParam() => tab = "param";
+    private void TabStatutory() => tab = "statutory";
+    private void TabBenefits() => tab = "benefits";
+    private static string MoneyShort(decimal v) => v >= 1_000_000_000m
+        ? $"{v / 1_000_000_000m:0.##} میلیارد"
+        : v >= 1_000_000m ? $"{v / 1_000_000m:0.#} میلیون" : $"{v:N0}";
+
+    private string[] PayCostLabels => new[] { "خالص پرداختی", "بیمه کارمند (۷٪)", "بیمه کارفرما (۲۳٪)", "مالیات حقوق", "اقساط وام" };
+    private double[] PayCostValues => summary == null ? Array.Empty<double>() : new[]
+    {
+        (double)summary.Net, (double)summary.InsuranceEmployee, (double)summary.InsuranceEmployer,
+        (double)summary.Tax, (double)summary.Loans
+    };
+    private string[] PayCostColors => new[] { "#10b981", "#2563eb", "#4f46e5", "#f59e0b", "#e11d48" };
+    private string[] PayTopLabels => rows.OrderByDescending(r => r.GrossAmount).Take(8)
+        .Select(r => $"{r.FirstName} {r.LastName}".Trim()).ToArray();
+    private List<HrmChartCanvas.BarDataset> PayTopDatasets
+    {
+        get
+        {
+            var top = rows.OrderByDescending(r => r.GrossAmount).Take(8).ToList();
+            return new List<HrmChartCanvas.BarDataset>
+            {
+                new("ناخالص", top.Select(r => (double)r.GrossAmount).ToArray(), "#4f46e5"),
+                new("خالص پرداختی", top.Select(r => (double)r.NetAmount).ToArray(), "#10b981")
+            };
+        }
+    }
+
+    private void TabAccounting() => tab = "accounting";
+    private bool printing;
+
+    private async Task PrintCurrentSlip()
+    {
+        if (slip == null) return;
+        printing = true;
+        try
+        {
+            var html = await Http.GetStringAsync($"/api/hrm/HrPayroll/payslip/{slip.Slip.Id}/print-html");
+            await JS.InvokeVoidAsync("openHtmlForPrint", html, $"Payslip_{slip.Person.PersonnelCode}_{year}_{month:00}.html");
+        }
+        catch (Exception ex) { error = "خطا در آماده‌سازی فیش چاپی: " + ex.Message; }
+        finally { printing = false; }
+    }
+
+    private async Task PrintAllSlips()
+    {
+        printing = true;
+        try
+        {
+            var html = await Http.GetStringAsync($"/api/hrm/HrPayroll/payslips/batch-print-html?year={year}&month={month}");
+            await JS.InvokeVoidAsync("openHtmlForPrint", html, $"Payslips_Batch_{year}_{month:00}.html");
+        }
+        catch (Exception ex) { error = "خطا در چاپ گروهی فیش‌ها: " + ex.Message; }
+        finally { printing = false; }
+    }
+
+    private async Task OnMonthChanged(ChangeEventArgs e)
+    {
+        if (byte.TryParse(e.Value?.ToString(), out var m) && m >= 1 && m <= 12)
+        {
+            month = m;
+            slip = null;
+            await Load();
+        }
+    }
+
+    private async Task OnYearChanged(ChangeEventArgs e)
+    {
+        if (short.TryParse(e.Value?.ToString(), out var y) && y >= 1400 && y <= 1420)
+        {
+            year = y;
+            slip = null;
+            await Load();
+        }
+    }
+
+    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
+
+    private decimal TotalDeduction => slip == null ? 0
+        : slip.Deductions.Sum(d => d.Amount);
+
+    private static string MonthName(byte m)
+    {
+        var names = new[] { "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+            "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند" };
+        return names[(m - 1) % 12];
+    }
+
+    private static string Money(decimal v) => v.ToString("N0") + " ریال";
+
+    private static string Or(string? v) => string.IsNullOrWhiteSpace(v) ? "—" : v!;
+
+    private static string Yes(bool v) => v ? "بله" : "—";
+
+    private string NetShare => $"width:{NetPercent:0.#}%";
+
+    private string DedShare => $"width:{100 - NetPercent:0.#}%";
+
+    private decimal NetPercent => summary == null || summary.Gross <= 0 ? 0
+        : Math.Round(summary.Net * 100m / summary.Gross, 1);
+
+    private static string NetBar(decimal ratio) => $"width:{Math.Max(2, Math.Min(100, ratio)):0.#}%";
+
+    private string CompShare(decimal total)
+    {
+        var max = componentsTotals.Count == 0 ? 1 : componentsTotals.Max(c => c.Total);
+        return $"width:{(max <= 0 ? 0 : Math.Min(100, total * 100m / max)):0.#}%";
+    }
+
+    private static string PaidShare(LoanDto l)
+    {
+        if (l.Principal <= 0) return "width:0%";
+        var paid = Math.Max(0, Math.Min(100, 100 - l.Remaining * 100m / l.Principal));
+        return $"width:{paid:0.#}%";
+    }
+
+    private static string BracketWidth(decimal rate) => $"width:{Math.Min(100, rate * 300):0.#}%";
+
+    private static string StatusClass(string? status) => status switch
+    {
+        "تأیید" => "st-ok",
+        "پیش‌نویس" => "st-draft",
+        "محاسبه‌شده" => "st-live",
+        "جاری" => "st-wait",
+        "تسویه‌شده" => "st-ok",
+        "در انتظار" => "st-wait",
+        _ => ""
+    };
+
+    private static string KindPill(string? kind) =>
+        kind == "کسور" ? "pay-status st-draft" : "pay-status st-ok";
+
+    private static string AdjustPill(string? status) =>
+        status == "تأیید" ? "pay-status st-ok" : "pay-status st-wait";
+
+    private IEnumerable<ParamRow> ParamRows()
+    {
+        if (settings?.Setting == null) yield break;
+        var s = settings.Setting;
+        yield return new ParamRow(Strings.MinWage, Money(s.MinWage));
+        yield return new ParamRow(Strings.InsEmp, s.InsuranceEmployeeRate * 100 + "%");
+        yield return new ParamRow(Strings.InsComp, s.InsuranceEmployerRate * 100 + "%");
+        yield return new ParamRow(Strings.InsCeiling, Money(s.InsuranceCeiling));
+        yield return new ParamRow(Strings.Exempt, Money(s.TaxExemption));
+        yield return new ParamRow(Strings.Hours, s.StandardHoursPerMonth + " ساعت");
+        yield return new ParamRow(Strings.OtFactor, s.OvertimeFactor.ToString());
+        yield return new ParamRow(Strings.Housing, Money(s.HousingAllowance));
+        yield return new ParamRow(Strings.Food, Money(s.FoodAllowance));
+        yield return new ParamRow(Strings.Child, Money(s.ChildAllowance));
+    }
+
+    public sealed record ParamRow(string Label, string Value);
+
+    private static class Strings
+    {
+        public const string MinWage = "حداقل حقوق ماهانه";
+        public const string InsEmp = "نرخ بیمهٔ کارمند";
+        public const string InsComp = "نرخ بیمهٔ کارفرما";
+        public const string InsCeiling = "سقف مشمول بیمه";
+        public const string Exempt = "معافیت مالیاتی ماهانه";
+        public const string Hours = "ساعات استاندارد ماه";
+        public const string OtFactor = "ضریب اضافه‌کاری";
+        public const string Housing = "حق مسکن";
+        public const string Food = "کمک‌هزینهٔ غذا";
+        public const string Child = "حق اولاد (per فرزند)";
+    }
+
+    // ---------------- DTOs
+    public sealed record ComponentTotalDto(string Kind, string Code, string Title, decimal Total);
+    public sealed record PeriodRowDto(int Id, short Year, byte MonthNo, string? Title, string? Status,
+        int PersonCount, decimal GrossTotal, decimal DeductionTotal, decimal NetTotal, string? ApprovedBy);
+    public sealed record SummaryDto(bool HasData, short Year, byte Month, int Persons, decimal Gross,
+        decimal Deduction, decimal Net, decimal InsuranceEmployee, decimal InsuranceEmployer,
+        decimal Tax, decimal Loans, decimal OvertimeHours, decimal AverageNet, decimal MinNet, decimal MaxNet,
+        List<ComponentTotalDto> ByComponent, PeriodRowDto? Period);
+
+    public sealed record SlipRowDto(int Id, int PersonId, string PersonnelCode, string FirstName,
+        string LastName, string? UnitName, int WorkDays, int PresentDays, int LeaveDays, int AbsentDays,
+        decimal OvertimeHours, decimal BaseSalary, decimal GrossAmount, decimal InsuranceEmployee,
+        decimal TaxAmount, decimal OtherDeduction, decimal LoanDeduction, decimal NetAmount,
+        string? Status, decimal NetRatio);
+
+    public sealed record PeriodTotalsDto(decimal Gross, decimal Deduction, decimal Net);
+    public sealed record PeriodListDto(short Year, byte Month, int Count, PeriodTotalsDto Totals, List<SlipRowDto> Rows);
+
+    public sealed record ComponentDto(int Id, string Code, string Title, string? Kind, string? Nature, string? Basis,
+        decimal? Amount, decimal? Percent, int SortNo, bool IsInsurable, bool IsTaxable, bool IsActive = true);
+
+    public sealed record EmpComponentDto(int Id, int PersonId, string ComponentCode, decimal? Amount,
+        decimal? Percent, string FromDate, string? ToDate, string? Note, string PersonnelCode,
+        string FirstName, string LastName, string? Title, string? Kind);
+
+    public sealed class ComponentForm
+    {
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Kind { get; set; } = "مزایا";
+        public string? Nature { get; set; } = "ثابت";
+        public string? Basis { get; set; } = "مبلغ ثابت";
+        public string? Amount { get; set; }
+        public string? Percent { get; set; }
+        public string? SortNo { get; set; } = "10";
+        public bool IsInsurable { get; set; }
+        public bool IsTaxable { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public sealed class EmpComponentForm
+    {
+        public int PersonId { get; set; }
+        public string? ComponentCode { get; set; }
+        public string? Amount { get; set; }
+        public string? Percent { get; set; }
+        public string? FromDate { get; set; }
+        public string? ToDate { get; set; }
+        public string? Note { get; set; }
+    }
+
+    public sealed class AdjustmentForm
+    {
+        public int PersonId { get; set; }
+        public string? Year { get; set; }
+        public string? MonthNo { get; set; }
+        public string? ComponentCode { get; set; }
+        public string? Kind { get; set; } = "مزایا";
+        public string? Amount { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    public sealed class LoanForm
+    {
+        public int PersonId { get; set; }
+        public string? Title { get; set; }
+        public string? Principal { get; set; }
+        public string? InstallmentCount { get; set; } = "12";
+        public string? StartDate { get; set; }
+    }
+
+    public sealed class SettingForm
+    {
+        public string? Year { get; set; }
+        public string? MinWage { get; set; }
+        public string? InsEmployee { get; set; }
+        public string? InsEmployer { get; set; }
+        public string? InsCeiling { get; set; }
+        public string? TaxExemption { get; set; }
+        public string? StandardHours { get; set; }
+        public string? OvertimeFactor { get; set; }
+        public string? Housing { get; set; }
+        public string? Food { get; set; }
+        public string? Marriage { get; set; }
+        public string? Child { get; set; }
+    }
+
+    public sealed class BracketRow
+    {
+        public string? OrderNo { get; set; }
+        public string? From { get; set; }
+        public string? To { get; set; }
+        public string? Rate { get; set; }
+    }
+
+    public sealed record AdjustmentDto(int Id, string ComponentCode, string? Kind, decimal Amount,
+        string? Reason, string? Status, string PersonnelCode, string FirstName, string LastName);
+
+    public sealed record ComponentsDto(List<ComponentDto> Components, int Assignments, List<AdjustmentDto> Adjustments);
+
+    public sealed record LoanDto(int Id, string? Title, string PersonnelCode, string FirstName, string LastName,
+        decimal Principal, int InstallmentCount, decimal InstallmentAmount, int PaidCount, decimal Remaining,
+        string? StartDate, string? Status, decimal Progress);
+    public sealed record LoansDto(decimal Total, int Count, decimal Monthly, List<LoanDto> Rows);
+
+    public sealed record SettingDto(short Year, decimal MinWage, decimal InsuranceEmployeeRate,
+        decimal InsuranceEmployerRate, decimal InsuranceCeiling, decimal TaxExemption, int StandardHoursPerMonth,
+        decimal OvertimeFactor, decimal HousingAllowance, decimal FoodAllowance, decimal MarriageAllowance,
+        decimal ChildAllowance);
+    public sealed record BracketDto(byte OrderNo, decimal FromAmount, decimal? ToAmount, decimal Rate);
+    public sealed record SettingsDto(SettingDto? Setting, List<BracketDto> Brackets);
+
+    public sealed record PersonBriefDto(int Id, string PersonnelCode, string FirstName, string LastName);
+    public sealed record EmploymentBriefDto(string? UnitName, string? PositionTitle, string? EmploymentType);
+    public sealed record BankBriefDto(string? BankName, string? Sheba, string? AccountNo);
+    public sealed record SlipLineDto(string Title, string? Basis, decimal Amount);
+    public sealed record SlipDetailDto(int Id, int PersonId, short Year, byte MonthNo, int WorkDays,
+        int PresentDays, int LeaveDays, int AbsentDays, decimal OvertimeHours, decimal BaseSalary,
+        decimal GrossAmount, decimal InsuranceEmployee, decimal InsuranceEmployer, decimal TaxAmount,
+        decimal OtherDeduction, decimal LoanDeduction, decimal NetAmount, string? Status);
+
+    public sealed record SlipDto(SlipDetailDto Slip, PersonBriefDto Person, EmploymentBriefDto? Employment,
+        BankBriefDto? Bank, List<SlipLineDto> Earnings, List<SlipLineDto> Deductions);
+}

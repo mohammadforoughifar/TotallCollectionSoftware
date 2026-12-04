@@ -1,0 +1,1922 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/performance"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>ارزیابی عملکرد و شایستگی — فاز ۵</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به ارزیابی عملکرد برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="hrm-pro">
+
+<div class="prf-hero mb-4">
+    <div class="prf-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="prf-hero-title"><i class="bi bi-graph-up-arrow"></i> ارزیابی عملکرد و شایستگی</div>
+            <div class="prf-hero-sub">
+                اهداف + ارزیابی چندمنبعی → امتیاز نهایی و رتبه → کارانه در فاز ۴ · جدول‌های <code>Hrm_PRF_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
+            <HrmThemeBar />
+            <span class="prf-pill"><i class="bi bi-flag"></i> @(summary?.Cycle?.Title ?? "—")</span>
+            @if (cycles.Count > 0)
+            {
+                <select class="form-select form-select-sm"style="width:auto;min-width:190px" @bind="cycleId" @bind:after="Load">
+                    @foreach (var c in cycles)
+                    {
+                        <option value="@c.Id">@c.Code — @c.Title</option>
+                    }
+                </select>
+            }
+            <button class="btn prf-ghost" @onclick="Load" disabled="@loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+            @if (canWrite && summary?.Cycle != null && summary.Cycle.Status != "نهایی‌شده")
+            {
+                <button class="btn prf-solid" @onclick="Finalize" disabled="@busy">
+                    @if (busy)
+                    {
+                        <span class="spinner-border spinner-border-sm"></span>
+                    }
+                    <i class="bi bi-stars"></i> نهایی‌سازی و توزیع کارانه
+                </button>
+            }
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-lg-5">
+            <HrmChartCanvas Kind="donut"
+                            Title="توزیع رتبه‌های ارزیابی عملکرد"
+                            Subtitle="پراکندگی پرسنل در سطوح A+ تا D در دورهٔ فعال"
+                            Badge="@($"{summary.Persons} ارزیابی‌شده")"
+                            HeightPx="235"
+                            Labels="@PrfGradeLabels"
+                            Values="@PrfGradeValues"
+                            Colors="@PrfGradeColors"
+                            CenterTitle="میانگین امتیاز"
+                            CenterValue="@summary.AverageScore.ToString("0.0")"
+                            Unit="نفر" />
+        </div>
+        <div class="col-lg-7">
+            <HrmChartCanvas Kind="hbar"
+                            Title="میانگین امتیاز عملکرد به تفکیک واحد سازمانی"
+                            Subtitle="رتبه‌بندی واحدها بر اساس نمرهٔ نهایی تجمیعی ۳۶۰ درجه و اهداف"
+                            Badge="@($"تحقق اهداف {summary.AverageAchievement:0.#}%")"
+                            HeightPx="235"
+                            Labels="@PrfUnitLabels"
+                            Values="@PrfUnitValues"
+                            Colors="@(new[] { "#2563eb" })"
+                            Unit="امتیاز" />
+        </div>
+    </div>
+}
+
+    <ul class="nav prf-tabs mb-3">
+        <li class="nav-item"><button class='@TabBtn("res")' @onclick="TabRes"><i class="bi bi-trophy"></i> نتایج دوره</button></li>
+        <li class="nav-item"><button class='@TabBtn("nine")' @onclick="TabNine"><i class="bi bi-grid-3x3"></i> ماتریس ۹ خانه‌ای</button></li>
+        <li class="nav-item"><button class='@TabBtn("comp")' @onclick="TabComp"><i class="bi bi-bullseye"></i> شایستگی‌ها</button></li>
+        <li class="nav-item"><button class='@TabBtn("plan")' @onclick="TabPlan"><i class="bi bi-clipboard-check"></i> برنامه‌های توسعه</button></li>
+        <li class="nav-item"><button class='@TabBtn("goal")' @onclick="TabGoal"><i class="bi bi-flag-fill"></i> اهداف دوره</button></li>
+        <li class="nav-item"><button class='@TabBtn("cyc")' @onclick="TabCyc"><i class="bi bi-sliders"></i> دوره‌ها و قالب‌ها</button></li>
+    </ul>
+@if (summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-2">
+            <div class="prf-kpi prf-k1"><div class="prf-kpi-l">میانگین امتیاز</div>
+                <div class="prf-kpi-v">@summary.AverageScore</div>
+                <div class="prf-kpi-f">از ۱۰۰</div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="prf-kpi prf-k2"><div class="prf-kpi-l">ارزیابی‌شده</div>
+                <div class="prf-kpi-v">@summary.Persons</div>
+                <div class="prf-kpi-f">پرسنل دوره</div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="prf-kpi prf-k3"><div class="prf-kpi-l">تحقق اهداف</div>
+                <div class="prf-kpi-v">@summary.AverageAchievement%</div>
+                <div class="prf-kpi-f">@summary.GoalCount هدف</div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="prf-kpi prf-k4"><div class="prf-kpi-l">شکاف شایستگی</div>
+                <div class="prf-kpi-v">@summary.Competency.Gaps</div>
+                <div class="prf-kpi-f">میانگین @summary.Competency.AvgCurrent از @summary.Competency.AvgTarget</div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="prf-kpi prf-k5"><div class="prf-kpi-l">برنامهٔ توسعه</div>
+                <div class="prf-kpi-v">@summary.Plans.InProgress</div>
+                <div class="prf-kpi-f">میانگین پیشرفت @summary.Plans.AvgProgress%</div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="prf-kpi prf-k6"><div class="prf-kpi-l">کارانهٔ توزیع‌شده</div>
+                <div class="prf-kpi-v">@Money(BonusTotal)</div>
+                <div class="prf-kpi-f">از ارزیابی → فاز ۴</div></div>
+        </div>
+    </div>
+
+    <div class="prf-grade mb-3">
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <div class="prf-grade-title">توزیع رتبه‌ها</div>
+            <div class="ms-auto small text-muted">@summary.Cycle!.Code · @summary.Cycle.Kind</div>
+        </div>
+        <div class="prf-grade-bar">
+            @foreach (var g in summary.GradeDistribution)
+            {
+                <div class="prf-grade-seg" style="@GradeSegWidth(g, summary.GradeDistribution)" title="@g.Grade : @g.Count نفر">@g.Count</div>
+            }
+        </div>
+        <div class="d-flex flex-wrap gap-3 mt-2 small">
+            @foreach (var g in summary.GradeDistribution)
+            {
+                <span class="d-inline-flex align-items-center gap-1">
+                    <span class="prf-dot" style="@GradeDot(g.Grade)"></span> @g.Grade — @g.Count نفر
+                </span>
+            }
+        </div>
+    </div>
+
+
+    @if (tab == "res")
+    {
+        <div class="prf-panel">
+            <div class="prf-panel-head">
+                <div class="fw-bold">نتایج نهایی @summary.Cycle.Title</div>
+                <div class="ms-auto small text-muted">@results.Count نفر · میانگین @summary.AverageScore</div>
+            </div>
+            <div class="table-responsive">
+                <table class="table prf-table mb-0">
+                    <thead>
+                        <tr>
+                            <th>#</th><th>پرسنل</th><th>واحد / پست</th>
+                            <th class="text-center">ارزیاب</th><th class="text-center">تحقق اهداف</th>
+                            <th style="width:24%">امتیاز</th><th class="text-center">رتبه</th>
+                            <th class="text-end">کارانه</th><th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in results.Select((x, i) => (Row: x, Rank: i + 1)))
+                        {
+                            var r = item.Row;
+                            <tr>
+                                <td class="text-muted">@item.Rank</td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="prf-avatar">@Initial(r.FirstName)</span>
+                                        <div>
+                                            <div class="prf-name">@r.FirstName @r.LastName</div>
+                                            <div class="prf-meta" dir="ltr">@r.PersonnelCode</div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td class="small">
+                                    @Or(r.UnitName)
+                                    <div class="prf-meta">@Or(r.PositionTitle)</div>
+                                </td>
+                                <td class="text-center">@r.Evaluators</td>
+                                <td class="text-center">
+                                    <span class="prf-chip">@r.Achievement%</span>
+                                </td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="prf-bar"><div class="prf-bar-f" style="@ScoreWidth(r.TotalScore)"></div></div>
+                                        <b style="min-width:38px">@r.TotalScore</b>
+                                    </div>
+                                </td>
+                                <td class="text-center"><span class="prf-grade-chip" style="@GradeDot(r.Grade)">@r.Grade</span></td>
+                                <td class="text-end">@Money(r.Bonus)</td>
+                                <td class="text-end" style="white-space:nowrap">
+                                    @if (canWrite)
+                                    {
+                                        <button class="btn btn-sm btn-light" @onclick="() => OpenEvaluate(r.PersonId)" title="ثبت ارزیابی">
+                                            <i class="bi bi-pencil-square text-success"></i>
+                                        </button>
+                                    }
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenPerson(r.PersonId)" title="پروندهٔ ارزیابی">
+                                        <i class="bi bi-person-lines-fill text-primary"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "nine")
+    {
+        <div class="prf-panel">
+            <div class="prf-panel-head">
+                <div class="fw-bold">ماتریس ۹ خانه‌ای — تحقق اهداف (عمودی) × امتیاز شایستگی (افقی)</div>
+                <div class="ms-auto small text-muted">هر دایره یک پرسنل؛ اندازه = امتیاز نهایی</div>
+            </div>
+            <div class="prf-nine-wrap">
+                <div class="prf-nine">
+                    @foreach (var cell in NineCells)
+                    {
+                        <div class="@NineCellClass(cell.Row, cell.Col)">
+                            <div class="prf-nine-cap">@NineTitle(cell.Row, cell.Col)</div>
+                            @foreach (var p in cell.People)
+                            {
+                                <button class="prf-dot-name" @onclick="() => OpenPerson(p.PersonId)">
+                                    @p.FirstName @p.LastName
+                                    <span class="prf-meta">@p.TotalScore</span>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="prf-nine-axis-y">تحقق اهداف ↑</div>
+                <div class="prf-nine-axis-x">امتیاز شایستگی →</div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "comp")
+    {
+        <div class="prf-panel">
+            <div class="prf-panel-head">
+                <div class="fw-bold">فرهنگ شایستگی و شکاف سازمانی</div>
+                <div class="ms-auto d-flex gap-2 align-items-center">
+                    <span class="small text-muted">@competencies.Total شایستگی · @competencies.Core هسته‌ای</span>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewCompetency"><i class="bi bi-plus-lg"></i> شایستگی</button>
+                        <button class="btn btn-sm btn-primary" @onclick="OpenAssess"><i class="bi bi-clipboard-plus"></i> سنجش پرسنل</button>
+                    }
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table prf-table mb-0">
+                    <thead>
+                        <tr><th>کد</th><th>شایستگی</th><th>دسته</th><th class="text-center">سطح هدف</th>
+                        <th style="width:22%">میانگین فعلی سازمان</th><th class="text-center">سنجش‌شده</th>
+                        <th class="text-center">با شکاف</th><th>هسته‌ای</th>@(canWrite ? "<th></th>" : "")</tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in competencies.Rows)
+                        {
+                            <tr>
+                                <td dir="ltr" class="text-start fw-semibold small">@c.Code</td>
+                                <td>@c.Title</td>
+                                <td class="small text-muted">@c.Category</td>
+                                <td class="text-center">@c.RequiredLevel</td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="prf-bar"><div class="prf-bar-f soft" style="@LevelWidth(c.AvgCurrent, c.RequiredLevel)"></div></div>
+                                        <span class="small">@c.AvgCurrent.ToString("0.0")</span>
+                                    </div>
+                                </td>
+                                <td class="text-center">@c.Assessed</td>
+                                <td class="text-center">
+                                    @if (c.WithGap > 0)
+                                    {
+                                        <span class="prf-chip warn">@c.WithGap</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">۰</span>
+                                    }
+                                </td>
+                                <td>@(c.IsCore ? "بله" : "—")</td>
+                                @if (canWrite)
+                                {
+                                    <td class="text-end" style="white-space:nowrap">
+                                        <button class="btn btn-sm btn-light" @onclick="() => OpenCompetency(c)"><i class="bi bi-pencil"></i></button>
+                                        @if (canDelete)
+                                        {
+                                            <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteCompetency(c.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "plan")
+    {
+        <div class="prf-panel">
+            <div class="prf-panel-head">
+                <div class="fw-bold">برنامه‌های توسعه و اقدام</div>
+                <div class="ms-auto d-flex gap-2 align-items-center">
+                    <span class="small text-muted">@summary.Plans.Total برنامه · @summary.Plans.Completed تکمیل‌شده</span>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-primary" @onclick="OpenNewPlan"><i class="bi bi-plus-lg"></i> برنامهٔ جدید</button>
+                    }
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table prf-table mb-0">
+                    <thead>
+                        <tr><th>پرسنل</th><th>برنامه</th><th>منبع</th><th>بازه</th>
+                        <th style="width:24%">پیشرفت</th><th>وضعیت</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in plans)
+                        {
+                            <tr>
+                                <td>@p.FirstName @p.LastName <span class="prf-meta" dir="ltr">@p.PersonnelCode</span></td>
+                                <td>@p.Title</td>
+                                <td class="small text-muted">@Or(p.Source)</td>
+                                <td class="small" dir="ltr">@Or(p.StartDate) → @Or(p.EndDate)</td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="prf-bar"><div class="prf-bar-f" style="@ProgressWidth(p.Progress)"></div></div>
+                                        <span class="small">@p.Progress%</span>
+                                    </div>
+                                </td>
+                                <td><span class="prf-status @PlanStatusClass(p.Status)">@p.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@if (tab == "goal")
+{
+    <div class="prf-panel">
+        <div class="prf-panel-head">
+            <div class="fw-bold">اهداف دورهٔ @(summary?.Cycle?.Title ?? "—")</div>
+            <div class="ms-auto d-flex gap-2 align-items-center">
+                <span class="small text-muted">@goals.Count هدف</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-primary" @onclick="OpenNewGoal"><i class="bi bi-plus-lg"></i> هدف جدید</button>
+                }
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table prf-table mb-0">
+                <thead>
+                    <tr><th>پرسنل</th><th>هدف</th><th class="text-center">وزن</th>
+                    <th class="text-end">هدف / نتیجه</th><th style="width:20%">تحقق</th>
+                    <th>مهلت</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var g in goals)
+                    {
+                        <tr>
+                            <td>@g.FirstName @g.LastName <span class="prf-meta" dir="ltr">@g.PersonnelCode</span></td>
+                            <td>@g.Title <span class="small text-muted">@Or(g.Unit)</span></td>
+                            <td class="text-center small">@((g.Weight * 100).ToString("0.#"))%</td>
+                            <td class="text-end small" dir="ltr">@Money(g.TargetValue) → @Money(g.ActualValue)</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="prf-bar"><div class="prf-bar-f" style="@AchieveWidth(g.AchievementPercent)"></div></div>
+                                    <span class="small">@g.AchievementPercent.ToString("0.#")%</span>
+                                </div>
+                            </td>
+                            <td class="small" dir="ltr">@Or(g.DueDate)</td>
+                            <td class="text-end" style="white-space:nowrap">
+                                @if (canWrite)
+                                {
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenGoal(g)" title="ویرایش"><i class="bi bi-pencil"></i></button>
+                                    @if (canDelete)
+                                    {
+                                        <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteGoal(g.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                    @if (goals.Count == 0)
+                    {
+                        <tr><td colspan="7" class="small text-muted">برای این دوره هدفی ثبت نشده است.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (tab == "cyc")
+{
+    <div class="row g-3">
+        <div class="col-12">
+            <div class="prf-panel">
+                <div class="prf-panel-head">
+                    <div class="fw-bold">دوره‌های ارزیابی</div>
+                    <div class="ms-auto d-flex gap-2">
+                        <span class="small text-muted">@cycles.Count دوره</span>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm btn-primary" @onclick="OpenNewCycle"><i class="bi bi-plus-lg"></i> دورهٔ جدید</button>
+                        }
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table prf-table mb-0">
+                        <thead><tr><th>کد</th><th>عنوان</th><th>نوع</th><th>سال</th><th>بازه</th>
+                        <th class="text-center">وزن هدف/شایستگی</th><th class="text-center">مقیاس</th><th>وضعیت</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var c in cycles)
+                            {
+                                <tr>
+                                    <td dir="ltr" class="text-start fw-semibold small">@c.Code</td>
+                                    <td>@c.Title</td>
+                                    <td class="small text-muted">@Or(c.Kind)</td>
+                                    <td class="small">@c.Year</td>
+                                    <td class="small" dir="ltr">@Or(c.StartDate) → @Or(c.EndDate)</td>
+                                    <td class="text-center small">@((c.GoalWeight * 100).ToString("0.#"))% / @((c.CompetencyWeight * 100).ToString("0.#"))%</td>
+                                    <td class="text-center small">@c.ScaleMax</td>
+                                    <td><span class="prf-status @CycleStatusClass(c.Status)">@Or(c.Status)</span></td>
+                                    <td class="text-end" style="white-space:nowrap">
+                                        @if (canWrite)
+                                        {
+                                            @if (c.Status == "نهایی‌شده")
+                                            {
+                                                <button class="btn btn-sm btn-outline-warning" @onclick="() => ReopenCycle(c.Id)" disabled="@busy">باز کردن</button>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-sm btn-light" @onclick="() => OpenCycle(c)" title="ویرایش"><i class="bi bi-pencil"></i></button>
+                                            }
+                                            @if (canDelete)
+                                            {
+                                                <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteCycle(c.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                            }
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12">
+            <div class="prf-panel">
+                <div class="prf-panel-head">
+                    <div class="fw-bold">قالب‌ها و معیارهای ارزیابی</div>
+                    <div class="ms-auto d-flex gap-2 align-items-center">
+                        <span class="small text-muted">@templates.Count قالب</span>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewTemplate"><i class="bi bi-plus-lg"></i> قالب جدید</button>
+                        }
+                    </div>
+                </div>
+                @foreach (var t in templates)
+                {
+                    <div class="p-3 border-bottom">
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                            <span class="fw-bold" dir="ltr">@t.Code</span>
+                            <span class="fw-semibold">@t.Title</span>
+                            <span class="prf-chip">@Or(t.Kind)</span>
+                            <span class="small text-muted">جمع وزن معیارها: @t.WeightSum.ToString("0.##")</span>
+                            @if (canWrite)
+                            {
+                                <button class="btn btn-sm btn-light ms-auto" @onclick="() => OpenTemplate(t)"><i class="bi bi-pencil"></i></button>
+                                <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenNewCriterion(t.Id)"><i class="bi bi-plus-lg"></i> معیار</button>
+                                @if (canDelete)
+                                {
+                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteTemplate(t.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                }
+                            }
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table prf-table mb-0">
+                                <thead><tr><th>کد</th><th>معیار</th><th>دسته</th><th class="text-center">وزن</th>
+                                <th class="text-center">حداکثر امتیاز</th><th class="text-center">نوع سنجش</th><th>فعال</th><th></th></tr></thead>
+                                <tbody>
+                                    @foreach (var c in t.Criteria)
+                                    {
+                                        <tr>
+                                            <td dir="ltr" class="text-start small">@c.Code</td>
+                                            <td>@c.Title</td>
+                                            <td class="small text-muted">@Or(c.Category)</td>
+                                            <td class="text-center small">@c.Weight.ToString("0.##")</td>
+                                            <td class="text-center small">@c.MaxScore</td>
+                                            <td class="text-center small text-muted">@Or(c.MeasureKind)</td>
+                                            <td class="small">@(c.IsActive ? "بله" : "—")</td>
+                                            <td class="text-end" style="white-space:nowrap">
+                                                @if (canWrite)
+                                                {
+                                                    <button class="btn btn-sm btn-light" @onclick="() => OpenCriterion(t.Id, c)"><i class="bi bi-pencil"></i></button>
+                                                    @if (canDelete)
+                                                    {
+                                                        <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteCriterion(c.Id)" disabled="@busy"><i class="bi bi-trash"></i></button>
+                                                    }
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                    @if (t.Criteria.Count == 0)
+                                    {
+                                        <tr><td colspan="8" class="small text-muted">برای این قالب معیاری ثبت نشده است.</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+else if (!loading)
+{
+    <div class="prf-empty">
+        <div class="prf-empty-icon"><i class="bi bi-clipboard-data"></i></div>
+        <div class="fw-bold">نتیجهٔ نهایی برای این دوره ثبت نشده است</div>
+        <div class="text-muted small">پس از ثبت ارزیابی‌ها، دکمهٔ «نهایی‌سازی و توزیع کارانه» را بزنید.</div>
+    </div>
+}
+
+@if (person != null)
+{
+    <div class="prf-drawer-back" @onclick="ClosePerson"></div>
+    <div class="prf-drawer">
+        <div class="prf-drawer-head">
+            <div>
+                <div class="fw-bold fs-5">@person.Person.FirstName @person.Person.LastName</div>
+                <div class="prf-meta" dir="ltr">@person.Person.PersonnelCode</div>
+            </div>
+            <button class="btn btn-sm btn-light" @onclick="ClosePerson"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="prf-drawer-body">
+            @if (person.Final != null)
+            {
+                <div class="prf-score-card">
+                    <div>
+                        <div class="small" style="color:#c7f0e2">امتیاز نهایی</div>
+                        <div class="prf-score-value">@person.Final.TotalScore</div>
+                        <div class="small" style="color:#c7f0e2">@person.Final.Note</div>
+                    </div>
+                    <div class="prf-score-grade" style="@GradeDot(person.Final.Grade)">@person.Final.Grade</div>
+                </div>
+            }
+
+            <div class="prf-sub">ارزیابی‌های چندمنبعی</div>
+            @foreach (var e in person.Evaluations)
+            {
+                <div class="prf-eval">
+                    <div>
+                        <div class="prf-name sm">@e.EvaluatorKind <span class="prf-meta">@Or(e.EvaluatorName)</span></div>
+                        <div class="prf-bar mt-1"><div class="prf-bar-f" style="@ScoreWidth(e.TotalScore)"></div></div>
+                    </div>
+                    <div class="text-end">
+                        <div class="fw-bold">@e.TotalScore</div>
+                        <div class="prf-grade-chip sm" style="@GradeDot(e.Grade)">@e.Grade</div>
+                    </div>
+                </div>
+            }
+
+            <div class="prf-sub">اهداف دوره</div>
+            @foreach (var g in person.Goals)
+            {
+                <div class="prf-goal">
+                    <div class="d-flex justify-content-between small">
+                        <span>@g.Title</span>
+                        <b>@g.AchievementPercent%</b>
+                    </div>
+                    <div class="prf-bar"><div class="prf-bar-f goal" style="@ProgressWidth((int)g.AchievementPercent)"></div></div>
+                    <div class="prf-meta">هدف @g.TargetValue @Or(g.Unit) · نتیجه @g.ActualValue · وزن @g.Weight</div>
+                </div>
+            }
+
+            <div class="prf-sub">نمرهٔ معیارها (ارزیابی مدیر)</div>
+            @foreach (var s in person.CriterionScores)
+            {
+                <div class="prf-goal">
+                    <div class="d-flex justify-content-between small">
+                        <span>@s.Title <span class="prf-meta">@s.Category</span></span>
+                        <b>@s.Score</b>
+                    </div>
+                    <div class="prf-bar"><div class="prf-bar-f" style="@ScoreWidth(s.Score)"></div></div>
+                </div>
+            }
+
+            <div class="prf-sub">شکاف شایستگی</div>
+            @foreach (var c in person.Competencies)
+            {
+                <div class="prf-goal">
+                    <div class="d-flex justify-content-between small">
+                        <span>@c.Title</span>
+                        <span>@c.CurrentLevel / @c.TargetLevel</span>
+                    </div>
+                    <div class="prf-bar">
+                        <div class="prf-bar-f @(c.Gap > 0 ? "warn" : "ok")" style="@LevelWidth(c.CurrentLevel, 5)"></div>
+                    </div>
+                </div>
+            }
+
+            <div class="prf-sub">برنامه‌های توسعه</div>
+            @foreach (var p in person.Plans)
+            {
+                <div class="prf-eval">
+                    <div class="min-w-0">
+                        <div class="prf-name sm">@p.Title</div>
+                        <div class="prf-meta">@Or(p.Source) · @p.Progress%</div>
+                    </div>
+                    <span class="prf-status @PlanStatusClass(p.Status)">@p.Status</span>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+
+@if (editor != null)
+{
+    <div class="prf-drawer-back" @onclick="CloseEditor" style="z-index:1055"></div>
+    <div class="prf-drawer" style="z-index:1060;width:min(720px,96vw)">
+        <div class="prf-drawer-head">
+            <div class="fw-bold">@EditorTitle()</div>
+            <button class="btn btn-sm btn-light" @onclick="CloseEditor"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div style="padding:16px 18px 24px;overflow:auto">
+            @if (editor == "cycle")
+            {
+                <div class="row g-2">
+                    <div class="col-4">
+                        <label class="form-label small">سال <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="cyForm.Year" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">کد <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="cyForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">نوع</label>
+                        <select class="form-select form-select-sm" @bind="cyForm.Kind">
+                            @foreach (var k in CycleKinds)
+                            {
+                                <option value="@k">@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">عنوان <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="cyForm.Title" maxlength="60" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">از تاریخ <span class="text-danger">*</span></label>
+                        <HrmShamsiDateInput @bind-Value="cyForm.StartDate" Placeholder="1405/07/01" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تا تاریخ <span class="text-danger">*</span></label>
+                        <HrmShamsiDateInput @bind-Value="cyForm.EndDate" Placeholder="1405/12/29" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">وزن اهداف (۰–۱)</label>
+                        <input class="form-control form-control-sm" @bind="cyForm.GoalWeight" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">وزن شایستگی (۰–۱)</label>
+                        <input class="form-control form-control-sm" @bind="cyForm.CompetencyWeight" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">حداکثر مقیاس</label>
+                        <input class="form-control form-control-sm" @bind="cyForm.ScaleMax" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">جمع وزن</label>
+                        <input class="form-control form-control-sm" value="@WeightSum" readonly />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "template")
+            {
+                <div class="row g-2">
+                    <div class="col-4">
+                        <label class="form-label small">کد <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="tpForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small">عنوان <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="tpForm.Title" maxlength="60" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نوع</label>
+                        <select class="form-select form-select-sm" @bind="tpForm.Kind">
+                            @foreach (var k in TemplateKinds)
+                            {
+                                <option value="@k">@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">توضیح</label>
+                        <input class="form-control form-control-sm" @bind="tpForm.Description" maxlength="300" />
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="tpActive" @bind="tpForm.IsActive" />
+                            <label class="form-check-label small" for="tpActive">قالب فعال</label>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "criterion")
+            {
+                <div class="row g-2">
+                    <div class="col-3">
+                        <label class="form-label small">کد <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="crForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small">عنوان <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="crForm.Title" maxlength="120" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">دسته</label>
+                        <select class="form-select form-select-sm" @bind="crForm.Category">
+                            @foreach (var k in CriterionCategories)
+                            {
+                                <option value="@k">@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">وزن (۰–۱)</label>
+                        <input class="form-control form-control-sm" @bind="crForm.Weight" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">حداکثر امتیاز</label>
+                        <input class="form-control form-control-sm" @bind="crForm.MaxScore" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">ترتیب</label>
+                        <input class="form-control form-control-sm" @bind="crForm.SortNo" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">نوع سنجش</label>
+                        <input class="form-control form-control-sm" @bind="crForm.MeasureKind" maxlength="20" />
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="crActive" @bind="crForm.IsActive" />
+                            <label class="form-check-label small" for="crActive">معیار فعال</label>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "goal")
+            {
+                <div class="row g-2">
+                    @if (editId == 0)
+                    {
+                        <div class="col-12">
+                            <label class="form-label small">پرسنل <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" @bind="glForm.PersonId">
+                                <option value="0">—</option>
+                                @foreach (var p in persons)
+                                {
+                                    <option value="@p.Id">@p.PersonnelCode — @p.FirstName @p.LastName</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    <div class="col-12">
+                        <label class="form-label small">عنوان هدف <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="glForm.Title" maxlength="160" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">وزن (۰–۱)</label>
+                        <input class="form-control form-control-sm" @bind="glForm.Weight" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">مقدار هدف <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="glForm.TargetValue" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">مقدار محقق‌شده</label>
+                        <input class="form-control form-control-sm" @bind="glForm.ActualValue" dir="ltr" />
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small">واحد</label>
+                        <input class="form-control form-control-sm" @bind="glForm.Unit" maxlength="20" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مهلت</label>
+                        <HrmShamsiDateInput @bind-Value="glForm.DueDate" Placeholder="1405/12/29" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">یادداشت سنجش</label>
+                        <input class="form-control form-control-sm" @bind="glForm.MeasureNote" maxlength="200" />
+                    </div>
+                    <div class="col-12">
+                        <div class="alert alert-info py-2 small mb-0">
+                            درصد تحقق از «محقق‌شده ÷ هدف» محاسبه می‌شود (سقف ۱۲۰٪) و در امتیاز نهایی دوره اثر می‌گذارد.
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "plan")
+            {
+                <div class="row g-2">
+                    @if (editId == 0)
+                    {
+                        <div class="col-12">
+                            <label class="form-label small">پرسنل <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" @bind="plForm.PersonId">
+                                <option value="0">—</option>
+                                @foreach (var p in persons)
+                                {
+                                    <option value="@p.Id">@p.PersonnelCode — @p.FirstName @p.LastName</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    <div class="col-8">
+                        <label class="form-label small">عنوان برنامه <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="plForm.Title" maxlength="160" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">منبع</label>
+                        <select class="form-select form-select-sm" @bind="plForm.Source">
+                            <option value="شکاف شایستگی">شکاف شایستگی</option>
+                            <option value="نتیجهٔ ارزیابی">نتیجهٔ ارزیابی</option>
+                            <option value="درخواست مدیر">درخواست مدیر</option>
+                            <option value="توسعهٔ فردی">توسعهٔ فردی</option>
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">شروع <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="plForm.StartDate" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">پایان <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="plForm.EndDate" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مسئول پیگیری</label>
+                        <input class="form-control form-control-sm" @bind="plForm.Owner" maxlength="80" />
+                    </div>
+                    @if (editId > 0)
+                    {
+                        <div class="col-6">
+                            <label class="form-label small">درصد پیشرفت</label>
+                            <input class="form-control form-control-sm" @bind="plForm.Progress" dir="ltr" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">وضعیت</label>
+                            <select class="form-select form-select-sm" @bind="plForm.Status">
+                                @foreach (var st in PlanStatuses)
+                                {
+                                    <option value="@st">@st</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (editor == "competency")
+            {
+                <div class="row g-2">
+                    <div class="col-4">
+                        <label class="form-label small">کد <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="cmForm.Code" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">عنوان <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="cmForm.Title" maxlength="80" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">دسته</label>
+                        <input class="form-control form-control-sm" @bind="cmForm.Category" maxlength="30" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">سطح مورد انتظار (۱–۵)</label>
+                        <input class="form-control form-control-sm" @bind="cmForm.RequiredLevel" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <div class="form-check mt-4">
+                            <input class="form-check-input" type="checkbox" id="cmCore" @bind="cmForm.IsCore" />
+                            <label class="form-check-label small" for="cmCore">شایستگی هسته‌ای</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">توضیح</label>
+                        <input class="form-control form-control-sm" @bind="cmForm.Description" maxlength="300" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "assess")
+            {
+                <div class="row g-2 mb-2">
+                    <div class="col-12">
+                        <label class="form-label small">پرسنل <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="asPersonId">
+                            <option value="0">—</option>
+                            @foreach (var p in persons)
+                            {
+                                <option value="@p.Id">@p.PersonnelCode — @p.FirstName @p.LastName</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="small text-muted mb-2">
+                    سطح فعلی و هدف را برای هر شایستگی وارد کنید (۱ تا ۵). ردیف‌های قبلی همین پرسنل به‌روز می‌شوند.
+                </div>
+                @foreach (var a in asRows)
+                {
+                    <div class="row g-2 mb-2 align-items-end">
+                        <div class="col-6">
+                            <label class="form-label small">@a.Title <span class="text-muted" dir="ltr">@a.Code</span></label>
+                        </div>
+                        <div class="col-2">
+                            <label class="form-label small">فعلی</label>
+                            <input class="form-control form-control-sm" @bind="a.Current" dir="ltr" />
+                        </div>
+                        <div class="col-2">
+                            <label class="form-label small">هدف</label>
+                            <input class="form-control form-control-sm" @bind="a.Target" dir="ltr" />
+                        </div>
+                        <div class="col-2">
+                            <label class="form-label small">تاریخ</label>
+                            <input class="form-control form-control-sm" @bind="a.AssessedAt" dir="ltr" />
+                        </div>
+                    </div>
+                }
+                @if (asRows.Count == 0)
+                {
+                    <div class="alert alert-warning py-2 small">ابتدا از تب شایستگی‌ها چند شایستگی ثبت کنید.</div>
+                }
+            }
+
+            @if (editor == "evaluate")
+            {
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label small">ارزیاب <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="evForm.Kind">
+                            @foreach (var k in EvaluatorKinds)
+                            {
+                                <option value="@k">@k</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نام ارزیاب</label>
+                        <input class="form-control form-control-sm" @bind="evForm.EvaluatorName" maxlength="80" />
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <span class="small text-muted">قالب: <b>@(evTemplateTitle)</b></span>
+                    @if (evCriterionRows.Count > 0)
+                    {
+                        <button class="btn btn-sm btn-outline-primary ms-auto" @onclick="FillMaxScores">پرکردن با حداکثر</button>
+                    }
+                </div>
+                @foreach (var c in evCriterionRows)
+                {
+                    <div class="row g-2 mb-2 align-items-end">
+                        <div class="col-6">
+                            <label class="form-label small">@c.Title <span class="text-muted">(@c.Category · وزن @c.Weight.ToString("0.##"))</span></label>
+                        </div>
+                        <div class="col-3">
+                            <input class="form-control form-control-sm" @bind="c.Score" dir="ltr" placeholder="0" />
+                            <div class="small text-muted">از @c.MaxScore</div>
+                        </div>
+                        <div class="col-3">
+                            <input class="form-control form-control-sm" @bind="c.Note" placeholder="یادداشت" maxlength="200" />
+                        </div>
+                    </div>
+                }
+                @if (evCriterionRows.Count == 0)
+                {
+                    <div class="alert alert-warning py-2 small">برای این دوره قالب فعالی با معیار وجود ندارد؛ ابتدا از تب «دوره‌ها و قالب‌ها» معیار بسازید.</div>
+                }
+                <div class="col-12 mt-2">
+                    <label class="form-label small">یادداشت کلی</label>
+                    <textarea class="form-control form-control-sm" rows="2" @bind="evForm.Note" maxlength="300"></textarea>
+                </div>
+            }
+
+            @if (editorError != null)
+            {
+                <div class="alert alert-danger mt-3 mb-0 py-2 small">@editorError</div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary btn-sm" @onclick="SaveEditor" disabled="@busy">
+                    @(busy ? "در حال ذخیره…" : "ذخیره")
+                </button>
+                <button class="btn btn-light btn-sm" @onclick="CloseEditor">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+</div>
+<style>
+    .prf-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 20px 22px; color: #fff;
+        background: linear-gradient(120deg, #04231c 0%, #0b4d3a 50%, #0f9d68 100%);
+        box-shadow: 0 18px 42px -26px rgba(6, 60, 45, .9); }
+    .prf-hero-blob { position: absolute; inset: -60px -60px auto auto; width: 260px; height: 260px;
+        background: radial-gradient(circle, rgba(52,211,153,.5), transparent 65%); }
+    .prf-hero-title { font-size: 22px; font-weight: 800; }
+    .prf-hero-sub { font-size: 12.5px; color: #b8e6d4; margin-top: 4px; }
+    .prf-hero-sub code { background: rgba(255,255,255,.14); padding: 1px 6px; border-radius: 6px; direction: ltr; display: inline-block; }
+    .prf-pill { display: inline-flex; align-items: center; gap: 7px; background: rgba(255,255,255,.13);
+        border: 1px solid rgba(255,255,255,.2); border-radius: 11px; padding: 8px 13px; font-size: 12.5px; }
+    .prf-ghost { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.24); color: #fff; border-radius: 11px; font-size: 12.5px; }
+    .prf-ghost:hover { background: rgba(255,255,255,.2); color: #fff; }
+    .prf-solid { background: #fff; color: #0b4d3a; font-weight: 800; border: 0; border-radius: 11px; font-size: 12.5px; }
+    .prf-kpi { background: #fff; border: 1px solid #eaf3ef; border-radius: 16px; padding: 12px 14px; height: 100%;
+        position: relative; overflow: hidden; box-shadow: 0 12px 28px -28px rgba(6,60,45,.75); }
+    .prf-kpi::after { content: ''; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 4px; }
+    .prf-k1::after { background: #0f9d68; } .prf-k2::after { background: #0ea5e9; }
+    .prf-k3::after { background: #6366f1; } .prf-k4::after { background: #f59e0b; }
+    .prf-k5::after { background: #14b8a6; } .prf-k6::after { background: #10b981; }
+    .prf-kpi-l { font-size: 11.5px; color: #7c8798; }
+    .prf-kpi-v { font-size: 24px; font-weight: 800; line-height: 1.15; color: #101828; }
+    .prf-kpi-f { font-size: 11px; color: #98a2b3; }
+    .prf-grade { background: #fff; border: 1px solid #eaf3ef; border-radius: 16px; padding: 13px 16px; }
+    .prf-grade-title { font-size: 12.5px; font-weight: 700; color: #33415a; }
+    .prf-grade-bar { display: flex; height: 22px; border-radius: 999px; overflow: hidden; gap: 2px; }
+    .prf-grade-seg { display: flex; align-items: center; justify-content: center; font-size: 11px;
+        font-weight: 800; color: #fff; min-width: 26px; }
+    .prf-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .prf-tabs { gap: 6px; border-bottom: 1px solid #e6f1ec; }
+    .prf-tabs .nav-link { border: 0; border-bottom: 2px solid transparent; color: #5d6a80; font-size: 13px; padding: 10px 14px; background: none; }
+    .prf-tabs .nav-link.active { color: #0b7a55; border-bottom-color: #0f9d68; font-weight: 800; }
+    .prf-panel { background: #fff; border: 1px solid #eaf3ef; border-radius: 16px; overflow: hidden; }
+    .prf-panel-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px;
+        border-bottom: 1px solid #f1f8f5; background: #fbfefd; font-size: 13px; flex-wrap: wrap; }
+    .prf-table thead th { background: #fbfefd; color: #7c8798; font-size: 11.5px; font-weight: 700;
+        border-bottom: 1px solid #eaf3ef; white-space: nowrap; }
+    .prf-table tbody td { font-size: 12.5px; vertical-align: middle; border-bottom: 1px solid #f4faf7; }
+    .prf-table tbody tr:hover { background: #fbfefd; }
+    .prf-avatar { width: 30px; height: 30px; border-radius: 10px; background: #e6f7f0; color: #0b7a55;
+        display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; flex: none; }
+    .prf-name { font-size: 13px; font-weight: 700; color: #1b2740; }
+    .prf-name.sm { font-size: 12.5px; }
+    .prf-meta { font-size: 11px; color: #93a0b4; }
+    .prf-chip { background: #eef2ff; color: #4338ca; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
+    .prf-chip.warn { background: #fff4e6; color: #a3600a; }
+    .prf-bar { flex: 1; height: 7px; background: #eef5f2; border-radius: 999px; overflow: hidden; }
+    .prf-bar-f { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #34d399, #0f9d68); }
+    .prf-bar-f.soft { background: linear-gradient(90deg, #67e8f9, #0ea5e9); }
+    .prf-bar-f.goal { background: linear-gradient(90deg, #a5b4fc, #6366f1); }
+    .prf-bar-f.warn { background: linear-gradient(90deg, #fcd34d, #f59e0b); }
+    .prf-bar-f.ok { background: linear-gradient(90deg, #34d399, #059669); }
+    .prf-grade-chip { border-radius: 8px; padding: 2px 8px; font-size: 11px; font-weight: 800; color: #fff; }
+    .prf-grade-chip.sm { font-size: 10px; padding: 1px 6px; }
+    .prf-status { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 3px 9px; background: #f1f4f9; color: #5a6675; }
+    .st-live { background: #e6f7f0; color: #0b7a55; } .st-done { background: #eef2ff; color: #4338ca; }
+    .prf-nine-wrap { position: relative; padding: 24px 20px 34px; }
+    .prf-nine { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .prf-cell { border-radius: 14px; padding: 10px; min-height: 150px; border: 1px solid #eaf3ef; background: #fbfefd; }
+    .prf-cell.low { background: #fff7f7; border-color: #f6dede; }
+    .prf-cell.mid { background: #fffdf5; border-color: #f3ecda; }
+    .prf-cell.high { background: #f5fdf9; border-color: #d9f2e7; }
+    .prf-nine-cap { font-size: 10.5px; color: #98a2b3; font-weight: 700; margin-bottom: 6px; }
+    .prf-dot-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
+        border: 0; background: #fff; border-radius: 9px; padding: 5px 8px; font-size: 11.5px; color: #22304a;
+        margin-bottom: 4px; cursor: pointer; font-family: inherit; box-shadow: 0 1px 2px rgba(16,40,34,.06); }
+    .prf-dot-name:hover { background: #effbf6; }
+    .prf-nine-axis-y { position: absolute; inset-inline-start: 2px; top: 50%; transform: rotate(180deg);
+        writing-mode: vertical-rl; font-size: 11px; color: #93a0b4; }
+    .prf-nine-axis-x { position: absolute; bottom: 8px; inset-inline-end: 20px; font-size: 11px; color: #93a0b4; }
+    .prf-empty { text-align: center; padding: 60px 20px; background: #fff; border-radius: 18px; border: 1px dashed #cfe9df; }
+    .prf-empty-icon { font-size: 34px; color: #b7ddd0; margin-bottom: 8px; }
+    .prf-drawer-back { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1040; }
+    .prf-drawer { position: fixed; top: 0; left: 0; bottom: 0; width: min(600px, 96vw); background: #f9fdfb;
+        z-index: 1050; display: flex; flex-direction: column; box-shadow: 0 0 44px rgba(6,50,38,.28); }
+    .prf-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px;
+        background: #fff; border-bottom: 1px solid #eaf3ef; }
+    .prf-drawer-body { padding: 14px 18px; overflow: auto; }
+    .prf-score-card { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        background: linear-gradient(120deg, #04231c, #0f9d68); color: #fff; border-radius: 16px; padding: 14px 16px; }
+    .prf-score-value { font-size: 30px; font-weight: 800; line-height: 1.1; }
+    .prf-score-grade { font-size: 20px; font-weight: 800; border-radius: 12px; padding: 8px 14px; }
+    .prf-sub { font-size: 12px; font-weight: 800; color: #0b7a55; margin: 14px 0 8px; }
+    .prf-eval { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        background: #fff; border: 1px solid #eaf3ef; border-radius: 12px; padding: 9px 11px; margin-bottom: 7px; }
+    .prf-goal { background: #fff; border: 1px solid #eaf3ef; border-radius: 12px; padding: 9px 11px; margin-bottom: 7px; }
+    .min-w-0 { min-width: 0; }
+</style>
+
+@code {
+    private bool canRead;
+    private bool canWrite;
+    private bool canDelete;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string tab = "res";
+
+    private SummaryDto? summary;
+    private List<ResultRowDto> results = new();
+    private CompetenciesDto? competencies = new(0, 0, new List<CompRowDto>());
+    private List<PlanRowDto> plans = new();
+    private PersonPrfDto? person;
+
+    private int cycleId;
+
+    // ---- فاز ۵: ورود داده
+    private string? editor;
+    private int editId;
+    private string? editorError;
+    private List<CycleDto> cycles = new();
+    private List<TemplateDto> templates = new();
+    private List<PersonBriefDto> persons = new();
+    private List<GoalRow2Dto> goals = new();
+    private int assessTargetTemplateId;
+
+    private CycleForm cyForm = new();
+    private TemplateForm tpForm = new();
+    private CriterionForm crForm = new();
+    private GoalForm glForm = new();
+    private PlanForm plForm = new();
+    private CompetencyForm cmForm = new();
+    private List<AssessRow> asRows = new();
+    private int asPersonId;
+    private EvaluateForm evForm = new();
+    private List<CriterionScoreRow> evCriterionRows = new();
+    private int evPersonId;
+    private string? evTemplateTitle;
+
+    private static readonly string[] CycleKinds = { "سالانه", "شش‌ماهه", "فصلی", "ماهانه", "پروژه‌ای" };
+    private static readonly string[] TemplateKinds = { "مدیری", "کارشناسی", "عمومی", "شایستگی" };
+    private static readonly string[] CriterionCategories = { "هدف", "شایستگی", "رفتار", "دانش" };
+    private static readonly string[] PlanStatuses = { "در جریان", "تکمیل‌شده", "متوقف", "لغو‌شده" };
+    private static readonly string[] EvaluatorKinds = { "مدیر", "خود", "همتا", "زیردست" };
+
+    private string WeightSum => ((ParseDec(cyForm.GoalWeight) ?? 0) + (ParseDec(cyForm.CompetencyWeight) ?? 0)).ToString("0.##");
+
+    private decimal BonusTotal => results.Sum(r => r.Bonus);
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Performance");
+        canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Performance");
+        canDelete = Auth.Has("Hrm.Delete") || Auth.Has("Hrm.Manage");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>($"/api/hrm/HrPerformance/summary?cycleId={cycleId}");
+            cycleId = summary?.Cycle?.Id ?? cycleId;
+
+            var res = await Get<ResultsDto>($"/api/hrm/HrPerformance/results?cycleId={cycleId}");
+            results = res?.Rows ?? new();
+
+            competencies = await Get<CompetenciesDto>("/api/hrm/HrPerformance/competencies");
+            plans = await Get<List<PlanRowDto>>("/api/hrm/HrPerformance/plans") ?? new();
+            cycles = await Get<List<CycleDto>>("/api/hrm/HrPerformance/cycles") ?? new();
+            templates = await Get<List<TemplateDto>>("/api/hrm/HrPerformance/templates") ?? new();
+            persons = await Get<List<PersonBriefDto>>("/api/hrm/HrPerformance/persons") ?? new();
+            goals = await Get<List<GoalRow2Dto>>($"/api/hrm/HrPerformance/goals?cycleId={cycleId}") ?? new();
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های ارزیابی: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task<T?> Get<T>(string url)
+    {
+        try { return await Http.GetFromJsonAsync<T>(url); }
+        catch { return default; }
+    }
+
+    private async Task Finalize()
+    {
+        if (summary?.Cycle == null) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsync($"/api/hrm/HrPerformance/cycles/{summary.Cycle.Id}/finalize", null);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("دوره نهایی شد و کارانه به تعدیلات فاز ۴ نوشته شد.");
+                await Load();
+            }
+            else
+            {
+                Toast.Error(await res.Content.ReadAsStringAsync());
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task OpenPerson(int personId)
+    {
+        person = await Get<PersonPrfDto>($"/api/hrm/HrPerformance/person/{personId}?cycleId={cycleId}");
+        if (person == null) Toast.Error("پروندهٔ ارزیابی خوانده نشد.");
+    }
+
+    private void ClosePerson() => person = null;
+
+    // ================= فاز ۵: ورود داده =================
+    private static decimal? ParseDec(string? v)
+        => decimal.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private static int? ParseInt(string? v) => int.TryParse((v ?? "").Trim(), out var i) ? i : null;
+
+    private static string? NE(string? v) => string.IsNullOrWhiteSpace(v) ? null : v!.Trim();
+
+    private static string AchieveWidth(decimal pct) => $"width:{Math.Max(2, Math.Min(100, (double)pct)):0.#}%";
+
+    private static string CycleStatusClass(string? status) => status switch
+    {
+        "نهایی‌شده" => "st-done",
+        "در جریان" => "st-live",
+        _ => ""
+    };
+
+    private string EditorTitle() => editor switch
+    {
+        "cycle" => editId > 0 ? "ویرایش دورهٔ ارزیابی" : "دورهٔ ارزیابی جدید",
+        "template" => editId > 0 ? "ویرایش قالب ارزیابی" : "قالب ارزیابی جدید",
+        "criterion" => editId > 0 ? "ویرایش معیار" : "معیار جدید",
+        "goal" => editId > 0 ? "ویرایش هدف" : "هدف جدید",
+        "plan" => editId > 0 ? "ویرایش برنامهٔ توسعه" : "برنامهٔ توسعهٔ جدید",
+        "competency" => editId > 0 ? "ویرایش شایستگی" : "شایستگی جدید",
+        "assess" => "سنجش سطح شایستگی پرسنل",
+        "evaluate" => "ثبت ارزیابی",
+        _ => "فرم"
+    };
+
+    private void OpenEditor(string kind, int id = 0)
+    {
+        editor = kind;
+        editId = id;
+        editorError = null;
+    }
+
+    private void CloseEditor()
+    {
+        editor = null;
+        editId = 0;
+        editorError = null;
+    }
+
+    private void OpenNewCycle()
+    {
+        cyForm = new CycleForm
+        {
+            Year = (DateTime.Now.Year - 621).ToString(), Code = $"PRF-{cycleId + 1}",
+            Title = "", Kind = "سالانه", StartDate = "", EndDate = "",
+            GoalWeight = "0.6", CompetencyWeight = "0.4", ScaleMax = "100"
+        };
+        OpenEditor("cycle");
+    }
+
+    private void OpenCycle(CycleDto c)
+    {
+        cyForm = new CycleForm
+        {
+            Year = c.Year.ToString(), Code = c.Code, Title = c.Title, Kind = c.Kind ?? "سالانه",
+            StartDate = c.StartDate ?? "", EndDate = c.EndDate ?? "",
+            GoalWeight = c.GoalWeight.ToString("0.##"), CompetencyWeight = c.CompetencyWeight.ToString("0.##"),
+            ScaleMax = c.ScaleMax.ToString()
+        };
+        OpenEditor("cycle", c.Id);
+    }
+
+    private void OpenNewTemplate()
+    {
+        tpForm = new TemplateForm { Kind = "عمومی", IsActive = true };
+        OpenEditor("template");
+    }
+
+    private void OpenTemplate(TemplateDto t)
+    {
+        tpForm = new TemplateForm
+        {
+            Code = t.Code, Title = t.Title, Kind = t.Kind ?? "عمومی",
+            Description = t.Description ?? "", IsActive = t.IsActive
+        };
+        OpenEditor("template", t.Id);
+    }
+
+    private void OpenNewCriterion(int templateId)
+    {
+        assessTargetTemplateId = templateId;
+        var existing = templates.FirstOrDefault(x => x.Id == templateId)?.Criteria.Count ?? 0;
+        crForm = new CriterionForm
+        {
+            Category = "شایستگی", Weight = "0.2", MaxScore = "100",
+            SortNo = ((existing + 1) * 10).ToString(), MeasureKind = "امتیازی", IsActive = true
+        };
+        OpenEditor("criterion");
+    }
+
+    private void OpenCriterion(int templateId, CriterionDto c)
+    {
+        assessTargetTemplateId = templateId;
+        crForm = new CriterionForm
+        {
+            Code = c.Code, Title = c.Title, Category = c.Category ?? "شایستگی",
+            Weight = c.Weight.ToString("0.##"), MaxScore = c.MaxScore.ToString(),
+            SortNo = c.SortNo.ToString(), MeasureKind = c.MeasureKind ?? "امتیازی", IsActive = c.IsActive
+        };
+        OpenEditor("criterion", c.Id);
+    }
+
+    private void OpenNewGoal()
+    {
+        glForm = new GoalForm { Weight = "0.3", TargetValue = "100", ActualValue = "0", Unit = "%" };
+        OpenEditor("goal");
+    }
+
+    private void OpenGoal(GoalRow2Dto g)
+    {
+        glForm = new GoalForm
+        {
+            PersonId = g.PersonId, Title = g.Title, Weight = g.Weight.ToString("0.##"),
+            TargetValue = g.TargetValue.ToString("0.##"), ActualValue = g.ActualValue.ToString("0.##"),
+            Unit = g.Unit ?? "", DueDate = g.DueDate ?? "", MeasureNote = g.MeasureNote ?? ""
+        };
+        OpenEditor("goal", g.Id);
+    }
+
+    private void OpenNewPlan()
+    {
+        plForm = new PlanForm
+        {
+            Source = "شکاف شایستگی", StartDate = "", EndDate = "", Progress = "0", Status = "در جریان"
+        };
+        OpenEditor("plan");
+    }
+
+    private void OpenPlan(PlanRowDto p)
+    {
+        plForm = new PlanForm
+        {
+            PersonId = p.PersonId, Title = p.Title, Source = p.Source ?? "شکاف شایستگی",
+            StartDate = p.StartDate ?? "", EndDate = p.EndDate ?? "", Owner = p.Owner ?? "",
+            Progress = p.Progress.ToString(), Status = p.Status ?? "در جریان"
+        };
+        OpenEditor("plan", p.Id);
+    }
+
+    private void OpenNewCompetency()
+    {
+        cmForm = new CompetencyForm { Category = "عمومی", RequiredLevel = "3" };
+        OpenEditor("competency");
+    }
+
+    private void OpenCompetency(CompRowDto c)
+    {
+        cmForm = new CompetencyForm
+        {
+            Code = c.Code, Title = c.Title, Category = c.Category ?? "عمومی",
+            RequiredLevel = c.RequiredLevel.ToString(), IsCore = c.IsCore,
+            Description = c.Description ?? ""
+        };
+        OpenEditor("competency", c.Id);
+    }
+
+    private void OpenAssess()
+    {
+        asPersonId = 0;
+        asRows = competencies.Rows.Select(c => new AssessRow
+        {
+            Code = c.Code, Title = c.Title,
+            Current = Math.Max(1, (int)Math.Round(c.AvgCurrent)).ToString(),
+            Target = c.RequiredLevel.ToString(), AssessedAt = $"{DateTime.Now.Year - 621}/{DateTime.Now.Month:00}/01"
+        }).ToList();
+        OpenEditor("assess");
+    }
+
+    private void OpenEvaluate(int personId)
+    {
+        evPersonId = personId;
+        evForm = new EvaluateForm { Kind = "مدیر", Note = "" };
+        var tpl = templates.FirstOrDefault(x => x.IsActive && x.Criteria.Count > 0) ?? templates.FirstOrDefault(x => x.Criteria.Count > 0);
+        evTemplateTitle = tpl == null ? "—" : $"{tpl.Code} — {tpl.Title}";
+        evCriterionRows = (tpl?.Criteria ?? new()).Select(c => new CriterionScoreRow
+        {
+            CriterionId = c.Id, Title = c.Title, Category = c.Category ?? "", Weight = c.Weight,
+            MaxScore = c.MaxScore, Score = "", Note = ""
+        }).ToList();
+        OpenEditor("evaluate");
+    }
+
+    private void FillMaxScores()
+    {
+        foreach (var c in evCriterionRows) c.Score = c.MaxScore.ToString();
+    }
+
+    private async Task<string> ErrorText(HttpResponseMessage res)
+    {
+        var raw = await res.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(raw)) return $"خطا ({(int)res.StatusCode})";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? raw;
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.String) return doc.RootElement.GetString() ?? raw;
+        }
+        catch { }
+        return raw.Length > 300 ? raw[..300] : raw;
+    }
+
+    private async Task<bool> ConfirmAsync(string message) => await JS.InvokeAsync<bool>("confirm", message);
+
+    private async Task SaveEditor()
+    {
+        busy = true;
+        editorError = null;
+        try
+        {
+            HttpResponseMessage res;
+            switch (editor)
+            {
+                case "cycle":
+                    if (string.IsNullOrWhiteSpace(cyForm.Code) || string.IsNullOrWhiteSpace(cyForm.Title))
+                    { editorError = "کد و عنوان دوره الزامی است."; return; }
+                    var cyPayload = new
+                    {
+                        year = ParseInt(cyForm.Year) ?? (DateTime.Now.Year - 621),
+                        code = NE(cyForm.Code), title = NE(cyForm.Title), kind = NE(cyForm.Kind),
+                        startDate = NE(cyForm.StartDate), endDate = NE(cyForm.EndDate),
+                        goalWeight = ParseDec(cyForm.GoalWeight) ?? 0,
+                        competencyWeight = ParseDec(cyForm.CompetencyWeight) ?? 0,
+                        scaleMax = ParseInt(cyForm.ScaleMax) ?? 100
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPerformance/cycles/{editId}", cyPayload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrPerformance/cycles", cyPayload);
+                    break;
+
+                case "template":
+                    if (string.IsNullOrWhiteSpace(tpForm.Code) || string.IsNullOrWhiteSpace(tpForm.Title))
+                    { editorError = "کد و عنوان قالب الزامی است."; return; }
+                    var tpPayload = new
+                    {
+                        code = NE(tpForm.Code), title = NE(tpForm.Title), kind = NE(tpForm.Kind),
+                        description = NE(tpForm.Description), isActive = tpForm.IsActive
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPerformance/templates/{editId}", tpPayload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrPerformance/templates", tpPayload);
+                    break;
+
+                case "criterion":
+                    if (string.IsNullOrWhiteSpace(crForm.Code) || string.IsNullOrWhiteSpace(crForm.Title))
+                    { editorError = "کد و عنوان معیار الزامی است."; return; }
+                    var crPayload = new
+                    {
+                        code = NE(crForm.Code), title = NE(crForm.Title), category = NE(crForm.Category),
+                        weight = ParseDec(crForm.Weight) ?? 0,
+                        maxScore = ParseInt(crForm.MaxScore) ?? 100,
+                        sortNo = ParseInt(crForm.SortNo) ?? 0,
+                        measureKind = NE(crForm.MeasureKind), isActive = crForm.IsActive
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPerformance/criteria/{editId}", crPayload)
+                        : await Http.PostAsJsonAsync($"/api/hrm/HrPerformance/templates/{assessTargetTemplateId}/criteria", crPayload);
+                    break;
+
+                case "goal":
+                    if (string.IsNullOrWhiteSpace(glForm.Title)) { editorError = "عنوان هدف الزامی است."; return; }
+                    if ((ParseDec(glForm.TargetValue) ?? 0) <= 0) { editorError = "مقدار هدف باید بزرگ‌تر از صفر باشد."; return; }
+                    if (editId > 0)
+                    {
+                        res = await Http.PutAsJsonAsync($"/api/hrm/HrPerformance/goals/{editId}", new
+                        {
+                            title = NE(glForm.Title), weight = ParseDec(glForm.Weight) ?? 0.3m,
+                            targetValue = ParseDec(glForm.TargetValue) ?? 0,
+                            actualValue = ParseDec(glForm.ActualValue) ?? 0,
+                            unit = NE(glForm.Unit), dueDate = NE(glForm.DueDate),
+                            measureNote = NE(glForm.MeasureNote)
+                        });
+                    }
+                    else
+                    {
+                        if (glForm.PersonId <= 0) { editorError = "انتخاب پرسنل الزامی است."; return; }
+                        res = await Http.PostAsJsonAsync("/api/hrm/HrPerformance/goals", new
+                        {
+                            cycleId, personId = glForm.PersonId, title = NE(glForm.Title),
+                            weight = ParseDec(glForm.Weight) ?? 0.3m,
+                            targetValue = ParseDec(glForm.TargetValue) ?? 0,
+                            actualValue = ParseDec(glForm.ActualValue) ?? 0,
+                            unit = NE(glForm.Unit), measureNote = NE(glForm.MeasureNote)
+                        });
+                    }
+                    break;
+
+                case "plan":
+                    if (string.IsNullOrWhiteSpace(plForm.Title)) { editorError = "عنوان برنامه الزامی است."; return; }
+                    if (editId > 0)
+                    {
+                        res = await Http.PutAsJsonAsync($"/api/hrm/HrPerformance/plans/{editId}", new
+                        {
+                            progress = ParseInt(plForm.Progress) ?? 0, status = NE(plForm.Status),
+                            owner = NE(plForm.Owner), startDate = NE(plForm.StartDate),
+                            endDate = NE(plForm.EndDate), title = NE(plForm.Title)
+                        });
+                    }
+                    else
+                    {
+                        if (plForm.PersonId <= 0) { editorError = "انتخاب پرسنل الزامی است."; return; }
+                        res = await Http.PostAsJsonAsync("/api/hrm/HrPerformance/plans", new
+                        {
+                            personId = plForm.PersonId, cycleId, source = NE(plForm.Source),
+                            title = NE(plForm.Title), startDate = NE(plForm.StartDate),
+                            endDate = NE(plForm.EndDate), owner = NE(plForm.Owner)
+                        });
+                    }
+                    break;
+
+                case "competency":
+                    if (string.IsNullOrWhiteSpace(cmForm.Code) || string.IsNullOrWhiteSpace(cmForm.Title))
+                    { editorError = "کد و عنوان شایستگی الزامی است."; return; }
+                    var cmPayload = new
+                    {
+                        code = NE(cmForm.Code), title = NE(cmForm.Title), category = NE(cmForm.Category),
+                        requiredLevel = ParseInt(cmForm.RequiredLevel) ?? 3, isCore = cmForm.IsCore,
+                        description = NE(cmForm.Description)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPerformance/competencies/{editId}", cmPayload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrPerformance/competencies", cmPayload);
+                    break;
+
+                case "assess":
+                    if (asPersonId <= 0) { editorError = "انتخاب پرسنل الزامی است."; return; }
+                    var asPayload = asRows.Select(a => new
+                    {
+                        competencyCode = a.Code,
+                        currentLevel = ParseInt(a.Current) ?? 1,
+                        targetLevel = ParseInt(a.Target) ?? 1,
+                        assessedAt = NE(a.AssessedAt), source = "ثبت دستی"
+                    }).ToList();
+                    res = await Http.PutAsJsonAsync($"/api/hrm/HrPerformance/person/{asPersonId}/competencies", asPayload);
+                    break;
+
+                case "evaluate":
+                    var scores = evCriterionRows
+                        .Where(c => (ParseDec(c.Score) ?? 0) > 0)
+                        .Select(c => new { criterionId = c.CriterionId, score = ParseDec(c.Score) ?? 0, note = NE(c.Note) })
+                        .ToList();
+                    if (scores.Count == 0) { editorError = "حداقل یک نمرهٔ معیار باید بزرگ‌تر از صفر باشد."; return; }
+                    res = await Http.PostAsJsonAsync("/api/hrm/HrPerformance/evaluate", new
+                    {
+                        cycleId, personId = evPersonId, evaluatorKind = NE(evForm.Kind),
+                        evaluatorName = NE(evForm.EvaluatorName), scores, note = NE(evForm.Note)
+                    });
+                    break;
+
+                default:
+                    return;
+            }
+
+            if (res.IsSuccessStatusCode)
+            {
+                var wasNew = editId == 0;
+                CloseEditor();
+                Toast.Success(wasNew ? "ثبت شد." : "ذخیره شد.");
+                await Load();
+            }
+            else editorError = await ErrorText(res);
+        }
+        catch (Exception ex)
+        {
+            editorError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task PostAction(string url, string ok, string fail)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsync(url, null);
+            if (res.IsSuccessStatusCode) { Toast.Success(ok); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteVia(string url, string label)
+    {
+        if (!await ConfirmAsync(label + " حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync(url);
+            if (res.IsSuccessStatusCode) { Toast.Success("حذف شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    private Task DeleteGoal(int id) => DeleteVia($"/api/hrm/HrPerformance/goals/{id}", "این هدف");
+    private Task DeletePlan(int id) => DeleteVia($"/api/hrm/HrPerformance/plans/{id}", "این برنامه");
+    private Task DeleteCompetency(int id) => DeleteVia($"/api/hrm/HrPerformance/competencies/{id}", "این شایستگی");
+    private Task DeleteCycle(int id) => DeleteVia($"/api/hrm/HrPerformance/cycles/{id}", "این دوره");
+    private Task DeleteTemplate(int id) => DeleteVia($"/api/hrm/HrPerformance/templates/{id}", "این قالب");
+    private Task DeleteCriterion(int id) => DeleteVia($"/api/hrm/HrPerformance/criteria/{id}", "این معیار");
+    private Task ReopenCycle(int id) => PostAction($"/api/hrm/HrPerformance/cycles/{id}/reopen", "دوره باز شد و ردیف‌های نهایی پاک شدند.", "باز کردن دوره انجام نشد.");
+
+    private void TabGoal() => tab = "goal";
+    private void TabCyc() => tab = "cyc";
+
+    private void TabRes() => tab = "res";
+    private void TabNine() => tab = "nine";
+    private void TabComp() => tab = "comp";
+    private void TabPlan() => tab = "plan";
+
+    private string[] PrfGradeLabels => (summary?.GradeDistribution ?? new()).Select(g => $"رتبه {g.Grade}").ToArray();
+    private double[] PrfGradeValues => (summary?.GradeDistribution ?? new()).Select(g => (double)g.Count).ToArray();
+    private string[] PrfGradeColors => new[] { "#10b981", "#2563eb", "#0ea5e9", "#f59e0b", "#e11d48" };
+    private List<(string Unit, double Avg)> PrfUnitGroups => results
+        .GroupBy(r => string.IsNullOrWhiteSpace(r.UnitName) ? "سایر واحدها" : r.UnitName!)
+        .Select(g => (g.Key, Math.Round((double)g.Average(x => x.TotalScore), 1)))
+        .OrderByDescending(x => x.Item2).Take(7).ToList();
+    private string[] PrfUnitLabels => PrfUnitGroups.Select(x => x.Unit).ToArray();
+    private double[] PrfUnitValues => PrfUnitGroups.Select(x => x.Avg).ToArray();
+
+    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
+
+    private static string Or(string? v) => string.IsNullOrWhiteSpace(v) ? "—" : v!;
+
+    private static string Initial(string? name) => string.IsNullOrWhiteSpace(name) ? "?" : name!.Substring(0, 1);
+
+    private static string Money(decimal v) => v.ToString("N0") + " ریال";
+
+    private static string ScoreWidth(decimal score) => $"width:{Math.Max(2, Math.Min(100, score)):0.#}%";
+
+    private static string ProgressWidth(int pct) => $"width:{Math.Max(2, Math.Min(100, pct))}%";
+
+    private static string LevelWidth(double current, double target) =>
+        $"width:{Math.Max(2, Math.Min(100, target <= 0 ? 0 : current * 100 / Math.Max(1, target))):0.#}%";
+
+    private static string GradeColor(string? grade) => grade switch
+    {
+        "A+" => "linear-gradient(135deg,#0f9d68,#047857)",
+        "A" => "linear-gradient(135deg,#34d399,#0f9d68)",
+        "B" => "linear-gradient(135deg,#60a5fa,#2563eb)",
+        "C" => "linear-gradient(135deg,#fbbf24,#d97706)",
+        _ => "linear-gradient(135deg,#f87171,#dc2626)"
+    };
+
+    private static string GradeDot(string? grade) => $"background:{GradeColor(grade)}";
+
+    private static readonly string[] GradePalette =
+    {
+        "linear-gradient(135deg,#0f9d68,#047857)",
+        "linear-gradient(135deg,#34d399,#0f9d68)",
+        "linear-gradient(135deg,#60a5fa,#2563eb)",
+        "linear-gradient(135deg,#fbbf24,#d97706)",
+        "linear-gradient(135deg,#f87171,#dc2626)"
+    };
+
+    private static string GradeSegWidth(GradeCountDto g, List<GradeCountDto> all)
+    {
+        var total = Math.Max(1, all.Sum(x => x.Count));
+        var index = all.IndexOf(g);
+        var color = GradePalette[index % GradePalette.Length];
+        return $"width:{g.Count * 100.0 / total:0.#}%;background:{color}";
+    }
+
+    // ---------------- ماتریس ۹ خانه‌ای
+    private int NineCol(ResultRowDto r)
+    {
+        var competency = summary == null || summary.Cycle == null || summary.Cycle.CompetencyWeight <= 0
+            ? r.TotalScore
+            : (r.TotalScore - summary.Cycle.GoalWeight * r.Achievement) / summary.Cycle.CompetencyWeight;
+        return competency >= 80 ? 2 : (competency >= 65 ? 1 : 0);
+    }
+
+    private int NineRow(ResultRowDto r) => r.Achievement >= 90 ? 2 : (r.Achievement >= 70 ? 1 : 0);
+    public sealed record NineCell(int Row, int Col, List<ResultRowDto> People);
+
+    private List<NineCell> NineCells
+    {
+        get
+        {
+            var cells = new List<NineCell>();
+            for (var row = 2; row >= 0; row--)
+                for (var col = 0; col < 3; col++)
+                    cells.Add(new NineCell(row, col,
+                        results.Where(x => NineRow(x) == row && NineCol(x) == col).ToList()));
+            return cells;
+        }
+    }
+
+
+    private static string NineCellClass(int row, int col)
+    {
+        var total = row + col;
+        return total >= 4 ? "prf-cell high" : (total >= 2 ? "prf-cell mid" : "prf-cell low");
+    }
+
+    private static string NineTitle(int row, int col) => (row, col) switch
+    {
+        (2, 2) => "ستاره‌ها — آمادهٔ ارتقا",
+        (2, 1) => "تحقق بالا، شایستگی متوسط",
+        (2, 0) => "نتیجه‌محور، نیازمند توسعه",
+        (1, 2) => "شایستگی بالا، هدف متوسط",
+        (1, 1) => "هستهٔ پایدار سازمان",
+        (1, 0) => "نیازمند بهبود هدف",
+        (0, 2) => "استعداد خام",
+        (0, 1) => "نیازمند پیگیری",
+        _ => "هشدار عملکرد"
+    };
+
+    private static string PlanStatusClass(string? status) => status switch
+    {
+        "در جریان" => "prf-status st-live",
+        "تکمیل‌شده" => "prf-status st-done",
+        _ => "prf-status"
+    };
+
+    // ---------------- DTOs
+    public sealed record CycleDto(int Id, short Year, string Code, string Title, string? Kind,
+        string? StartDate, string? EndDate, string? Status, decimal GoalWeight, decimal CompetencyWeight,
+        int ScaleMax, string? FinalizedBy);
+
+    public sealed record GradeCountDto(string Grade, int Count);
+    public sealed record TopDto(string FirstName, string LastName, string? UnitName, decimal TotalScore, string? Grade);
+    public sealed record CompAggDto(int Assessed, int Gaps, double AvgCurrent, double AvgTarget);
+    public sealed record PlanAggDto(int Total, int InProgress, int Completed, double AvgProgress);
+
+    public sealed record SummaryDto(bool HasData, CycleDto? Cycle, int Persons, decimal AverageScore,
+        decimal AverageAchievement, int GoalCount, List<GradeCountDto> GradeDistribution,
+        List<TopDto> Top, CompAggDto Competency, PlanAggDto Plans);
+
+    public sealed record ResultRowDto(int PersonId, string PersonnelCode, string FirstName, string LastName,
+        string? UnitName, string? PositionTitle, decimal TotalScore, string? Grade, decimal Achievement,
+        int Evaluators, decimal Bonus, decimal Coefficient);
+
+    public sealed record ResultsDto(int CycleId, int Count, decimal Average, List<ResultRowDto> Rows);
+
+    public sealed record CompRowDto(int Id, string Code, string Title, string? Category, int RequiredLevel,
+        bool IsCore, string? Description, double AvgCurrent, int Assessed, int WithGap);
+    public sealed record CompetenciesDto(int Total, int Core, List<CompRowDto> Rows);
+
+    public sealed record PlanRowDto(int Id, int PersonId, string? Source, string Title, string? StartDate,
+        string? EndDate, int Progress, string? Status, string? Owner, string PersonnelCode,
+        string FirstName, string LastName);
+
+    public sealed record PersonBriefDto(int Id, string PersonnelCode, string FirstName, string LastName);
+
+    public sealed record CriterionDto(int Id, string Code, string Title, string? Category, decimal Weight,
+        int MaxScore, string? MeasureKind, int SortNo, bool IsActive);
+
+    public sealed record TemplateDto(int Id, string Code, string Title, string? Kind, string? Description,
+        decimal WeightSum, List<CriterionDto> Criteria, bool IsActive = true);
+
+    public sealed record GoalRow2Dto(int Id, int CycleId, int PersonId, string Title, decimal Weight,
+        decimal TargetValue, decimal ActualValue, string? Unit, string? MeasureNote,
+        decimal AchievementPercent, string? Status, string? DueDate,
+        string PersonnelCode, string FirstName, string LastName);
+
+    public sealed class CycleForm
+    {
+        public string? Year { get; set; }
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Kind { get; set; } = "سالانه";
+        public string? StartDate { get; set; }
+        public string? EndDate { get; set; }
+        public string? GoalWeight { get; set; } = "0.6";
+        public string? CompetencyWeight { get; set; } = "0.4";
+        public string? ScaleMax { get; set; } = "100";
+    }
+
+    public sealed class TemplateForm
+    {
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Kind { get; set; } = "عمومی";
+        public string? Description { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    public sealed class CriterionForm
+    {
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Category { get; set; } = "شایستگی";
+        public string? Weight { get; set; } = "0.2";
+        public string? MaxScore { get; set; } = "100";
+        public string? SortNo { get; set; } = "10";
+        public string? MeasureKind { get; set; } = "امتیازی";
+        public bool IsActive { get; set; } = true;
+    }
+
+    public sealed class GoalForm
+    {
+        public int PersonId { get; set; }
+        public string? Title { get; set; }
+        public string? Weight { get; set; } = "0.3";
+        public string? TargetValue { get; set; } = "100";
+        public string? ActualValue { get; set; } = "0";
+        public string? Unit { get; set; } = "%";
+        public string? DueDate { get; set; }
+        public string? MeasureNote { get; set; }
+    }
+
+    public sealed class PlanForm
+    {
+        public int PersonId { get; set; }
+        public string? Title { get; set; }
+        public string? Source { get; set; } = "شکاف شایستگی";
+        public string? StartDate { get; set; }
+        public string? EndDate { get; set; }
+        public string? Owner { get; set; }
+        public string? Progress { get; set; } = "0";
+        public string? Status { get; set; } = "در جریان";
+    }
+
+    public sealed class CompetencyForm
+    {
+        public string? Code { get; set; }
+        public string? Title { get; set; }
+        public string? Category { get; set; } = "عمومی";
+        public string? RequiredLevel { get; set; } = "3";
+        public bool IsCore { get; set; }
+        public string? Description { get; set; }
+    }
+
+    public sealed class AssessRow
+    {
+        public string Code { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string? Current { get; set; }
+        public string? Target { get; set; }
+        public string? AssessedAt { get; set; }
+    }
+
+    public sealed class EvaluateForm
+    {
+        public string? Kind { get; set; } = "مدیر";
+        public string? EvaluatorName { get; set; }
+        public string? Note { get; set; }
+    }
+
+    public sealed class CriterionScoreRow
+    {
+        public int CriterionId { get; set; }
+        public string Title { get; set; } = "";
+        public string Category { get; set; } = "";
+        public decimal Weight { get; set; }
+        public int MaxScore { get; set; }
+        public string? Score { get; set; }
+        public string? Note { get; set; }
+    }
+    public sealed record FinalDto(decimal TotalScore, string? Grade, string? Note);
+    public sealed record EvalRowDto(string EvaluatorKind, string? EvaluatorName, decimal TotalScore,
+        string? Grade, string? Status);
+    public sealed record GoalRowDto(string Title, decimal Weight, decimal TargetValue, decimal ActualValue,
+        string? Unit, decimal AchievementPercent, string? Status, string? MeasureNote);
+    public sealed record CriterionScoreDto(string Title, string? Category, decimal Weight, decimal Score, string? Note);
+    public sealed record PersonCompDto(string Code, string Title, string? Category, int CurrentLevel,
+        int TargetLevel, string? AssessedAt, int Gap);
+    public sealed record ReviewDto(int EvaluationId, string? Kind, string? MeetingDate, string? Summary,
+        string? EvaluatorName, string? Status);
+    public sealed record PersonPlanDto(string Title, string? Source, int Progress, string? Status);
+
+    public sealed record PersonPrfDto(PersonBriefDto Person, int CycleId, FinalDto? Final,
+        List<EvalRowDto> Evaluations, List<GoalRowDto> Goals, List<CriterionScoreDto> CriterionScores,
+        List<PersonCompDto> Competencies, List<ReviewDto> Reviews, List<PersonPlanDto> Plans);
+}

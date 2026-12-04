@@ -1,0 +1,970 @@
+@namespace Inventory.Client.Pages
+@implements IAsyncDisposable
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject IToastService Toast
+
+<div class="hrm-geo-portal">
+    @if (loading)
+    {
+        <div class="text-center py-5 text-muted">
+            <span class="spinner-border text-primary"></span>
+            <div class="mt-2 small">در حال بارگذاری پنل حضور و غیاب و مرخصی شما…</div>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(loadError))
+    {
+        <div class="alert alert-danger">@loadError</div>
+    }
+    else if (portal != null && !portal.Linked)
+    {
+        <div class="card border-0 shadow-sm p-4 mb-3">
+            <div class="d-flex align-items-start gap-3">
+                <div class="rounded-3 bg-warning-subtle text-warning-emphasis p-3 fs-4">
+                    <i class="bi bi-person-exclamation"></i>
+                </div>
+                <div class="flex-grow-1">
+                    <h5 class="fw-bold mb-1">حساب کاربری «@portal.Username» هنوز به پروندهٔ پرسنلی HRM متصل نشده است</h5>
+                    <p class="text-muted small mb-3">
+                        برای ثبت ورود و خروج مکانی و درخواست مرخصی ساعتی/روزانه، نام کاربری شما باید به یکی از پرسنل ثبت‌شده در ماژول منابع انسانی متصل باشد.
+                    </p>
+                    @if (portal.IsManager && portal.PersonsForLink is { Count: > 0 })
+                    {
+                        <div class="row g-2 align-items-end bg-light p-3 rounded-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">انتخاب پرسنل برای اتصال به «@portal.Username»</label>
+                                <select class="form-select form-select-sm" @bind="linkPersonId">
+                                    <option value="0">-- انتخاب پرسنل --</option>
+                                    @foreach (var p in portal.PersonsForLink)
+                                    {
+                                        <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">نام کاربری سیستم</label>
+                                <input class="form-control form-control-sm" @bind="linkUsername" dir="ltr" />
+                            </div>
+                            <div class="col-md-2">
+                                <button class="btn btn-primary btn-sm w-100" @onclick="LinkUserAsync" disabled="@(linkPersonId <= 0 || linking)">
+                                    <i class="bi bi-link-45deg"></i> اتصال
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    else if (portal?.Person != null)
+    {
+        <!-- نوار هویت کارمند و وضعیت امروز -->
+        <div class="hrm-portal-bar mb-3">
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <div class="hrm-portal-avatar">
+                    <i class="bi bi-person-check-fill"></i>
+                </div>
+                <div>
+                    <div class="fw-bold fs-6">@portal.Person.FullName
+                        <span class="badge bg-primary-subtle text-primary ms-1">@portal.Person.PersonnelCode</span>
+                    </div>
+                    <div class="small text-muted">
+                        <i class="bi bi-building"></i> @portal.Person.UnitName
+                        <span class="mx-2">·</span>
+                        <i class="bi bi-calendar3"></i> امروز: <b dir="ltr">@portal.ServerDate</b>
+                        <span class="mx-2">·</span>
+                        <i class="bi bi-clock"></i> ساعت سرور: <b dir="ltr">@portal.ServerTime</b>
+                    </div>
+                </div>
+                <div class="ms-auto d-flex flex-wrap gap-2 align-items-center">
+                    @if (portal.TodayPunches.Count > 0)
+                    {
+                        var last = portal.TodayPunches.Last();
+                        <span class="badge @(last.Kind == "ورود" ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary") px-3 py-2">
+                            <i class="bi @(last.Kind == "ورود" ? "bi-box-arrow-in-left" : "bi-box-arrow-right")"></i>
+                            آخرین تردد امروز: @last.Kind ساعت @last.PunchTime
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-warning-subtle text-warning-emphasis px-3 py-2">
+                            <i class="bi bi-clock-history"></i> امروز هنوز ترددی ثبت نشده
+                        </span>
+                    }
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="LoadPortalAsync" disabled="@loading">
+                        <i class="bi bi-arrow-clockwise"></i> بازخوانی
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <!-- ستون راست: ثبت ورود و خروج مکانی + سلفی زنده -->
+            <div class="col-12 col-lg-7">
+                <div class="card border-0 shadow-sm h-100 p-3">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <div>
+                            <h6 class="fw-bold mb-0"><i class="bi bi-geo-alt-fill text-primary"></i> ثبت ورود و خروج مکانی (نقشه + سلفی زنده)</h6>
+                            <div class="small text-muted">فعال روی موبایل و وب‌کم دسکتاپ · ساعت تردد از سرور ثبت می‌شود</div>
+                        </div>
+                        <button class="btn btn-outline-primary btn-sm" @onclick="RefreshGpsAsync" disabled="@gpsBusy">
+                            <i class="bi bi-crosshair"></i> @(gpsBusy ? "در حال مکان‌یابی…" : "به‌روزرسانی موقعیت GPS")
+                        </button>
+                    </div>
+
+                    <!-- وضعیت لحظه‌ای موقعیت جغرافیایی -->
+                    @if (!string.IsNullOrWhiteSpace(gpsError))
+                    {
+                        <div class="alert alert-warning py-2 px-3 small mb-2 d-flex align-items-center gap-2">
+                            <i class="bi bi-exclamation-triangle-fill"></i>
+                            <span>@gpsError</span>
+                        </div>
+                    }
+                    else if (hasGps)
+                    {
+                        <div class="alert @(geoCheckInside ? "alert-success" : "alert-warning") py-2 px-3 small mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div>
+                                <i class="bi @(geoCheckInside ? "bi-check-circle-fill" : "bi-exclamation-diamond-fill")"></i>
+                                @if (geoCheckInside)
+                                {
+                                    <span>شما داخل محدودهٔ مجاز <b>@nearestZoneTitle</b> هستید (فاصله: <b>@nearestDistanceMeters متر</b> · دقت GPS: ~@gpsAccuracy متر)</span>
+                                }
+                                else
+                                {
+                                    <span><b>خارج از محدودهٔ مجاز</b> (@nearestZoneTitle — فاصله: <b>@nearestDistanceMeters متر</b>). ثبت تردد مجاز است اما با برچسب <b>«خارج از محدوده / نیازمند تأیید مدیر»</b> ثبت می‌شود.</span>
+                                }
+                            </div>
+                            <span class="text-muted" dir="ltr">@($"{userLat:0.00000}, {userLng:0.00000}")</span>
+                        </div>
+                    }
+
+                    <!-- نقشه OpenStreetMap + Leaflet -->
+                    <div id="@empMapId" class="hrm-leaflet-box mb-3" style="height:220px;"></div>
+
+                    <!-- بخش دوربین زنده سلفی (الزامی روی موبایل و هر دستگاه دارای وب‌کم؛ معاف در PC بدون وب‌کم) -->
+                    <div class="hrm-cam-panel mb-3">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <span class="small fw-bold">
+                                <i class="bi bi-camera-video-fill text-primary"></i>
+                                تصویر سلفی زنده (موبایل و وب‌کم)
+                                @if (MustTakeSelfie)
+                                {
+                                    <span class="badge bg-danger-subtle text-danger ms-1">الزامی (دوربین متصل است)</span>
+                                }
+                                else if (!deviceHasCamera)
+                                {
+                                    <span class="badge bg-info-subtle text-info-emphasis ms-1">وب‌کم متصل نیست · اختیاری</span>
+                                }
+                            </span>
+                            <div class="d-flex gap-2">
+                                @if (!deviceHasCamera)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="DetectCameraAsync" title="بررسی مجدد اتصال وب‌کم">
+                                        <i class="bi bi-arrow-clockwise"></i> بررسی مجدد دوربین
+                                    </button>
+                                }
+                                else if (!cameraActive && string.IsNullOrWhiteSpace(capturedSelfie))
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="StartCameraAsync">
+                                        <i class="bi bi-camera-fill"></i> فعال‌سازی دوربین
+                                    </button>
+                                }
+                                else if (cameraActive)
+                                {
+                                    <button class="btn btn-sm btn-success" @onclick="CaptureSelfieAsync">
+                                        <i class="bi bi-shutter"></i> گرفتن عکس سلفی
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="StopCameraAsync">
+                                        <i class="bi bi-x-lg"></i> بستن
+                                    </button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="RetakeSelfieAsync">
+                                        <i class="bi bi-arrow-repeat"></i> تکرار عکس
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(cameraError))
+                        {
+                            <div class="alert @(deviceHasCamera ? "alert-danger" : "alert-info") py-2 px-3 small mb-2">@cameraError</div>
+                        }
+
+                        @if (!deviceHasCamera)
+                        {
+                            <div class="alert alert-light border py-2 px-3 small mb-0 d-flex align-items-center gap-2">
+                                <i class="bi bi-pc-display text-primary fs-5"></i>
+                                <span>هیچ دوربین یا وب‌کمی به این سیستم متصل نیست؛ می‌توانید ورود و خروج خود را بدون تصویر سلفی ثبت کنید. (در صورت اتصال وب‌کم یا استفاده از موبایل/لپ‌تاپ، تصویر سلفی الزامی می‌شود.)</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="hrm-cam-stage">
+                                <video id="@videoId" autoplay playsinline muted class="hrm-cam-video @(cameraActive ? "" : "d-none")"></video>
+                                @if (cameraActive)
+                                {
+                                    <div class="hrm-cam-oval"></div>
+                                }
+                                @if (!cameraActive && !string.IsNullOrWhiteSpace(capturedSelfie))
+                                {
+                                    <img src="@capturedSelfie" alt="سلفی ثبت‌شده" class="hrm-cam-preview" />
+                                    <span class="hrm-cam-ok-badge"><i class="bi bi-check-circle-fill"></i> سلفی آمادهٔ ارسال</span>
+                                }
+                                @if (!cameraActive && string.IsNullOrWhiteSpace(capturedSelfie))
+                                {
+                                    <div class="text-center text-muted py-4 px-2">
+                                        <i class="bi bi-person-bounding-box fs-2 d-block mb-1 opacity-50"></i>
+                                        <div class="small">دستگاه شما به دوربین متصل است؛ برای ثبت ورود یا خروج روی «فعال‌سازی دوربین» بزنید و سلفی زنده بگیرید.</div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <!-- توضیح اختیاری + دکمه‌های بزرگ ثبت ورود و خروج -->
+                    <div class="mb-3">
+                        <input class="form-control form-control-sm" @bind="punchNote" maxlength="180"
+                               placeholder="توضیح اختیاری (مثلاً مأموریت نزد مشتری، دورکاری، یا دلیل ثبت خارج از محدوده)…" />
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <button class="btn btn-success w-100 py-2 fw-bold" @onclick='() => SubmitPunchAsync("ورود")' disabled="@punchSubmitting">
+                                <i class="bi bi-box-arrow-in-left fs-5 align-middle me-1"></i>
+                                @(punchSubmitting ? "در حال ثبت…" : "ثبت ورود")
+                            </button>
+                        </div>
+                        <div class="col-6">
+                            <button class="btn btn-danger w-100 py-2 fw-bold" @onclick='() => SubmitPunchAsync("خروج")' disabled="@punchSubmitting">
+                                <i class="bi bi-box-arrow-right fs-5 align-middle me-1"></i>
+                                @(punchSubmitting ? "در حال ثبت…" : "ثبت خروج")
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ستون چپ: ثبت سریع مرخصی ساعتی و روزانه -->
+            <div class="col-12 col-lg-5">
+                <div class="card border-0 shadow-sm h-100 p-3">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <div>
+                            <h6 class="fw-bold mb-0"><i class="bi bi-calendar2-check-fill text-primary"></i> درخواست مرخصی ساعتی و روزانه</h6>
+                            <div class="small text-muted">ارسال مستقیم به کارتابل تأیید مدیر حضور و غیاب</div>
+                        </div>
+                    </div>
+
+                    <!-- کارت‌های مانده مرخصی سال جاری -->
+                    @if (portal.Balances.Count > 0)
+                    {
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            @foreach (var b in portal.Balances)
+                            {
+                                var tName = portal.LeaveTypes.FirstOrDefault(x => x.Code == b.LeaveTypeCode)?.Title ?? b.LeaveTypeCode;
+                                <div class="hrm-bal-chip">
+                                    <span class="small text-muted">@tName</span>
+                                    <b class="text-primary">@b.RemainingDays.ToString("0.##") روز</b>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <!-- سوییچ مرخصی ساعتی / روزانه -->
+                    <div class="hrm-seg-switch mb-3">
+                        <button type="button" class="hrm-seg-btn @(leaveIsHourly ? "active" : "")" @onclick="() => leaveIsHourly = true">
+                            <i class="bi bi-clock"></i> مرخصی ساعتی
+                        </button>
+                        <button type="button" class="hrm-seg-btn @(!leaveIsHourly ? "active" : "")" @onclick="() => leaveIsHourly = false">
+                            <i class="bi bi-calendar-range"></i> مرخصی روزانه
+                        </button>
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold mb-1">نوع مرخصی</label>
+                            <select class="form-select form-select-sm" @bind="leaveTypeCode">
+                                @foreach (var lt in portal.LeaveTypes)
+                                {
+                                    <option value="@lt.Code">@lt.Title (@(lt.IsPaid ? "با حقوق" : "بدون حقوق"))</option>
+                                }
+                            </select>
+                        </div>
+
+                        @if (leaveIsHourly)
+                        {
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold mb-1">تاریخ (شمسی)</label>
+                                <HrmShamsiDateInput @bind-Value="leaveFromDate" Placeholder="1405/09/15" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">از ساعت</label>
+                                <input type="time" class="form-control form-control-sm" value="@leaveFromTime"
+                                       @onchange="e => leaveFromTime = NormalizeTime(e.Value?.ToString(), leaveFromTime)" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">تا ساعت</label>
+                                <input type="time" class="form-control form-control-sm" value="@leaveToTime"
+                                       @onchange="e => leaveToTime = NormalizeTime(e.Value?.ToString(), leaveToTime)" />
+                            </div>
+                            @if (HourlyPreviewMinutes > 0)
+                            {
+                                <div class="col-12">
+                                    <div class="small bg-primary-subtle text-primary rounded-2 px-2 py-1">
+                                        <i class="bi bi-hourglass-split"></i>
+                                        مدت مرخصی ساعتی: <b>@(HourlyPreviewMinutes / 60) ساعت و @(HourlyPreviewMinutes % 60) دقیقه</b>
+                                        (معادل <b>@((HourlyPreviewMinutes / 480m).ToString("0.##")) روز</b> کاری)
+                                    </div>
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">از تاریخ (شمسی)</label>
+                                <HrmShamsiDateInput @bind-Value="leaveFromDate" Placeholder="1405/09/15" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">تا تاریخ (شمسی)</label>
+                                <HrmShamsiDateInput @bind-Value="leaveToDate" Placeholder="1405/09/16" />
+                            </div>
+                        }
+
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold mb-1">علت / توضیحات</label>
+                            <textarea class="form-control form-control-sm" rows="2" @bind="leaveReason" maxlength="190"
+                                      placeholder="علت درخواست مرخصی را کوتاه بنویسید…"></textarea>
+                        </div>
+
+                        <div class="col-12 mt-2">
+                            <button class="btn btn-primary w-100 fw-semibold" @onclick="SubmitLeaveAsync" disabled="@leaveSubmitting">
+                                <i class="bi bi-send-check"></i>
+                                @(leaveSubmitting ? "در حال ثبت…" : (leaveIsHourly ? "ثبت درخواست مرخصی ساعتی" : "ثبت درخواست مرخصی روزانه"))
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- جدول‌های پایینی: سوابق تردد من + سوابق مرخصی من -->
+        <div class="row g-3">
+            <div class="col-12 col-lg-6">
+                <div class="card border-0 shadow-sm p-3">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary"></i> ترددهای اخیر من</h6>
+                        <span class="badge bg-light text-dark">@portal.MyPunches.Count رکورد</span>
+                    </div>
+                    <div class="table-responsive" style="max-height:320px;">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>تاریخ</th>
+                                    <th>ساعت</th>
+                                    <th>نوع</th>
+                                    <th>محدوده / وضعیت</th>
+                                    <th>سلفی</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var pu in portal.MyPunches)
+                                {
+                                    <tr>
+                                        <td dir="ltr">@pu.WorkDate</td>
+                                        <td dir="ltr" class="fw-bold">@pu.PunchTime</td>
+                                        <td>
+                                            <span class="badge @(pu.Kind == "ورود" ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger")">@pu.Kind</span>
+                                        </td>
+                                        <td class="small">
+                                            @if (pu.IsOutsideGeofence)
+                                            {
+                                                <span class="badge bg-warning-subtle text-warning-emphasis">خارج از محدوده</span>
+                                                <span class="text-muted ms-1">(@(pu.ApprovalStatus))</span>
+                                            }
+                                            else
+                                            {
+                                                <span>@(pu.GeofenceTitle ?? pu.Source)</span>
+                                                @if (pu.DistanceMeters.HasValue)
+                                                {
+                                                    <span class="text-muted ms-1">(@Math.Round(pu.DistanceMeters.Value)م)</span>
+                                                }
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (pu.HasSelfie)
+                                            {
+                                                <button class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => ViewMySelfieAsync(pu.Id)">
+                                                    <i class="bi bi-image"></i>
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">—</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                                @if (portal.MyPunches.Count == 0)
+                                {
+                                    <tr><td colspan="5" class="text-center text-muted py-3 small">هنوز ترددی ثبت نشده است.</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-6">
+                <div class="card border-0 shadow-sm p-3">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-calendar2-week text-primary"></i> درخواست‌های مرخصی من</h6>
+                        <span class="badge bg-light text-dark">@portal.MyLeaves.Count درخواست</span>
+                    </div>
+                    <div class="table-responsive" style="max-height:320px;">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>نوع</th>
+                                    <th>بازه</th>
+                                    <th>مدت</th>
+                                    <th>وضعیت</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var lv in portal.MyLeaves)
+                                {
+                                    var ltTitle = portal.LeaveTypes.FirstOrDefault(x => x.Code == lv.LeaveTypeCode)?.Title ?? lv.LeaveTypeCode;
+                                    <tr>
+                                        <td class="small fw-semibold">
+                                            @ltTitle
+                                            @if (lv.IsHourly)
+                                            {
+                                                <span class="badge bg-info-subtle text-info-emphasis ms-1">ساعتی</span>
+                                            }
+                                        </td>
+                                        <td class="small" dir="ltr">
+                                            @if (lv.IsHourly)
+                                            {
+                                                <span>@lv.FromDate (@lv.FromTime - @lv.ToTime)</span>
+                                            }
+                                            else
+                                            {
+                                                <span>@lv.FromDate @(lv.ToDate != lv.FromDate ? $"تا {lv.ToDate}" : "")</span>
+                                            }
+                                        </td>
+                                        <td class="small">
+                                            @if (lv.IsHourly)
+                                            {
+                                                <span>@lv.DurationMinutes دقیقه</span>
+                                            }
+                                            else
+                                            {
+                                                <span>@lv.Days.ToString("0.##") روز</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <span class="badge @(lv.Status == "تأیید" ? "bg-success-subtle text-success" : lv.Status == "رد" ? "bg-danger-subtle text-danger" : "bg-warning-subtle text-warning-emphasis")">
+                                                @lv.Status
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                                @if (portal.MyLeaves.Count == 0)
+                                {
+                                    <tr><td colspan="4" class="text-center text-muted py-3 small">هنوز درخواست مرخصی ثبت نشده است.</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@if (!string.IsNullOrWhiteSpace(previewSelfieUrl))
+{
+    <div class="modal fade show d-block" style="background:rgba(15,23,42,.55);backdrop-filter:blur(4px);" @onclick="() => previewSelfieUrl = null">
+        <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-camera"></i> تصویر سلفی ثبت‌شده</h6>
+                    <button type="button" class="btn-close" @onclick="() => previewSelfieUrl = null"></button>
+                </div>
+                <div class="modal-body text-center p-3">
+                    <img src="@previewSelfieUrl" class="img-fluid rounded-3 shadow-sm" alt="سلفی تردد" />
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback OnDataChanged { get; set; }
+
+    private readonly string empMapId = $"hrm-emp-map-{Guid.NewGuid():N}";
+    private readonly string videoId = $"hrm-cam-vid-{Guid.NewGuid():N}";
+
+    private bool loading = true;
+    private string? loadError;
+    private PortalDto? portal;
+
+    // Link user (admin helper)
+    private int linkPersonId;
+    private string linkUsername = "";
+    private bool linking;
+
+    // GPS
+    private bool gpsBusy;
+    private bool hasGps;
+    private double? userLat;
+    private double? userLng;
+    private double? gpsAccuracy;
+    private string? gpsError;
+    private bool geoCheckInside = true;
+    private string nearestZoneTitle = "";
+    private double nearestDistanceMeters;
+    private bool mapNeedsInit;
+
+    // Camera
+    private bool cameraDetected;
+    private bool deviceHasCamera = true;
+    private bool deviceIsMobile;
+    private bool cameraActive;
+    private string? cameraError;
+    private string? capturedSelfie;
+    private string punchNote = "";
+    private bool punchSubmitting;
+
+    // Leave
+    private bool leaveIsHourly = true;
+    private string leaveTypeCode = "ANNUAL";
+    private string leaveFromDate = "";
+    private string leaveToDate = "";
+    private string leaveFromTime = "09:00";
+    private string leaveToTime = "11:00";
+    private string leaveReason = "";
+    private bool leaveSubmitting;
+
+    // Selfie modal
+    private string? previewSelfieUrl;
+
+    private bool RequiresSelfie => portal?.Zones.Any(z => z.RequireSelfie) ?? true;
+    private bool MustTakeSelfie => RequiresSelfie && (deviceIsMobile || deviceHasCamera);
+
+    private int HourlyPreviewMinutes
+    {
+        get
+        {
+            var m1 = ParseMin(leaveFromTime);
+            var m2 = ParseMin(leaveToTime);
+            return (m1 >= 0 && m2 > m1) ? m2 - m1 : 0;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPortalAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (mapNeedsInit && portal?.Linked == true)
+        {
+            mapNeedsInit = false;
+            await RenderEmployeeMapAsync();
+            if (!cameraDetected)
+                await DetectCameraAsync();
+            if (!hasGps)
+                await RefreshGpsAsync();
+        }
+    }
+
+    private async Task DetectCameraAsync()
+    {
+        cameraDetected = true;
+        try
+        {
+            var det = await JS.InvokeAsync<CamDetectDto>("hrmCam.detect");
+            if (det != null)
+            {
+                deviceHasCamera = det.HasCamera;
+                deviceIsMobile = det.IsMobile;
+                cameraError = null;
+                StateHasChanged();
+            }
+        }
+        catch { }
+    }
+
+    private async Task LoadPortalAsync()
+    {
+        loading = true;
+        loadError = null;
+        try
+        {
+            portal = await Http.GetFromJsonAsync<PortalDto>("/api/hrm/HrSelfService/my-portal");
+            if (portal != null)
+            {
+                linkUsername = portal.Username ?? "";
+                if (string.IsNullOrWhiteSpace(leaveFromDate)) leaveFromDate = portal.ServerDate ?? "";
+                if (string.IsNullOrWhiteSpace(leaveToDate)) leaveToDate = portal.ServerDate ?? "";
+                if (portal.LeaveTypes.Count > 0 && !portal.LeaveTypes.Any(t => t.Code == leaveTypeCode))
+                    leaveTypeCode = portal.LeaveTypes[0].Code;
+                if (portal.Linked)
+                {
+                    mapNeedsInit = true;
+                    EvaluateClientGeo();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            loadError = "خطا در دریافت اطلاعات پنل حضور و غیاب: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LinkUserAsync()
+    {
+        if (linkPersonId <= 0) return;
+        linking = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/link-user",
+                new { personId = linkPersonId, username = linkUsername });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("حساب کاربری با موفقیت به پروندهٔ پرسنلی متصل شد.");
+                await LoadPortalAsync();
+            }
+            else
+            {
+                var err = await ReadErrorAsync(res);
+                Toast.Error(err);
+            }
+        }
+        finally { linking = false; }
+    }
+
+    private async Task RefreshGpsAsync()
+    {
+        gpsBusy = true;
+        gpsError = null;
+        StateHasChanged();
+        try
+        {
+            var res = await JS.InvokeAsync<GeoPosDto>("hrmGeo.getCurrentPosition");
+            if (res.Ok)
+            {
+                hasGps = true;
+                userLat = res.Latitude;
+                userLng = res.Longitude;
+                gpsAccuracy = res.Accuracy;
+                EvaluateClientGeo();
+                await RenderEmployeeMapAsync();
+            }
+            else
+            {
+                hasGps = false;
+                gpsError = res.Error ?? "امکان دریافت موقعیت مکانی وجود ندارد.";
+            }
+        }
+        catch (Exception ex)
+        {
+            gpsError = "خطا در مکان‌یابی: " + ex.Message;
+        }
+        finally
+        {
+            gpsBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void EvaluateClientGeo()
+    {
+        if (portal == null || portal.Zones.Count == 0 || !hasGps || userLat == null || userLng == null)
+        {
+            geoCheckInside = true;
+            nearestZoneTitle = portal?.Zones.FirstOrDefault()?.Title ?? "سازمان";
+            nearestDistanceMeters = 0;
+            return;
+        }
+
+        double minDist = double.MaxValue;
+        ZoneDto? best = null;
+        bool inside = false;
+        var buf = gpsAccuracy is > 0 ? Math.Min(gpsAccuracy.Value * 0.5, 40.0) : 0.0;
+
+        foreach (var z in portal.Zones)
+        {
+            var d = HaversineMeters(userLat.Value, userLng.Value, z.Latitude, z.Longitude);
+            if (d < minDist) { minDist = d; best = z; }
+            if (d <= Math.Max(20, z.RadiusMeters) + buf) inside = true;
+        }
+
+        geoCheckInside = inside;
+        nearestZoneTitle = best?.Title ?? "";
+        nearestDistanceMeters = Math.Round(minDist, 0);
+    }
+
+    private async Task RenderEmployeeMapAsync()
+    {
+        if (portal == null) return;
+        try
+        {
+            await JS.InvokeVoidAsync("hrmGeo.initEmployeeMap", empMapId, portal.Zones, userLat, userLng, gpsAccuracy);
+        }
+        catch { }
+    }
+
+    private async Task StartCameraAsync()
+    {
+        cameraError = null;
+        capturedSelfie = null;
+        cameraActive = true;
+        StateHasChanged();
+        await Task.Delay(50);
+        try
+        {
+            var r = await JS.InvokeAsync<CamResDto>("hrmCam.start", videoId);
+            if (!r.Ok)
+            {
+                cameraActive = false;
+                if (r.NoDevice && !deviceIsMobile)
+                {
+                    deviceHasCamera = false;
+                }
+                cameraError = r.Error ?? "امکان فعال‌سازی دوربین وجود ندارد.";
+            }
+        }
+        catch (Exception ex)
+        {
+            cameraActive = false;
+            cameraError = "خطا در دوربین: " + ex.Message;
+        }
+    }
+
+    private async Task CaptureSelfieAsync()
+    {
+        cameraError = null;
+        var stamp = $"{portal?.Person?.FullName} · {portal?.ServerDate} {portal?.ServerTime}";
+        var r = await JS.InvokeAsync<CamCapDto>("hrmCam.capture", videoId, stamp);
+        if (r.Ok && !string.IsNullOrWhiteSpace(r.DataUrl))
+        {
+            capturedSelfie = r.DataUrl;
+            await StopCameraAsync();
+        }
+        else
+        {
+            cameraError = r.Error ?? "گرفتن عکس ناموفق بود.";
+        }
+    }
+
+    private async Task RetakeSelfieAsync()
+    {
+        capturedSelfie = null;
+        await StartCameraAsync();
+    }
+
+    private async Task StopCameraAsync()
+    {
+        cameraActive = false;
+        try { await JS.InvokeVoidAsync("hrmCam.stop", videoId); } catch { }
+    }
+
+    private async Task SubmitPunchAsync(string kind)
+    {
+        if (!cameraDetected)
+            await DetectCameraAsync();
+
+        if (MustTakeSelfie && string.IsNullOrWhiteSpace(capturedSelfie))
+        {
+            Toast.Error("دستگاه شما به دوربین متصل است؛ ابتدا دوربین را فعال کرده و عکس سلفی زنده بگیرید.");
+            return;
+        }
+
+        punchSubmitting = true;
+        try
+        {
+            var dev = await JS.InvokeAsync<DevInfoDto>("hrmCam.getDeviceInfo");
+            var payload = new
+            {
+                kind,
+                latitude = userLat,
+                longitude = userLng,
+                accuracyMeters = gpsAccuracy,
+                selfieBase64 = capturedSelfie,
+                deviceInfo = dev?.Label ?? "مرورگر وب",
+                note = punchNote,
+                hasCamera = deviceIsMobile || deviceHasCamera
+            };
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-punch", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<PunchResDto>();
+                if (body?.IsOutsideGeofence == true)
+                    Toast.Warning(body.Message ?? "تردد با برچسب خارج از محدوده ثبت شد.");
+                else
+                    Toast.Success(body?.Message ?? $"{kind} با موفقیت ثبت شد.");
+                capturedSelfie = null;
+                punchNote = "";
+                await LoadPortalAsync();
+                if (OnDataChanged.HasDelegate) await OnDataChanged.InvokeAsync();
+            }
+            else
+            {
+                Toast.Error(await ReadErrorAsync(res));
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در ثبت تردد: " + ex.Message);
+        }
+        finally
+        {
+            punchSubmitting = false;
+        }
+    }
+
+    private async Task SubmitLeaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(leaveFromDate))
+        {
+            Toast.Error("تاریخ مرخصی را وارد کنید.");
+            return;
+        }
+        if (leaveIsHourly && HourlyPreviewMinutes <= 0)
+        {
+            Toast.Error("ساعت پایان باید بعد از ساعت شروع باشد.");
+            return;
+        }
+
+        leaveSubmitting = true;
+        try
+        {
+            var payload = new
+            {
+                leaveTypeCode,
+                isHourly = leaveIsHourly,
+                fromDate = leaveFromDate.Trim(),
+                toDate = leaveIsHourly ? leaveFromDate.Trim() : leaveToDate.Trim(),
+                fromTime = leaveIsHourly ? leaveFromTime : null,
+                toTime = leaveIsHourly ? leaveToTime : null,
+                reason = leaveReason
+            };
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-leave", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<MsgDto>();
+                Toast.Success(body?.Message ?? "درخواست مرخصی ثبت شد.");
+                leaveReason = "";
+                await LoadPortalAsync();
+                if (OnDataChanged.HasDelegate) await OnDataChanged.InvokeAsync();
+            }
+            else
+            {
+                Toast.Error(await ReadErrorAsync(res));
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در ثبت مرخصی: " + ex.Message);
+        }
+        finally
+        {
+            leaveSubmitting = false;
+        }
+    }
+
+    private async Task ViewMySelfieAsync(int punchId)
+    {
+        try
+        {
+            var res = await Http.GetFromJsonAsync<SelfieUrlDto>($"/api/hrm/HrSelfService/my-punches/{punchId}/selfie");
+            previewSelfieUrl = res?.DataUrl;
+        }
+        catch
+        {
+            Toast.Error("خطا در دریافت تصویر سلفی.");
+        }
+    }
+
+    private static string NormalizeTime(string? v, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return fallback;
+        var t = v.Trim();
+        return t.Length >= 5 ? t[..5] : fallback;
+    }
+
+    private static int ParseMin(string? t)
+    {
+        if (string.IsNullOrWhiteSpace(t)) return -1;
+        var p = t.Split(':');
+        return p.Length >= 2 && int.TryParse(p[0], out var h) && int.TryParse(p[1], out var m) ? h * 60 + m : -1;
+    }
+
+    private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
+    {
+        static double Rad(double d) => d * Math.PI / 180.0;
+        var dLat = Rad(lat2 - lat1);
+        var dLon = Rad(lon2 - lon1);
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+              + Math.Cos(Rad(lat1)) * Math.Cos(Rad(lat2)) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        return 6_371_000.0 * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(Math.Max(0, 1 - a)));
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage res)
+    {
+        try
+        {
+            var m = await res.Content.ReadFromJsonAsync<MsgDto>();
+            if (!string.IsNullOrWhiteSpace(m?.Message)) return m.Message;
+        }
+        catch { }
+        return $"خطا ({(int)res.StatusCode})";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("hrmCam.stop", videoId); } catch { }
+        try { await JS.InvokeVoidAsync("hrmGeo.destroyMap", empMapId); } catch { }
+    }
+
+    private sealed class PortalDto
+    {
+        public bool Linked { get; set; }
+        public string? Username { get; set; }
+        public bool IsManager { get; set; }
+        public string? ServerDate { get; set; }
+        public string? ServerTime { get; set; }
+        public PersonInfoDto? Person { get; set; }
+        public string? SuggestedKind { get; set; }
+        public List<MyPunchDto> TodayPunches { get; set; } = new();
+        public List<ZoneDto> Zones { get; set; } = new();
+        public List<MyPunchDto> MyPunches { get; set; } = new();
+        public List<LeaveTypeDto> LeaveTypes { get; set; } = new();
+        public List<BalanceDto> Balances { get; set; } = new();
+        public List<MyLeaveDto> MyLeaves { get; set; } = new();
+        public List<PersonOptDto>? PersonsForLink { get; set; }
+    }
+    private sealed class PersonInfoDto { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string FullName { get; set; } = ""; public string UnitName { get; set; } = ""; }
+    private sealed class PersonOptDto { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string FullName { get; set; } = ""; }
+    private sealed class ZoneDto { public int Id { get; set; } public string Code { get; set; } = ""; public string Title { get; set; } = ""; public string? Address { get; set; } public double Latitude { get; set; } public double Longitude { get; set; } public int RadiusMeters { get; set; } public bool RequireSelfie { get; set; } public string OutsidePolicy { get; set; } = ""; }
+    private sealed class MyPunchDto { public int Id { get; set; } public string WorkDate { get; set; } = ""; public string PunchTime { get; set; } = ""; public string Kind { get; set; } = ""; public string Source { get; set; } = ""; public string? GeofenceTitle { get; set; } public double? DistanceMeters { get; set; } public bool IsOutsideGeofence { get; set; } public string ApprovalStatus { get; set; } = ""; public bool HasSelfie { get; set; } }
+    private sealed class LeaveTypeDto { public string Code { get; set; } = ""; public string Title { get; set; } = ""; public bool IsPaid { get; set; } }
+    private sealed class BalanceDto { public string LeaveTypeCode { get; set; } = ""; public decimal RemainingDays { get; set; } }
+    private sealed class MyLeaveDto { public int Id { get; set; } public string LeaveTypeCode { get; set; } = ""; public string FromDate { get; set; } = ""; public string ToDate { get; set; } = ""; public decimal Days { get; set; } public bool IsHourly { get; set; } public string? FromTime { get; set; } public string? ToTime { get; set; } public int DurationMinutes { get; set; } public string Status { get; set; } = ""; }
+    private sealed class GeoPosDto { public bool Ok { get; set; } public double Latitude { get; set; } public double Longitude { get; set; } public double Accuracy { get; set; } public string? Error { get; set; } }
+    private sealed class CamDetectDto { public bool HasCamera { get; set; } public bool IsMobile { get; set; } public int Count { get; set; } public string? Reason { get; set; } }
+    private sealed class CamResDto { public bool Ok { get; set; } public bool NoDevice { get; set; } public string? Error { get; set; } }
+    private sealed class CamCapDto { public bool Ok { get; set; } public string? DataUrl { get; set; } public string? Error { get; set; } }
+    private sealed class DevInfoDto { public bool IsMobile { get; set; } public string Label { get; set; } = ""; }
+    private sealed class PunchResDto { public bool IsOutsideGeofence { get; set; } public string? Message { get; set; } }
+    private sealed class MsgDto { public string? Message { get; set; } }
+    private sealed class SelfieUrlDto { public string? DataUrl { get; set; } }
+}
