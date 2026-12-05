@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Inventory.Api.Modules.Hrm.Data;
 using Inventory.Api.Modules.Hrm.Data.Schema;
 using Inventory.Api.Modules.Hrm.Data.Seed;
@@ -47,14 +47,33 @@ public static class HrmModuleExtensions
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "[HRM] خطا در مرحلهٔ {Step} — ادامهٔ راه‌اندازی سایر فازها.", name);
+                // سیدرها دادهٔ نمونه می‌سازند؛ شکست یکی از آن‌ها نباید راه‌اندازی ماژول را متوقف یا
+                // لاگ را با StackTrace خطا پر کند. مرحله‌های schema همچنان Error ثبت می‌شوند.
+                var isSeed = name.EndsWith("Seeder", StringComparison.Ordinal);
+                if (isSeed)
+                    logger.LogWarning("[HRM] سیدر {Step} اجرا نشد ({Message}) — بقیهٔ فازها ادامه می‌یابد.",
+                        name, ex.GetBaseException().Message);
+                else
+                    logger.LogError(ex, "[HRM] خطا در مرحلهٔ {Step} — ادامهٔ راه‌اندازی سایر فازها.", name);
                 if (failOnError) throw;
             }
+        }
+
+        async Task RepairColumnsAsync()
+        {
+            // ترمیم نصب‌های موجود: جداول قدیمی ممکن است ستون‌های تازهٔ مدل را نداشته باشند.
+            // بدون این مرحله، اولین پرس‌وجوی EF با «Invalid column name» (Error 208) شکست می‌خورد.
+            var repair = await HrSchemaRepair.EnsureModelColumnsAsync(db, logger);
+            if (repair.Added > 0)
+                logger.LogInformation("[HRM] {Count} ستون گمشده در دیتابیس موجود اضافه شد (نصب قدیمی بود).", repair.Added);
+            if (repair.Problems.Count > 0)
+                logger.LogWarning("[HRM] موارد نیازمند بررسی دستی: {Problems}", string.Join(" | ", repair.Problems.Take(10)));
         }
 
         if (db.Database.IsSqlite())
         {
             await RunStepAsync("SqliteSchema", () => EnsureSqliteHrmTablesAsync(db, logger));
+            await RunStepAsync("SchemaColumnRepair", RepairColumnsAsync);
         }
         else if (db.Database.IsSqlServer())
         {
@@ -75,6 +94,8 @@ public static class HrmModuleExtensions
             await RunStepAsync(nameof(HrSuccessionSchemaV1), () => HrSuccessionSchemaV1.EnsureAsync(db));
             await RunStepAsync(nameof(HrAnalyticsSchemaV1), () => HrAnalyticsSchemaV1.EnsureAsync(db));
             await RunStepAsync(nameof(HrDashboardVisualSchemaV1), () => HrDashboardVisualSchemaV1.EnsureAsync(db));
+
+            await RunStepAsync("SchemaColumnRepair", RepairColumnsAsync);
         }
 
         // اجرای ایدمپوتنت و ایزولهٔ سیدرهای هر ۱۶ فاز

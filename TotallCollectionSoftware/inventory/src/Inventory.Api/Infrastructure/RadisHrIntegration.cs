@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.AspNetCore.Mvc.Authorization;
@@ -67,15 +67,28 @@ public static class RadisHrIntegration
         try
         {
             await db.Database.MigrateAsync();
-            await DbSeeder.SeedAsync(db, app.Configuration);
-            logger.LogInformation("ماژول منابع انسانی بن‌سازه روی دیتابیس اصلی آماده شد.");
         }
         catch (Exception ex)
         {
             // A maintenance command must fail rather than report success after a migration error.
             if (failOnError) throw;
             // جدول Users/PK_Users مجموعه نباید مانع روشن‌شدن برنامه شود.
-            logger.LogError(ex, "راه‌اندازی دیتابیس ماژول منابع انسانی بن‌سازه ناموفق بود؛ سامانه جامع ادامه می‌دهد.");
+            // این خط فقط یک خط خلاصه است تا لاگ شروع با StackTrace سیاه نشود.
+            logger.LogError("[RADIS-HR] اعمال Migrationهای ماژول منابع انسانی ناموفق بود ({Message}) — سامانه جامع ادامه می‌دهد.",
+                ex.GetBaseException().Message);
+        }
+
+        try
+        {
+            await DbSeeder.SeedAsync(db, app.Configuration);
+            logger.LogInformation("ماژول منابع انسانی بن‌سازه روی دیتابیس اصلی آماده شد.");
+        }
+        catch (Exception ex)
+        {
+            // دادهٔ اولیه/نمونه است و نباید راه‌اندازی سامانه را متوقف کند.
+            if (failOnError) throw;
+            logger.LogWarning("[RADIS-HR] دادهٔ اولیهٔ ماژول منابع انسانی ساخته نشد ({Message}) — سامانه جامع ادامه می‌دهد.",
+                ex.GetBaseException().Message);
         }
     }
 }
