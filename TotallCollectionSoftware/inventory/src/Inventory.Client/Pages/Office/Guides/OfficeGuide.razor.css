@@ -509,6 +509,104 @@
     ::deep .guide-footer .guide-button { width: 100%; }
 }
 
+::deep .guide-reading-mode {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(330px, .95fr);
+    align-items: center;
+    gap: 1rem;
+    margin: 1.1rem clamp(.25rem, 2vw, 1rem);
+    padding: 1rem 1.15rem;
+    border: 1px solid #e4def4;
+    border-radius: 20px;
+    background: linear-gradient(115deg, #fff 0%, #faf8ff 55%, #f4f8ff 100%);
+    box-shadow: 0 9px 25px rgba(38, 30, 70, .07);
+}
+::deep .guide-reading-intro { display: flex; align-items: center; gap: .8rem; min-width: 0; }
+::deep .guide-reading-symbol {
+    width: 48px; height: 48px; flex: 0 0 48px; display: grid; place-items: center;
+    border-radius: 15px; color: #6d28d9; background: linear-gradient(145deg, #ede9fe, #dbeafe); font-size: 1.25rem;
+}
+::deep .guide-reading-intro h2 { margin: .05rem 0 .1rem; color: #182136; font-size: .98rem; font-weight: 900; }
+::deep .guide-reading-intro p { margin: 0; color: var(--guide-muted); font-size: .73rem; line-height: 1.7; }
+::deep .guide-reading-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+::deep .guide-reading-option {
+    min-height: 68px; display: flex; align-items: center; gap: .6rem; padding: .62rem .72rem;
+    border: 1px solid #e0e5ef; border-radius: 13px; color: #516075; background: #fff;
+    font: inherit; text-align: right; cursor: pointer; transition: border-color .16s ease, background .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+::deep .guide-reading-option > i { width: 35px; height: 35px; flex: 0 0 35px; display: grid; place-items: center; border-radius: 11px; color: #6d28d9; background: #f3e8ff; font-size: 1rem; }
+::deep .guide-reading-option strong, ::deep .guide-reading-option small { display: block; }
+::deep .guide-reading-option strong { color: #293449; font-size: .77rem; font-weight: 900; }
+::deep .guide-reading-option small { margin-top: .12rem; color: #748095; font-size: .64rem; line-height: 1.5; }
+::deep .guide-reading-option:hover { transform: translateY(-1px); border-color: #c4b5fd; background: #fcfaff; }
+::deep .guide-reading-option.selected { border-color: #8b5cf6; background: #f7f3ff; box-shadow: inset 0 0 0 1px rgba(139, 92, 246, .16); }
+::deep .guide-reading-option.selected > i { color: #fff; background: linear-gradient(145deg, #8b5cf6, #5b21b6); }
+::deep .guide-reading-option:focus-visible, ::deep .guide-visual-topic:focus-visible { outline: 3px solid rgba(59, 130, 246, .4); outline-offset: 2px; }
+
+::deep .guide-visual-summary, ::deep .guide-visual-topics {
+    padding: clamp(1.15rem, 2.8vw, 2rem); border: 1px solid var(--guide-line); border-radius: 22px;
+    background: #fff; box-shadow: 0 8px 28px rgba(34, 42, 72, .055);
+}
+::deep .guide-visual-summary { display: grid; gap: 1.2rem; background: linear-gradient(145deg, #fff 0%, #fbfaff 60%, #f7fbff 100%); }
+::deep .guide-visual-heading { margin-bottom: .1rem; }
+::deep .guide-visual-heading.compact { margin-bottom: 1rem; }
+::deep .guide-visual-badge { display: inline-flex; align-items: center; gap: .38rem; margin-bottom: .35rem; color: #6d28d9; font-size: .72rem; font-weight: 900; }
+::deep .guide-visual-heading h2 { margin: 0; color: #182136; font-size: clamp(1.05rem, 2vw, 1.35rem); font-weight: 900; }
+::deep .guide-visual-heading p { max-width: 820px; margin: .28rem 0 0; color: var(--guide-muted); font-size: .77rem; line-height: 1.8; }
+::deep .guide-visual-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+::deep .guide-visual-step {
+    position: relative; overflow: hidden; padding: 1rem; border: 1px solid #e4e9f2; border-radius: 17px;
+    background: rgba(255, 255, 255, .9); box-shadow: 0 7px 18px rgba(34, 42, 72, .045);
+}
+::deep .guide-visual-step::after { content: ""; position: absolute; width: 100px; height: 100px; left: -44px; bottom: -58px; border-radius: 50%; background: #ede9fe; opacity: .75; }
+::deep .guide-visual-step-art { position: relative; display: flex; align-items: center; justify-content: space-between; margin-bottom: .7rem; }
+::deep .guide-visual-step-number { padding: .2rem .52rem; border-radius: 999px; color: #5b21b6; background: #ede9fe; font-size: .66rem; font-weight: 900; }
+::deep .guide-visual-step-icon { width: 54px; height: 54px; display: grid; place-items: center; border: 1px solid #ddd6fe; border-radius: 17px; color: #6d28d9; background: linear-gradient(145deg, #f5f3ff, #eff6ff); font-size: 1.5rem; }
+::deep .guide-visual-step:nth-child(2) .guide-visual-step-icon { color: #0369a1; border-color: #bae6fd; background: linear-gradient(145deg, #e0f2fe, #f0f9ff); }
+::deep .guide-visual-step:nth-child(3) .guide-visual-step-icon { color: #047857; border-color: #a7f3d0; background: linear-gradient(145deg, #d1fae5, #ecfdf5); }
+::deep .guide-visual-step-label { color: #7c3aed; font-size: .67rem; font-weight: 850; }
+::deep .guide-visual-step h3 { position: relative; z-index: 1; margin: .12rem 0 .2rem; color: #182136; font-size: .88rem; font-weight: 900; }
+::deep .guide-visual-step p { position: relative; z-index: 1; margin: 0; color: var(--guide-muted); font-size: .73rem; line-height: 1.8; }
+::deep .guide-visual-topics { margin-top: 1rem; }
+::deep .guide-visual-topic-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+::deep .guide-visual-topic {
+    min-width: 0; display: flex; align-items: flex-start; gap: .65rem; padding: .8rem;
+    border: 1px solid var(--guide-line); border-radius: 14px; color: inherit; background: #fcfdff;
+    font: inherit; text-align: right; cursor: pointer; transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+::deep .guide-visual-topic:hover { transform: translateY(-2px); border-color: #c4b5fd; background: #fcfaff; box-shadow: 0 8px 18px rgba(43, 38, 75, .07); }
+::deep .guide-visual-topic-icon { width: 40px; height: 40px; flex: 0 0 40px; display: grid; place-items: center; border-radius: 12px; color: #6d28d9; background: #f3e8ff; font-size: 1.05rem; }
+::deep .guide-visual-topic:nth-child(3n + 2) .guide-visual-topic-icon { color: #0369a1; background: #e0f2fe; }
+::deep .guide-visual-topic:nth-child(3n) .guide-visual-topic-icon { color: #047857; background: #d1fae5; }
+::deep .guide-visual-topic-copy { display: grid; gap: .1rem; min-width: 0; }
+::deep .guide-visual-topic-copy > small { color: #818ba0; font-size: .61rem; font-weight: 750; }
+::deep .guide-visual-topic-copy > strong { color: #293449; font-size: .75rem; font-weight: 900; line-height: 1.65; }
+::deep .guide-visual-topic-action { display: inline-flex; align-items: center; gap: .25rem; margin-top: .18rem; color: #6d28d9; font-size: .62rem; font-weight: 800; }
+::deep .guide-visual-hint { display: flex; align-items: center; gap: .6rem; margin-top: .9rem; padding: .72rem .9rem; border: 1px solid #ddd6fe; border-radius: 14px; color: #5b21b6; background: #faf7ff; font-size: .73rem; }
+::deep .guide-visual-hint > i { flex: 0 0 auto; color: #f59e0b; }
+::deep .guide-visual-hint > span { flex: 1; }
+::deep .guide-visual-hint .guide-button { min-height: 38px; padding: .42rem .75rem; color: #5b21b6; border-color: #ddd6fe; background: #fff; font-size: .72rem; }
+
+@media (max-width: 1100px) {
+    ::deep .guide-reading-mode { grid-template-columns: 1fr; }
+    ::deep .guide-visual-topic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+    ::deep .guide-visual-steps { grid-template-columns: 1fr; }
+    ::deep .guide-reading-mode { margin-inline: 0; }
+}
+@media (max-width: 640px) {
+    ::deep .guide-reading-mode { padding: .85rem; border-radius: 16px; }
+    ::deep .guide-reading-intro { align-items: flex-start; }
+    ::deep .guide-reading-options { grid-template-columns: 1fr; }
+    ::deep .guide-reading-option { min-height: 58px; }
+    ::deep .guide-visual-summary, ::deep .guide-visual-topics { padding: 1rem; border-radius: 17px; }
+    ::deep .guide-visual-topic-grid { grid-template-columns: 1fr; }
+    ::deep .guide-visual-hint { align-items: flex-start; flex-wrap: wrap; }
+    ::deep .guide-visual-hint > span { flex-basis: calc(100% - 2rem); }
+    ::deep .guide-visual-hint .guide-button { width: 100%; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     ::deep .guide-button, ::deep .folder-row, ::deep .guide-toc nav button, ::deep .faq-list summary i { transition: none; }
 }

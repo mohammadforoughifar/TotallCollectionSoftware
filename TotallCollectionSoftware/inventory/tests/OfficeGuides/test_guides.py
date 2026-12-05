@@ -58,6 +58,68 @@ class OfficeGuideContracts(unittest.TestCase):
                 # Opening help is a local view change, not a fictitious API folder/tab.
                 self.assertNotRegex(text, r'(?:folder|tab) = "guide"')
 
+    def test_all_six_office_guides_enable_the_in_page_mode_picker(self):
+        pages = [
+            GUIDES / "DabirkhaneGuide.razor",
+            GUIDES / "IncomingLetterGuide.razor",
+            GUIDES / "OrganizationalEmailGuide.razor",
+            GUIDES / "OutgoingLetterGuide.razor",
+            GUIDES / "PersonalEmailGuide.razor",
+            OFFICE / "Letters/InnerLetterGuide.razor",
+        ]
+        self.assertEqual(6, len(pages))
+        for page in pages:
+            with self.subTest(page=page.name):
+                self.assertIn('EnableViewModePicker="true"', page.read_text())
+
+    def test_visual_mode_is_a_summary_and_topic_cards_open_full_text(self):
+        template = (GUIDES / "OfficeGuide.razor").read_text()
+        self.assertIn('@if (EnableViewModePicker)', template)
+        self.assertIn('role="group" aria-label="شیوه نمایش محتوا"', template)
+        self.assertIn('تصویری و خلاصه', template)
+        self.assertIn('متنی با جزئیات', template)
+        self.assertIn('aria-pressed="@visualMode"', template)
+        self.assertIn('aria-pressed="@(!visualMode)"', template)
+        self.assertIn('private bool visualMode = true;', template)
+        self.assertIn('@if (!EnableViewModePicker || !visualMode)', template)
+        self.assertIn('@ChildContent', template)
+        self.assertIn('Steps.Count', template)
+        self.assertIn('Sections.Count', template)
+        self.assertIn('OpenDetailedSection(visualTopic.Id)', template)
+        self.assertIn('pendingSectionId', template)
+        self.assertIn('await ScrollTo(sectionId)', template)
+
+    def test_mode_preference_is_remembered_without_account_or_server_data(self):
+        template = (GUIDES / "OfficeGuide.razor").read_text()
+        self.assertIn('ViewPreferenceKey = "officeGuideDisplayMode"', template)
+        self.assertIn('ModePreferenceKey => Sections.Count > 0', template)
+        self.assertIn('Sections[0].Id', template)
+        self.assertIn('localStorage.getItem', template)
+        self.assertIn('localStorage.setItem', template)
+        self.assertIn('savedMode, "text"', template)
+        self.assertIn('catch (Exception ex) when (ex is JSException or InvalidOperationException)', template)
+
+    def test_sidebar_stays_unchanged_and_other_module_guides_do_not_get_the_picker(self):
+        nav = (CLIENT / "Layout/NavMenu.razor").read_text()
+        office_group = nav.split("@* ============ اتوماسیون اداری توکا ============ *@", 1)[1].split("@* ============ صورتجلسه", 1)[0]
+        self.assertNotIn("راهنما", office_group)
+        self.assertNotIn("guide-reading-mode", nav)
+        self.assertNotIn('EnableViewModePicker="true"', (CLIENT / "Pages/ItAssets/WorkOrdersGuide.razor").read_text())
+        self.assertNotIn('EnableViewModePicker="true"', (CLIENT / "Pages/Shop/ShopGuide.razor").read_text())
+        self.assertNotIn('EnableViewModePicker="true"', (CLIENT / "Pages/Moadian/Guides/MoadianGuide.razor").read_text())
+        self.assertIn('[Parameter] public bool EnableViewModePicker { get; set; }', (GUIDES / "OfficeGuide.razor").read_text())
+
+    def test_visual_mode_is_responsive_accessible_and_print_controls_remain_hidden(self):
+        css = (GUIDES / "OfficeGuide.razor.css").read_text()
+        for rule in [
+            "::deep .guide-reading-mode", "::deep .guide-visual-steps", "::deep .guide-visual-topic-grid",
+            "::deep .guide-reading-option:focus-visible", "@media (max-width: 640px)", "@media print"
+        ]:
+            self.assertIn(rule, css)
+        template = (GUIDES / "OfficeGuide.razor").read_text()
+        self.assertIn('class="guide-reading-mode no-print"', template)
+        self.assertIn('officeGuides.print', template)
+
     def test_email_modes_have_distinct_instructions(self):
         personal = (GUIDES / "PersonalEmailGuide.razor").read_text()
         organization = (GUIDES / "OrganizationalEmailGuide.razor").read_text()

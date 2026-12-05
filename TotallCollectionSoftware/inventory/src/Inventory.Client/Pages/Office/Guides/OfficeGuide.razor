@@ -30,6 +30,32 @@
         </div>
     </header>
 
+    @if (EnableViewModePicker)
+    {
+        <section class="guide-reading-mode no-print" role="region" aria-label="انتخاب شیوه نمایش راهنما">
+            <div class="guide-reading-intro">
+                <span class="guide-reading-symbol"><i class="bi bi-eye-fill"></i></span>
+                <div>
+                    <span class="section-kicker">راهنما به انتخاب شما</span>
+                    <h2>کدام شیوه برایتان راحت‌تر است؟</h2>
+                    <p>@(visualMode ? "نمای تصویری مسیر کار را خلاصه می‌کند؛ برای استثناها و نکته‌ها متن کامل را باز کنید." : "همه مراحل، نکته‌ها و پرسش‌های متداول این راهنما نمایش داده می‌شود.")</p>
+                </div>
+            </div>
+            <div class="guide-reading-options" role="group" aria-label="شیوه نمایش محتوا">
+                <button type="button" class="guide-reading-option @(visualMode ? "selected" : "")" aria-pressed="@visualMode" @onclick="() => SetDisplayMode(true)">
+                    <i class="bi bi-diagram-3-fill"></i>
+                    <span><strong>تصویری و خلاصه</strong><small>گام‌ها و موضوع‌ها در یک نگاه</small></span>
+                </button>
+                <button type="button" class="guide-reading-option @(!visualMode ? "selected" : "")" aria-pressed="@(!visualMode)" @onclick="() => SetDisplayMode(false)">
+                    <i class="bi bi-card-text"></i>
+                    <span><strong>متنی با جزئیات</strong><small>راهنمای کامل مثل قبل</small></span>
+                </button>
+            </div>
+        </section>
+    }
+
+    @if (!EnableViewModePicker || !visualMode)
+    {
     <section class="quick-start" aria-label="شروع سریع">
         <div class="quick-start-head">
             <span class="section-kicker">شروع سریع</span>
@@ -67,6 +93,60 @@
             </footer>
         </main>
     </div>
+    }
+    else
+    {
+        <section class="guide-visual-summary" aria-label="نمای تصویری مسیر راهنما">
+            <header class="guide-visual-heading">
+                <span class="guide-visual-badge"><i class="bi bi-signpost-split"></i> مسیر کار در یک نگاه</span>
+                <h2>@QuickStartTitle</h2>
+                <p>این نمای کوتاه، گام‌های اصلی را نشان می‌دهد. برای جزئیات، استثناها و پاسخ پرسش‌ها، موضوع دلخواه را انتخاب کنید.</p>
+            </header>
+            <div class="guide-visual-steps">
+                @for (var i = 0; i < Steps.Count; i++)
+                {
+                    var visualStep = Steps[i];
+                    <article class="guide-visual-step">
+                        <div class="guide-visual-step-art">
+                            <span class="guide-visual-step-number">@((i + 1).FaDigits())</span>
+                            <span class="guide-visual-step-icon"><i class="bi @StepIcon(i)"></i></span>
+                        </div>
+                        <span class="guide-visual-step-label">گام @((i + 1).FaDigits())</span>
+                        <h3>@visualStep.Title</h3>
+                        <p>@visualStep.Description</p>
+                    </article>
+                }
+            </div>
+        </section>
+
+        <section class="guide-visual-topics" aria-label="موضوع‌های تصویری راهنما">
+            <header class="guide-visual-heading compact">
+                <span class="guide-visual-badge"><i class="bi bi-grid-1x2"></i> راهنمای موضوعی</span>
+                <h2>برای کدام کار راهنما می‌خواهید؟</h2>
+                <p>هر کارت را بزنید تا راهنمای متنیِ کامل همان بخش باز شود.</p>
+            </header>
+            <div class="guide-visual-topic-grid">
+                @for (var i = 0; i < Sections.Count; i++)
+                {
+                    var visualTopic = Sections[i];
+                    <button type="button" class="guide-visual-topic" aria-label="نمایش جزئیات متنی: @visualTopic.Title" @onclick="() => OpenDetailedSection(visualTopic.Id)">
+                        <span class="guide-visual-topic-icon"><i class="bi @TopicIcon(visualTopic.Title)"></i></span>
+                        <span class="guide-visual-topic-copy">
+                            <small>بخش @((i + 1).FaDigits())</small>
+                            <strong>@visualTopic.Title</strong>
+                            <span class="guide-visual-topic-action">نمایش مرحله‌ها و جزئیات <i class="bi bi-arrow-left"></i></span>
+                        </span>
+                    </button>
+                }
+            </div>
+        </section>
+
+        <div class="guide-visual-hint">
+            <i class="bi bi-lightbulb-fill"></i>
+            <span>اگر همه نکته‌ها و پرسش‌های متداول را می‌خواهید، به نمای «متنی با جزئیات» بروید.</span>
+            <button type="button" class="guide-button primary" @onclick="() => SetDisplayMode(false)"><i class="bi bi-card-text"></i> نمایش متن کامل</button>
+        </div>
+    }
 </div>
 
 @code {
@@ -82,11 +162,82 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback OnBack { get; set; }
     [Parameter] public bool UsePrintPreview { get; set; }
+    /// <summary>Enables the visual/text selector for the office-automation guides only.</summary>
+    [Parameter] public bool EnableViewModePicker { get; set; }
 
+    private const string ViewPreferenceKey = "officeGuideDisplayMode";
+    private string ModePreferenceKey => Sections.Count > 0 ? $"{ViewPreferenceKey}:{Sections[0].Id}" : ViewPreferenceKey;
     private ElementReference guideRoot;
+    private bool visualMode = true;
+    private bool modePreferenceLoaded;
+    private string? pendingSectionId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (EnableViewModePicker && !modePreferenceLoaded)
+        {
+            modePreferenceLoaded = true;
+            try
+            {
+                var savedMode = await JS.InvokeAsync<string?>("localStorage.getItem", ModePreferenceKey);
+                if (string.Equals(savedMode, "text", StringComparison.Ordinal))
+                {
+                    visualMode = false;
+                    StateHasChanged();
+                }
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException) { }
+        }
+
+        if (pendingSectionId is { Length: > 0 } sectionId)
+        {
+            pendingSectionId = null;
+            await ScrollTo(sectionId);
+        }
+    }
 
     private Task Back() => OnBack.InvokeAsync();
     private async Task ScrollTo(string id) => await JS.InvokeVoidAsync("officeGuides.scrollTo", guideRoot, id);
+
+    private async Task SetDisplayMode(bool useVisualMode)
+    {
+        visualMode = useVisualMode;
+        if (!EnableViewModePicker) return;
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", ModePreferenceKey, useVisualMode ? "visual" : "text");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException) { }
+    }
+
+    private async Task OpenDetailedSection(string sectionId)
+    {
+        pendingSectionId = sectionId;
+        await SetDisplayMode(false);
+    }
+
+    private static string StepIcon(int index) => index switch
+    {
+        0 => "bi-folder2-open",
+        1 => "bi-arrow-left-right",
+        _ => "bi-check2-circle"
+    };
+
+    private static string TopicIcon(string title)
+    {
+        if (title.Contains("پرسش", StringComparison.Ordinal)) return "bi-question-circle";
+        if (title.Contains("ایمیل", StringComparison.Ordinal)) return "bi-envelope-at";
+        if (title.Contains("وارده", StringComparison.Ordinal) || title.Contains("دریافت", StringComparison.Ordinal)) return "bi-inbox-fill";
+        if (title.Contains("صادره", StringComparison.Ordinal) || title.Contains("ارسال", StringComparison.Ordinal) || title.Contains("صدور", StringComparison.Ordinal)) return "bi-send-fill";
+        if (title.Contains("دبیرخانه", StringComparison.Ordinal)) return "bi-mailbox";
+        if (title.Contains("امضا", StringComparison.Ordinal)) return "bi-pen-fill";
+        if (title.Contains("ارجاع", StringComparison.Ordinal) || title.Contains("گردش", StringComparison.Ordinal)) return "bi-arrow-left-right";
+        if (title.Contains("بایگانی", StringComparison.Ordinal) || title.Contains("پوشه", StringComparison.Ordinal)) return "bi-archive-fill";
+        if (title.Contains("جستجو", StringComparison.Ordinal) || title.Contains("وضعیت", StringComparison.Ordinal) || title.Contains("فیلتر", StringComparison.Ordinal)) return "bi-search";
+        if (title.Contains("حساب", StringComparison.Ordinal) || title.Contains("تنظیم", StringComparison.Ordinal) || title.Contains("اتصال", StringComparison.Ordinal)) return "bi-gear-fill";
+        if (title.Contains("پیوست", StringComparison.Ordinal)) return "bi-paperclip";
+        return "bi-file-earmark-text";
+    }
     private async Task PrintGuide()
     {
         if (!UsePrintPreview)
