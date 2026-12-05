@@ -1,0 +1,5 @@
+Last verified build (main @ 24b5dbbc):
+- Inventory.Client : 0 errors, 36 warnings
+- Inventory.Api    : 0 errors, 237 warnings
+- Inventory.sln    : 0 errors
+Toolchain: .NET SDK 9.0.321 on Linux, -m:1 / UseSharedCompilation=false (2GB RAM sandbox).
