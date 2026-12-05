@@ -40,8 +40,25 @@ public sealed partial class HttpsCertificates
     public bool RedirectHttp { get; private set; }
     public int PublicPort { get; private set; }
 
-    /// <summary>همهٔ پورت‌های HTTPS که باید شنیده شوند (پورت اصلی + اضافه‌ها).</summary>
-    public IEnumerable<int> AllPorts => new[] { Port }.Concat(ExtraPorts).Distinct();
+    private int[]? _boundPorts;
+
+    /// <summary>
+    /// پورت‌های HTTPS واقعی سامانه: تا پیش از بایند، «درخواستی» (پورت اصلی + اضافه‌ها) و پس از
+    /// <see cref="RestrictPortsTo"/>، فقط پورت‌هایی که واقعاً شنیده می‌شوند.
+    /// </summary>
+    public IEnumerable<int> AllPorts => _boundPorts ?? new[] { Port }.Concat(ExtraPorts).Distinct().ToArray();
+
+    /// <summary>
+    /// فقط پورت‌هایی که واقعاً قابل بایند بودند را نگه می‌دارد؛ تا گزارش راه‌اندازی و /api/health
+    /// پورتی را که بالا نیامده تبلیغ نکنند (پورت اشغال‌شده فقط هشدار می‌گیرد و سامانه متوقف نمی‌شود).
+    /// </summary>
+    internal void RestrictPortsTo(IReadOnlyCollection<int> bindable)
+    {
+        _boundPorts = bindable.Distinct().ToArray();
+        ExtraPorts = ExtraPorts.Where(bindable.Contains).ToArray();
+        if (!bindable.Contains(Port))
+            Note($"پورت اصلی HTTPS ({Port}) آزاد نبود؛ پورت‌های فعال: {string.Join(", ", bindable)}.");
+    }
 
     private sealed record PublicCert(X509Certificate2 Leaf, SslStreamCertificateContext Context, IReadOnlyList<string> Names);
 

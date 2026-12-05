@@ -145,19 +145,68 @@ static (string Bind, int Port, string Display) ResolveHttpEndpoint()
 var httpEndpoint = ResolveHttpEndpoint();
 Console.WriteLine($"[HTTP] آدرس سرویس‌دهی: {httpEndpoint.Display}");
 
+// ── تعیین پورت‌های قابل بایند ────────────────────────────────────────────────
+// ⚠️ درس گرفته‌شده: اگر پورت اشغال باشد، Kestrel هنگام استارت استثنای
+// «IOException: Failed to bind to address https://[::]:5443: address already in use» می‌دهد و
+// کل سامانه (حتی HTTP که آزاد است) بالا نمی‌آید. اکنون هر پورت HTTPS جداگانه بررسی می‌شود و
+// پورت اشغال‌شده فقط با یک هشدار نادیده گرفته می‌شود؛ HTTP هیچ‌وقت قربانی نمی‌شود.
+static bool CanBindAnyIP(int port)
+{
+    try
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.IPv6Any, port);
+        probe.Server.DualMode = true;
+        probe.Start();
+        probe.Stop();
+        return true;
+    }
+    catch
+    {
+        try
+        {
+            using var probe4 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Any, port);
+            probe4.Start();
+            probe4.Stop();
+            return true;
+        }
+        catch { return false; }
+    }
+}
+
+var httpPortBindable = CanBindAnyIP(httpEndpoint.Port);
+var bindableHttpsPorts = new List<int>();
 if (!runningUnderIis && httpsCerts.Enabled && httpsCerts.Certificate is not null)
+{
+    foreach (var httpsPort in httpsCerts.AllPorts)
+    {
+        if (httpsPort == httpEndpoint.Port) continue; // یک پورت نمی‌تواند هم HTTP و هم HTTPS باشد
+        if (CanBindAnyIP(httpsPort)) bindableHttpsPorts.Add(httpsPort);
+        else Console.WriteLine($"[HTTPS] پورت {httpsPort} اشغال است و شنوندهٔ HTTPS آن بالا نمی‌آید (سامانه با HTTP ادامه می‌دهد). " +
+                               "دلیل رایج: نمونهٔ دیگری از همین برنامه در حال اجراست، یا IIS/سرویس دیگری پورت را گرفته است. " +
+                               "پورت دیگر را با Https:Port یا متغیر HTTPS_PORT تنظیم کنید.");
+    }
+}
+
+if (!bindableHttpsPorts.Any())
+{
+    // هیچ پورت HTTPS آزادی نبود → مثل حالت خاموش، همه‌چیز از مسیر URL عادی اجرا می‌شود.
+    if (httpPortBindable || httpEndpoint.Port > 0)
+        Console.WriteLine($"[HTTP] سرور فقط روی {httpEndpoint.Display} بالا می‌آید.");
+}
+else
 {
     builder.WebHost.ConfigureKestrel(options =>
     {
         // بدون محدودیت حجم بدنهٔ درخواست — آپلود/پیوست فایل با هر حجمی مجاز است
         options.Limits.MaxRequestBodySize = null;
-        // HTTP روی همان پورتی که ASPNETCORE_URLS تعیین کرده است (پیش‌فرض قبلی: 5100)
+        // HTTP روی همان پورتی که ASPNETCORE_URLS تعیین کرده است (پیش‌فرض: 5100)
         options.ListenAnyIP(httpEndpoint.Port);
-        // HTTPS: پورت اصلی (پیش‌فرض 5443) + پورت‌های اضافه (Https:ExtraPorts، مثلاً 443).
+        // HTTPS: پورت اصلی (پیش‌فرض 5443) + پورت‌های اضافه (Https:ExtraPorts، مثلاً 443) — فقط پورت‌های آزاد.
         // گواهی بر اساس نام درخواستی انتخاب می‌شود: دامنهٔ واقعی ← گواهی عمومی (Let's Encrypt)، آی‌پی/نام داخلی ← گواهی داخلی.
-        foreach (var httpsPort in httpsCerts.AllPorts)
+        foreach (var httpsPort in bindableHttpsPorts)
             options.ListenAnyIP(httpsPort, listen => listen.UseHttps(httpsCerts.CreateTlsOptions()));
     });
+    httpsCerts.RestrictPortsTo(bindableHttpsPorts); // تا پیام «در دسترس است» پورتی که بالا نیامده را تبلیغ نکند
 }
 
 // ================== تنظیمات دیتابیس ==================
@@ -1125,9 +1174,9 @@ if (runningUnderIis)
     // آدرس را IIS می‌دهد؛ هیچ URL/پورتی اینجا تحمیل نشود
     app.Run();
 }
-else if (httpsCerts.Enabled && httpsCerts.Certificate is not null)
+else if (bindableHttpsPorts.Count > 0)
 {
-    Console.WriteLine($"[HTTPS] سامانه روی {httpEndpoint.Display} و {string.Join(" و ", httpsCerts.AllPorts.Select(p => $"https://0.0.0.0:{p}"))} در دسترس است.");
+    Console.WriteLine($"[HTTPS] سامانه روی {httpEndpoint.Display} و {string.Join(" و ", bindableHttpsPorts.Select(p => $"https://0.0.0.0:{p}"))} در دسترس است.");
     Console.WriteLine($"[HTTPS] راهنمای نصب گواهی روی گوشی:  {httpEndpoint.Display}/https-setup");
     app.Run(); // بایندینگ‌ها در ConfigureKestrel تعیین شده‌اند (HTTP + HTTPS)
 }

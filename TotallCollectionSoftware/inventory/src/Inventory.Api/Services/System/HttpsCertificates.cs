@@ -67,14 +67,11 @@ public sealed partial class HttpsCertificates
         try
         {
             var cert = LoadOrCreate(result, cfg);
-            var listening = IsPortFree(port);
-            if (!listening)
-            {
-                result.Note($"پورت {port} در حال استفاده است؛ HTTPS داخلی فعال نشد. پورت دیگری با Https:Port یا متغیر HTTPS_PORT تنظیم کنید.");
-                var busy = new HttpsCertificates(dir, false, port, null);
-                busy._log.AddRange(result._log);
-                return busy;
-            }
+            // توجه: اینجا فقط «آماده‌سازی» است؛ آزادبودن پورت در Program.cs و برای هر پورت جداگانه
+            // بررسی می‌شود تا پورت اشغال‌شده کل سامانه را از کار نیندازد (و ExtraPorts بی‌دلیل از دست نرود).
+            if (!IsPortFree(port))
+                result.Note($"پورت {port} در حال استفاده است؛ اگر آزاد نشود شنوندهٔ HTTPS روی همین پورت بالا نمی‌آید " +
+                            "(HTTP و پورت‌های اضافه فعال می‌مانند). نمونهٔ دیگری از برنامه را ببندید یا Https:Port / HTTPS_PORT را تغییر دهید.");
             var ready = new HttpsCertificates(dir, true, port, cert);
             ready._log.AddRange(result._log); // پیام‌های ساخت گواهی در کنسول هم دیده شوند
             ready.ConfigureExtras(cfg);        // گواهی عمومی (Let's Encrypt)، پورت‌های اضافه، هدایت HTTP → HTTPS
@@ -339,16 +336,32 @@ public sealed partial class HttpsCertificates
         return Path.Combine(env.ContentRootPath, "App_Data", "https");
     }
 
+    /// <summary>
+    /// بررسی آزادبودن پورت با همان روشی که Kestrel بایند می‌کند (IPv6Any + DualMode).
+    /// اگر شنوندهٔ موجود فقط روی IPv6 بایند شده باشد، تست IPv4 قدیمی «آزاد» گزارش می‌کرد و
+    /// خطای «address already in use» تازه هنگام استارت Kestrel ظاهر می‌شد.
+    /// </summary>
     private static bool IsPortFree(int port)
     {
         try
         {
-            var listener = new TcpListener(IPAddress.Any, port);
-            listener.Start();
-            listener.Stop();
+            using var listener6 = new TcpListener(IPAddress.IPv6Any, port);
+            listener6.Server.DualMode = true;
+            listener6.Start();
+            listener6.Stop();
             return true;
         }
-        catch { return false; }
+        catch
+        {
+            try
+            {
+                using var listener4 = new TcpListener(IPAddress.Any, port);
+                listener4.Start();
+                listener4.Stop();
+                return true;
+            }
+            catch { return false; }
+        }
     }
 
     /// <summary>محتوای فایل CA برای دانلود (با نام ca.crt).</summary>
