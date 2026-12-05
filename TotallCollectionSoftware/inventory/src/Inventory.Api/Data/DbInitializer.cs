@@ -479,19 +479,11 @@ public static class DbInitializer
                     Console.WriteLine("[DB] تگ‌های پیش‌فرض آرشیو اسناد بارگذاری شد.");
                 }
 
-                // بازسازی گروه‌های کالا برای دیتابیس‌های قدیمی:
-                // هر گروهی که روی کالاها ثبت شده ولی در جدول گروه‌ها نیست، اضافه می‌شود.
-                var existing = db.ProductCategories.Select(c => c.Name).ToHashSet();
-                var missing = db.Products.Where(p => p.Category != null)
-                    .Select(p => p.Category!).Distinct().ToList()
-                    .Where(n => !existing.Contains(n)).ToList();
-                if (missing.Count > 0)
-                {
-                    foreach (var name in missing)
-                        db.ProductCategories.Add(new ProductCategory { Name = name, CreatedAt = DateTime.Now });
-                    db.SaveChanges();
-                    Console.WriteLine($"[DB] {missing.Count} گروه کالا از روی کالاهای موجود ساخته شد.");
-                }
+                // بازسازی فقط زوج‌های مفقودِ «شرکت مالک کالا، نام گروه» با Collation
+                // ستون مقصد و درج تراکنشی؛ بدون تغییر گروه‌ها/ارتباط‌های موجود یا حدس مالک.
+                var rebuiltCategories = await ProductCategoryRebuilder.RebuildAsync(db);
+                if (rebuiltCategories > 0)
+                    Console.WriteLine($"[DB] {rebuiltCategories} گروه کالا از روی کالاهای موجود ساخته شد.");
 
                 // بازسازی واحدهای شمارش برای دیتابیس‌های قدیمی:
                 // واحدهای پیش‌فرض + واحدهای استفاده‌شده روی کالاها که در جدول نیستند اضافه می‌شوند.
