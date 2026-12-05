@@ -1,5 +1,7 @@
 @namespace Inventory.Client.Pages
 @page "/hrm/training"
+@inject NavigationManager Nav
+@page "/hrm/training/{Section}"
 @inject HttpClient Http
 @inject IAuthState Auth
 @inject IToastService Toast
@@ -100,7 +102,9 @@
         </div>
     </div>
 
-    <ul class="nav trn-tabs mb-3">
+    @if (!_sectionLocked)
+    {
+        <ul class="nav trn-tabs mb-3">
         <li class="nav-item"><button class='@TabBtn("matrix")' @onclick="TabMatrix"><i class="bi bi-grid-3x3-gap-fill"></i> ماتریس آموزشی و استانداردها</button></li>
         <li class="nav-item"><button class='@TabBtn("reqtna")' @onclick="TabReqTna"><i class="bi bi-send-check-fill"></i> درخواست واحدها و نیازسنجی</button></li>
         <li class="nav-item"><button class='@TabBtn("budget")' @onclick="TabBudget"><i class="bi bi-calculator-fill"></i> برآورد هزینه و بودجه</button></li>
@@ -116,6 +120,7 @@
         <li class="nav-item"><button class='@TabBtn("gaps")' @onclick="TabGaps"><i class="bi bi-diagram-2"></i> شکاف و برنامهٔ توسعه</button></li>
         <li class="nav-item"><button class='@TabBtn("admin")' @onclick="TabAdmin"><i class="bi bi-sliders"></i> دسته و مدرس</button></li>
     </ul>
+    }
 
     @if (tab == "matrix")
     {
@@ -1197,8 +1202,13 @@
     private int plansInProgress => plans.Count(p => p.Status == "در جریان");
     private int plansCompleted => plans.Count(p => p.Status == "تکمیل‌شده");
 
+    [Parameter] public string? Section { get; set; }
+    private bool _sectionLocked;
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "matrix", "reqtna", "budget", "schedule", "attendance", "effectiveness", "certificates", "courses", "sessions", "enroll", "exams", "skills", "gaps", "admin" };
+
     protected override async Task OnInitializedAsync()
     {
+        ApplySection();
         canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Training");
         canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Training");
         canDelete = Auth.Has("Hrm.Delete") || Auth.Has("Hrm.Manage");
@@ -1889,4 +1899,32 @@
         int Skills, int OpenPlans);
     public sealed record PersonLmsDto(PersonBriefDto Person, List<PersonEnrollDto> Enrollments,
         List<PersonExamDto> Results, List<PersonSkillDto> Skills, List<PersonPlanDto> Plans, PersonSumDto Summary);
+
+    /// <summary>
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/training/{Section} یا ?section=…
+    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// </summary>
+    private void ApplySection()
+    {
+        var key = Section;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            var rel = Nav.ToBaseRelativePath(Nav.Uri);
+            var qi = rel.IndexOf('?');
+            if (qi >= 0)
+            {
+                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var kv = part.Split('=', 2);
+                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
+                    { key = Uri.UnescapeDataString(kv[1]); break; }
+                }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
+        {
+            tab = key;
+            _sectionLocked = true;
+        }
+    }
 }

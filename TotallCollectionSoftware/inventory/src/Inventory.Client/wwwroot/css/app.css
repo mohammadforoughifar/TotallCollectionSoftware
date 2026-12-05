@@ -5688,3 +5688,32 @@ button.vmo-stat:hover { transform: translateY(-2px); box-shadow: 0 12px 24px -16
     .vmo-avatar { width: 30px; height: 30px; flex-basis: 30px; border-radius: 9px; font-size: .8rem; }
     .vmo-empty { padding: 1.6rem .8rem; }
 }
+
+/* ============================================================================
+   منابع انسانی پیشرفته (HRM) — زیرمنوی بخش‌ها در منوی اصلی
+   هر بخش یک مسیر مستقل دارد (/hrm/<module>/<section>) و در آن حالت نوار تب
+   داخلی صفحه پنهان می‌شود؛ این استایل‌ها همان تجربهٔ ناوبری را یکدست می‌کنند.
+   ========================================================================== */
+.nav-group-items.hrm-sections { display: flex; flex-direction: column; gap: 1px; }
+.hrm-sec-group { border-radius: 9px; }
+.hrm-sec-group.open { background: rgba(99, 102, 241, .06); }
+.hrm-sec-toggle {
+    border: 0; background: transparent; color: inherit; opacity: .55;
+    width: 26px; height: 26px; border-radius: 7px; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: transform .18s ease, opacity .18s ease, background .18s ease;
+}
+.hrm-sec-toggle:hover { opacity: 1; background: rgba(15, 23, 42, .08); }
+.hrm-sec-group.open .hrm-sec-toggle { transform: rotate(180deg); opacity: .9; }
+.hrm-sec-items { display: flex; flex-direction: column; padding: 2px 0 4px 0; }
+.hrm-sec-items .hrm-sec-link {
+    font-size: .8rem; padding-block: .22rem; padding-inline-start: 2.1rem;
+    opacity: .82; border-radius: 7px;
+}
+.hrm-sec-items .hrm-sec-link:hover { opacity: 1; }
+.hrm-sec-items .hrm-sec-link.active {
+    opacity: 1; font-weight: 600; background: rgba(99, 102, 241, .14);
+}
+.hrm-sec-items .hrm-sec-link .bi { font-size: .7rem; opacity: .5; }
+/* نوار تب داخلی صفحه‌های HRM در حالت مسیر مستقل کاملاً حذف می‌شود */
+.hrm-inline-tabs { display: none !important; }

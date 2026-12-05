@@ -41,6 +41,8 @@ public class HrmPaySetting
     public decimal FoodAllowance { get; set; }
     public decimal MarriageAllowance { get; set; }
     public decimal ChildAllowance { get; set; }
+    /// <summary>نرخ سالانهٔ سنوات به ازای هر روز خدمت (ریال) — مبنای ردیف «پایهٔ سنوات» در موتور حقوق.</summary>
+    public decimal SeniorityAnnualRate { get; set; }
     public bool IsActive { get; set; }
 }
 

@@ -59,6 +59,10 @@ public class HrmEmpContract
     [MaxLength(30)] public string Status { get; set; } = "فعال";
     public int? ParentContractId { get; set; }
     [MaxLength(600)] public string? TermsNote { get; set; }
+    /// <summary>شرایط و تضامین قراردادی (سفته/چک/ضامن) — مستقل از طب کار و از شروط عمومی.</summary>
+    [MaxLength(600)] public string? GuaranteeTerms { get; set; }
+    /// <summary>الزامات طب کار در این قرارداد (معاینه پیش از استخدام/ادواری، محدودیت‌ها).</summary>
+    [MaxLength(600)] public string? OccupationalHealthTerms { get; set; }
     public bool SignedByEmployee { get; set; }
     [MaxLength(10)] public string? SignedDate { get; set; }
     [MaxLength(80)] public string? CreatedBy { get; set; }
@@ -97,6 +101,10 @@ public class HrmEmpMedicalExam
     [MaxLength(30)] public string Result { get; set; } = "بلامانع";
     [MaxLength(250)] public string? Restrictions { get; set; }
     [MaxLength(50)] public string? HealthCardNo { get; set; }
+    /// <summary>آزمایش‌ها و ارزیابی‌های انجام‌شده (شنوایی‌سنجی، بینایی‌سنجی، اسپیرومتری، ...).</summary>
+    [MaxLength(400)] public string? TestsPerformed { get; set; }
+    /// <summary>ارجاع به مرکز/تخصص (مثلاً چشم‌پزشک، شنوایی‌شناس، مرکز تخصصی طب کار).</summary>
+    [MaxLength(250)] public string? ReferralTo { get; set; }
     [MaxLength(300)] public string? Note { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

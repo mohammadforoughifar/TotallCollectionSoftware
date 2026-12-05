@@ -1,5 +1,7 @@
 @namespace Inventory.Client.Pages
 @page "/hrm/attendance"
+@inject NavigationManager Nav
+@page "/hrm/attendance/{Section}"
 @inject HttpClient Http
 @inject IAuthState Auth
 @inject IToastService Toast
@@ -166,7 +168,9 @@
         </div>
     </div>
 
-    <ul class="nav att-tabs mb-3">
+    @if (!_sectionLocked)
+    {
+        <ul class="nav att-tabs mb-3">
         <li class="nav-item"><button class='@TabBtn("board")' @onclick="TabBoard"><i class="bi bi-grid-3x3-gap"></i> تابلوی امروز</button></li>
         <li class="nav-item"><button class='@TabBtn("heat")' @onclick="TabHeat"><i class="bi bi-calendar3"></i> نقشهٔ حرارتی ماه</button></li>
         <li class="nav-item"><button class='@TabBtn("monthly")' @onclick="TabMonthly"><i class="bi bi-bar-chart"></i> کارکرد ماهانه</button></li>
@@ -175,6 +179,7 @@
         <li class="nav-item"><button class='@TabBtn("devices")' @onclick="TabDevices"><i class="bi bi-hdd-network"></i> دستگاه و ورود گروهی</button></li>
         <li class="nav-item"><button class='@TabBtn("geo")' @onclick="TabGeo"><i class="bi bi-geo-alt-fill"></i> محدوده‌های مکانی و تردد موبایل</button></li>
     </ul>
+    }
 
     @if (tab == "board")
     {
@@ -1101,8 +1106,13 @@ else if (!loading)
 
     private List<BoardRowDto> BoardRows => boardRows;
 
+    [Parameter] public string? Section { get; set; }
+    private bool _sectionLocked;
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "board", "heat", "monthly", "req", "shift", "devices", "geo" };
+
     protected override async Task OnInitializedAsync()
     {
+        ApplySection();
         canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Attendance");
         canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Attendance");
         if (!canRead) { loading = false; return; }
@@ -1839,5 +1849,33 @@ else if (!loading)
         public string? PunchTime { get; set; }
         public string? Kind { get; set; } = "ورود";
         public string? Note { get; set; }
+    }
+
+    /// <summary>
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/attendance/{Section} یا ?section=…
+    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// </summary>
+    private void ApplySection()
+    {
+        var key = Section;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            var rel = Nav.ToBaseRelativePath(Nav.Uri);
+            var qi = rel.IndexOf('?');
+            if (qi >= 0)
+            {
+                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var kv = part.Split('=', 2);
+                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
+                    { key = Uri.UnescapeDataString(kv[1]); break; }
+                }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
+        {
+            tab = key;
+            _sectionLocked = true;
+        }
     }
 }

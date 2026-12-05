@@ -1,5 +1,7 @@
 @namespace Inventory.Client.Pages
 @page "/hrm/succession"
+@inject NavigationManager Nav
+@page "/hrm/succession/{Section}"
 @inject HttpClient Http
 @inject IAuthState Auth
 @inject IToastService Toast
@@ -100,7 +102,9 @@
         </div>
     </div>
 
-    <ul class="nav nav-pills suc-tabs mb-3">
+    @if (!_sectionLocked)
+    {
+        <ul class="nav nav-pills suc-tabs mb-3">
         <li class="nav-item"><button class="nav-link @(tab == "overview" ? "active" : "")" @onclick='() => tab = "overview"'><i class="bi bi-grid-3x3-gap"></i> نمای کلی</button></li>
         <li class="nav-item"><button class="nav-link @(tab == "tracks" ? "active" : "")" @onclick='() => tab = "tracks"'><i class="bi bi-signpost-split"></i> مسیرهای شغلی</button></li>
         <li class="nav-item"><button class="nav-link @(tab == "pools" ? "active" : "")" @onclick='() => tab = "pools"'><i class="bi bi-people"></i> استخر استعداد</button></li>
@@ -109,6 +113,7 @@
         <li class="nav-item"><button class="nav-link @(tab == "plans" ? "active" : "")" @onclick='() => tab = "plans"'><i class="bi bi-list-check"></i> برنامهٔ توسعه</button></li>
         <li class="nav-item"><button class="nav-link @(tab == "reviews" ? "active" : "")" @onclick='() => tab = "reviews"'><i class="bi bi-calendar-check"></i> کالیبراسیون</button></li>
     </ul>
+    }
 
     @if (tab == "overview")
     {
@@ -971,8 +976,13 @@
     private ItemForm itForm = new();
     private ReviewForm rvForm = new();
 
+    [Parameter] public string? Section { get; set; }
+    private bool _sectionLocked;
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "overview", "tracks", "pools", "positions", "assess", "plans", "reviews" };
+
     protected override async Task OnInitializedAsync()
     {
+        ApplySection();
         canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Succession");
         canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Succession");
         if (!canRead) { loading = false; return; }
@@ -1785,5 +1795,33 @@
         public int Decisions { get; set; }
         public string? Status { get; set; } = "برنامه‌ریزی‌شده";
         public string? Note { get; set; } = "";
+    }
+
+    /// <summary>
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/succession/{Section} یا ?section=…
+    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// </summary>
+    private void ApplySection()
+    {
+        var key = Section;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            var rel = Nav.ToBaseRelativePath(Nav.Uri);
+            var qi = rel.IndexOf('?');
+            if (qi >= 0)
+            {
+                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var kv = part.Split('=', 2);
+                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
+                    { key = Uri.UnescapeDataString(kv[1]); break; }
+                }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
+        {
+            tab = key;
+            _sectionLocked = true;
+        }
     }
 }

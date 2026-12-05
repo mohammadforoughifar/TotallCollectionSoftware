@@ -792,6 +792,8 @@ body{font-family:Vazirmatn,Tahoma,sans-serif;font-size:11.8px;color:#0f172a;line
 <div class="art"><b>ماده ۳ — مدت قرارداد و ساعت کار:</b> مدت این قرارداد از تاریخ <b>${esc(c.startDate)}</b> لغایت <b>${esc(c.endDate || 'نامحدود')}</b> بوده و ساعات کار قانونی <b>${esc(c.workHoursPerWeek || 44)} ساعت در هفته</b> مطابق تقویم کاری کارفرما تعیین می‌گردد.</div>
 <div class="art"><b>ماده ۴ — حق‌السعی و مزایا:</b> جمع حقوق و مزایای ناخالص ماهانه همکار بر اساس حکم کارگزینی پیوست مبلغ <b>${fmt(c.monthlyGross)} ریال</b> تعیین گردیده که پس از کسر کسورات قانونی (بیمه تأمین اجتماعی و مالیات) در پایان هر ماه به حساب بانکی همکار واریز می‌گردد.</div>
 <div class="art"><b>ماده ۵ — بیمه، مرخصی، محرمانگی و شروط اختصاصی:</b> کارفرما مکلف به بیمه نمودن همکار نزد سازمان تأمین اجتماعی بوده و همکار متعهد به حفظ اسرار تجاری، رعایت آیین‌نامه انضباطی و حسن امانت‌داری در اموال سازمانی است. ${esc(c.termsNote || '')}</div>
+${c.guaranteeTerms ? `<div class="art"><b>ماده ۶ — تضامین و وثایق قراردادی:</b> ${esc(c.guaranteeTerms)}</div>` : ''}
+${c.occupationalHealthTerms ? `<div class="art"><b>ماده ${c.guaranteeTerms ? '۷' : '۶'} — الزامات بهداشت و طب کار:</b> ${esc(c.occupationalHealthTerms)}</div>` : ''}
 <table class="tbl">
   <tr><td>وضعیت امضای کارمند: <b>${c.signedByEmployee ? 'امضاشده در تاریخ ' + esc(c.signedDate) : 'در انتظار امضاء'}</b></td><td>نسخه: ۲ نسخه متحدالمتن با اعتبار واحد</td></tr>
 </table>

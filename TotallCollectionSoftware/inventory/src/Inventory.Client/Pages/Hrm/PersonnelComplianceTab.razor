@@ -94,6 +94,8 @@
                             <td>
                                 <span class="hrm-badge @(m.Result == "بلامانع" ? "green" : m.Result == "مشروط" ? "amber" : "red")">@m.Result</span>
                                 @if (!string.IsNullOrWhiteSpace(m.Restrictions)) { <div class="hrm-sub">@m.Restrictions</div> }
+                                @if (!string.IsNullOrWhiteSpace(m.TestsPerformed)) { <div class="hrm-sub">آزمایش‌ها: @m.TestsPerformed</div> }
+                                @if (!string.IsNullOrWhiteSpace(m.ReferralTo)) { <div class="hrm-sub">ارجاع: @m.ReferralTo</div> }
                             </td>
                         </tr>
                     }
@@ -173,6 +175,8 @@
                     <div class="hrm-field"><label>پزشک معاینه‌کننده</label><input @bind="_mDoctor" /></div>
                 </div>
                 <div class="hrm-field"><label>محدودیت شغلی (در صورت مشروط)</label><input @bind="_mRestrict" placeholder="مثلاً: عدم کار در ارتفاع" /></div>
+                <div class="hrm-field"><label>آزمایش‌ها و ارزیابی‌های انجام‌شده</label><textarea rows="2" @bind="_mTests" placeholder="مثلاً: شنوایی‌سنجی، بینایی‌سنجی، اسپیرومتری، آزمایش خون"></textarea></div>
+                <div class="hrm-field"><label>ارجاع به مرکز / تخصص</label><input @bind="_mReferral" placeholder="مثلاً: ارجاع به چشم‌پزشک — مرکز طب کار مهر" /></div>
                 <div class="d-flex gap-2 justify-content-end mt-2">
                     <button class="hrm-btn ghost" @onclick="() => _showMed = false">انصراف</button>
                     <button class="hrm-btn primary" @onclick="SaveMedicalAsync" disabled="@_saving">ثبت معاینه</button>
@@ -195,6 +199,7 @@
     private decimal _gAmount = 2_000_000_000m;
 
     private string _mType = "ادواری سالانه", _mResult = "بلامانع", _mDate = "", _mNext = "", _mCenter = "مرکز تخصصی طب کار", _mDoctor = "", _mRestrict = "";
+    private string _mTests = "", _mReferral = "";
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -258,7 +263,8 @@
             var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/medical-exams", new
             {
                 personId = _mPersonId, examType = _mType, examDate = _mDate, nextDueDate = _mNext,
-                centerName = _mCenter, doctorName = _mDoctor, result = _mResult, restrictions = _mRestrict
+                centerName = _mCenter, doctorName = _mDoctor, result = _mResult, restrictions = _mRestrict,
+                testsPerformed = _mTests, referralTo = _mReferral
             });
             if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
             Toast.Success("معاینه طب کار ثبت شد.");
@@ -281,5 +287,6 @@
         public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
         public string ExamType { get; set; } = ""; public string ExamDate { get; set; } = ""; public string? NextDueDate { get; set; }
         public int? DaysLeft { get; set; } public string? CenterName { get; set; } public string Result { get; set; } = ""; public string? Restrictions { get; set; }
+        public string? TestsPerformed { get; set; } public string? ReferralTo { get; set; }
     }
 }

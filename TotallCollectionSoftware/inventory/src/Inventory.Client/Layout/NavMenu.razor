@@ -231,13 +231,39 @@
             </button>
             @if (gHrm)
             {
-                <div class="nav-group-items">
+                <div class="nav-group-items hrm-sections">
                     @foreach (var item in HrmItems)
                     {
                         var active = HrmSelected == item;
-                        <a class="nav-link @(active ? "active" : "")" href="@item.Href" @onclick="NotifyClose">
-                            <i class="bi @item.Icon"></i><span>@item.Title</span>
-                        </a>
+                        var module = item.Href.StartsWith("hrm/", StringComparison.OrdinalIgnoreCase) ? item.Href[4..] : item.Href;
+                        var group = HrmGroups.FirstOrDefault(g => g.Id == module);
+                        var opened = active || group?.Id == HrmOpenGroup;
+                        <div class="hrm-sec-group @(opened ? "open" : "")">
+                            <div class="d-flex align-items-center">
+                                <a class="nav-link flex-grow-1 @(active ? "active" : "")" href="@item.Href" @onclick="NotifyClose">
+                                    <i class="bi @item.Icon"></i><span>@item.Title</span>
+                                </a>
+                                @if (group != null)
+                                {
+                                    <button type="button" class="hrm-sec-toggle" title="بخش‌های @item.Title"
+                                            @onclick="() => ToggleHrmGroup(group.Id)">
+                                        <i class="bi bi-chevron-down"></i>
+                                    </button>
+                                }
+                            </div>
+                            @if (group != null && opened)
+                            {
+                                <div class="hrm-sec-items">
+                                    @foreach (var sec in group.Sections)
+                                    {
+                                        var secActive = HrmSectionActive(group.Id, sec.Id);
+                                        <a class="nav-link hrm-sec-link @(secActive ? "active" : "")" href="@sec.Href" @onclick="NotifyClose">
+                                            <i class="bi bi-dash"></i><span>@sec.Title</span>
+                                        </a>
+                                    }
+                                </div>
+                            }
+                        </div>
                     }
                 </div>
             }
@@ -1008,13 +1034,25 @@
     // ================== منابع انسانی پیشرفته (HRM — ۱۶ فاز مستقل) ==================
     private HrmNavigation.Entry[] HrmItems = [];
     private HrmNavigation.Entry? HrmSelected;
+    private HrmNavigation.Group[] HrmGroups = [];
+    private string? HrmOpenGroup;
+    private string HrmCurrentPath = "";
 
     private void RefreshHrm()
     {
-        var p = HrmNavigation.Path(NavManager.ToBaseRelativePath(NavManager.Uri));
+        HrmCurrentPath = HrmNavigation.Path(NavManager.ToBaseRelativePath(NavManager.Uri));
         HrmItems = HrmNavigation.Visible(Auth.Has, Auth.IsAdmin);
-        HrmSelected = HrmNavigation.Find(p);
+        HrmGroups = HrmNavigation.VisibleGroups(Auth.Has, Auth.IsAdmin);
+        HrmSelected = HrmNavigation.Find(HrmCurrentPath);
+        var (g, _) = HrmNavigation.Locate(HrmCurrentPath);
+        if (g != null) { HrmOpenGroup = g.Id; gHrm = true; }
     }
+
+    private void ToggleHrmGroup(string id)
+        => HrmOpenGroup = HrmOpenGroup == id ? null : id;
+
+    private bool HrmSectionActive(string module, string section)
+        => HrmNavigation.IsSectionActive(HrmCurrentPath, module, section);
 
     // ================== منابع انسانی فروغ آریا (برنامهٔ پیشین) ==================
     private HrNavigation.Entry[] FaHrItems = [];

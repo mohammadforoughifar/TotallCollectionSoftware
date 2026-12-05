@@ -130,6 +130,11 @@ public static class HrPayrollEngine
             var myComponents = empCompByPerson.TryGetValue(att.PersonId, out var comps) ? comps : new List<HrmPayEmployeeComponent>();
             var senior = myComponents.Where(c => c.ComponentCode == "SENIOR")
                 .Sum(c => c.Amount ?? baseSalary * (c.Percent ?? 0) / 100m);
+            // سنوات قانونی: نرخ سالانهٔ تنظیمات × (روزهای خدمت تا پایان ماه ÷ ۳۶۵)
+            // روزهای خدمت: از تاریخ استخدام پروندهٔ اشتغال؛ در صورت نبود، از سابقهٔ ماهانهٔ ذخیره‌شده.
+            var seniorityBase = ComputeSeniorityBase(setting, employment, att, monthEndDate);
+            var manualSenior = senior;
+            senior = manualSenior + seniorityBase;
             var childCount = dependents.TryGetValue(att.PersonId, out var dc) ? dc : 0;
             var childPay = childCount * setting.ChildAllowance;
 
@@ -232,8 +237,11 @@ public static class HrPayrollEngine
                 Line(0, "مزایا", "HOUSING", "حق مسکن", "ثابت سال " + year, setting.HousingAllowance, 20),
                 Line(0, "مزایا", "FOOD", "کمک‌هزینهٔ غذا", "ثابت سال " + year, setting.FoodAllowance, 30),
             };
-            if (senior > 0)
-                lines.Add(Line(0, "مزایا", "SENIOR", "پایهٔ ارشدیت", "تخصیص فردی", senior, 40));
+            if (seniorityBase > 0)
+                lines.Add(Line(0, "مزایا", "SENIOR-BASE", "پایهٔ سنوات",
+                    $"نرخ سالانه {setting.SeniorityAnnualRate:N0} × {SeniorityServiceDays(employment, att, monthEndDate)} روز خدمت", seniorityBase, 40));
+            if (manualSenior > 0)
+                lines.Add(Line(0, "مزایا", "SENIOR", "پایهٔ ارشدیت (دستی)", "تخصیص فردی ثبت‌شده", manualSenior, 41));
             if (childPay > 0)
                 lines.Add(Line(0, "مزایا", "CHILD", "حق اولاد", $"{childCount} نفر تحت تکفل", childPay, 50));
             if (laborExtras.MarriageAllowance > 0)
@@ -321,6 +329,29 @@ public static class HrPayrollEngine
         PayslipId = slipId, Kind = kind, ComponentCode = code, Title = title,
         Basis = basis, Amount = amount, SortNo = sortNo
     };
+
+    // ── سنوات ────────────────────────────────────────────────────────────────
+    /// <summary>روزهای خدمت مؤثر برای سنوات: ترجیحاً از تاریخ استخدام اشتغال، وگرنه از سابقهٔ ماهانه.</summary>
+    private static int SeniorityServiceDays(HrmEmpEmployment? employment, HrmAttMonthly att, string monthEndDate)
+    {
+        var fromHire = HrmPersianCalendar.DaysBetween(employment?.HireDate, monthEndDate);
+        if (!string.IsNullOrWhiteSpace(employment?.HireDate) && fromHire > 0) return fromHire;
+        // پشتیبان: سابقهٔ ماهانهٔ ذخیره‌شده در پروندهٔ اشتغال × ۳۰ روز
+        var fromTenure = (employment?.TenureMonths ?? 0) * 30;
+        if (fromTenure > 0) return fromTenure;
+        // آخرین پشتیبان: روزهای کارکرد همین ماه
+        return Math.Max(0, att.WorkDays);
+    }
+
+    /// <summary>پایهٔ سنوات دوره = نرخ سالانهٔ تنظیمات × (روزهای خدمت ÷ ۳۶۵)، گرد‌شده به ریال.</summary>
+    private static decimal ComputeSeniorityBase(HrmPaySetting setting, HrmEmpEmployment? employment,
+        HrmAttMonthly att, string monthEndDate)
+    {
+        if (setting.SeniorityAnnualRate <= 0) return 0m;
+        var days = SeniorityServiceDays(employment, att, monthEndDate);
+        if (days <= 0) return 0m;
+        return Math.Round(setting.SeniorityAnnualRate * days / 365m, 0);
+    }
 
     public static string MonthName(byte monthNo) => monthNo switch
     {

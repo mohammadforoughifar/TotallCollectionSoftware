@@ -564,6 +564,8 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
                 c.Status,
                 c.ParentContractId,
                 c.TermsNote,
+                c.GuaranteeTerms,
+                c.OccupationalHealthTerms,
                 c.SignedByEmployee,
                 c.SignedDate,
                 daysLeft,
@@ -607,10 +609,12 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         });
     }
 
+    // تضمین و طب کار فیلدهای مستقل‌اند و در یادداشت مشترک ادغام نمی‌شوند.
     public sealed record ContractInput(
         int PersonId, string? ContractNo, string? ContractType, string? StartDate, string? EndDate,
         string? ProbationEndDate, decimal MonthlyGross, int WorkHoursPerWeek, string? WorkLocation,
-        string? TermsNote, bool SignedByEmployee);
+        string? TermsNote, bool SignedByEmployee, string? GuaranteeTerms = null,
+        string? OccupationalHealthTerms = null);
 
     [HttpPost("contracts")]
     public async Task<IActionResult> CreateContract([FromBody] ContractInput input, CancellationToken ct)
@@ -635,6 +639,8 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
             WorkLocation = Cl(input.WorkLocation, 120) ?? "دفتر مرکزی",
             Status = "فعال",
             TermsNote = Cl(input.TermsNote, 600),
+            GuaranteeTerms = Cl(input.GuaranteeTerms, 600),
+            OccupationalHealthTerms = Cl(input.OccupationalHealthTerms, 600),
             SignedByEmployee = input.SignedByEmployee,
             SignedDate = input.SignedByEmployee ? today : null,
             CreatedBy = ActorName
@@ -795,6 +801,8 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
                 c.WorkHoursPerWeek,
                 c.WorkLocation,
                 c.TermsNote,
+                c.GuaranteeTerms,
+                c.OccupationalHealthTerms,
                 c.SignedByEmployee,
                 c.SignedDate
             }
@@ -1051,6 +1059,8 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
                 m.Result,
                 m.Restrictions,
                 m.HealthCardNo,
+                m.TestsPerformed,
+                m.ReferralTo,
                 m.Note
             };
         }).ToList());
@@ -1058,7 +1068,8 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
 
     public sealed record MedicalInput(
         int PersonId, string? ExamType, string? ExamDate, string? NextDueDate,
-        string? CenterName, string? DoctorName, string? Result, string? Restrictions, string? HealthCardNo, string? Note);
+        string? CenterName, string? DoctorName, string? Result, string? Restrictions, string? HealthCardNo, string? Note,
+        string? TestsPerformed = null, string? ReferralTo = null);
 
     [HttpPost("medical-exams")]
     public async Task<IActionResult> CreateMedicalExam([FromBody] MedicalInput input, CancellationToken ct)
@@ -1080,6 +1091,8 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
             Result = string.IsNullOrWhiteSpace(input.Result) ? "بلامانع" : Cl(input.Result, 30)!,
             Restrictions = Cl(input.Restrictions, 250),
             HealthCardNo = Cl(input.HealthCardNo, 50),
+            TestsPerformed = Cl(input.TestsPerformed, 400),
+            ReferralTo = Cl(input.ReferralTo, 250),
             Note = Cl(input.Note, 300)
         };
         _db.HrmEmpMedicalExams.Add(m);

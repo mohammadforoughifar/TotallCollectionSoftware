@@ -234,10 +234,12 @@ public class HrPayrollController : HrmControllerBase
     // ==================================================================
 
     // ------------------------------------------------------------------ پارامترهای سال
+    // نرخ سنوات اختیاری است تا کلاینت‌های قدیمی بدون این فیلد هم بتوانند تنظیمات را ارسال کنند.
     public sealed record SettingInput(short Year, decimal MinWage, decimal InsuranceEmployeeRate,
         decimal InsuranceEmployerRate, decimal InsuranceCeiling, decimal TaxExemption,
         int StandardHoursPerMonth, decimal OvertimeFactor, decimal HousingAllowance,
-        decimal FoodAllowance, decimal MarriageAllowance, decimal ChildAllowance, bool IsActive);
+        decimal FoodAllowance, decimal MarriageAllowance, decimal ChildAllowance,
+        decimal SeniorityAnnualRate, bool IsActive);
 
     private static string? SettingError(SettingInput i)
     {
@@ -252,6 +254,7 @@ public class HrPayrollController : HrmControllerBase
         if (i.OvertimeFactor < 1) return "ضریب اضافه‌کاری نمی‌تواند کمتر از ۱ باشد.";
         if (i.HousingAllowance < 0 || i.FoodAllowance < 0 || i.MarriageAllowance < 0 || i.ChildAllowance < 0)
             return "مبالغ کمک‌هزینه‌ها نمی‌تواند منفی باشد.";
+        if (i.SeniorityAnnualRate < 0) return "نرخ سالانهٔ سنوات نمی‌تواند منفی باشد.";
         return null;
     }
 
@@ -278,6 +281,7 @@ public class HrPayrollController : HrmControllerBase
         setting.FoodAllowance = input.FoodAllowance;
         setting.MarriageAllowance = input.MarriageAllowance;
         setting.ChildAllowance = input.ChildAllowance;
+        setting.SeniorityAnnualRate = input.SeniorityAnnualRate;
         setting.IsActive = input.IsActive;
         await _db.SaveChangesAsync(ct);
         return Ok(new { setting.Id, setting.Year });

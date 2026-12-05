@@ -39,7 +39,13 @@ public static class HrPayrollSchemaV1
             FoodAllowance DECIMAL(18,4) NOT NULL,
             MarriageAllowance DECIMAL(18,4) NOT NULL,
             ChildAllowance DECIMAL(18,4) NOT NULL,
+            SeniorityAnnualRate DECIMAL(18,4) NOT NULL CONSTRAINT DF_Hrm_PAY_Setting_Seniority DEFAULT(0),
             IsActive BIT NOT NULL CONSTRAINT DF_Hrm_PAY_Setting_IsActive DEFAULT(0));",
+        // ارتقای ایدمپوتنت: نرخ سالانهٔ سنوات روی نصب‌های موجود (اجرای دوبارهٔ schema ستون را تکرار نمی‌کند)
+        @"IF COL_LENGTH('dbo.Hrm_PAY_Setting', 'SeniorityAnnualRate') IS NULL
+            ALTER TABLE dbo.Hrm_PAY_Setting
+              ADD SeniorityAnnualRate DECIMAL(18,4) NOT NULL
+                  CONSTRAINT DF_Hrm_PAY_Setting_Seniority DEFAULT(0);",
         @"IF OBJECT_ID(N'dbo.Hrm_PAY_TaxBracket','U') IS NULL
           CREATE TABLE dbo.Hrm_PAY_TaxBracket (
             Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Hrm_PAY_TaxBracket PRIMARY KEY,

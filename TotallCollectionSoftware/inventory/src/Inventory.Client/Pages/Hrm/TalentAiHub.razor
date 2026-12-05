@@ -1,5 +1,7 @@
 @namespace Inventory.Client.Pages
 @page "/hrm/talent-ai"
+@inject NavigationManager Nav
+@page "/hrm/talent-ai/{Section}"
 @inject HttpClient Http
 @inject IAuthState Auth
 @inject IToastService Toast
@@ -97,7 +99,9 @@
         </div>
     </div>
 
-    <ul class="nav nav-tabs ait-tabs mb-3">
+    @if (!_sectionLocked)
+    {
+        <ul class="nav nav-tabs ait-tabs mb-3">
         <li class="nav-item"><button class="@TabBtn("ov")" @onclick="TabOv"><i class="bi bi-grid-1x2"></i> نمای کلی</button></li>
         <li class="nav-item"><button class="@TabBtn("pred")" @onclick="TabPred"><i class="bi bi-graph-down-arrow"></i> ترک خدمت</button></li>
         <li class="nav-item"><button class="@TabBtn("succ")" @onclick="TabSucc"><i class="bi bi-diagram-2"></i> جانشین‌پروری</button></li>
@@ -105,6 +109,7 @@
         <li class="nav-item"><button class="@TabBtn("rec")" @onclick="TabRec"><i class="bi bi-lightbulb"></i> توصیه‌ها</button></li>
         <li class="nav-item"><button class="@TabBtn("sim")" @onclick="TabSim"><i class="bi bi-sliders"></i> سناریو و اجرا</button></li>
     </ul>
+    }
 
     @if (tab == "ov")
     {
@@ -745,8 +750,13 @@
         string.IsNullOrEmpty(recFilter) ? recommendations : recommendations.Where(r => r.Status == recFilter).ToList();
     private int MaxBand => summary == null || summary.Churn.Bands.Count == 0 ? 1 : summary.Churn.Bands.Max(b => b.Count);
 
+    [Parameter] public string? Section { get; set; }
+    private bool _sectionLocked;
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "ov", "pred", "succ", "path", "rec", "sim" };
+
     protected override async Task OnInitializedAsync()
     {
+        ApplySection();
         canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.TalentAi");
         if (!canRead) { loading = false; return; }
         await Load();
@@ -1050,4 +1060,31 @@
     public sealed record ScenarioCreatedDto(int Id, string Title, string Kind, int BaseAvgRisk, int SimulatedAvgRisk,
         int RetentionGain, int AffectedCount, decimal CostEstimate, string Status);
 
+    /// <summary>
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/talent-ai/{Section} یا ?section=…
+    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// </summary>
+    private void ApplySection()
+    {
+        var key = Section;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            var rel = Nav.ToBaseRelativePath(Nav.Uri);
+            var qi = rel.IndexOf('?');
+            if (qi >= 0)
+            {
+                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var kv = part.Split('=', 2);
+                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
+                    { key = Uri.UnescapeDataString(kv[1]); break; }
+                }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
+        {
+            tab = key;
+            _sectionLocked = true;
+        }
+    }
 }

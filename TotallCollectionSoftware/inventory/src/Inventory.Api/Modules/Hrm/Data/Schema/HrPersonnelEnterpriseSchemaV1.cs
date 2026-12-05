@@ -32,6 +32,18 @@ IF COL_LENGTH('dbo.Hrm_EMP_Person', 'DrivingLicenseNo') IS NULL
 IF COL_LENGTH('dbo.Hrm_EMP_Person', 'PassportNo') IS NULL
     ALTER TABLE dbo.Hrm_EMP_Person ADD PassportNo NVARCHAR(30) NULL;
 
+-- ارتقای ایدمپوتنت: تضمین قراردادی و طب کار مستقل روی Hrm_EMP_Contract
+IF COL_LENGTH('dbo.Hrm_EMP_Contract', 'GuaranteeTerms') IS NULL
+    ALTER TABLE dbo.Hrm_EMP_Contract ADD GuaranteeTerms NVARCHAR(600) NULL;
+IF COL_LENGTH('dbo.Hrm_EMP_Contract', 'OccupationalHealthTerms') IS NULL
+    ALTER TABLE dbo.Hrm_EMP_Contract ADD OccupationalHealthTerms NVARCHAR(600) NULL;
+
+-- ارتقای ایدمپوتنت: آزمایش‌ها و ارجاع طب کار روی Hrm_EMP_MedicalExam
+IF COL_LENGTH('dbo.Hrm_EMP_MedicalExam', 'TestsPerformed') IS NULL
+    ALTER TABLE dbo.Hrm_EMP_MedicalExam ADD TestsPerformed NVARCHAR(400) NULL;
+IF COL_LENGTH('dbo.Hrm_EMP_MedicalExam', 'ReferralTo') IS NULL
+    ALTER TABLE dbo.Hrm_EMP_MedicalExam ADD ReferralTo NVARCHAR(250) NULL;
+
 -- ارتقای ایدمپوتنت ستون‌های آپلود اسکن روی Hrm_EMP_Document
 IF COL_LENGTH('dbo.Hrm_EMP_Document', 'FileDataUrl') IS NULL
     ALTER TABLE dbo.Hrm_EMP_Document ADD FileDataUrl NVARCHAR(MAX) NULL;

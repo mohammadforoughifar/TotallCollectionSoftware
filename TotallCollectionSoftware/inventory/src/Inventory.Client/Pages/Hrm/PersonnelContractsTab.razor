@@ -184,6 +184,8 @@
                     <div class="hrm-field"><label>محل خدمت</label><input @bind="_nLocation" /></div>
                 </div>
                 <div class="hrm-field"><label>شروط اختصاصی قرارداد</label><textarea rows="2" @bind="_nTerms"></textarea></div>
+                <div class="hrm-field"><label>شرایط تضمین (سفته/چک/ضامن)</label><textarea rows="2" @bind="_nGuarantee"></textarea></div>
+                <div class="hrm-field"><label>الزامات طب کار</label><textarea rows="2" @bind="_nHealth"></textarea></div>
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" id="cSigned" @bind="_nSigned" />
                     <label class="form-check-label small" for="cSigned">قرارداد توسط کارمند امضا شده است</label>
@@ -270,6 +272,7 @@
     // New contract
     private int _nPersonId, _nHours = 44;
     private string _nType = "موقت", _nStart = "", _nEnd = "", _nLocation = "دفتر مرکزی", _nTerms = "تابع قانون کار جمهوری اسلامی ایران و آیین‌نامه انضباطی شرکت.";
+    private string _nGuarantee = "", _nHealth = "";
     private decimal _nGross = 158_000_000m;
     private bool _nSigned = true;
 
@@ -326,7 +329,8 @@
             {
                 personId = _nPersonId, contractType = _nType, startDate = _nStart, endDate = _nEnd,
                 monthlyGross = _nGross, workHoursPerWeek = _nHours, workLocation = _nLocation,
-                termsNote = _nTerms, signedByEmployee = _nSigned
+                termsNote = _nTerms, signedByEmployee = _nSigned,
+                guaranteeTerms = _nGuarantee, occupationalHealthTerms = _nHealth
             });
             if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
             Toast.Success("قرارداد کار با موفقیت ثبت شد.");
@@ -403,6 +407,7 @@
         public int Id { get; set; } public int PersonId { get; set; } public string PersonnelCode { get; set; } = "";
         public string PersonName { get; set; } = ""; public string ContractNo { get; set; } = ""; public string ContractType { get; set; } = "";
         public string StartDate { get; set; } = ""; public string? EndDate { get; set; } public decimal MonthlyGross { get; set; }
+        public string? TermsNote { get; set; } public string? GuaranteeTerms { get; set; } public string? OccupationalHealthTerms { get; set; }
         public string Status { get; set; } = ""; public bool SignedByEmployee { get; set; } public string? SignedDate { get; set; }
         public int? DaysLeft { get; set; } public string Alert { get; set; } = "";
     }
