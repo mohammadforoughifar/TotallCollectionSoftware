@@ -1,0 +1,132 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+
+@if (_loading)
+{
+    <div class="hrm-card"><div class="hrm-card-body"><div class="hrm-empty">در حال بارگذاری وضعیت روابط کار شما...</div></div></div>
+}
+else if (_data == null || !_data.Linked)
+{
+    <div class="hrm-card"><div class="hrm-card-body"><div class="hrm-empty">@(_data?.Message ?? "حساب کاربری شما به پروندهٔ پرسنلی متصل نیست.")</div></div></div>
+}
+else
+{
+    <div class="hrm-kpi-row">
+        <div class="hrm-kpi @(_data.Summary.ActiveWarnings > 0 ? "amber" : "emerald")"><div class="hrm-kpi-label">اخطارهای فعال پرونده</div><div class="hrm-kpi-value">@_data.Summary.ActiveWarnings</div><div class="hrm-kpi-sub">کل سوابق: @_data.Summary.TotalWarnings</div></div>
+        <div class="hrm-kpi indigo"><div class="hrm-kpi-label">شکایات و گزارش‌های من</div><div class="hrm-kpi-value">@_data.Summary.TotalGrievances</div><div class="hrm-kpi-sub">در دست بررسی: @_data.Summary.OpenGrievances</div></div>
+        <div class="hrm-kpi primary"><div class="hrm-kpi-label">پرونده‌های روابط کار</div><div class="hrm-kpi-value">@_data.Cases.Count</div><div class="hrm-kpi-sub">تاریخ امروز (شمسی): @_data.Today</div></div>
+    </div>
+
+    <div class="hrm-grid-2">
+        <div class="hrm-card">
+            <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;">
+                <h3>🔒 شکایات و گزارش‌های محرمانه من</h3>
+                <button class="hrm-btn sm primary" @onclick="() => _showNew = !_showNew">@(_showNew ? "بستن" : "+ ثبت شکایت / گزارش")</button>
+            </div>
+            @if (_showNew)
+            {
+                <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+                    <div class="hrm-form-grid">
+                        <div class="hrm-field">
+                            <label>موضوع دسته</label>
+                            <select @bind="_gKind">
+                                <option value="شرایط کار">شرایط کار و ایمنی</option>
+                                <option value="حقوق و مزایا">حقوق، مزایا و اضافه‌کار</option>
+                                <option value="شکایت از همکار">روابط بین همکاران</option>
+                                <option value="از سرپرست">رفتار سرپرست / مدیریت</option>
+                            </select>
+                        </div>
+                        <div class="hrm-field" style="grid-column:span 2;"><label>شرح شکایت یا گزارش</label><input @bind="_gSubject" placeholder="موضوع را به روشنی شرح دهید..." /></div>
+                        <div class="hrm-field">
+                            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:8px;">
+                                <input type="checkbox" @bind="_gConf" style="width:auto;" />
+                                ثبت به صورت <strong>محرمانه</strong> (ارجاع مستقیم به کمیته محرمانه)
+                            </label>
+                        </div>
+                    </div>
+                    <button class="hrm-btn sm primary" style="margin-top:8px;" @onclick="SubmitGrievanceAsync">ارسال گزارش</button>
+                </div>
+            }
+            <div class="hrm-card-body">
+                @if (_data.Grievances.Count == 0) { <div class="hrm-empty">هیچ شکایت یا گزارشی ثبت نکرده‌اید.</div> }
+                else
+                {
+                    <div class="hrm-table-wrap">
+                        <table class="hrm-table">
+                            <thead><tr><th>کد</th><th>موضوع</th><th>تاریخ شمسی</th><th>محرمانگی</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var g in _data.Grievances)
+                                {
+                                    <tr>
+                                        <td><code>@g.Code</code></td>
+                                        <td><strong>@g.Kind</strong><div class="hrm-sub">@g.Subject</div></td>
+                                        <td>@g.SubmitDate</td>
+                                        <td><span class="hrm-badge @(g.Confidentiality == "محرمانه" ? "red" : "blue")">@g.Confidentiality</span></td>
+                                        <td><span class="hrm-badge @(g.Status is "پاسخ‌داده" or "بسته" ? "green" : "amber")">@g.Status</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="hrm-card">
+            <div class="hrm-card-header"><h3>📄 سوابق تذکر و اخطارهای پرونده من</h3></div>
+            <div class="hrm-card-body">
+                @if (_data.Warnings.Count == 0) { <div class="hrm-empty">پرونده شما فاقد هرگونه تذکر یا اخطار انضباطی است.</div> }
+                else
+                {
+                    <div class="hrm-table-wrap">
+                        <table class="hrm-table">
+                            <thead><tr><th>کد</th><th>نوع / عنوان</th><th>تاریخ شمسی</th><th>اعتبار</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var w in _data.Warnings)
+                                {
+                                    <tr>
+                                        <td><code>@w.Code</code></td>
+                                        <td><strong>@w.Kind</strong> — @w.Title<div class="hrm-sub">@(w.Reason ?? "")</div></td>
+                                        <td>@w.IssueDate</td>
+                                        <td>@w.EffectiveMonths ماه</td>
+                                        <td><span class="hrm-badge @(w.Status == "فعال" ? "red" : "green")">@w.Status</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true, _showNew, _gConf = true;
+    private string _gKind = "شرایط کار", _gSubject = "";
+    private MyLaborResp? _data;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _data = await Http.GetFromJsonAsync<MyLaborResp>("/api/hrm/HrSelfService/my-labor"); }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری روابط کار من: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task SubmitGrievanceAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-labor/grievance", new { kind = _gKind, subject = _gSubject, confidential = _gConf });
+        if (res.IsSuccessStatusCode) { Toast.Success("گزارش شما با موفقیت و با سطح دسترسی انتخابی ثبت شد."); _showNew = false; _gSubject = ""; await LoadAsync(); }
+        else Toast.Error("موضوع گزارش الزامی است.");
+    }
+
+    private sealed class MyLaborResp { public bool Linked { get; set; } public string? Message { get; set; } public string Today { get; set; } = ""; public SumInfo Summary { get; set; } = new(); public List<WarnItem> Warnings { get; set; } = new(); public List<GrievItem> Grievances { get; set; } = new(); public List<CaseItem> Cases { get; set; } = new(); }
+    private sealed class SumInfo { public int ActiveWarnings { get; set; } public int TotalWarnings { get; set; } public int OpenGrievances { get; set; } public int TotalGrievances { get; set; } }
+    private sealed class WarnItem { public string Code { get; set; } = ""; public string Kind { get; set; } = ""; public string Title { get; set; } = ""; public string IssueDate { get; set; } = ""; public int EffectiveMonths { get; set; } public string? Reason { get; set; } public string Status { get; set; } = ""; }
+    private sealed class GrievItem { public string Code { get; set; } = ""; public string Kind { get; set; } = ""; public string Subject { get; set; } = ""; public string SubmitDate { get; set; } = ""; public string Confidentiality { get; set; } = ""; public string Status { get; set; } = ""; }
+    private sealed class CaseItem { public string Code { get; set; } = ""; public string Subject { get; set; } = ""; public string Status { get; set; } = ""; }
+}

@@ -1,0 +1,82 @@
+{
+  "verified_local_date": "2026-11-21",
+  "baseline_commit": "8b7e81929647ea9c76da5a60f2cf90dbcbe2fbac",
+  "target_branch": "main",
+  "scope": {
+    "existing_files_changed": 9,
+    "existing_production_files_changed": 8,
+    "existing_tracked_files_unchanged": 2751,
+    "new_production_helpers": 1,
+    "new_files_total": 10,
+    "existing_quick_product_files_unchanged": true
+  },
+  "focused_build": {
+    "sdk": "8.0.428",
+    "warnings": 0,
+    "errors": 0,
+    "actual_linked_razor_and_services": true,
+    "full_client_or_api_build": false,
+    "analyzers_enabled": false
+  },
+  "focused_checks": {
+    "behavioral_passed": 97,
+    "route_security_contracts_passed": 6,
+    "sanitizer_differential_cases_passed": 10000
+  },
+  "existing_razor_checks": {
+    "internal_passed": 45,
+    "outgoing_passed": 51,
+    "incoming_passed": 73,
+    "unified_secretariat_passed": 64,
+    "total_passed": 233
+  },
+  "expanded_existing_source_regressions": {
+    "test_methods": 284,
+    "passing_methods_current_and_baseline": 126,
+    "failing_methods_current_and_baseline": 158,
+    "assertion_failure_events_including_subtests": 36,
+    "error_events_including_subtests": 178,
+    "new_failure_or_error_identities": 0,
+    "normalized_outcomes_identical_to_untouched_baseline": true,
+    "unrelated_preexisting_failures_not_repaired": true
+  },
+  "native_benchmark": {
+    "method": "five-sample median of sanitizer alone, synthetic inline base64 characters; same process old/new",
+    "rows": [
+      {
+        "payload_chars": 262144,
+        "before_ms": 13.5,
+        "after_ms": 2.92,
+        "before_allocation_MiB": 3.51,
+        "after_allocation_MiB": 3.51,
+        "cached_100_calls_ms": 0.002
+      },
+      {
+        "payload_chars": 1048576,
+        "before_ms": 54.76,
+        "after_ms": 14.25,
+        "before_allocation_MiB": 14.01,
+        "after_allocation_MiB": 14.01,
+        "cached_100_calls_ms": 0.001
+      },
+      {
+        "payload_chars": 4194304,
+        "before_ms": 208.95,
+        "after_ms": 51.17,
+        "before_allocation_MiB": 56.01,
+        "after_allocation_MiB": 56.01,
+        "cached_100_calls_ms": 0.001
+      }
+    ],
+    "browser_wasm_real_image_decoding_or_end_to_end_measurement": false,
+    "first_pass_allocations_eliminated": false
+  },
+  "limitations": {
+    "browser_or_wasm_verified": false,
+    "production_http_sql_verified": false,
+    "full_client_api_publish_verified": false,
+    "api_referencing_archive_executable_run": false,
+    "deployment_performed": false,
+    "progress_is_estimated_not_byte_percentage": true
+  }
+}

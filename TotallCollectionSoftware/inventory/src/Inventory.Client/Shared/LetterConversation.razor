@@ -1,0 +1,239 @@
+@implements IDisposable
+@inject IApiClient Api
+@inject IAuthState Auth
+@inject RealtimeService Rt
+
+<section class="letter-conversation" dir="rtl" aria-label="پاسخ‌ها و گفت‌وگوی نامه" data-letter-conversation="@Kind" data-letter-id="@SourceId">
+    <header class="lc-header">
+        <div class="lc-heading"><span class="lc-icon" aria-hidden="true"><i class="bi bi-chat-left-text"></i></span><div><h3>پاسخ‌ها و گفت‌وگو</h3><p>هر پاسخ، بخشی ماندگار از این نامه است.</p></div></div>
+        <button type="button" class="lc-button lc-soft" disabled="@loading" @onclick="RefreshAsync" aria-label="به‌روزرسانی پاسخ‌ها"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> @(hasUpdates ? "به‌روزرسانی گفتگو" : "تازه‌سازی")</button>
+    </header>
+
+    @if (loading && items.Count == 0)
+    {
+        <div class="lc-state" role="status" aria-live="polite"><span class="lc-spinner" aria-hidden="true"></span> در حال دریافت پاسخ‌ها…</div>
+    }
+    @if (!string.IsNullOrEmpty(loadError))
+    {
+        <div class="lc-error" role="alert"><span>@loadError</span><button type="button" class="lc-button" disabled="@loading" @onclick="RetryAsync">تلاش دوباره</button></div>
+    }
+    @if (hasOlder && items.Count > 0)
+    {
+        <div class="lc-older"><button type="button" class="lc-button lc-soft" disabled="@loading" @onclick="LoadOlderAsync">@(loading ? "در حال دریافت…" : "نمایش پاسخ‌های قدیمی‌تر")</button></div>
+    }
+    @if (items.Count == 0 && !loading && string.IsNullOrEmpty(loadError))
+    {
+        <div class="lc-state lc-empty"><i class="bi bi-chat-square" aria-hidden="true"></i><b>هنوز پاسخی برای نمایش ندارید</b><span>پاسخ‌های مجاز برای شما در این بخش نمایش داده می‌شوند.</span></div>
+    }
+    <div class="lc-messages" aria-live="polite" aria-relevant="additions">
+        @foreach (var item in items)
+        {
+            <article class="lc-message @(!item.ShowForAll ? "lc-private" : "")" @key="item.Id" data-reply-id="@item.Id">
+                <div class="lc-message-head">
+                    <UserAvatar LoginUserId="item.AuthorUserId" Size="32" />
+                    <div class="lc-person"><strong>@Name(item.AuthorName) @if (item.AuthorUserId == Auth.UserId) { <small>شما</small> }</strong><span>خطاب به @Name(item.AddresseeName)</span></div>
+                    <div class="lc-stamp">
+                        @if (item.CreatedAt is { } date)
+                        {
+                            <time datetime="@date.ToString("s")">@date.ToFaDateTime()</time>
+                        }
+                        else
+                        {
+                            <span>زمان پاسخ قبلی ثبت نشده</span>
+                        }
+                        @if (item.IsLegacy) { <span class="lc-legacy">پاسخ پیشین</span> }
+                    </div>
+                </div>
+                @if (item.ParentReplyId.HasValue)
+                {
+                    <blockquote class="lc-quote"><b>در پاسخ به @Name(item.ParentAuthorName)</b><span>@item.ParentExcerpt</span></blockquote>
+                }
+                <p class="lc-text" dir="auto">@item.Text</p>
+                <footer class="lc-message-foot">
+                    <span class="lc-badge @(!item.ShowForAll ? "lc-lock" : "")"><i class="bi @(item.ShowForAll ? "bi-people" : "bi-lock")" aria-hidden="true"></i> @(item.ShowForAll ? "افراد مجاز نامه" : "خصوصی · فقط دو طرف گفتگو")</span>
+                    @if (item.TypeTaeed is 1 or 2) { <span class="lc-badge @(item.TypeTaeed == 1 ? "lc-approved" : "lc-rejected")">@(item.TypeTaeed == 1 ? "تأیید" : "رد")</span> }
+                    @if (canReply)
+                    {
+                        <button type="button" class="lc-button lc-reply" disabled="@sending" @onclick="() => ReplyTo(item)"><i class="bi bi-reply" aria-hidden="true"></i> پاسخ به این پیام</button>
+                    }
+                </footer>
+            </article>
+        }
+    </div>
+
+    @if (canReply && (parent != null || answerErjaId.HasValue))
+    {
+        <div class="lc-compose" data-reply-composer>
+            @if (parent != null)
+            {
+                <div class="lc-target"><div><b>پاسخ به @Name(parent.AuthorName)</b><span>@Excerpt(parent.Text)</span></div><button type="button" class="lc-button" disabled="@sending" @onclick="NewAnswer" aria-label="لغو پاسخ به پیام">×</button></div>
+            }
+            else
+            {
+                <label for="@inputId" class="lc-compose-title">ثبت پاسخ تازه به ارجاع</label>
+            }
+            <textarea @ref="composerInput" id="@inputId" class="lc-input" rows="4" maxlength="4000" aria-label="متن پاسخ جدید" placeholder="پاسخ خود را بنویسید…" disabled="@sending" @bind="text" @bind:event="oninput"></textarea>
+            <div class="lc-compose-options">
+                <label class="lc-privacy"><input type="checkbox" checked="@(privateReply || parent is { ShowForAll: false })" disabled="@(sending || parent is { ShowForAll: false })" @onchange="ChangePrivacy" /> پاسخ خصوصی</label>
+                <span class="lc-count" dir="ltr">@text.Length.FaDigits() / ۴۰۰۰</span>
+            </div>
+            <p class="lc-hint">@(parent is { ShowForAll: false } ? "این پیام خصوصی است؛ پاسخ شما هم فقط برای همان دو نفر قابل مشاهده خواهد بود." : privateReply ? parent == null ? "فقط شما و فرستندهٔ مستقیمِ این ارجاع پاسخ را می‌بینید." : "فقط شما و مخاطب این پیام پاسخ را می‌بینید." : "این پاسخ برای افرادی که اجازهٔ مشاهدهٔ نامه را دارند نمایش داده می‌شود.")</p>
+            @if (!string.IsNullOrEmpty(sendError)) { <p class="lc-error" role="alert">@sendError</p> }
+            <div class="lc-compose-footer"><small>پاسخ جدید، پاسخ‌های قبلی را جایگزین نمی‌کند.</small><button type="button" class="lc-button lc-send" disabled="@(sending || string.IsNullOrWhiteSpace(text) || text.Length > 4000)" @onclick="SendAsync"><i class="bi bi-send" aria-hidden="true"></i> @(sending ? "در حال ثبت…" : "ثبت پاسخ")</button></div>
+        </div>
+    }
+    else if (canReply && items.Count > 0)
+    {
+        <p class="lc-bottom-hint">برای ادامهٔ گفتگو، «پاسخ به این پیام» را روی پیام موردنظر انتخاب کنید.</p>
+    }
+    @if (!string.IsNullOrEmpty(status)) { <div class="lc-success" role="status">@status</div> }
+</section>
+
+@code {
+    [Parameter] public string Kind { get; set; } = "inner";
+    [Parameter] public int SourceId { get; set; }
+    private readonly string inputId = "letter-reply-" + Guid.NewGuid().ToString("N");
+    private readonly LetterReplyRequest request = new();
+    private List<LetterReplyDto> items = new();
+    private LetterReplyDto? parent;
+    private ElementReference composerInput;
+    private bool focusComposer;
+    private int? answerErjaId;
+    private bool canReply, hasOlder, hasUpdates, loading, sending, disposed, retryOlder;
+    private long? beforeId;
+    private long contextVersion, loadVersion;
+    private (string Kind, int SourceId, int UserId, string? Session)? context;
+    private CancellationTokenSource? loadCancellation;
+    private string text = "", loadError = "", sendError = "", status = "";
+    private bool privateReply = true;
+    private string Endpoint => $"api/letter-replies/{Kind}/{SourceId}";
+    private string Channel => Kind == "inner" ? "letters" : Kind == "outgoing" ? "outgoing-letters" : "incoming-letters";
+
+    protected override void OnInitialized() { Auth.Changed += AuthChanged; Rt.DataChanged += DataChanged; }
+    protected override async Task OnParametersSetAsync()
+    {
+        if (disposed) return;
+        var current = (Kind, SourceId, Auth.UserId, Auth.Token);
+        if (context == current) return;
+        context = current;
+        ResetContext();
+        if (SourceId > 0 && Auth.UserId > 0) await RefreshAsync();
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusComposer || disposed) return;
+        focusComposer = false;
+        try { await composerInput.FocusAsync(); }
+        catch (InvalidOperationException) { /* prerender/disconnected view */ }
+        catch (JSException) { /* navigation can remove the input before focus */ }
+    }
+    private void AuthChanged() => _ = InvokeAsync(async () =>
+    {
+        if (disposed) return;
+        context = null;
+        await OnParametersSetAsync();
+        if (!disposed) StateHasChanged();
+    });
+    private void DataChanged(string scope)
+    {
+        if (disposed || scope != Channel) return;
+        // Do not destroy an in-progress draft or reload an image-heavy letter.
+        _ = InvokeAsync(() => { if (!disposed) { hasUpdates = true; StateHasChanged(); } });
+    }
+    private void ResetContext()
+    {
+        ++contextVersion; ++loadVersion;
+        loadCancellation?.Cancel(); loadCancellation?.Dispose(); loadCancellation = null;
+        items.Clear(); parent = null; answerErjaId = null; beforeId = null;
+        text = loadError = sendError = status = "";
+        canReply = hasOlder = hasUpdates = loading = sending = retryOlder = false;
+        privateReply = true; focusComposer = false; request.Reset();
+    }
+    public Task RefreshAsync() => LoadAsync(false);
+    private Task LoadOlderAsync() => hasOlder && !loading ? LoadAsync(true) : Task.CompletedTask;
+    private Task RetryAsync() => LoadAsync(retryOlder);
+    private async Task LoadAsync(bool older)
+    {
+        if (disposed || SourceId <= 0 || Auth.UserId <= 0) return;
+        var epoch = contextVersion; var version = ++loadVersion;
+        loadCancellation?.Cancel(); loadCancellation?.Dispose();
+        var cancellation = loadCancellation = new();
+        loading = true; loadError = ""; retryOlder = older;
+        try
+        {
+            var path = Endpoint + (older && beforeId.HasValue ? $"?beforeId={beforeId.Value}" : "");
+            var page = await Api.GetAsync<LetterReplyPageDto>(path, cancellation.Token);
+            if (disposed || epoch != contextVersion || version != loadVersion || cancellation.IsCancellationRequested) return;
+            if (older) items = page.Items.Concat(items).DistinctBy(x => x.Id).ToList();
+            else items = page.Items;
+            beforeId = page.BeforeId; hasOlder = page.HasOlder; canReply = page.CanReply; answerErjaId = page.AnswerErjaId;
+            hasUpdates = false;
+            if (!canReply) { parent = null; text = ""; request.Reset(); }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (disposed || epoch != contextVersion || version != loadVersion) return;
+            // No stale private content survives a failed permission/session refresh.
+            if (!older) { items.Clear(); canReply = false; answerErjaId = null; hasOlder = false; }
+            loadError = "دریافت پاسخ‌ها انجام نشد؛ اتصال یا دسترسی خود را بررسی کنید و دوباره تلاش کنید.";
+        }
+        finally
+        {
+            if (!disposed && epoch == contextVersion && version == loadVersion) { loading = false; await InvokeAsync(StateHasChanged); }
+        }
+    }
+    private void ReplyTo(LetterReplyDto item)
+    {
+        if (!canReply || sending) return;
+        parent = item; privateReply = !item.ShowForAll; text = sendError = status = ""; focusComposer = true; request.Reset();
+    }
+    private void NewAnswer()
+    {
+        if (sending) return;
+        parent = null; text = sendError = status = ""; privateReply = true; request.Reset();
+    }
+    private void ChangePrivacy(ChangeEventArgs e) => privateReply = parent is { ShowForAll: false } || e.Value is true;
+    private async Task SendAsync()
+    {
+        if (disposed || sending || !canReply || (parent == null && !answerErjaId.HasValue)) return;
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0 || trimmed.Length > 4000) { sendError = "متن پاسخ باید بین ۱ تا ۴۰۰۰ کاراکتر باشد."; return; }
+        var epoch = contextVersion; var sourceId = SourceId; var kind = Kind; var replyTo = parent;
+        var target = replyTo?.Id ?? answerErjaId!.Value;
+        var publicReply = !privateReply && replyTo is not { ShowForAll: false };
+        var requestId = request.For(replyTo == null ? kind + ":answer" : kind, sourceId, target, trimmed, publicReply);
+        sending = true; sendError = status = "";
+        try
+        {
+            if (replyTo == null)
+            {
+                await Api.PostAsync<object>($"api/{Channel}/erja/{target}/answer", new AnswerErjaDto { Answer = trimmed, ShowForAll = publicReply, RequestId = requestId });
+            }
+            else
+            {
+                var row = await Api.PostAsync<LetterReplyDto>(Endpoint, new AddLetterReplyDto { ParentReplyId = target, Text = trimmed, ShowForAll = publicReply, RequestId = requestId });
+                if (disposed || epoch != contextVersion) return;
+                if (!items.Any(x => x.Id == row.Id))
+                    items = items.Append(row).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToList();
+            }
+            if (disposed || epoch != contextVersion) return;
+            text = ""; parent = null; privateReply = true; request.Reset();
+            status = "پاسخ ثبت شد و به تاریخچهٔ نامه اضافه شد.";
+            if (replyTo == null) await RefreshAsync();
+        }
+        catch (Exception)
+        {
+            if (!disposed && epoch == contextVersion)
+                sendError = "تأیید ثبت دریافت نشد. متن شما حفظ شده است؛ با زدن دوبارهٔ «ثبت پاسخ»، همان درخواست بدون ثبت تکراری بررسی می‌شود.";
+        }
+        finally { if (!disposed && epoch == contextVersion) sending = false; }
+    }
+    private static string Name(string? value) => string.IsNullOrWhiteSpace(value) ? "کاربر نامشخص" : value;
+    private static string Excerpt(string value) => value.Length > 180 ? value[..180] + "…" : value;
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true; Auth.Changed -= AuthChanged; Rt.DataChanged -= DataChanged; ResetContext();
+    }
+}

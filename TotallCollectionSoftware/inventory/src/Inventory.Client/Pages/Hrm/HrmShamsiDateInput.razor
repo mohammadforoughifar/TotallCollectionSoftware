@@ -1,0 +1,26 @@
+@namespace Inventory.Client.Pages
+@using Inventory.Shared
+
+<DatePicker Value="ParsedDate"
+            ValueChanged="OnDatePicked"
+            AllowClear="@AllowClear"
+            OpenOnFocus="true"
+            Placeholder="@(string.IsNullOrWhiteSpace(Placeholder) ? "1405/09/20" : Placeholder)"
+            CssClass="@CssClass" />
+
+@code {
+    /// <summary>تاریخ شمسی به فرمت YYYY/MM/DD</summary>
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool AllowClear { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public string CssClass { get; set; } = "";
+
+    private DateTime? ParsedDate => PersianDate.TryParse(Value);
+
+    private Task OnDatePicked(DateTime? dt)
+    {
+        var jalali = dt.HasValue ? PersianDate.ToShort(dt.Value) : "";
+        return ValueChanged.InvokeAsync(jalali);
+    }
+}

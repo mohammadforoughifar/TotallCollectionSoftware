@@ -1,0 +1,249 @@
+@implements IDisposable
+@using Inventory.Client.Pages.Orders
+@inject IProductService ProductSvc
+@inject ICategoryService CategorySvc
+@inject IUnitService UnitSvc
+@inject IAuthState Auth
+
+<Modal Visible="Visible" Title="@(AllowServices ? "تعریف سریع کالا / خدمت" : "تعریف سریع کالا")" Size="modal-lg" OnClose="CloseAsync">
+    <ChildContent>
+        <div data-order-child="@InvoiceFormKey" data-quick-product="true">
+            <p class="text-muted fs-8">مورد جدید ثبت و در همان ردیف انتخاب می‌شود؛ اطلاعات سند باز می‌ماند و خودِ سند ذخیره نمی‌شود.</p>
+            @if (!CanCreate)
+            {
+                <div class="alert alert-warning" role="alert">برای تعریف کالا یا خدمت، مجوز ثبت کالا لازم است.</div>
+            }
+            @if (!string.IsNullOrEmpty(error))
+            {
+                <div class="alert alert-danger py-2" role="alert">@error</div>
+            }
+            @if (!string.IsNullOrEmpty(lookupWarning))
+            {
+                <div class="alert alert-warning py-2 fs-8" role="status">@lookupWarning</div>
+            }
+            <fieldset disabled="@(saving || savedProduct is not null || !CanCreate)">
+                @if (AllowServices)
+                {
+                    <div class="btn-group mb-3" role="group" aria-label="نوع مورد جدید">
+                        <button type="button" class="btn @(draft.IsService ? "btn-outline-primary" : "btn-primary")" aria-pressed="@(!draft.IsService)" @onclick="() => draft.IsService = false"><i class="bi bi-box-seam ms-1"></i> کالا</button>
+                        <button type="button" class="btn @(draft.IsService ? "btn-primary" : "btn-outline-primary")" aria-pressed="@draft.IsService" @onclick="() => draft.IsService = true"><i class="bi bi-wrench-adjustable ms-1"></i> خدمت</button>
+                    </div>
+                }
+                <div class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label" for="@($"{key}-name")">نام @(draft.IsService ? "خدمت" : "کالا") <span class="text-danger">*</span></label>
+                        <input id="@($"{key}-name")" @ref="nameInput" class="form-control" @bind="draft.Name" @bind:event="oninput" maxlength="200" autocomplete="off" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="@($"{key}-code")">کد <span class="text-muted fs-8">(اختیاری)</span></label>
+                        <input id="@($"{key}-code")" class="form-control" @bind="draft.Code" @bind:event="oninput" maxlength="50" autocomplete="off" />
+                        <div class="form-text">خالی بگذارید تا سامانه کد یکتا بسازد.</div>
+                    </div>
+                    @if (!draft.IsService)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label" for="@($"{key}-unit")">واحد شمارش <span class="text-danger">*</span></label>
+                            <input id="@($"{key}-unit")" class="form-control" list="@($"{key}-units")" @bind="draft.Unit" @bind:event="oninput" maxlength="50" autocomplete="off" />
+                            <datalist id="@($"{key}-units")">
+                                @foreach (var unit in units) { <option value="@unit.Name"></option> }
+                            </datalist>
+                        </div>
+                        @if (categories.Count > 0)
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label" for="@($"{key}-category")">گروه <span class="text-muted fs-8">(اختیاری)</span></label>
+                                <select id="@($"{key}-category")" class="form-select" @bind="draft.Category">
+                                    <option value="">بدون گروه</option>
+                                    @foreach (var category in categories)
+                                    {
+                                        <option value="@category.Name" disabled="@categories.Any(c => c.ParentId == category.Id)">@(string.IsNullOrWhiteSpace(category.FullPath) ? category.Name : category.FullPath)</option>
+                                    }
+                                </select>
+                            </div>
+                        }
+                        <div class="col-md-6">
+                            <label class="form-label" for="@($"{key}-purchase")">قیمت خرید <span class="text-muted fs-8">(ریال، اختیاری)</span></label>
+                            <input id="@($"{key}-purchase")" class="form-control num" dir="ltr" inputmode="numeric" value="@purchaseText" @oninput="e => purchaseText = PurchaseSalePriceInput.Format(e.Value?.ToString())" autocomplete="off" />
+                        </div>
+                    }
+                    @if (CanManagePricing)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label" for="@($"{key}-sale")">قیمت فروش <span class="text-muted fs-8">(ریال، اختیاری)</span></label>
+                            <input id="@($"{key}-sale")" class="form-control num" dir="ltr" inputmode="numeric" value="@saleText" @oninput="e => saleText = PurchaseSalePriceInput.Format(e.Value?.ToString())" autocomplete="off" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="col-12 text-muted fs-8">قیمت فروش پایه فقط با مجوز مدیریت قیمت‌گذاری قابل ثبت است؛ قیمت ردیف سند تابع مجوزهای همان سند است.</div>
+                    }
+                </div>
+            </fieldset>
+            <div class="alert alert-light border mt-3 mb-0 fs-8" role="note">
+                @if (draft.IsService)
+                {
+                    <span>خدمت با واحد «خدمت» و بدون موجودی یا انبار ثبت می‌شود.</span>
+                }
+                else
+                {
+                    <span>انبار کالا: @(DefaultWarehouseId is > 0 ? (WarehouseName ?? "انبار انتخاب‌شده در سند") : "همهٔ انبارها"). تعریف کالا موجودی ایجاد نمی‌کند؛ محدودیت موجودی هنگام ثبت سند همچنان اعمال می‌شود.</span>
+                }
+                <span class="d-block mt-1">مشخصات تکمیلی را بعداً از بخش «کالاها» ویرایش کنید.</span>
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn btn-light" @onclick="CloseAsync" disabled="@saving">انصراف (Esc)</button>
+        <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SaveAsync" disabled="@(saving || !CanCreate)">
+            @if (saving) { <span class="spinner-border spinner-border-sm ms-1" role="status"></span> }
+            @(savedProduct is null ? "ثبت و انتخاب (F1)" : "انتخاب مورد ثبت‌شده (F1)")
+        </button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public EventCallback<Product> OnCreated { get; set; }
+    [Parameter] public bool AllowServices { get; set; } = true;
+    [Parameter] public int? DefaultWarehouseId { get; set; }
+    [Parameter] public string? WarehouseName { get; set; }
+    [Parameter] public string? InitialName { get; set; }
+    [Parameter] public string? InvoiceFormKey { get; set; }
+
+    private readonly string key = "quick-product-" + Guid.NewGuid().ToString("N");
+    private Product draft = new();
+    private Product? savedProduct;
+    private List<MeasureUnit> units = new();
+    private List<ProductCategory> categories = new();
+    private string purchaseText = "", saleText = "";
+    private string? error, lookupWarning;
+    private bool wasVisible, saving, disposed, focusPending;
+    private int generation;
+    private ElementReference nameInput;
+    private bool CanCreate => Auth.IsAdmin || Auth.HasDirect("Products.Create") || Auth.HasDirect("Shop.Products.Manage");
+    private bool CanManagePricing => Auth.IsAdmin || Auth.Has("Shop.Pricing.Manage");
+    private bool IsCurrent(int version) => !disposed && Visible && wasVisible && version == generation;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Visible)
+        {
+            if (wasVisible) generation++;
+            wasVisible = false;
+            return;
+        }
+        if (wasVisible || disposed) return;
+        wasVisible = true;
+        var version = ++generation;
+        draft = new Product { Name = InitialName?.Trim() ?? "", Unit = "عدد", InvoiceVatValue = 0, IsActive = true };
+        savedProduct = null;
+        purchaseText = saleText = "";
+        error = lookupWarning = null;
+        saving = false;
+        focusPending = true;
+        units = new(); categories = new();
+        // Create-only users need not gain catalogue-read access just to register a product.
+        // Unit text and an empty optional group remain usable; the existing API validates the write.
+        if (!CanCreate) return;
+        var legacyRead = Auth.IsAdmin || Auth.HasDirect("Products.Read");
+        var readUnits = legacyRead || Auth.HasDirect("Shop.Units.View") || Auth.HasDirect("Shop.Units.Manage");
+        var readCategories = legacyRead || Auth.HasDirect("Shop.Categories.View") || Auth.HasDirect("Shop.Categories.Manage");
+        if (!readUnits && !readCategories) return;
+        try
+        {
+            var unitTask = readUnits ? UnitSvc.GetAllAsync(activeOnly: true) : Task.FromResult(new List<MeasureUnit>());
+            var categoryTask = readCategories ? CategorySvc.GetAllAsync(activeOnly: true) : Task.FromResult(new List<ProductCategory>());
+            await Task.WhenAll(unitTask, categoryTask);
+            if (!IsCurrent(version)) return;
+            units = (await unitTask).Where(u => u.IsActive).ToList();
+            categories = (await categoryTask).Where(c => c.IsActive).ToList();
+        }
+        catch
+        {
+            if (IsCurrent(version)) lookupWarning = "فهرست واحدها و گروه‌ها دریافت نشد؛ واحد را بنویسید و در صورت نیاز فعلاً بدون گروه ثبت کنید.";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusPending || !Visible || disposed) return;
+        focusPending = false;
+        try { await nameInput.FocusAsync(); }
+        catch (JSException) { /* Keyboard/Tab remains available. */ }
+    }
+
+    private Product BuildRequest()
+    {
+        if (!CanCreate) throw new InvalidOperationException("برای تعریف کالا یا خدمت، مجوز ثبت کالا لازم است.");
+        if (draft.IsService && !AllowServices) throw new InvalidOperationException("در فاکتور خرید فقط کالا قابل تعریف است.");
+        var name = draft.Name?.Trim() ?? "";
+        var code = draft.Code?.Trim() ?? "";
+        var unit = draft.Unit?.Trim() ?? "";
+        if (name.Length is 0 or > 200) throw new InvalidOperationException("نام را وارد کنید (حداکثر ۲۰۰ نویسه).");
+        if (code.Length > 50) throw new InvalidOperationException("کد حداکثر ۵۰ نویسه است.");
+        if (!draft.IsService && (unit.Length is 0 or > 50)) throw new InvalidOperationException("واحد شمارش را وارد کنید (حداکثر ۵۰ نویسه).");
+        if (!draft.IsService && categories.Any(c => c.Name == draft.Category && categories.Any(child => child.ParentId == c.Id)))
+            throw new InvalidOperationException("برای کالا یکی از زیرگروه‌ها را انتخاب کنید، نه گروه والد.");
+        decimal Price(string text, string label)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 0;
+            if (!PurchaseSalePriceInput.TryParse(text, out var value))
+                throw new InvalidOperationException($"{label} باید عدد صحیح و غیرمنفی به ریال باشد.");
+            return value;
+        }
+        // New definition only: never send a client-supplied Id, stock, price history or unit rule.
+        return new Product
+        {
+            Name = name, Code = code, IsActive = true, IsService = draft.IsService,
+            Unit = draft.IsService ? "خدمت" : unit,
+            Category = draft.IsService || string.IsNullOrWhiteSpace(draft.Category) ? null : draft.Category.Trim(),
+            WarehouseId = draft.IsService ? null : DefaultWarehouseId is > 0 ? DefaultWarehouseId : null,
+            PurchasePrice = draft.IsService ? 0 : Price(purchaseText, "قیمت خرید"),
+            SalePrice = CanManagePricing ? Price(saleText, "قیمت فروش") : 0,
+            InvoiceVatValue = 0
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (saving || disposed || !Visible || !wasVisible) return;
+        var version = generation;
+        error = null;
+        saving = true;
+        try
+        {
+            if (savedProduct is null)
+            {
+                var result = await ProductSvc.SaveAsync(BuildRequest());
+                if (!IsCurrent(version)) return;
+                if (result.Id <= 0) throw new InvalidOperationException("ثبت کالا تأیید نشد؛ پاسخ معتبر از سرور دریافت نشد.");
+                savedProduct = result;
+            }
+            await OnCreated.InvokeAsync(savedProduct);
+            if (!IsCurrent(version)) return;
+            wasVisible = false;
+            generation++;
+            await VisibleChanged.InvokeAsync(false);
+        }
+        catch (Exception ex)
+        {
+            if (IsCurrent(version)) error = savedProduct is null ? ex.Message
+                : "مورد ثبت شد، اما انتخاب در سند کامل نشد. دوباره «انتخاب مورد ثبت‌شده» را بزنید؛ ثبت تکرار نمی‌شود. " + ex.Message;
+        }
+        finally
+        {
+            if (generation == version) saving = false;
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (saving || disposed) return;
+        wasVisible = false;
+        generation++;
+        await VisibleChanged.InvokeAsync(false);
+    }
+
+    public void Dispose() { disposed = true; generation++; }
+}

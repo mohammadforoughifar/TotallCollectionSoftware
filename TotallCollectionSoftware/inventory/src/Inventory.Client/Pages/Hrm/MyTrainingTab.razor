@@ -1,0 +1,471 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border text-primary"></span>
+        <div class="mt-2 small">در حال خواندن پروندهٔ آموزشی شما…</div>
+    </div>
+}
+else if (data != null && !data.Linked)
+{
+    <div class="alert alert-warning d-flex align-items-center gap-3">
+        <i class="bi bi-person-exclamation fs-3"></i>
+        <div>
+            <div class="fw-bold">حساب کاربری متصل به پروندهٔ پرسنلی نیست</div>
+            <div class="small">@data.Message — لطفاً از مدیر منابع انسانی بخواهید در تب «ورود، خروج و مرخصی من» یا پنل مدیریت، نام کاربری شما را به پروندهٔ پرسنلی متصل کند.</div>
+        </div>
+    </div>
+}
+else if (data != null && data.Person != null && data.Kpis != null)
+{
+    <!-- هدر پروفایل آموزشی من -->
+    <div class="card border-0 shadow-sm p-3 mb-3 bg-light">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <div class="fw-bold fs-6"><i class="bi bi-mortarboard-fill text-primary"></i> پروفایل آموزشی @data.Person.FullName</div>
+                <div class="small text-muted">کد پرسنلی: <code>@data.Person.PersonnelCode</code> · واحد سازمانی: <b>@data.Person.OrgUnit</b></div>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-primary" @onclick="() => showRequestForm = !showRequestForm">
+                    <i class="bi bi-send-plus-fill"></i> درخواست دورهٔ آموزشی جدید
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="LoadAsync"><i class="bi bi-arrow-clockwise"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- KPI فردی -->
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">دوره‌های جاری من</div>
+                <div class="fs-4 fw-bold text-primary mt-1">@data.Kpis.ActiveCourses</div>
+                <div class="small text-muted">@data.Kpis.CompletedCourses دوره تکمیل‌شده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">مجموع ساعات آموزش من</div>
+                <div class="fs-4 fw-bold text-info-emphasis mt-1">@data.Kpis.TotalHours <span class="fs-6 fw-normal">ساعت</span></div>
+                <div class="small text-muted">@data.Kpis.PendingSurveysCount نظرسنجی در انتظار ثبت</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">گواهینامه‌های رسمی من</div>
+                <div class="fs-4 fw-bold text-success mt-1">@data.Kpis.CertificatesCount</div>
+                <div class="small text-muted">آماده چاپ رسمی A4 با QR</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <div class="small text-muted">الزامات شغلی باقیمانده</div>
+                <div class="fs-4 fw-bold @(data.Kpis.MissingMandatoryCount > 0 ? "text-danger" : "text-success") mt-1">@data.Kpis.MissingMandatoryCount</div>
+                <div class="small text-muted">بر اساس ماتریس آموزشی شغل شما</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- فرم ثبت درخواست دوره توسط خود کارمند -->
+    @if (showRequestForm)
+    {
+        <div class="card border-0 shadow-sm p-3 mb-3 border-top border-3 border-primary">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-send-check text-primary"></i> ثبت درخواست دورهٔ آموزشی (ارسال به مدیر واحد → آموزش → مالی)</h6>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => showRequestForm = false"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="row g-2 align-items-end">
+                <div class="col-12 col-md-4">
+                    <label class="form-label small mb-1">انتخاب از کاتالوگ دوره‌ها (اختیاری)</label>
+                    <select class="form-select form-select-sm" @bind="reqCourseId">
+                        <option value="0">— دورهٔ پیشنهادی جدید —</option>
+                        @foreach (var c in data.AvailableCourses)
+                        {
+                            <option value="@c.Id">@c.Code — @c.Title (@c.Hours ساعت)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label small mb-1">عنوان دورهٔ درخواستی</label>
+                    <input class="form-control form-control-sm" @bind="reqTitle" placeholder="در صورت انتخاب از کاتالوگ، خودکار پر می‌شود" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small mb-1">فصل پیشنهادی</label>
+                    <select class="form-select form-select-sm" @bind="reqQuarter">
+                        <option value="بهار">بهار</option>
+                        <option value="تابستان">تابستان</option>
+                        <option value="پاییز">پاییز</option>
+                        <option value="زمستان">زمستان</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small mb-1">اولویت</label>
+                    <select class="form-select form-select-sm" @bind="reqPriority">
+                        <option value="عادی">عادی</option>
+                        <option value="بالا">بالا</option>
+                        <option value="فوری">فوری</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-9">
+                    <label class="form-label small mb-1">توجیه نیاز شغلی</label>
+                    <input class="form-control form-control-sm" @bind="reqJustification" placeholder="چگونه این دوره به بهبود عملکرد شغلی شما کمک می‌کند؟" />
+                </div>
+                <div class="col-12 col-md-3">
+                    <button class="btn btn-sm btn-primary w-100" @onclick="SubmitRequestAsync" disabled="@submittingReq">
+                        <i class="bi bi-send-fill"></i> ارسال به گردش تأیید
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- فرم نظرسنجی سطح ۱ کرک‌پاتریک -->
+    @if (surveyTarget != null)
+    {
+        <div class="card border-0 shadow-sm p-3 mb-3 border-top border-3 border-warning">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-star-fill text-warning"></i> ارزیابی رضایت دوره (سطح ۱ کرک‌پاتریک): @surveyTarget.CourseTitle</h6>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => surveyTarget = null"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="row g-2">
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1">کیفیت محتوا (۱ تا ۵)</label>
+                    <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="sM1" dir="ltr" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1">تسلط مدرس (۱ تا ۵)</label>
+                    <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="sM2" dir="ltr" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1">کاربردی‌بودن در شغل (۱ تا ۵)</label>
+                    <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="sM3" dir="ltr" />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1">امکانات و زمان‌بندی (۱ تا ۵)</label>
+                    <input type="number" min="1" max="5" class="form-control form-control-sm" @bind="sM4" dir="ltr" />
+                </div>
+                <div class="col-12 col-md-9">
+                    <input class="form-control form-control-sm" @bind="sComment" placeholder="پیشنهاد یا دیدگاه شما دربارهٔ دوره و مدرس…" />
+                </div>
+                <div class="col-12 col-md-3">
+                    <button class="btn btn-sm btn-warning w-100 fw-semibold" @onclick="SubmitSurveyAsync" disabled="@submittingSurvey">
+                        <i class="bi bi-check-circle-fill"></i> ثبت نظرسنجی
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- دوره‌های من + جلسات پیش‌رو -->
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-xl-8">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <h6 class="fw-bold mb-2"><i class="bi bi-journal-bookmark-fill text-primary"></i> دوره‌های ثبت‌نام‌شده من (@data.Enrollments.Count)</h6>
+                @if (data.Enrollments.Count == 0)
+                {
+                    <div class="text-muted small py-3 text-center">هنوز در دوره‌ای ثبت‌نام نشده‌اید.</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>دوره / مدرس</th>
+                                    <th class="text-center">حضور٪</th>
+                                    <th style="width:140px;">پیشرفت</th>
+                                    <th class="text-center">وضعیت</th>
+                                    <th class="text-end">ارزیابی L1</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var e in data.Enrollments)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold small">@e.CourseTitle</div>
+                                            <div class="text-muted" style="font-size:11px;">
+                                                <code>@e.CourseCode</code> · @e.Hours ساعت · @e.Instructor
+                                                @if (e.NextSession != null)
+                                                {
+                                                    <span class="ms-1 text-primary">· جلسه بعد: <span dir="ltr">@e.NextSession.SessionDate @e.NextSession.StartTime</span></span>
+                                                }
+                                            </div>
+                                        </td>
+                                        <td class="text-center small fw-semibold">@e.AttendancePercent%</td>
+                                        <td>
+                                            <div class="progress" style="height:8px;">
+                                                <div class="progress-bar @(e.Progress >= 80 ? "bg-success" : "bg-primary")" style="@($"width:{e.Progress}%")"></div>
+                                            </div>
+                                            <div class="small text-muted text-center mt-1">@e.Progress%</div>
+                                        </td>
+                                        <td class="text-center">
+                                            <span class="badge @(e.Status == "تکمیل‌شده" ? "text-bg-success" : "text-bg-primary")">@e.Status</span>
+                                        </td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm @(e.HasSurvey ? "btn-outline-success" : "btn-outline-warning") py-0 px-2"
+                                                    @onclick="() => OpenSurvey(e)">
+                                                <i class="bi @(e.HasSurvey ? "bi-check2-circle" : "bi-star")"></i>
+                                                @(e.HasSurvey ? "ویرایش نظر" : "نظرسنجی")
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="col-12 col-xl-4">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <h6 class="fw-bold mb-2"><i class="bi bi-calendar-event text-info"></i> جلسات پیش‌روی من</h6>
+                @if (data.UpcomingSessions.Count == 0)
+                {
+                    <div class="text-muted small py-3 text-center">جلسهٔ برنامه‌ریزی‌شدهٔ آینده‌ای وجود ندارد.</div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var s in data.UpcomingSessions)
+                        {
+                            <div class="border rounded-2 p-2 small bg-light">
+                                <div class="fw-semibold">@s.CourseTitle <span class="text-muted">(جلسه @s.No)</span></div>
+                                <div class="d-flex justify-content-between text-muted mt-1" style="font-size:11px;">
+                                    <span dir="ltr"><i class="bi bi-clock"></i> @s.SessionDate · @s.StartTime–@s.EndTime</span>
+                                    <span><i class="bi bi-geo-alt"></i> @s.Room</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- گواهینامه‌های من -->
+    <div class="card border-0 shadow-sm p-3 mb-3">
+        <h6 class="fw-bold mb-2"><i class="bi bi-award-fill text-success"></i> گواهینامه‌های رسمی من (@data.Certificates.Count)</h6>
+        @if (data.Certificates.Count == 0)
+        {
+            <div class="text-muted small py-2">پس از تکمیل دوره‌ها و احراز حدنصاب حضور و آزمون، گواهینامه‌های رسمی شما اینجا نمایش داده می‌شوند.</div>
+        }
+        else
+        {
+            <div class="row g-2">
+                @foreach (var c in data.Certificates)
+                {
+                    <div class="col-12 col-md-6">
+                        <div class="border rounded-3 p-3 d-flex justify-content-between align-items-center bg-white">
+                            <div>
+                                <div class="fw-bold small text-primary">@c.CourseTitle</div>
+                                <div class="small text-muted" dir="ltr">@c.CertificateNo · کد استعلام: <code>@c.VerifyCode</code></div>
+                                <div class="text-muted" style="font-size:11px;">
+                                    @c.CourseHours ساعت · نمره @c.FinalScore · صدور <span dir="ltr">@c.IssueDate</span>
+                                    @if (!string.IsNullOrEmpty(c.ExpiryDate))
+                                    {
+                                        <span>· اعتبار تا <span dir="ltr">@c.ExpiryDate</span></span>
+                                    }
+                                </div>
+                            </div>
+                            <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="() => PrintCertAsync(c)">
+                                <i class="bi bi-printer-fill"></i> چاپ A4
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <!-- دوره‌های الزامی باقیمانده + پیگیری درخواست‌های من -->
+    <div class="row g-3">
+        <div class="col-12 col-xl-6">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <h6 class="fw-bold mb-2"><i class="bi bi-exclamation-diamond-fill text-danger"></i> دوره‌های الزامی شغلی باقیمانده (@data.MissingMandatory.Count)</h6>
+                @if (data.MissingMandatory.Count == 0)
+                {
+                    <div class="text-success small py-2"><i class="bi bi-check-circle-fill"></i> تمام الزامات آموزشی شغل شما تکمیل شده است!</div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var m in data.MissingMandatory)
+                        {
+                            <div class="d-flex align-items-center justify-content-between border rounded-2 px-3 py-2 small">
+                                <div>
+                                    <div class="fw-semibold">@m.CourseTitle <span class="badge text-bg-light border ms-1">@m.RequirementKind</span></div>
+                                    <div class="text-muted" style="font-size:11px;">@m.Hours ساعت · @(m.IsEnrolled ? "در حال گذراندن" : "هنوز ثبت‌نام نشده")</div>
+                                </div>
+                                @if (!m.IsEnrolled)
+                                {
+                                    <button class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => QuickRequestCourse(m)">
+                                        درخواست دوره
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="col-12 col-xl-6">
+            <div class="card border-0 shadow-sm p-3 h-100">
+                <h6 class="fw-bold mb-2"><i class="bi bi-list-check text-primary"></i> وضعیت درخواست‌های آموزشی من (@data.MyRequests.Count)</h6>
+                @if (data.MyRequests.Count == 0)
+                {
+                    <div class="text-muted small py-2">هنوز درخواست دوره‌ای ثبت نکرده‌اید.</div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var r in data.MyRequests)
+                        {
+                            <div class="d-flex align-items-center justify-content-between border rounded-2 px-3 py-2 small">
+                                <div>
+                                    <div class="fw-semibold"><code>@r.Code</code> — @r.ProposedTitle</div>
+                                    <div class="text-muted" style="font-size:11px;">اولویت: @r.Priority · فصل: @r.PreferredQuarter</div>
+                                </div>
+                                <span class="badge @(r.WorkflowStep == 4 ? "text-bg-success" : r.WorkflowStep == -1 ? "text-bg-danger" : "text-bg-warning")">
+                                    @r.Status
+                                </span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback OnDataChanged { get; set; }
+
+    private bool loading = true;
+    private MyTrainingResp? data;
+
+    private bool showRequestForm;
+    private bool submittingReq;
+    private int reqCourseId;
+    private string reqTitle = "";
+    private string reqQuarter = "پاییز";
+    private string reqPriority = "عادی";
+    private string reqJustification = "";
+
+    private MyEnrollmentDto? surveyTarget;
+    private bool submittingSurvey;
+    private int sM1 = 5, sM2 = 5, sM3 = 4, sM4 = 4;
+    private string sComment = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            data = await Http.GetFromJsonAsync<MyTrainingResp>("/api/hrm/HrSelfService/my-training");
+        }
+        catch (Exception ex) { Toast.Error("خطا در خواندن اطلاعات آموزشی: " + ex.Message); }
+        finally { loading = false; }
+    }
+
+    private void OpenSurvey(MyEnrollmentDto e)
+    {
+        surveyTarget = e;
+        sM1 = 5; sM2 = 5; sM3 = 4; sM4 = 4; sComment = "";
+    }
+
+    private async Task SubmitSurveyAsync()
+    {
+        if (surveyTarget == null) return;
+        submittingSurvey = true;
+        try
+        {
+            var r = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-training/survey", new
+            {
+                courseId = surveyTarget.CourseId,
+                enrollmentId = surveyTarget.EnrollmentId,
+                metric1 = sM1, metric2 = sM2, metric3 = sM3, metric4 = sM4,
+                comment = sComment
+            });
+            if (r.IsSuccessStatusCode)
+            {
+                Toast.Success("نظرسنجی رضایت دوره با سپاس ثبت شد.");
+                surveyTarget = null;
+                await LoadAsync();
+                await OnDataChanged.InvokeAsync();
+            }
+            else Toast.Error(await r.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { submittingSurvey = false; }
+    }
+
+    private void QuickRequestCourse(MissingDto m)
+    {
+        reqCourseId = m.CourseId;
+        reqTitle = m.CourseTitle;
+        reqPriority = m.Priority >= 3 ? "فوری" : "بالا";
+        reqJustification = $"پوشش الزام شغلی ({m.RequirementKind}) از ماتریس آموزشی";
+        showRequestForm = true;
+    }
+
+    private async Task SubmitRequestAsync()
+    {
+        submittingReq = true;
+        try
+        {
+            var r = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-training/request", new
+            {
+                courseId = reqCourseId > 0 ? reqCourseId : (int?)null,
+                proposedTitle = reqTitle,
+                preferredQuarter = reqQuarter,
+                priority = reqPriority,
+                justification = reqJustification
+            });
+            if (r.IsSuccessStatusCode)
+            {
+                Toast.Success("درخواست دوره ثبت و به مدیر واحد ارسال شد.");
+                reqCourseId = 0; reqTitle = ""; reqJustification = "";
+                showRequestForm = false;
+                await LoadAsync();
+                await OnDataChanged.InvokeAsync();
+            }
+            else Toast.Error(await r.Content.ReadAsStringAsync());
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { submittingReq = false; }
+    }
+
+    private async Task PrintCertAsync(MyCertDto c)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("hrmPrint.certificate", c);
+        }
+        catch (Exception ex) { Toast.Error("خطا در چاپ گواهینامه: " + ex.Message); }
+    }
+
+    private sealed record MyTrainingResp(bool Linked, string? Username, string? Message, PersonDto? Person, KpiDto? Kpis,
+        List<MyEnrollmentDto> Enrollments, List<MySessDto> UpcomingSessions, List<MyCertDto> Certificates,
+        List<MissingDto> MissingMandatory, List<MyReqDto> MyRequests, List<AvailCourseDto> AvailableCourses);
+    private sealed record PersonDto(int Id, string FullName, string PersonnelCode, string NationalCode, string OrgUnit);
+    private sealed record KpiDto(int ActiveCourses, int CompletedCourses, decimal TotalHours, int CertificatesCount, int MissingMandatoryCount, int PendingSurveysCount);
+    private sealed record NextSessDto(string SessionDate, string StartTime, string EndTime, string Room);
+    private sealed record MyEnrollmentDto(int EnrollmentId, int CourseId, string CourseCode, string CourseTitle, decimal Hours,
+        string Kind, string Instructor, string EnrolledDate, string Status, int Progress, decimal AttendancePercent, bool HasSurvey, NextSessDto? NextSession);
+    private sealed record MySessDto(int Id, int CourseId, string CourseTitle, int No, string SessionDate, string StartTime, string EndTime, string Room);
+    private sealed record MyCertDto(int Id, string CertificateNo, string VerifyCode, int CourseId, string CourseCode, string CourseTitle,
+        string PersonName, string PersonnelCode, string NationalCode, string OrgUnit, string IssueDate, string? ExpiryDate,
+        decimal FinalScore, decimal AttendancePercent, decimal CourseHours, string InstructorName, string SignerTitle, string SignerName, string Status);
+    private sealed record MissingDto(int CourseId, string CourseCode, string CourseTitle, decimal Hours, string RequirementKind, int Priority, bool IsMandatory, bool IsEnrolled);
+    private sealed record MyReqDto(int Id, string Code, string ProposedTitle, string Priority, string PreferredQuarter, int WorkflowStep, string Status, string? RejectReason);
+    private sealed record AvailCourseDto(int Id, string Code, string Title, decimal Hours, decimal Cost);
+}

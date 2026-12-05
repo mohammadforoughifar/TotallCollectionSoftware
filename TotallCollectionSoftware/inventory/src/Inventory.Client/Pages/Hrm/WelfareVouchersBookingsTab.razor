@@ -1,0 +1,197 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+
+<div class="hrm-kpi-row">
+    <div class="hrm-kpi primary"><div class="hrm-kpi-label">تعداد بن و هدایای مناسبتی</div><div class="hrm-kpi-value">@(_kpis?.VoucherCount ?? 0)</div><div class="hrm-kpi-sub">تحویل / واریزشده: @(_kpis?.VoucherDelivered ?? 0)</div></div>
+    <div class="hrm-kpi emerald"><div class="hrm-kpi-label">ارزش کل بن‌های سال (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.VoucherTotalAmount ?? 0)</div><div class="hrm-kpi-sub">کارت رفاهی + واریز در حقوق</div></div>
+    <div class="hrm-kpi indigo"><div class="hrm-kpi-label">رزرو امکانات رفاهی</div><div class="hrm-kpi-value">@(_kpis?.BookingCount ?? 0)</div><div class="hrm-kpi-sub">تأییدشده: @(_kpis?.BookingApproved ?? 0)</div></div>
+    <div class="hrm-kpi amber"><div class="hrm-kpi-label">رزروهای در انتظار تأیید</div><div class="hrm-kpi-value">@(_kpis?.BookingPending ?? 0)</div><div class="hrm-kpi-sub">کنترل خودکار ظرفیت روزانه</div></div>
+</div>
+
+<div class="hrm-card" style="margin-bottom:14px;">
+    <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            <h3>🎁 بن کارت‌ها و هدایای مناسبتی کارکنان (ریال)</h3>
+            <div class="hrm-sub">تخصیص گروهی یا فردی (شب یلدا، نوروز، رمضان، روز کارگر، تولد) با امکان واریز مستقیم در مزایای حقوق</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select class="form-select form-select-sm" style="width:110px" @bind="_postMonth">
+                @for (byte m = 1; m <= 12; m++) { <option value="@m">ماه @m</option> }
+            </select>
+            <button class="hrm-btn primary" @onclick="PostVouchersToPayrollAsync">💸 انتقال بن‌های حقوقی به فاز ۴</button>
+            <button class="hrm-btn" @onclick="() => _showVoucherForm = !_showVoucherForm">@(_showVoucherForm ? "بستن فرم" : "+ صدور کمپین مناسبتی")</button>
+        </div>
+    </div>
+
+    @if (_showVoucherForm)
+    {
+        <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+            <div class="hrm-form-grid">
+                <div class="hrm-field"><label>عنوان مناسبت</label><input @bind="_vTitle" placeholder="مثلاً: هدیه نوروز ۱۴۰۵" /></div>
+                <div class="hrm-field"><label>مبلغ هر نفر (ریال)</label><input type="number" step="5000000" @bind="_vAmount" /></div>
+                <div class="hrm-field"><label>نحوه پرداخت</label><select @bind="_vDelivery"><option value="کارت رفاهی">کارت رفاهی / بن خرید</option><option value="واریز در حقوق">واریز در فیش حقوقی</option><option value="بسته کالایی">بسته کالایی</option></select></div>
+                <div class="hrm-field"><label>مشمولین</label><select @bind="_vPersonId"><option value="0">همهٔ پرسنل فعال (تخصیص گروهی)</option>@foreach (var p in _persons) { <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option> }</select></div>
+            </div>
+            <button class="hrm-btn primary" style="margin-top:10px;" @onclick="CreateCampaignAsync">تخصیص بن مناسبتی</button>
+        </div>
+    }
+
+    <div class="hrm-card-body">
+        <div class="hrm-table-wrap">
+            <table class="hrm-table">
+                <thead><tr><th>کد بن</th><th>مناسبت</th><th>پرسنل</th><th>مبلغ (ریال)</th><th>روش تحویل</th><th>تاریخ شمسی</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                <tbody>
+                    @foreach (var v in _vouchers)
+                    {
+                        <tr>
+                            <td><code>@v.VoucherCode</code></td>
+                            <td><strong>@v.OccasionTitle</strong></td>
+                            <td>@v.PersonName <span class="hrm-sub">(@v.PersonnelCode)</span></td>
+                            <td><strong>@Fmt(v.Amount)</strong></td>
+                            <td>@v.DeliveryKind</td>
+                            <td>@v.IssueDate</td>
+                            <td><span class="hrm-badge @(v.Status == "تخصیص‌یافته" ? "amber" : "green")">@v.Status</span></td>
+                            <td>
+                                @if (v.Status == "تخصیص‌یافته")
+                                {
+                                    <button class="hrm-btn sm primary" @onclick="() => DeliverVoucherAsync(v.Id)">تحویل شد ✓</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="hrm-card">
+    <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            <h3>🏖️ رزرواسیون امکانات رفاهی، باشگاه و مجتمع‌های اقامتی</h3>
+            <div class="hrm-sub">کنترل خودکار سقف ظرفیت هر مرکز رفاهی در تاریخ شمسی انتخابی</div>
+        </div>
+        <button class="hrm-btn" @onclick="() => _showBookingForm = !_showBookingForm">@(_showBookingForm ? "بستن فرم" : "+ ثبت رزرو جدید")</button>
+    </div>
+
+    @if (_showBookingForm)
+    {
+        <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+            <div class="hrm-form-grid">
+                <div class="hrm-field"><label>امکانات رفاهی</label><select @bind="_bFacId">@foreach (var f in _facilities) { <option value="@f.Id">@f.Title (@f.Kind — ظرفیت @f.Capacity)</option> }</select></div>
+                <div class="hrm-field"><label>پرسنل</label><select @bind="_bPersonId">@foreach (var p in _persons) { <option value="@p.Id">@p.FullName</option> }</select></div>
+                <div class="hrm-field"><label>از تاریخ (شمسی)</label><HrmShamsiDateInput @bind-Value="_bFrom" /></div>
+                <div class="hrm-field"><label>تا تاریخ (شمسی)</label><HrmShamsiDateInput @bind-Value="_bTo" /></div>
+                <div class="hrm-field"><label>بازه زمانی</label><select @bind="_bSlot"><option value="تمام روز">تمام روز</option><option value="شیفت صبح (۸ تا ۱۲)">شیفت صبح</option><option value="شیفت عصر (۱۷ تا ۱۹)">شیفت عصر</option></select></div>
+                <div class="hrm-field"><label>تعداد نفر</label><input type="number" min="1" max="10" @bind="_bGuests" /></div>
+            </div>
+            <button class="hrm-btn primary" style="margin-top:10px;" @onclick="CreateBookingAsync">ثبت رزرو</button>
+        </div>
+    }
+
+    <div class="hrm-card-body">
+        <div class="hrm-table-wrap">
+            <table class="hrm-table">
+                <thead><tr><th>امکانات رفاهی</th><th>پرسنل</th><th>بازه تاریخ شمسی</th><th>سانس</th><th>تعداد</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                <tbody>
+                    @foreach (var b in _bookings)
+                    {
+                        <tr>
+                            <td><strong>@b.FacilityTitle</strong><div class="hrm-sub">@b.FacilityKind (ظرفیت @b.FacilityCapacity)</div></td>
+                            <td>@b.PersonName <span class="hrm-sub">(@b.PersonnelCode)</span></td>
+                            <td>@b.FromDate @if (b.ToDate != b.FromDate) { <span>تا @b.ToDate</span> }</td>
+                            <td>@b.TimeSlot</td>
+                            <td>@b.GuestsCount نفر</td>
+                            <td><span class="hrm-badge @(b.Status == "تأییدشده" ? "green" : b.Status == "در انتظار" ? "amber" : "red")">@b.Status</span></td>
+                            <td style="white-space:nowrap;">
+                                @if (b.Status == "در انتظار")
+                                {
+                                    <button class="hrm-btn sm primary" @onclick='() => SetBookingStatusAsync(b.Id, "تأییدشده")'>تأیید ✓</button>
+                                    <button class="hrm-btn sm danger" @onclick='() => SetBookingStatusAsync(b.Id, "ردشده")'>رد</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private short _year = 1405;
+    private byte _postMonth = 9;
+    private bool _showVoucherForm, _showBookingForm;
+
+    private string _vTitle = "هدیه مناسبتی کارکنان", _vDelivery = "کارت رفاهی";
+    private decimal _vAmount = 20_000_000m;
+    private int _vPersonId, _bFacId, _bPersonId, _bGuests = 1;
+    private string _bFrom = "1405/09/20", _bTo = "1405/09/20", _bSlot = "شیفت عصر (۱۷ تا ۱۹)";
+
+    private VbKpisDto? _kpis;
+    private List<VoucherDto> _vouchers = new();
+    private List<BookingDto> _bookings = new();
+    private List<FacilityDto> _facilities = new();
+    private List<PersonRefDto> _persons = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var resp = await Http.GetFromJsonAsync<VbRespDto>("/api/hrm/HrWelfare/vouchers-bookings");
+            if (resp != null)
+            {
+                _year = resp.Year; _kpis = resp.Kpis; _vouchers = resp.Vouchers; _bookings = resp.Bookings; _facilities = resp.Facilities; _persons = resp.Persons;
+                if (_bFacId == 0 && _facilities.Count > 0) _bFacId = _facilities[0].Id;
+                if (_bPersonId == 0 && _persons.Count > 0) _bPersonId = _persons[0].Id;
+            }
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری: " + ex.Message); }
+    }
+
+    private async Task CreateCampaignAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/vouchers/campaign", new { year = _year, occasionTitle = _vTitle, amount = _vAmount, deliveryKind = _vDelivery, personId = _vPersonId > 0 ? (int?)_vPersonId : null });
+        if (res.IsSuccessStatusCode) { Toast.Success("بن مناسبتی تخصیص یافت."); _showVoucherForm = false; await LoadAsync(); await OnChanged.InvokeAsync(); }
+        else Toast.Error("خطا در تخصیص بن.");
+    }
+
+    private async Task DeliverVoucherAsync(int id)
+    {
+        var res = await Http.PutAsync($"/api/hrm/HrWelfare/vouchers/{id}/deliver", null);
+        if (res.IsSuccessStatusCode) { Toast.Success("تحویل بن ثبت شد."); await LoadAsync(); }
+    }
+
+    private async Task PostVouchersToPayrollAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/vouchers/post-payroll", new { year = _year, monthNo = _postMonth });
+        if (res.IsSuccessStatusCode) { var body = await res.Content.ReadFromJsonAsync<MsgDto>(); Toast.Success(body?.Message ?? "انتقال انجام شد."); await LoadAsync(); await OnChanged.InvokeAsync(); }
+    }
+
+    private async Task CreateBookingAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/bookings", new { facilityId = _bFacId, personId = _bPersonId, fromDate = _bFrom, toDate = _bTo, timeSlot = _bSlot, guestsCount = _bGuests });
+        if (res.IsSuccessStatusCode) { Toast.Success("رزرو ثبت شد."); _showBookingForm = false; await LoadAsync(); }
+        else Toast.Error("خطا در ثبت رزرو (احتمالاً ظرفیت تکمیل است).");
+    }
+
+    private async Task SetBookingStatusAsync(int id, string status)
+    {
+        var res = await Http.PutAsJsonAsync($"/api/hrm/HrWelfare/bookings/{id}/status", new { status });
+        if (res.IsSuccessStatusCode) { Toast.Success("وضعیت رزرو به‌روزرسانی شد."); await LoadAsync(); }
+    }
+
+    private static string Fmt(decimal v) => v.ToString("N0");
+
+    private sealed class VbRespDto { public short Year { get; set; } public VbKpisDto? Kpis { get; set; } public List<VoucherDto> Vouchers { get; set; } = new(); public List<BookingDto> Bookings { get; set; } = new(); public List<FacilityDto> Facilities { get; set; } = new(); public List<PersonRefDto> Persons { get; set; } = new(); }
+    private sealed class VbKpisDto { public int VoucherCount { get; set; } public decimal VoucherTotalAmount { get; set; } public int VoucherDelivered { get; set; } public int BookingCount { get; set; } public int BookingApproved { get; set; } public int BookingPending { get; set; } }
+    private sealed class VoucherDto { public int Id { get; set; } public string OccasionTitle { get; set; } = ""; public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = ""; public decimal Amount { get; set; } public string DeliveryKind { get; set; } = ""; public string VoucherCode { get; set; } = ""; public string Status { get; set; } = ""; public string IssueDate { get; set; } = ""; }
+    private sealed class BookingDto { public int Id { get; set; } public string FacilityTitle { get; set; } = ""; public string FacilityKind { get; set; } = ""; public int FacilityCapacity { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = ""; public string FromDate { get; set; } = ""; public string ToDate { get; set; } = ""; public string TimeSlot { get; set; } = ""; public int GuestsCount { get; set; } public string Status { get; set; } = ""; }
+    private sealed class FacilityDto { public int Id { get; set; } public string Title { get; set; } = ""; public string Kind { get; set; } = ""; public int Capacity { get; set; } }
+    private sealed class PersonRefDto { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string FullName { get; set; } = ""; }
+    private sealed class MsgDto { public string? Message { get; set; } }
+}

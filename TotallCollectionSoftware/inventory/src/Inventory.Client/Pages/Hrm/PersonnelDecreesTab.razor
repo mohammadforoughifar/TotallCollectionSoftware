@@ -1,0 +1,457 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h5 class="fw-bold mb-1"><i class="bi bi-file-earmark-medical text-primary"></i> احکام کارگزینی و عملیات گروهی افزایش حقوق</h5>
+        <div class="hrm-sub">صدور، نسخه‌بندی، همگام‌سازی خودکار با پایه حقوق و چاپ رسمی حکم کارگزینی (ریال)</div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="hrm-btn ghost" @onclick="LoadAsync" disabled="@_loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+        @if (CanWrite)
+        {
+            <button class="hrm-btn warning" @onclick="OpenBulkModal"><i class="bi bi-layers-fill"></i> حکم گروهی افزایش سالانه</button>
+            <button class="hrm-btn primary" @onclick="OpenNewModal"><i class="bi bi-plus-lg"></i> صدور حکم جدید</button>
+        }
+    </div>
+</div>
+
+<!-- کارت‌های KPI احکام -->
+<div class="hrm-kpi-row">
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone brand"><i class="bi bi-file-earmark-check"></i></span>
+            <span class="hrm-badge blue">@_items.Count کل</span>
+        </div>
+        <div>
+            <div class="k-val">@_items.Count(x => x.Status == "اجرایی") حکم</div>
+            <div class="k-lbl">احکام اجرایی فعال</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone green"><i class="bi bi-cash-stack"></i></span>
+            <span class="hrm-badge green">ماهانه</span>
+        </div>
+        <div>
+            <div class="k-val">@Fmt(_totalGross)</div>
+            <div class="k-lbl">جمع ناخالص احکام اجرایی (ریال)</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone amber"><i class="bi bi-hourglass-split"></i></span>
+            <span class="hrm-badge amber">در انتظار</span>
+        </div>
+        <div>
+            <div class="k-val">@_items.Count(x => x.Status == "پیش‌نویس") مورد</div>
+            <div class="k-lbl">احکام پیش‌نویس در انتظار تأیید</div>
+        </div>
+    </div>
+    <div class="hrm-kpi">
+        <div class="hrm-kpi-top">
+            <span class="hrm-duotone teal"><i class="bi bi-diagram-3"></i></span>
+            <span class="hrm-badge gray">گروهی</span>
+        </div>
+        <div>
+            <div class="k-val">@_items.Count(x => !string.IsNullOrWhiteSpace(x.BatchCode)) حکم</div>
+            <div class="k-lbl">صادرشده با افزایش گروهی</div>
+        </div>
+    </div>
+</div>
+
+<!-- فیلتر و جدول احکام -->
+<div class="hrm-card">
+    <div class="hrm-card-header">
+        <h4><i class="bi bi-list-columns-reverse text-primary"></i> فهرست احکام کارگزینی</h4>
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <div class="hrm-chip-group">
+                <button type="button" class="hrm-chip @(string.IsNullOrEmpty(_statusFilter) ? "active" : "")" @onclick='() => SetFilter("")'>همه</button>
+                <button type="button" class="hrm-chip @(_statusFilter == "اجرایی" ? "active" : "")" @onclick='() => SetFilter("اجرایی")'>اجرایی</button>
+                <button type="button" class="hrm-chip @(_statusFilter == "پیش‌نویس" ? "active" : "")" @onclick='() => SetFilter("پیش‌نویس")'>پیش‌نویس</button>
+                <button type="button" class="hrm-chip @(_statusFilter == "باطل‌شده" ? "active" : "")" @onclick='() => SetFilter("باطل‌شده")'>باطل‌شده</button>
+            </div>
+            <input class="form-control form-control-sm" style="width:190px" placeholder="جستجو پرسنل یا شماره حکم…" @bind="_search" @bind:event="oninput" />
+        </div>
+    </div>
+    <div class="hrm-table-wrap">
+        <table class="hrm-table">
+            <thead>
+                <tr>
+                    <th>شماره حکم</th>
+                    <th>پرسنل</th>
+                    <th>نوع حکم</th>
+                    <th>واحد / پست</th>
+                    <th>تاریخ اجرا</th>
+                    <th>حقوق پایه (ریال)</th>
+                    <th>جمع ناخالص (ریال)</th>
+                    <th>وضعیت</th>
+                    <th>عملیات</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var d in FilteredItems)
+                {
+                    <tr>
+                        <td><strong>@d.DecreeNo</strong>@if (!string.IsNullOrWhiteSpace(d.BatchCode)) { <div class="hrm-sub">@d.BatchCode</div> }</td>
+                        <td>
+                            <strong>@d.PersonName</strong>
+                            <div class="hrm-sub">@d.PersonnelCode</div>
+                        </td>
+                        <td><span class="hrm-badge violet">@d.DecreeType</span></td>
+                        <td>@d.UnitName<div class="hrm-sub">@d.PositionTitle</div></td>
+                        <td dir="ltr">@d.EffectiveDate</td>
+                        <td dir="ltr">@Fmt(d.BaseSalary)</td>
+                        <td dir="ltr"><strong>@Fmt(d.TotalGross)</strong></td>
+                        <td><span class="hrm-badge @StatusTone(d.Status)">@d.Status</span></td>
+                        <td>
+                            <div class="d-flex gap-1 flex-wrap">
+                                <button class="hrm-btn sm soft" title="چاپ رسمی A4" @onclick="() => PrintAsync(d.Id)"><i class="bi bi-printer"></i> چاپ</button>
+                                @if (CanWrite && d.Status == "پیش‌نویس")
+                                {
+                                    <button class="hrm-btn sm success" @onclick='() => ChangeStatusAsync(d.Id, "اجرایی")'>اجرایی</button>
+                                }
+                                @if (CanWrite && d.Status == "اجرایی")
+                                {
+                                    <button class="hrm-btn sm ghost" @onclick='() => ChangeStatusAsync(d.Id, "باطل‌شده")'>ابطال</button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+                @if (!FilteredItems.Any())
+                {
+                    <tr><td colspan="9" class="hrm-empty">حکمی مطابق فیلتر انتخابی یافت نشد.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Slide-over Drawer: صدور حکم تکی -->
+@if (_showNew)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _showNew = false">
+        <div class="hrm-modal-card p-4" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-file-earmark-plus text-primary"></i> صدور حکم کارگزینی جدید</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _showNew = false">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="hrm-field">
+                    <label>پرسنل *</label>
+                    <select @bind="_fPersonId">
+                        <option value="0">— انتخاب پرسنل —</option>
+                        @foreach (var p in _persons)
+                        {
+                            <option value="@p.Id">@p.Code — @p.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field">
+                        <label>نوع حکم</label>
+                        <select @bind="_fType">
+                            <option>استخدام</option>
+                            <option>افزایش سالانه</option>
+                            <option>ارتقاء شغلی</option>
+                            <option>انتقال واحد</option>
+                            <option>تغییر پست</option>
+                            <option>اصلاحی</option>
+                            <option>قطع همکاری</option>
+                        </select>
+                    </div>
+                    <div class="hrm-field">
+                        <label>وضعیت</label>
+                        <select @bind="_fStatus">
+                            <option>اجرایی</option>
+                            <option>پیش‌نویس</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field">
+                        <label>تاریخ اجرا (شمسی)</label>
+                        <HrmShamsiDateInput @bind-Value="_fEffDate" />
+                    </div>
+                    <div class="hrm-field">
+                        <label>واحد سازمانی (اختیاری)</label>
+                        <select @bind="_fUnitId">
+                            <option value="">بدون تغییر</option>
+                            @foreach (var u in _units) { <option value="@u.Id">@u.Name</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="hrm-field">
+                    <label>پست سازمانی (اختیاری)</label>
+                    <select @bind="_fPosId">
+                        <option value="">بدون تغییر</option>
+                        @foreach (var pos in _positions) { <option value="@pos.Id">@pos.Title</option> }
+                    </select>
+                </div>
+                <hr class="my-1" />
+                <div class="hrm-sub fw-bold">عوامل حکمی ماهانه (ریال)</div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>حقوق پایه ماهانه</label><input type="number" @bind="_fBase" /></div>
+                    <div class="hrm-field"><label>حق مسکن</label><input type="number" @bind="_fHousing" /></div>
+                    <div class="hrm-field"><label>بن کارگری / خواربار</label><input type="number" @bind="_fFood" /></div>
+                    <div class="hrm-field"><label>حق تأهل</label><input type="number" @bind="_fMarital" /></div>
+                    <div class="hrm-field"><label>حق اولاد</label><input type="number" @bind="_fChild" /></div>
+                    <div class="hrm-field"><label>پایه سنوات</label><input type="number" @bind="_fSeniority" /></div>
+                    <div class="hrm-field"><label>حق جذب / فوق‌العاده شغل</label><input type="number" @bind="_fJob" /></div>
+                    <div class="hrm-field"><label>فوق‌العاده مدیریت</label><input type="number" @bind="_fMgmt" /></div>
+                </div>
+                <div class="p-3 rounded-3 d-flex justify-content-between align-items-center" style="background:var(--hb-brand-soft);">
+                    <span class="fw-bold">جمع کل حقوق و مزایای حکمی:</span>
+                    <strong class="fs-5" dir="ltr" style="color:var(--hb-brand);">@Fmt(FormGross) ریال</strong>
+                </div>
+                <div class="hrm-field">
+                    <label>شرح حکم و مستند قانونی</label>
+                    <textarea rows="2" @bind="_fDesc" placeholder="مثلاً: ارتقاء شغلی بر اساس ارزیابی عملکرد…"></textarea>
+                </div>
+                <div class="d-flex gap-2 justify-content-end mt-2">
+                    <button class="hrm-btn ghost" @onclick="() => _showNew = false">انصراف</button>
+                    <button class="hrm-btn primary" @onclick="SaveNewAsync" disabled="@_saving">
+                        @(_saving ? "در حال ثبت…" : "صدور و همگام‌سازی حکم")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Slide-over Drawer: حکم گروهی افزایش سالانه -->
+@if (_showBulk)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _showBulk = false">
+        <div class="hrm-modal-card p-4" style="width:580px" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-layers-fill text-warning"></i> ویزارد صدور حکم گروهی افزایش سالانه</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _showBulk = false">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="hrm-form-grid">
+                    <div class="hrm-field">
+                        <label>تاریخ اجرای گروهی (شمسی)</label>
+                        <HrmShamsiDateInput @bind-Value="_bEffDate" />
+                    </div>
+                    <div class="hrm-field">
+                        <label>دامنه واحد سازمانی</label>
+                        <select @bind="_bUnitId">
+                            <option value="">همه واحدهای سازمان (کل پرسنل فعال)</option>
+                            @foreach (var u in _units) { <option value="@u.Id">@u.Name</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>درصد افزایش حقوق پایه (%)</label><input type="number" step="0.5" @bind="_bPct" /></div>
+                    <div class="hrm-field"><label>مبلغ ثابت اضافه روی پایه (ریال)</label><input type="number" @bind="_bFixed" /></div>
+                    <div class="hrm-field"><label>حق مسکن جدید (ریال)</label><input type="number" @bind="_bHousing" /></div>
+                    <div class="hrm-field"><label>بن کارگری جدید (ریال)</label><input type="number" @bind="_bFood" /></div>
+                    <div class="hrm-field"><label>حق تأهل جدید (ریال)</label><input type="number" @bind="_bMarital" /></div>
+                    <div class="hrm-field"><label>پایه سنوات جدید (ریال)</label><input type="number" @bind="_bSeniority" /></div>
+                </div>
+                <div class="hrm-field">
+                    <label>شرح مصوبه</label>
+                    <input @bind="_bDesc" placeholder="مصوبه افزایش سالانه شورای عالی کار" />
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="hrm-btn soft flex-fill" @onclick="() => RunBulkAsync(true)" disabled="@_saving">
+                        <i class="bi bi-eye"></i> پیش‌نمایش اثر مالی
+                    </button>
+                    <button class="hrm-btn primary flex-fill" @onclick="() => RunBulkAsync(false)" disabled="@(_saving || _bulkPreview == null)">
+                        <i class="bi bi-check2-all"></i> صدور نهایی احکام (@(_bulkPreview?.Count ?? 0) نفر)
+                    </button>
+                </div>
+
+                @if (_bulkPreview != null)
+                {
+                    <div class="p-3 rounded-3 border" style="background:var(--hb-surface-2);">
+                        <div class="d-flex justify-content-between mb-2">
+                            <span>تعداد پرسنل مشمول: <strong>@_bulkPreview.Count نفر</strong></span>
+                            <span>بار مالی ماهانه اضافه: <strong class="text-success" dir="ltr">+@Fmt(_bulkPreview.TotalDeltaRial) ریال</strong></span>
+                        </div>
+                        <div style="max-height:240px;overflow:auto;">
+                            <table class="hrm-table">
+                                <thead><tr><th>پرسنل</th><th>ناخالص قبل</th><th>ناخالص جدید</th><th>تغییر</th></tr></thead>
+                                <tbody>
+                                    @foreach (var r in _bulkPreview.Rows)
+                                    {
+                                        <tr>
+                                            <td>@r.PersonName <span class="hrm-sub">(@r.PersonnelCode)</span></td>
+                                            <td dir="ltr">@Fmt(r.OldGross)</td>
+                                            <td dir="ltr"><strong>@Fmt(r.NewGross)</strong></td>
+                                            <td dir="ltr" class="text-success">+@Fmt(r.DeltaRial)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool CanWrite { get; set; }
+
+    private bool _loading, _saving, _showNew, _showBulk;
+    private string _statusFilter = "", _search = "";
+    private decimal _totalGross;
+    private List<DecreeItem> _items = new();
+    private List<PersonOpt> _persons = new();
+    private List<IdName> _units = new();
+    private List<PosOpt> _positions = new();
+
+    // New decree form
+    private int _fPersonId;
+    private string _fType = "افزایش سالانه", _fStatus = "اجرایی", _fEffDate = "", _fUnitId = "", _fPosId = "", _fDesc = "";
+    private decimal _fBase = 120_000_000m, _fHousing = 9_000_000m, _fFood = 22_000_000m, _fMarital = 5_000_000m, _fChild, _fSeniority = 2_820_000m, _fJob = 20_000_000m, _fMgmt;
+    private decimal FormGross => _fBase + _fHousing + _fFood + _fMarital + _fChild + _fSeniority + _fJob + _fMgmt;
+
+    // Bulk form
+    private string _bEffDate = "", _bUnitId = "", _bDesc = "افزایش حقوق سالانه مصوبه شورای عالی کار";
+    private decimal _bPct = 25m, _bFixed = 0m, _bHousing = 9_000_000m, _bFood = 22_000_000m, _bMarital = 5_000_000m, _bSeniority = 2_820_000m;
+    private BulkResult? _bulkPreview;
+
+    private IEnumerable<DecreeItem> FilteredItems => _items.Where(d =>
+        (string.IsNullOrEmpty(_statusFilter) || d.Status == _statusFilter) &&
+        (string.IsNullOrWhiteSpace(_search) ||
+            d.PersonName.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            d.PersonnelCode.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            d.DecreeNo.Contains(_search, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var dash = await Http.GetFromJsonAsync<DashResp>("/api/hrm/personnel-enterprise/dashboard");
+            if (dash != null)
+            {
+                _persons = dash.Persons ?? new();
+                _units = dash.Units ?? new();
+                _positions = dash.Positions ?? new();
+                if (string.IsNullOrEmpty(_fEffDate)) _fEffDate = dash.Today;
+                if (string.IsNullOrEmpty(_bEffDate)) _bEffDate = $"{dash.CurrentYear}/01/01";
+            }
+            var res = await Http.GetFromJsonAsync<DecreeListResp>("/api/hrm/personnel-enterprise/decrees");
+            _items = res?.Items ?? new();
+            _totalGross = res?.TotalGross ?? 0m;
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری احکام: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private void SetFilter(string s) => _statusFilter = s;
+    private void OpenNewModal() => _showNew = true;
+    private void OpenBulkModal() { _bulkPreview = null; _showBulk = true; }
+
+    private async Task SaveNewAsync()
+    {
+        if (_fPersonId <= 0) { Toast.Warning("لطفاً پرسنل را انتخاب کنید."); return; }
+        _saving = true;
+        try
+        {
+            int? unitId = int.TryParse(_fUnitId, out var u) ? u : null;
+            int? posId = int.TryParse(_fPosId, out var p) ? p : null;
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/decrees", new
+            {
+                personId = _fPersonId,
+                decreeType = _fType,
+                effectiveDate = _fEffDate,
+                orgUnitId = unitId,
+                positionId = posId,
+                status = _fStatus,
+                baseSalary = _fBase,
+                housingAllowance = _fHousing,
+                foodAllowance = _fFood,
+                childAllowance = _fChild,
+                maritalAllowance = _fMarital,
+                seniorityPay = _fSeniority,
+                jobAllowance = _fJob,
+                managementAllowance = _fMgmt,
+                otherAllowance = 0m,
+                description = _fDesc,
+                syncToEmployment = true
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success("حکم کارگزینی با موفقیت صادر و با پرونده همگام شد.");
+            _showNew = false;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task ChangeStatusAsync(int id, string status)
+    {
+        var res = await Http.PutAsJsonAsync($"/api/hrm/personnel-enterprise/decrees/{id}/status", new { status });
+        if (res.IsSuccessStatusCode) { Toast.Success($"وضعیت حکم به «{status}» تغییر یافت."); await LoadAsync(); }
+    }
+
+    private async Task RunBulkAsync(bool dryRun)
+    {
+        _saving = true;
+        try
+        {
+            int? unitId = int.TryParse(_bUnitId, out var u) ? u : null;
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/decrees/bulk-annual-raise", new
+            {
+                effectiveDate = _bEffDate,
+                orgUnitId = unitId,
+                baseIncreasePercent = _bPct,
+                fixedBaseAdditionRial = _bFixed,
+                newHousingAllowance = _bHousing,
+                newFoodAllowance = _bFood,
+                newMaritalAllowance = _bMarital,
+                newSeniorityPay = _bSeniority,
+                description = _bDesc,
+                dryRun
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            var data = await res.Content.ReadFromJsonAsync<BulkResult>();
+            if (dryRun) { _bulkPreview = data; }
+            else
+            {
+                Toast.Success($"{data?.Created ?? 0} حکم افزایش سالانه با موفقیت صادر و اعمال شد.");
+                _showBulk = false;
+                await LoadAsync();
+            }
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task PrintAsync(int id)
+    {
+        try
+        {
+            var data = await Http.GetFromJsonAsync<object>($"/api/hrm/personnel-enterprise/decrees/{id}/print-data");
+            await JS.InvokeVoidAsync("hrmPrint.personnelDecree", data);
+        }
+        catch (Exception ex) { Toast.Error("خطا در چاپ حکم: " + ex.Message); }
+    }
+
+    private static string Fmt(decimal n) => n.ToString("N0");
+    private static string StatusTone(string s) => s switch { "اجرایی" => "green", "پیش‌نویس" => "amber", "باطل‌شده" => "red", _ => "gray" };
+
+    private sealed class DashResp { public string Today { get; set; } = ""; public int CurrentYear { get; set; } public List<PersonOpt>? Persons { get; set; } public List<IdName>? Units { get; set; } public List<PosOpt>? Positions { get; set; } }
+    private sealed class PersonOpt { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
+    private sealed class IdName { public int Id { get; set; } public string Name { get; set; } = ""; }
+    private sealed class PosOpt { public int Id { get; set; } public string Title { get; set; } = ""; }
+    private sealed class DecreeListResp { public List<DecreeItem>? Items { get; set; } public decimal TotalGross { get; set; } }
+    private sealed class DecreeItem
+    {
+        public int Id { get; set; } public int PersonId { get; set; } public string PersonnelCode { get; set; } = "";
+        public string PersonName { get; set; } = ""; public string DecreeNo { get; set; } = ""; public string DecreeType { get; set; } = "";
+        public string EffectiveDate { get; set; } = ""; public string UnitName { get; set; } = ""; public string PositionTitle { get; set; } = "";
+        public string Status { get; set; } = ""; public decimal BaseSalary { get; set; } public decimal TotalGross { get; set; } public string? BatchCode { get; set; }
+    }
+    private sealed class BulkResult { public int Count { get; set; } public int Created { get; set; } public decimal TotalDeltaRial { get; set; } public List<BulkRow> Rows { get; set; } = new(); }
+    private sealed class BulkRow { public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = ""; public decimal OldGross { get; set; } public decimal NewGross { get; set; } public decimal DeltaRial { get; set; } }
+}

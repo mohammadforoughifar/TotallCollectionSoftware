@@ -1,0 +1,2012 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/personnel"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>پرسنل و پرونده — فاز ۲</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به پروندهٔ پرسنلی برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="hrm-pro">
+
+<div class="page-head mb-4">
+    <div>
+        <h1><i class="bi bi-person-vcard-fill"></i> کارگزینی سازمانی و پرونده پرسنلی</h1>
+        <div class="lead">بانک پرسنل، احکام کارگزینی و افزایش گروهی، چرخه قراردادها، گواهی‌های رسمی، سفته/طب کار و تکمیل‌سنجی پرونده</div>
+    </div>
+    <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
+        <HrmThemeBar />
+        <a class="btn hrm-ghost text-decoration-none" href="/api/hrm/personnel-enterprise/export/personnel-xlsx" target="_blank">
+            <i class="bi bi-file-earmark-excel"></i> اکسل پرسنل
+        </a>
+        <button class="btn hrm-ghost" @onclick="Load" disabled="@loading">
+            <i class="bi bi-arrow-clockwise"></i> بازخوانی
+        </button>
+        @if (canWrite)
+        {
+            <button class="btn btn-primary" @onclick="OpenCreate"><i class="bi bi-person-plus"></i> ثبت پرسنل</button>
+        }
+    </div>
+</div>
+
+<!-- نوار ۶ تب کپسولی کارگزینی سازمانی (Bento Pro) -->
+<ul class="nav nav-pills mb-4" role="tablist">
+    <li class="nav-item">
+        <button type="button" class='nav-link @(hubTab == "directory" ? "active" : "")' @onclick='() => hubTab = "directory"'>
+            <i class="bi bi-people-fill"></i> بانک پرسنل و پرونده
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class='nav-link @(hubTab == "decrees" ? "active" : "")' @onclick='() => hubTab = "decrees"'>
+            <i class="bi bi-file-earmark-medical-fill"></i> احکام کارگزینی و افزایش گروهی
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class='nav-link @(hubTab == "contracts" ? "active" : "")' @onclick='() => hubTab = "contracts"'>
+            <i class="bi bi-file-earmark-ruled-fill"></i> قراردادها و هشدار انقضا
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class='nav-link @(hubTab == "certificates" ? "active" : "")' @onclick='() => hubTab = "certificates"'>
+            <i class="bi bi-envelope-paper-fill"></i> گواهی‌ها و کسر از حقوق
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class='nav-link @(hubTab == "compliance" ? "active" : "")' @onclick='() => hubTab = "compliance"'>
+            <i class="bi bi-shield-lock-fill"></i> تضامین (سفته) و طب کار
+        </button>
+    </li>
+    <li class="nav-item">
+        <button type="button" class='nav-link @(hubTab == "completeness" ? "active" : "")' @onclick='() => hubTab = "completeness"'>
+            <i class="bi bi-clipboard2-check-fill"></i> تکمیل‌سنجی پرونده و نواقص
+        </button>
+    </li>
+</ul>
+
+@if (hubTab == "decrees")
+{
+    <PersonnelDecreesTab CanWrite="canWrite" />
+}
+else if (hubTab == "contracts")
+{
+    <PersonnelContractsTab CanWrite="canWrite" />
+}
+else if (hubTab == "certificates")
+{
+    <PersonnelCertificatesTab CanWrite="canWrite" />
+}
+else if (hubTab == "compliance")
+{
+    <PersonnelComplianceTab CanWrite="canWrite" />
+}
+else if (hubTab == "completeness")
+{
+    <PersonnelCompletenessTab />
+}
+else
+{
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (summary != null)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-2">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="text-muted small">کل پرسنل</div>
+                <div class="fs-3 fw-bold">@summary.Persons</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="text-muted small">فعال</div>
+                <div class="fs-3 fw-bold text-success">@CountOf("فعال")</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="text-muted small">آزمایشی</div>
+                <div class="fs-3 fw-bold text-warning">@CountOf("آزمایشی")</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="text-muted small">پایان همکاری</div>
+                <div class="fs-3 fw-bold text-secondary">@CountOf("پایان همکاری")</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="text-muted small">مدارک تأییدشده</div>
+                <div class="fs-3 fw-bold">@summary.DocumentsVerified / @summary.Documents</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <div class="text-muted small">افراد تحت تکفل</div>
+                <div class="fs-3 fw-bold">@summary.Dependents</div>
+            </div></div>
+        </div>
+    </div>
+}
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+        <div style="min-width:240px">
+            <label class="form-label small mb-1">جست‌وجو (نام، کد پرسنلی، کد ملی)</label>
+            <input class="form-control form-control-sm" @bind="search" @bind:event="oninput" placeholder="مثلاً HR-100" />
+        </div>
+        <div>
+            <label class="form-label small mb-1">واحد سازمانی</label>
+            <select class="form-select form-select-sm" @bind="filterUnit">
+                <option value="0">همه</option>
+                @foreach (var u in formData?.Units ?? new())
+                {
+                    <option value="@u.Id">@u.Name</option>
+                }
+            </select>
+        </div>
+        <div>
+            <label class="form-label small mb-1">وضعیت</label>
+            <select class="form-select form-select-sm" @bind="filterStatus">
+                <option value="">همه</option>
+                @foreach (var st in formData?.Statuses ?? new())
+                {
+                    <option value="@st">@st</option>
+                }
+            </select>
+        </div>
+        <button class="btn btn-sm btn-primary" @onclick="ApplyFilters"><i class="bi bi-funnel"></i> اعمال</button>
+        <div class="ms-auto small text-muted">@total پرسنل — صفحهٔ @(page) از @TotalPages</div>
+    </div>
+</div>
+
+@if (loading)
+{
+    <div class="text-center py-5"><span class="spinner-border"></span></div>
+}
+else
+{
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>کد</th>
+                        <th>نام و نام خانوادگی</th>
+                        <th>واحد</th>
+                        <th>پست</th>
+                        <th>نوع استخدام</th>
+                        <th>تاریخ استخدام</th>
+                        <th class="text-end">سابقه</th>
+                        <th class="text-end">حقوق پایه</th>
+                        <th>وضعیت</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in rows)
+                    {
+                        <tr>
+                            <td dir="ltr" class="text-start fw-semibold">@r.PersonnelCode</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="avatar-dot">@Initial(r)</span>
+                                    <span>@r.FirstName @r.LastName</span>
+                                </div>
+                            </td>
+                            <td>@Or(r.UnitName)</td>
+                            <td>@Or(r.PosTitle)</td>
+                            <td>@Or(r.EmploymentType)</td>
+                            <td dir="ltr" class="text-start">@Or(r.HireDate)</td>
+                            <td class="text-end">@Tenure(r.TenureMonths)</td>
+                            <td class="text-end">@Money(r.BaseSalary)</td>
+                            <td><span class="@StatusClass(r.Status)">@Or(r.Status)</span></td>
+                            <td class="text-end">
+                                <button class="btn btn-sm btn-light" @onclick="() => OpenDossier(r.Id)">
+                                    <i class="bi bi-folder2-open text-primary"></i> پرونده
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                    @if (rows.Count == 0)
+                    {
+                        <tr><td colspan="10" class="text-center text-muted py-4">پرسنلی با این فیلترها یافت نشد.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer bg-transparent d-flex justify-content-between align-items-center">
+            <button class="btn btn-sm btn-outline-secondary" @onclick="PrevPage" disabled="@(page <= 1)">
+                <i class="bi bi-chevron-right"></i> قبلی
+            </button>
+            <div class="small text-muted">صفحهٔ @(page) از @TotalPages</div>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="NextPage" disabled="@(page >= TotalPages)">
+                بعدی <i class="bi bi-chevron-left"></i>
+            </button>
+        </div>
+    </div>
+}
+
+@if (dossier != null)
+{
+    <div class="modal-backdrop-custom" @onclick="CloseDossier"></div>
+    <div class="drawer">
+        <div class="drawer-head">
+            <div>
+                <div class="fs-5 fw-bold">@dossier.Person.FirstName @dossier.Person.LastName</div>
+                <div class="small text-muted" dir="ltr">@dossier.Person.PersonnelCode · @dossier.Person.NationalId</div>
+            </div>
+            <div class="d-flex gap-2">
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-outline-primary" @onclick="OpenIdentity">ویرایش هویت</button>
+                }
+                <button class="btn btn-sm btn-light" @onclick="CloseDossier"><i class="bi bi-x-lg"></i></button>
+            </div>
+        </div>
+
+        <ul class="nav nav-pills nav-fill px-3 pt-3 small">
+            <li class="nav-item"><button class='@TabClass("id")' @onclick="TabId">هویت</button></li>
+            <li class="nav-item"><button class='@TabClass("emp")' @onclick="TabEmp">اشتغال</button></li>
+            <li class="nav-item"><button class='@TabClass("contact")' @onclick="TabContact">تماس</button></li>
+            <li class="nav-item"><button class='@TabClass("edu")' @onclick="TabEdu">تحصیلات</button></li>
+            <li class="nav-item"><button class='@TabClass("exp")' @onclick="TabExp">سابقه</button></li>
+            <li class="nav-item"><button class='@TabClass("fin")' @onclick="TabFin">بانک/بیمه</button></li>
+            <li class="nav-item"><button class='@TabClass("docs")' @onclick="TabDocs">مدارک</button></li>
+            <li class="nav-item"><button class='@TabClass("hist")' @onclick="TabHist">تاریخچه</button></li>
+        </ul>
+
+        <div class="drawer-body">
+            @if (tab == "id")
+            {
+                <div class="row g-2">
+                    @foreach (var f in IdentityFields())
+                    {
+                        <div class="col-6">
+                            <div class="text-muted small">@f.Label</div>
+                            <div>@Or(f.Value)</div>
+                        </div>
+                    }
+                </div>
+                <PersonnelDossierExtrasPanel PersonId="dossier.Person.Id" CanWrite="canWrite" OnDocumentUploaded="ReloadDossierAsync" />
+            }
+
+            @if (tab == "emp" && dossier.Employment != null)
+            {
+                <div class="row g-2 mb-3">
+                    @foreach (var f in EmploymentFields())
+                    {
+                        <div class="col-6">
+                            <div class="text-muted small">@f.Label</div>
+                            <div>@Or(f.Value)</div>
+                        </div>
+                    }
+                </div>
+                @if (canWrite)
+                {
+                    <div class="border-top pt-3 mb-3">
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenEmployment">
+                            <i class="bi bi-pencil-square"></i> ویرایش اطلاعات اشتغال
+                        </button>
+                    </div>
+                }
+                @if (canWrite)
+                {
+                    <div class="border-top pt-3">
+                        <div class="fw-semibold mb-2 small">تغییر وضعیت</div>
+                        <div class="d-flex gap-2">
+                            <select class="form-select form-select-sm" @bind="newStatus">
+                                @foreach (var st in formData?.Statuses ?? new())
+                                {
+                                    <option value="@st">@st</option>
+                                }
+                            </select>
+                            <button class="btn btn-sm btn-primary" @onclick="ChangeStatus" disabled="@saving">ثبت</button>
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (tab == "contact")
+            {
+                @if (dossier.Contact != null)
+                {
+                    <div class="row g-2">
+                        @foreach (var f in ContactFields())
+                        {
+                            <div class="col-6">
+                                <div class="text-muted small">@f.Label</div>
+                                <div>@Or(f.Value)</div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="text-muted small">اطلاعات تماس برای این پرسنل ثبت نشده است.</div>
+                }
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm btn-outline-primary mt-3" @onclick="OpenContact">
+                        <i class="bi bi-pencil-square"></i> @(dossier.Contact == null ? "ثبت اطلاعات تماس" : "ویرایش اطلاعات تماس")
+                    </button>
+                }
+            }
+
+            @if (tab == "edu")
+            {
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="fw-semibold small">تحصیلات (@dossier.Educations.Count)</div>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewEdu"><i class="bi bi-plus-lg"></i> افزودن مدرک</button>
+                    }
+                </div>
+                @if (dossier.Educations.Count == 0)
+                {
+                    <div class="text-muted small mb-2">مدرکی ثبت نشده است.</div>
+                }
+                @foreach (var e in dossier.Educations)
+                {
+                    <div class="border rounded p-2 mb-2">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="fw-semibold">@e.DegreeLevel — @e.Field @(e.IsMain ? "· مدرک اصلی" : "")</div>
+                                <div class="small text-muted">@Or(e.Institution) · @e.StartYear تا @e.EndYear · معدل @e.Gpa</div>
+                            </div>
+                            @if (canWrite)
+                            {
+                                <div class="d-flex gap-1">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenEdu(e)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteSub(K.Edu, e.Id)"><i class="bi bi-trash"></i></button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
+                    <div class="fw-semibold small">خانواده (@dossier.Families.Count)</div>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewFam"><i class="bi bi-plus-lg"></i> افزودن عضو</button>
+                    }
+                </div>
+                @if (dossier.Families.Count == 0)
+                {
+                    <div class="text-muted small">عضو خانواده‌ای ثبت نشده است.</div>
+                }
+                @foreach (var fam in dossier.Families)
+                {
+                    <div class="border rounded p-2 mb-2">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="fw-semibold">@fam.FullName — @Or(fam.Relation)</div>
+                                <div class="small text-muted">
+                                    @(fam.IsDependent ? "تحت تکفل" : "بدون تکفل")
+                                    @(fam.IsInsuranceCovered ? " · تحت پوشش بیمه" : "")
+                                    @(string.IsNullOrWhiteSpace(fam.NationalId) ? "" : " · " + fam.NationalId)
+                                </div>
+                            </div>
+                            @if (canWrite)
+                            {
+                                <div class="d-flex gap-1">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenFam(fam)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteSub(K.Fam, fam.Id)"><i class="bi bi-trash"></i></button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (tab == "exp")
+            {
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="fw-semibold small">سوابق کاری (@dossier.Experiences.Count)</div>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewExp"><i class="bi bi-plus-lg"></i> افزودن سابقه</button>
+                    }
+                </div>
+                @if (dossier.Experiences.Count == 0)
+                {
+                    <div class="text-muted small">سابقه‌ای ثبت نشده است.</div>
+                }
+                @foreach (var x in dossier.Experiences)
+                {
+                    <div class="border rounded p-2 mb-2">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="fw-semibold">@x.JobTitle</div>
+                                <div class="small text-muted">@Or(x.CompanyName) · @Or(x.FromDate) تا @Or(x.ToDate) · @x.Months ماه</div>
+                                <div class="small">آخرین حقوق: @Money(x.LastSalary) — @(x.IsVerified ? "تأییدشده" : "در انتظار تأیید")</div>
+                            </div>
+                            @if (canWrite)
+                            {
+                                <div class="d-flex gap-1">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenExp(x)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteSub(K.Exp, x.Id)"><i class="bi bi-trash"></i></button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (tab == "fin")
+            {
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="fw-semibold small">حساب‌های بانکی (@dossier.Banks.Count)</div>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewBank"><i class="bi bi-plus-lg"></i> افزودن حساب</button>
+                    }
+                </div>
+                @if (dossier.Banks.Count == 0)
+                {
+                    <div class="text-muted small mb-2">حسابی ثبت نشده است.</div>
+                }
+                @foreach (var b in dossier.Banks)
+                {
+                    <div class="border rounded p-2 mb-2">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="fw-semibold">@Or(b.BankName) @(b.IsPrimary ? "· حساب اصلی" : "")</div>
+                                <div class="small text-muted" dir="ltr">@Or(b.Sheba)</div>
+                                <div class="small">حساب: @Or(b.AccountNo) · @Or(b.AccountType) · @Or(b.BranchName)</div>
+                            </div>
+                            @if (canWrite)
+                            {
+                                <div class="d-flex gap-1">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenBank(b)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteSub(K.Bank, b.Id)"><i class="bi bi-trash"></i></button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <div class="d-flex justify-content-between align-items-center mt-4 mb-2">
+                    <div class="fw-semibold small">بیمه (@dossier.Insurances.Count)</div>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewIns"><i class="bi bi-plus-lg"></i> افزودن بیمه</button>
+                    }
+                </div>
+                @if (dossier.Insurances.Count == 0)
+                {
+                    <div class="text-muted small">بیمه‌ای ثبت نشده است.</div>
+                }
+                @foreach (var ins in dossier.Insurances)
+                {
+                    <div class="border rounded p-2 mb-2">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="fw-semibold">@Or(ins.InsuranceType) @(ins.IsExempt ? "· معاف" : "")</div>
+                                <div class="small text-muted">شمارهٔ بیمه: @Or(ins.InsuranceNo) · سابقه: @ins.RecordMonths ماه · پوشش @(ins.CoverageRate?.ToString("0.##") ?? "—")٪</div>
+                            </div>
+                            @if (canWrite)
+                            {
+                                <div class="d-flex gap-1">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenIns(ins)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteSub(K.Ins, ins.Id)"><i class="bi bi-trash"></i></button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (tab == "docs")
+            {
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="fw-semibold small">مدارک (@dossier.Documents.Count)</div>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="OpenNewDoc"><i class="bi bi-plus-lg"></i> افزودن مدرک</button>
+                    }
+                </div>
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>نوع</th><th>عنوان</th><th>شماره</th><th>صدور</th><th>انقضا</th><th>وضعیت</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var d in dossier.Documents)
+                        {
+                            <tr>
+                                <td>@d.DocType</td>
+                                <td>@Or(d.Title)</td>
+                                <td dir="ltr" class="text-start">@Or(d.DocNo)</td>
+                                <td dir="ltr" class="text-start">@Or(d.IssueDate)</td>
+                                <td dir="ltr" class="text-start">@Or(d.ExpireDate)</td>
+                                <td>@(d.IsVerified ? "تأییدشده" : "بررسی‌نشده")</td>
+                                <td class="text-end">
+                                    <div class="d-flex gap-1 justify-content-end">
+                                        <button class="btn btn-sm btn-light text-primary" title="مشاهده فایل اسکن" @onclick="() => PreviewDocScanAsync(d.Id)"><i class="bi bi-eye"></i></button>
+                                        @if (canWrite)
+                                        {
+                                            <button class="btn btn-sm btn-light" @onclick="() => OpenDoc(d)"><i class="bi bi-pencil"></i></button>
+                                            <button class="btn btn-sm btn-light text-danger" @onclick="() => DeleteSub(K.Doc, d.Id)"><i class="bi bi-trash"></i></button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                        @if (dossier.Documents.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-muted small">مدرکی ثبت نشده است.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            @if (tab == "hist")
+            {
+                <div class="timeline">
+                    @foreach (var h in dossier.History)
+                    {
+                        <div class="timeline-item">
+                            <div class="fw-semibold">@h.ActionKind <span class="text-muted small" dir="ltr">@h.ActionDate</span></div>
+                            <div class="small text-muted">@Or(h.FromStatus) → @Or(h.ToStatus) @UnitArrow(h)</div>
+                            <div class="small">@Or(h.Note)</div>
+                            <div class="small text-muted">ثبت: @Or(h.ActorName)</div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@if (editor != null)
+{
+    <div class="modal-backdrop-custom" @onclick="CloseEditor" style="z-index:1055"></div>
+    <div class="drawer" style="z-index:1060">
+        <div class="drawer-head">
+            <div class="fs-6 fw-bold">@EditorTitle()</div>
+            <button class="btn btn-sm btn-light" @onclick="CloseEditor"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="drawer-body">
+            @if (editor == "identity")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">نام</label>
+                        <input class="form-control form-control-sm" @bind="idForm.FirstName" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نام خانوادگی</label>
+                        <input class="form-control form-control-sm" @bind="idForm.LastName" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نام پدر</label>
+                        <input class="form-control form-control-sm" @bind="idForm.FatherName" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تاریخ تولد (۱۳۷۰/۰۱/۰۱)</label>
+                        <input class="form-control form-control-sm" @bind="idForm.BirthDate" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">محل تولد</label>
+                        <input class="form-control form-control-sm" @bind="idForm.BirthPlace" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">جنسیت</label>
+                        <select class="form-select form-select-sm" @bind="idForm.Gender">
+                            <option value="1">مرد</option>
+                            <option value="2">زن</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">وضعیت تأهل</label>
+                        <select class="form-select form-select-sm" @bind="idForm.MaritalStatus">
+                            <option value="1">متأهل</option>
+                            <option value="2">مجرد</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تحصیلات</label>
+                        <select class="form-select form-select-sm" @bind="idForm.EducationLevel">
+                            <option value="">—</option>
+                            @foreach (var lv in Levels)
+                            {
+                                <option value="@lv">@lv</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "employment")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">واحد سازمانی</label>
+                        <select class="form-select form-select-sm" @bind="empForm.OrgUnitId">
+                            <option value="0">—</option>
+                            @foreach (var u in formData?.Units ?? new())
+                            {
+                                <option value="@u.Id">@u.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">پست سازمانی</label>
+                        <select class="form-select form-select-sm" @bind="empForm.PositionId">
+                            <option value="0">—</option>
+                            @foreach (var po in formData?.Positions ?? new())
+                            {
+                                <option value="@po.Id">@po.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">رتبه/گروه</label>
+                        <select class="form-select form-select-sm" @bind="empForm.GradeId">
+                            <option value="0">—</option>
+                            @foreach (var g in formData?.Grades ?? new())
+                            {
+                                <option value="@g.Id">@g.Title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نوع استخدام</label>
+                        <select class="form-select form-select-sm" @bind="empForm.EmploymentType">
+                            @foreach (var t in formData?.EmploymentTypes ?? new())
+                            {
+                                <option value="@t">@t</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نوع قرارداد</label>
+                        <input class="form-control form-control-sm" @bind="empForm.ContractType" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">محل کار</label>
+                        <input class="form-control form-control-sm" @bind="empForm.WorkLocation" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">شیفت</label>
+                        <input class="form-control form-control-sm" @bind="empForm.ShiftType" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">حقوق پایه (ریال)</label>
+                        <input class="form-control form-control-sm" @bind="empForm.BaseSalary" dir="ltr" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "contact")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">موبایل</label>
+                        <input class="form-control form-control-sm" @bind="cForm.Mobile" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تلفن ثابت</label>
+                        <input class="form-control form-control-sm" @bind="cForm.Phone" dir="ltr" maxlength="20" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">ایمیل</label>
+                        <input class="form-control form-control-sm" @bind="cForm.Email" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">شهر</label>
+                        <input class="form-control form-control-sm" @bind="cForm.City" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">کد پستی</label>
+                        <input class="form-control form-control-sm" @bind="cForm.PostalCode" dir="ltr" maxlength="12" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نسبت تماس اضطراری</label>
+                        <input class="form-control form-control-sm" @bind="cForm.EmergencyRelation" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">آدرس</label>
+                        <textarea class="form-control form-control-sm" rows="2" @bind="cForm.Address"></textarea>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نام تماس اضطراری</label>
+                        <input class="form-control form-control-sm" @bind="cForm.EmergencyName" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تلفن اضطراری</label>
+                        <input class="form-control form-control-sm" @bind="cForm.EmergencyPhone" dir="ltr" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "edu")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">مقطع <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="eForm.DegreeLevel">
+                            <option value="">—</option>
+                            @foreach (var lv in Levels)
+                            {
+                                <option value="@lv">@lv</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">رشته <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="eForm.Field" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">دانشگاه/مؤسسه</label>
+                        <input class="form-control form-control-sm" @bind="eForm.Institution" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">سال شروع</label>
+                        <input class="form-control form-control-sm" @bind="eForm.StartYear" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">سال پایان</label>
+                        <input class="form-control form-control-sm" @bind="eForm.EndYear" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">معدل</label>
+                        <input class="form-control form-control-sm" @bind="eForm.Gpa" dir="ltr" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small">شمارهٔ گواهی</label>
+                        <input class="form-control form-control-sm" @bind="eForm.CertificateNo" dir="ltr" />
+                    </div>
+                    <div class="col-4 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="eduMain" @bind="eForm.IsMain" />
+                            <label class="form-check-label small" for="eduMain">مدرک اصلی</label>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "exp")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">نام شرکت <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="xForm.CompanyName" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">عنوان شغل <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="xForm.JobTitle" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">از تاریخ</label>
+                        <input class="form-control form-control-sm" @bind="xForm.FromDate" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تا تاریخ</label>
+                        <input class="form-control form-control-sm" @bind="xForm.ToDate" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">مدت (ماه)</label>
+                        <input class="form-control form-control-sm" @bind="xForm.Months" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">آخرین حقوق</label>
+                        <input class="form-control form-control-sm" @bind="xForm.LastSalary" dir="ltr" />
+                    </div>
+                    <div class="col-4 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="expVerified" @bind="xForm.IsVerified" />
+                            <label class="form-check-label small" for="expVerified">تأییدشده</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">علت ترک کار</label>
+                        <input class="form-control form-control-sm" @bind="xForm.LeaveReason" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "bank")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">نام بانک <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="bForm.BankName" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">شعبه</label>
+                        <input class="form-control form-control-sm" @bind="bForm.BranchName" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">شمارهٔ شبا (IR + ۲۴ رقم)</label>
+                        <input class="form-control form-control-sm" @bind="bForm.Sheba" dir="ltr" maxlength="26" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">شمارهٔ حساب</label>
+                        <input class="form-control form-control-sm" @bind="bForm.AccountNo" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نوع حساب</label>
+                        <select class="form-select form-select-sm" @bind="bForm.AccountType">
+                            <option value="جاری">جاری</option>
+                            <option value="پس‌انداز">پس‌انداز</option>
+                            <option value="کوتاه‌مدت">کوتاه‌مدت</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="bankPrimary" @bind="bForm.IsPrimary" />
+                            <label class="form-check-label small" for="bankPrimary">حساب اصلی واریز حقوق</label>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editor == "ins")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">نوع بیمه</label>
+                        <select class="form-select form-select-sm" @bind="iForm.InsuranceType">
+                            <option value="تأمین اجتماعی">تأمین اجتماعی</option>
+                            <option value="تکمیلی">تکمیلی</option>
+                            <option value="خدمات درمانی">خدمات درمانی</option>
+                            <option value="بیمه عمر">بیمه عمر</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">شمارهٔ بیمه</label>
+                        <input class="form-control form-control-sm" @bind="iForm.InsuranceNo" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">تاریخ شروع</label>
+                        <input class="form-control form-control-sm" @bind="iForm.StartDate" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">سابقه (ماه)</label>
+                        <input class="form-control form-control-sm" @bind="iForm.RecordMonths" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">درصد پوشش</label>
+                        <input class="form-control form-control-sm" @bind="iForm.CoverageRate" dir="ltr" />
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="insExempt" @bind="iForm.IsExempt" />
+                            <label class="form-check-label small" for="insExempt">معاف از بیمه</label>
+                        </div>
+                        <label class="form-label small">دلیل معافیت</label>
+                        <input class="form-control form-control-sm" @bind="iForm.ExemptReason" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "fam")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">نام و نام خانوادگی <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="fForm.FullName" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">نسبت <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="fForm.Relation">
+                            <option value="همسر">همسر</option>
+                            <option value="فرزند">فرزند</option>
+                            <option value="پدر">پدر</option>
+                            <option value="مادر">مادر</option>
+                            <option value="سایر">سایر</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">تاریخ تولد</label>
+                        <input class="form-control form-control-sm" @bind="fForm.BirthDate" dir="ltr" />
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">کد ملی</label>
+                        <input class="form-control form-control-sm" @bind="fForm.NationalId" dir="ltr" maxlength="10" />
+                    </div>
+                    <div class="col-6">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="famDep" @bind="fForm.IsDependent" />
+                            <label class="form-check-label small" for="famDep">تحت تکفل</label>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="famIns" @bind="fForm.IsInsuranceCovered" />
+                            <label class="form-check-label small" for="famIns">تحت پوشش بیمه</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">یادداشت</label>
+                        <input class="form-control form-control-sm" @bind="fForm.Note" />
+                    </div>
+                </div>
+            }
+
+            @if (editor == "doc")
+            {
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small">نوع مدرک <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm" @bind="dForm.DocType">
+                            <option value="شناسنامه">شناسنامه</option>
+                            <option value="کارت ملی">کارت ملی</option>
+                            <option value="قرارداد">قرارداد</option>
+                            <option value="مدرک تحصیلی">مدرک تحصیلی</option>
+                            <option value="گواهی مهارت">گواهی مهارت</option>
+                            <option value="کارت پایان خدمت">کارت پایان خدمت</option>
+                            <option value="سایر">سایر</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small">عنوان <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm" @bind="dForm.Title" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">شمارهٔ مدرک</label>
+                        <input class="form-control form-control-sm" @bind="dForm.DocNo" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">تاریخ صدور</label>
+                        <input class="form-control form-control-sm" @bind="dForm.IssueDate" dir="ltr" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small">تاریخ انقضا</label>
+                        <input class="form-control form-control-sm" @bind="dForm.ExpireDate" dir="ltr" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">مسیر فایل (اختیاری)</label>
+                        <input class="form-control form-control-sm" @bind="dForm.FilePath" dir="ltr" />
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="docVerified" @bind="dForm.IsVerified" />
+                            <label class="form-check-label small" for="docVerified">تأییدشده</label>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (editorError != null)
+            {
+                <div class="alert alert-danger mt-3 mb-0 py-2 small">@editorError</div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary btn-sm" @onclick="SaveEditor" disabled="@saving">
+                    @(saving ? "در حال ذخیره…" : "ذخیره")
+                </button>
+                <button class="btn btn-light btn-sm" @onclick="CloseEditor">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (creating)
+{
+    <div class="modal-backdrop-custom" @onclick="CloseCreate"></div>
+    <div class="drawer">
+        <div class="drawer-head">
+            <div class="fs-5 fw-bold">ثبت پرسنل جدید</div>
+            <button class="btn btn-sm btn-light" @onclick="CloseCreate"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="drawer-body">
+            <div class="row g-2">
+                <div class="col-6">
+                    <label class="form-label small">نام</label>
+                    <input class="form-control form-control-sm" @bind="form.FirstName" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">نام خانوادگی</label>
+                    <input class="form-control form-control-sm" @bind="form.LastName" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">کد ملی</label>
+                    <input class="form-control form-control-sm" @bind="form.NationalId" dir="ltr" maxlength="10" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">نام پدر</label>
+                    <input class="form-control form-control-sm" @bind="form.FatherName" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">جنسیت</label>
+                    <select class="form-select form-select-sm" @bind="form.Gender">
+                        <option value="1">مرد</option>
+                        <option value="2">زن</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">وضعیت تأهل</label>
+                    <select class="form-select form-select-sm" @bind="form.MaritalStatus">
+                        <option value="1">متأهل</option>
+                        <option value="2">مجرد</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">واحد سازمانی</label>
+                    <select class="form-select form-select-sm" @bind="form.OrgUnitId">
+                        <option value="0">—</option>
+                        @foreach (var u in formData?.Units ?? new())
+                        {
+                            <option value="@u.Id">@u.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">پست سازمانی</label>
+                    <select class="form-select form-select-sm" @bind="form.PositionId">
+                        <option value="0">—</option>
+                        @foreach (var p in formData?.Positions ?? new())
+                        {
+                            <option value="@p.Id">@p.Title</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">نوع استخدام</label>
+                    <select class="form-select form-select-sm" @bind="form.EmploymentType">
+                        @foreach (var t in formData?.EmploymentTypes ?? new())
+                        {
+                            <option value="@t">@t</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">تاریخ استخدام (۱۴۰۵/۰۹/۰۱)</label>
+                    <input class="form-control form-control-sm" @bind="form.HireDate" dir="ltr" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">موبایل</label>
+                    <input class="form-control form-control-sm" @bind="form.Mobile" dir="ltr" />
+                </div>
+                <div class="col-6">
+                    <label class="form-label small">شهر</label>
+                    <input class="form-control form-control-sm" @bind="form.City" />
+                </div>
+            </div>
+            @if (createError != null)
+            {
+                <div class="alert alert-danger mt-3 mb-0 py-2 small">@createError</div>
+            }
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary" @onclick="Create" disabled="@saving">ثبت پرسنل</button>
+                <button class="btn btn-light" @onclick="CloseCreate">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+}
+
+</div>
+<style>
+    .avatar-dot {
+        width: 30px; height: 30px; border-radius: 50%;
+        background: #e8f0fe; color: #1a56db; display: inline-flex;
+        align-items: center; justify-content: center; font-size: .8rem; font-weight: 700;
+    }
+    .modal-backdrop-custom { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1040; }
+    .drawer {
+        position: fixed; top: 0; left: 0; bottom: 0; width: min(680px, 96vw);
+        background: #fff; z-index: 1050; display: flex; flex-direction: column;
+        box-shadow: 0 0 40px rgba(15,23,42,.25); overflow: hidden;
+    }
+    .drawer-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 14px 18px; border-bottom: 1px solid #eef1f5;
+    }
+    .drawer-body { padding: 16px 18px; overflow: auto; }
+    .timeline { border-inline-start: 2px solid #e5e7eb; padding-inline-start: 14px; }
+    .timeline-item { position: relative; padding-bottom: 14px; }
+    .timeline-item::before {
+        content: ''; position: absolute; inset-inline-start: -21px; top: 6px;
+        width: 10px; height: 10px; border-radius: 50%; background: #1a56db;
+    }
+</style>
+
+@code {
+    private string hubTab = "directory";
+    private bool canRead;
+
+    private async Task ReloadDossierAsync()
+    {
+        if (dossierId > 0) await OpenDossier(dossierId);
+    }
+
+    private async Task PreviewDocScanAsync(int docId)
+    {
+        try
+        {
+            var res = await Http.GetFromJsonAsync<DocScanFileDto>($"/api/hrm/personnel-enterprise/documents/{docId}/file");
+            if (res == null || string.IsNullOrWhiteSpace(res.FileDataUrl))
+            {
+                Toast.Warning("برای این مدرک هنوز فایل اسکن آپلود نشده است (از تب هویت می‌توانید اسکن بارگذاری کنید).");
+                return;
+            }
+            await JS.InvokeVoidAsync("hrmPrint.openDataUrl", res.FileDataUrl, res.Title ?? res.FileName ?? "اسکن مدرک");
+        }
+        catch
+        {
+            Toast.Warning("فایل اسکن برای این مدرک ثبت نشده است.");
+        }
+    }
+
+    private sealed class DocScanFileDto { public string? Title { get; set; } public string? FileName { get; set; } public string? FileDataUrl { get; set; } }
+    private bool canWrite;
+    private bool loading = true;
+    private bool saving;
+    private bool creating;
+    private string? error;
+    private string? createError;
+    private string tab = "id";
+    private string? newStatus = "فعال";
+
+    private string search = "";
+    private int filterUnit;
+    private string filterStatus = "";
+    private int page = 1;
+    private int pageSize = 12;
+    private int total;
+
+    private SummaryDto? summary;
+    private FormDataDto? formData;
+    private List<RowDto> rows = new();
+    private DossierDto? dossier;
+    private int dossierId;
+
+    private CreateForm form = new();
+
+    private int TotalPages => total <= 0 ? 1 : (int)Math.Ceiling(total / (double)pageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Personnel");
+        canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Personnel");
+        if (!canRead) { loading = false; return; }
+        formData = await TryGet<FormDataDto>("/api/hrm/HrPersonnel/form-data");
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await TryGet<SummaryDto>("/api/hrm/HrPersonnel/summary");
+            var url = $"/api/hrm/HrPersonnel/list?page={page}&pageSize={pageSize}";
+            if (!string.IsNullOrWhiteSpace(search)) url += "&search=" + Uri.EscapeDataString(search);
+            if (filterUnit > 0) url += "&unitId=" + filterUnit;
+            if (!string.IsNullOrWhiteSpace(filterStatus)) url += "&status=" + Uri.EscapeDataString(filterStatus);
+            var res = await TryGet<ListDto>(url);
+            if (res != null)
+            {
+                rows = res.Rows;
+                total = res.Total;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن فهرست پرسنل: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task<T?> TryGet<T>(string url)
+    {
+        try { return await Http.GetFromJsonAsync<T>(url); }
+        catch { return default; }
+    }
+
+    private async Task ApplyFilters()
+    {
+        page = 1;
+        await Load();
+    }
+
+    private async Task PrevPage()
+    {
+        if (page > 1) { page--; await Load(); }
+    }
+
+    private async Task NextPage()
+    {
+        if (page < TotalPages) { page++; await Load(); }
+    }
+
+    private async Task OpenDossier(int id)
+    {
+        dossierId = id;
+        tab = "id";
+        dossier = await TryGet<DossierDto>($"/api/hrm/HrPersonnel/{id}");
+        if (dossier == null) Toast.Error("پرونده خوانده نشد.");
+        newStatus = dossier?.Employment?.Status ?? "فعال";
+    }
+
+    private void CloseDossier() => dossier = null;
+
+    private void OpenCreate()
+    {
+        form = new CreateForm { CompanyId = formData?.Companies.FirstOrDefault()?.Id ?? 1 };
+        createError = null;
+        creating = true;
+    }
+
+    private void CloseCreate() => creating = false;
+
+    private async Task Create()
+    {
+        saving = true;
+        createError = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.FirstName) || string.IsNullOrWhiteSpace(form.LastName))
+            { createError = "نام و نام خانوادگی الزامی است."; return; }
+            if (form.NationalId?.Length != 10)
+            { createError = "کد ملی باید ۱۰ رقم باشد."; return; }
+
+            var payload = new
+            {
+                firstName = form.FirstName, lastName = form.LastName, nationalId = form.NationalId,
+                fatherName = form.FatherName, birthDate = (string?)null, birthPlace = (string?)null,
+                gender = byte.Parse(form.Gender), maritalStatus = byte.Parse(form.MaritalStatus),
+                educationLevel = (string?)null, mobile = form.Mobile, city = form.City,
+                companyId = form.CompanyId, branchId = (int?)null,
+                orgUnitId = form.OrgUnitId > 0 ? form.OrgUnitId : (int?)null,
+                positionId = form.PositionId > 0 ? form.PositionId : (int?)null,
+                gradeId = (int?)null, employmentType = form.EmploymentType, contractType = "تمام‌وقت",
+                hireDate = form.HireDate, baseSalary = (decimal?)null
+            };
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrPersonnel", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                creating = false;
+                Toast.Success("پرسنل ثبت شد.");
+                page = 1;
+                await Load();
+            }
+            else
+            {
+                createError = await res.Content.ReadAsStringAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            createError = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task ChangeStatus()
+    {
+        if (dossier?.Employment == null) return;
+        saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/status",
+                new { status = newStatus, actionDate = "1405/09/01", toUnitId = (int?)null, toPositionId = (int?)null, note = "تغییر از پرونده" });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("وضعیت به‌روزرسانی شد.");
+                await OpenDossier(dossierId);
+                await Load();
+            }
+            else
+            {
+                Toast.Error("تغییر وضعیت انجام نشد.");
+            }
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void TabId() => tab = "id";
+    private void TabEmp() => tab = "emp";
+    private void TabContact() => tab = "contact";
+    private void TabEdu() => tab = "edu";
+    private void TabExp() => tab = "exp";
+    private void TabFin() => tab = "fin";
+    private void TabDocs() => tab = "docs";
+    private void TabHist() => tab = "hist";
+
+    private string TabClass(string key) => tab == key ? "nav-link active w-100" : "nav-link w-100";
+
+    private List<Field> IdentityFields() => new()
+    {
+        new("کد پرسنلی", dossier!.Person.PersonnelCode),
+        new("کد ملی", dossier.Person.NationalId),
+        new("نام پدر", dossier.Person.FatherName),
+        new("تاریخ تولد", dossier.Person.BirthDate),
+        new("محل تولد", dossier.Person.BirthPlace),
+        new("جنسیت", dossier.Person.Gender == 1 ? "مرد" : "زن"),
+        new("وضعیت تأهل", dossier.Person.MaritalStatus == 1 ? "متأهل" : "مجرد"),
+        new("نظام وظیفه", dossier.Person.MilitaryStatus),
+        new("تحصیلات", dossier.Person.EducationLevel),
+        new("ایمیل", dossier.Person.Email)
+    };
+
+    private List<Field> EmploymentFields() => new()
+    {
+        new("واحد سازمانی", dossier!.Employment!.UnitName),
+        new("پست", dossier.Employment.PositionTitle),
+        new("رتبه", dossier.Employment.GradeTitle),
+        new("نوع استخدام", dossier.Employment.EmploymentType),
+        new("نوع قرارداد", dossier.Employment.ContractType),
+        new("تاریخ استخدام", dossier.Employment.HireDate),
+        new("پایان آزمایشی", dossier.Employment.ProbationEnd),
+        new("محل کار", dossier.Employment.WorkLocation),
+        new("شیفت", dossier.Employment.ShiftType),
+        new("حقوق پایه", Money(dossier.Employment.BaseSalary)),
+        new("سابقه", Tenure(dossier.Employment.TenureMonths ?? 0)),
+        new("وضعیت", dossier.Employment.Status)
+    };
+
+    private List<Field> ContactFields() => new()
+    {
+        new("موبایل", dossier!.Contact!.Mobile),
+        new("تلفن", dossier.Contact.Phone),
+        new("ایمیل", dossier.Contact.Email),
+        new("شهر", dossier.Contact.City),
+        new("کد پستی", dossier.Contact.PostalCode),
+        new("آدرس", dossier.Contact.Address),
+        new("تماس اضطراری", dossier.Contact.EmergencyName),
+        new("نسبت", dossier.Contact.EmergencyRelation),
+        new("تلفن اضطراری", dossier.Contact.EmergencyPhone)
+    };
+
+    private int CountOf(string status) =>
+        summary?.ByStatus.FirstOrDefault(x => x.Status == status)?.Count ?? 0;
+
+    private static string Initial(RowDto r) =>
+        string.IsNullOrEmpty(r.FirstName) ? "?" : r.FirstName.Substring(0, 1);
+
+    private static string Or(string? v) => string.IsNullOrWhiteSpace(v) ? "—" : v!;
+
+    private static string Money(decimal? v) => v == null ? "—" : v.Value.ToString("N0") + " ریال";
+
+    private static string Tenure(int months)
+    {
+        if (months <= 0) return "—";
+        return $"{months / 12} سال و {months % 12} ماه";
+    }
+
+    private static string StatusClass(string? status) => status switch
+    {
+        "فعال" => "badge bg-success-subtle text-success",
+        "آزمایشی" => "badge bg-warning-subtle text-warning",
+        "مرخصی بدون حقوق" => "badge bg-info-subtle text-info",
+        "پایان همکاری" => "badge bg-secondary-subtle text-secondary",
+        _ => "badge bg-light text-dark"
+    };
+
+    private static string UnitArrow(HistoryDto h)
+    {
+        if (string.IsNullOrWhiteSpace(h.FromUnit) && string.IsNullOrWhiteSpace(h.ToUnit)) return "";
+        if (h.FromUnit == h.ToUnit) return "· " + Or(h.ToUnit);
+        return $"· {Or(h.FromUnit)} → {Or(h.ToUnit)}";
+    }
+
+    public sealed record Field(string Label, string? Value);
+
+    public sealed record StatusCount(string Status, int Count);
+    public sealed record UnitCount(string Unit, int Count);
+    public sealed record EduCount(string Level, int Count);
+    public sealed record GenderCount(byte Gender, int Count);
+
+    public sealed record SummaryDto(int Persons, int Documents, int DocumentsVerified,
+        int DocumentsWithExpiry, int Employments, int Dependents,
+        List<StatusCount> ByStatus, List<UnitCount> ByUnit, List<GenderCount> ByGender,
+        List<EduCount> ByEducation);
+
+    public sealed record RowDto(int Id, string PersonnelCode, string FirstName, string LastName,
+        string NationalId, byte Gender, string? EducationLevel, bool IsActive, string? UnitName,
+        string? PosTitle, string? EmploymentType, string? HireDate, string? Status,
+        int TenureMonths, decimal? BaseSalary);
+
+    public sealed record ListDto(int Total, int Page, int PageSize, int Pages, List<RowDto> Rows);
+
+    public sealed record UnitOpt(int Id, string Code, string Name, byte LevelNo);
+    public sealed record PosOpt(int Id, string Code, string Title, int? OrgUnitId);
+    public sealed record GradeOpt(int Id, string Code, string Title);
+    public sealed record CompanyOpt(int Id, string Name);
+    public sealed record BranchOpt(int Id, string Name, int CompanyId);
+
+    public sealed record FormDataDto(List<UnitOpt> Units, List<PosOpt> Positions, List<GradeOpt> Grades,
+        List<CompanyOpt> Companies, List<BranchOpt> Branches, List<string> Statuses,
+        List<string> EmploymentTypes, List<string> ContractTypes);
+
+    public sealed record PersonDto(int Id, string PersonnelCode, string FirstName, string LastName,
+        string? FatherName, string NationalId, string? BirthDate, string? BirthPlace, byte Gender,
+        byte MaritalStatus, string? MilitaryStatus, string? EducationLevel, string? Email, bool IsActive);
+
+    public sealed record EmploymentDto(int Id, string? EmploymentType, string? ContractType,
+        string? HireDate, string? ProbationEnd, string? EndDate, string? WorkLocation,
+        string? ShiftType, string? Status, decimal? BaseSalary, int? TenureMonths,
+        string? UnitName, string? PositionTitle, string? GradeTitle);
+
+    public sealed record ContactDto(string? Mobile, string? Phone, string? Email, string? Address,
+        string? PostalCode, string? City, string? EmergencyName, string? EmergencyPhone,
+        string? EmergencyRelation);
+
+    public sealed record EducationDto(int Id, string DegreeLevel, string? Field, string? Institution,
+        int? StartYear, int? EndYear, decimal? Gpa, bool IsMain, string? CertificateNo);
+
+    public sealed record ExperienceDto(int Id, string? CompanyName, string? JobTitle, string? FromDate,
+        string? ToDate, int? Months, decimal? LastSalary, bool IsVerified, string? LeaveReason);
+
+    public sealed record BankDto(int Id, string? BankName, string? AccountNo, string? Sheba,
+        string? BranchName, string? AccountType, bool IsPrimary);
+    public sealed record InsuranceDto(int Id, string? InsuranceType, string? InsuranceNo, string? StartDate,
+        int? RecordMonths, bool IsExempt, string? ExemptReason, decimal? CoverageRate);
+    public sealed record DocumentDto(int Id, string DocType, string? Title, string? DocNo, string? IssueDate,
+        string? ExpireDate, string? FilePath, bool IsVerified);
+    public sealed record FamilyDto(int Id, string FullName, string? Relation, string? BirthDate,
+        string? NationalId, bool IsDependent, bool IsInsuranceCovered, string? Note);
+
+    public sealed record HistoryDto(string? ActionDate, string? ActionKind, string? FromStatus,
+        string? ToStatus, string? Note, string? ActorName, string? FromUnit, string? ToUnit);
+
+    public sealed record DossierDto(PersonDto Person, EmploymentDto? Employment, ContactDto? Contact,
+        List<EducationDto> Educations, List<ExperienceDto> Experiences, List<BankDto> Banks,
+        List<InsuranceDto> Insurances, List<DocumentDto> Documents, List<FamilyDto> Families,
+        List<HistoryDto> History);
+
+    // ===================== ورود دادهٔ پرونده (فاز ۲) =====================
+    private string? editor;
+    private int editId;
+    private string? editorError;
+    private static readonly string[] Levels = { "زیردیپلم", "دیپلم", "کاردانی", "کارشناسی", "کارشناسی ارشد", "دکتری" };
+
+    private IdentityForm idForm = new();
+    private EmploymentForm empForm = new();
+    private ContactForm cForm = new();
+    private EduForm eForm = new();
+    private ExpForm xForm = new();
+    private BankForm bForm = new();
+    private InsForm iForm = new();
+    private FamForm fForm = new();
+    private DocForm dForm = new();
+
+    private static class K
+    {
+        public const string Edu = "edu", Exp = "exp", Bank = "bank", Ins = "ins", Fam = "fam", Doc = "doc";
+    }
+
+    private static int? PInt(string? v) => int.TryParse((v ?? "").Trim(), out var i) ? i : null;
+    private static decimal? PDec(string? v)
+        => decimal.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private string EditorTitle() => editor switch
+    {
+        "identity" => "ویرایش هویت پرسنل",
+        "employment" => "ویرایش اطلاعات اشتغال",
+        "contact" => "اطلاعات تماس",
+        "edu" => editId > 0 ? "ویرایش مدرک تحصیلی" : "افزودن مدرک تحصیلی",
+        "exp" => editId > 0 ? "ویرایش سابقهٔ کاری" : "افزودن سابقهٔ کاری",
+        "bank" => editId > 0 ? "ویرایش حساب بانکی" : "افزودن حساب بانکی",
+        "ins" => editId > 0 ? "ویرایش بیمه" : "افزودن بیمه",
+        "fam" => editId > 0 ? "ویرایش عضو خانواده" : "افزودن عضو خانواده",
+        "doc" => editId > 0 ? "ویرایش مدرک" : "افزودن مدرک",
+        _ => "ویرایش"
+    };
+
+    private void OpenEditor(string kind, int id = 0)
+    {
+        editor = kind;
+        editId = id;
+        editorError = null;
+    }
+
+    private void CloseEditor()
+    {
+        editor = null;
+        editId = 0;
+        editorError = null;
+    }
+
+    private void OpenIdentity()
+    {
+        if (dossier == null) return;
+        var p = dossier.Person;
+        idForm = new IdentityForm
+        {
+            FirstName = p.FirstName, LastName = p.LastName, FatherName = p.FatherName ?? "",
+            BirthDate = p.BirthDate ?? "", BirthPlace = p.BirthPlace ?? "",
+            Gender = p.Gender.ToString(), MaritalStatus = p.MaritalStatus.ToString(),
+            EducationLevel = p.EducationLevel ?? ""
+        };
+        OpenEditor("identity");
+    }
+
+    private void OpenEmployment()
+    {
+        if (dossier?.Employment == null) return;
+        var e = dossier.Employment;
+        empForm = new EmploymentForm
+        {
+            OrgUnitId = formData?.Units.FirstOrDefault(u => u.Name == e.UnitName)?.Id ?? 0,
+            PositionId = formData?.Positions.FirstOrDefault(p => p.Title == e.PositionTitle)?.Id ?? 0,
+            GradeId = formData?.Grades.FirstOrDefault(g => g.Title == e.GradeTitle)?.Id ?? 0,
+            EmploymentType = e.EmploymentType ?? "قراردادی",
+            ContractType = e.ContractType ?? "تمام‌وقت",
+            WorkLocation = e.WorkLocation ?? "",
+            ShiftType = e.ShiftType ?? "",
+            BaseSalary = e.BaseSalary?.ToString("0") ?? ""
+        };
+        OpenEditor("employment");
+    }
+
+    private void OpenContact()
+    {
+        if (dossier == null) return;
+        var c = dossier.Contact;
+        cForm = new ContactForm
+        {
+            Mobile = c?.Mobile ?? "", Phone = c?.Phone ?? "", Email = c?.Email ?? "",
+            Address = c?.Address ?? "", PostalCode = c?.PostalCode ?? "", City = c?.City ?? "",
+            EmergencyName = c?.EmergencyName ?? "", EmergencyPhone = c?.EmergencyPhone ?? "",
+            EmergencyRelation = c?.EmergencyRelation ?? ""
+        };
+        OpenEditor("contact");
+    }
+
+    private void OpenNewEdu()
+    {
+        eForm = new EduForm { IsMain = dossier?.Educations.Count == 0 };
+        OpenEditor("edu");
+    }
+
+    private void OpenEdu(EducationDto e)
+    {
+        eForm = new EduForm
+        {
+            DegreeLevel = e.DegreeLevel, Field = e.Field ?? "", Institution = e.Institution ?? "",
+            StartYear = e.StartYear?.ToString() ?? "", EndYear = e.EndYear?.ToString() ?? "",
+            Gpa = e.Gpa?.ToString("0.##") ?? "", IsMain = e.IsMain, CertificateNo = e.CertificateNo ?? ""
+        };
+        OpenEditor("edu", e.Id);
+    }
+
+    private void OpenNewExp()
+    {
+        xForm = new ExpForm();
+        OpenEditor("exp");
+    }
+
+    private void OpenExp(ExperienceDto x)
+    {
+        xForm = new ExpForm
+        {
+            CompanyName = x.CompanyName ?? "", JobTitle = x.JobTitle ?? "",
+            FromDate = x.FromDate ?? "", ToDate = x.ToDate ?? "",
+            Months = x.Months?.ToString() ?? "", LastSalary = x.LastSalary?.ToString("0") ?? "",
+            LeaveReason = x.LeaveReason ?? "", IsVerified = x.IsVerified
+        };
+        OpenEditor("exp", x.Id);
+    }
+
+    private void OpenNewBank()
+    {
+        bForm = new BankForm { IsPrimary = dossier?.Banks.Count == 0 };
+        OpenEditor("bank");
+    }
+
+    private void OpenBank(BankDto b)
+    {
+        bForm = new BankForm
+        {
+            BankName = b.BankName ?? "", BranchName = b.BranchName ?? "", Sheba = b.Sheba ?? "",
+            AccountNo = b.AccountNo ?? "", AccountType = string.IsNullOrWhiteSpace(b.AccountType) ? "جاری" : b.AccountType!,
+            IsPrimary = b.IsPrimary
+        };
+        OpenEditor("bank", b.Id);
+    }
+
+    private void OpenNewIns()
+    {
+        iForm = new InsForm();
+        OpenEditor("ins");
+    }
+
+    private void OpenIns(InsuranceDto ins)
+    {
+        iForm = new InsForm
+        {
+            InsuranceType = string.IsNullOrWhiteSpace(ins.InsuranceType) ? "تأمین اجتماعی" : ins.InsuranceType!,
+            InsuranceNo = ins.InsuranceNo ?? "", StartDate = ins.StartDate ?? "",
+            RecordMonths = ins.RecordMonths?.ToString() ?? "", CoverageRate = ins.CoverageRate?.ToString("0.##") ?? "",
+            IsExempt = ins.IsExempt, ExemptReason = ins.ExemptReason ?? ""
+        };
+        OpenEditor("ins", ins.Id);
+    }
+
+    private void OpenNewFam()
+    {
+        fForm = new FamForm();
+        OpenEditor("fam");
+    }
+
+    private void OpenFam(FamilyDto f)
+    {
+        fForm = new FamForm
+        {
+            FullName = f.FullName, Relation = string.IsNullOrWhiteSpace(f.Relation) ? "همسر" : f.Relation!,
+            BirthDate = f.BirthDate ?? "", NationalId = f.NationalId ?? "",
+            IsDependent = f.IsDependent, IsInsuranceCovered = f.IsInsuranceCovered, Note = f.Note ?? ""
+        };
+        OpenEditor("fam", f.Id);
+    }
+
+    private void OpenNewDoc()
+    {
+        dForm = new DocForm();
+        OpenEditor("doc");
+    }
+
+    private void OpenDoc(DocumentDto d)
+    {
+        dForm = new DocForm
+        {
+            DocType = d.DocType, Title = d.Title ?? "", DocNo = d.DocNo ?? "",
+            IssueDate = d.IssueDate ?? "", ExpireDate = d.ExpireDate ?? "",
+            FilePath = d.FilePath ?? "", IsVerified = d.IsVerified
+        };
+        OpenEditor("doc", d.Id);
+    }
+
+    private async Task<string> ErrorText(HttpResponseMessage res)
+    {
+        var raw = await res.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(raw)) return $"خطا ({(int)res.StatusCode})";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? raw;
+        }
+        catch { }
+        return raw.Length > 300 ? raw[..300] : raw;
+    }
+
+    private async Task ReloadDossier()
+    {
+        if (dossierId <= 0) return;
+        dossier = await TryGet<DossierDto>($"/api/hrm/HrPersonnel/{dossierId}");
+    }
+
+    private async Task SaveEditor()
+    {
+        if (dossier == null || editor == null) return;
+        saving = true;
+        editorError = null;
+        try
+        {
+            HttpResponseMessage res;
+            switch (editor)
+            {
+                case "identity":
+                    if (string.IsNullOrWhiteSpace(idForm.FirstName) || string.IsNullOrWhiteSpace(idForm.LastName))
+                    { editorError = "نام و نام خانوادگی الزامی است."; return; }
+                    res = await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}", new
+                    {
+                        firstName = idForm.FirstName?.Trim(),
+                        lastName = idForm.LastName?.Trim(),
+                        fatherName = NullIfEmpty(idForm.FatherName),
+                        birthDate = NullIfEmpty(idForm.BirthDate),
+                        birthPlace = NullIfEmpty(idForm.BirthPlace),
+                        gender = byte.TryParse(idForm.Gender, out var g) ? g : (byte)0,
+                        maritalStatus = byte.TryParse(idForm.MaritalStatus, out var ms) ? ms : (byte)0,
+                        educationLevel = NullIfEmpty(idForm.EducationLevel)
+                    });
+                    break;
+
+                case "employment":
+                    res = await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}", new
+                    {
+                        firstName = dossier.Person.FirstName,
+                        lastName = dossier.Person.LastName,
+                        orgUnitId = empForm.OrgUnitId > 0 ? empForm.OrgUnitId : (int?)null,
+                        positionId = empForm.PositionId > 0 ? empForm.PositionId : (int?)null,
+                        gradeId = empForm.GradeId > 0 ? empForm.GradeId : (int?)null,
+                        employmentType = NullIfEmpty(empForm.EmploymentType),
+                        contractType = NullIfEmpty(empForm.ContractType),
+                        workLocation = NullIfEmpty(empForm.WorkLocation),
+                        shiftType = NullIfEmpty(empForm.ShiftType),
+                        baseSalary = PDec(empForm.BaseSalary)
+                    });
+                    break;
+
+                case "contact":
+                    if (string.IsNullOrWhiteSpace(cForm.Mobile) && string.IsNullOrWhiteSpace(cForm.Phone))
+                    { editorError = "حداقل یکی از موبایل یا تلفن ثابت لازم است."; return; }
+                    res = await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/contact", new
+                    {
+                        mobile = NullIfEmpty(cForm.Mobile), phone = NullIfEmpty(cForm.Phone),
+                        email = NullIfEmpty(cForm.Email), address = NullIfEmpty(cForm.Address),
+                        postalCode = NullIfEmpty(cForm.PostalCode), city = NullIfEmpty(cForm.City),
+                        emergencyName = NullIfEmpty(cForm.EmergencyName),
+                        emergencyPhone = NullIfEmpty(cForm.EmergencyPhone),
+                        emergencyRelation = NullIfEmpty(cForm.EmergencyRelation)
+                    });
+                    break;
+
+                case "edu":
+                    var eduPayload = new
+                    {
+                        degreeLevel = NullIfEmpty(eForm.DegreeLevel), field = NullIfEmpty(eForm.Field),
+                        institution = NullIfEmpty(eForm.Institution),
+                        startYear = PInt(eForm.StartYear), endYear = PInt(eForm.EndYear),
+                        gpa = PDec(eForm.Gpa), isMain = eForm.IsMain,
+                        certificateNo = NullIfEmpty(eForm.CertificateNo)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/educations/{editId}", eduPayload)
+                        : await Http.PostAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/educations", eduPayload);
+                    break;
+
+                case "exp":
+                    var expPayload = new
+                    {
+                        companyName = NullIfEmpty(xForm.CompanyName), jobTitle = NullIfEmpty(xForm.JobTitle),
+                        fromDate = NullIfEmpty(xForm.FromDate), toDate = NullIfEmpty(xForm.ToDate),
+                        months = PInt(xForm.Months), leaveReason = NullIfEmpty(xForm.LeaveReason),
+                        lastSalary = PDec(xForm.LastSalary), isVerified = xForm.IsVerified
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/experiences/{editId}", expPayload)
+                        : await Http.PostAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/experiences", expPayload);
+                    break;
+
+                case "bank":
+                    var bankPayload = new
+                    {
+                        bankName = NullIfEmpty(bForm.BankName), accountNo = NullIfEmpty(bForm.AccountNo),
+                        sheba = NullIfEmpty(bForm.Sheba), branchName = NullIfEmpty(bForm.BranchName),
+                        accountType = NullIfEmpty(bForm.AccountType), isPrimary = bForm.IsPrimary
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/banks/{editId}", bankPayload)
+                        : await Http.PostAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/banks", bankPayload);
+                    break;
+
+                case "ins":
+                    var insPayload = new
+                    {
+                        insuranceType = NullIfEmpty(iForm.InsuranceType), insuranceNo = NullIfEmpty(iForm.InsuranceNo),
+                        startDate = NullIfEmpty(iForm.StartDate), recordMonths = PInt(iForm.RecordMonths),
+                        isExempt = iForm.IsExempt, exemptReason = NullIfEmpty(iForm.ExemptReason),
+                        coverageRate = PDec(iForm.CoverageRate)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/insurances/{editId}", insPayload)
+                        : await Http.PostAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/insurances", insPayload);
+                    break;
+
+                case "fam":
+                    var famPayload = new
+                    {
+                        fullName = NullIfEmpty(fForm.FullName), relation = NullIfEmpty(fForm.Relation),
+                        birthDate = NullIfEmpty(fForm.BirthDate), nationalId = NullIfEmpty(fForm.NationalId),
+                        isDependent = fForm.IsDependent, isInsuranceCovered = fForm.IsInsuranceCovered,
+                        note = NullIfEmpty(fForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/families/{editId}", famPayload)
+                        : await Http.PostAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/families", famPayload);
+                    break;
+
+                case "doc":
+                    var docPayload = new
+                    {
+                        docType = NullIfEmpty(dForm.DocType), title = NullIfEmpty(dForm.Title),
+                        docNo = NullIfEmpty(dForm.DocNo), issueDate = NullIfEmpty(dForm.IssueDate),
+                        expireDate = NullIfEmpty(dForm.ExpireDate), filePath = NullIfEmpty(dForm.FilePath),
+                        isVerified = dForm.IsVerified
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/documents/{editId}", docPayload)
+                        : await Http.PostAsJsonAsync($"/api/hrm/HrPersonnel/{dossierId}/documents", docPayload);
+                    break;
+
+                default:
+                    return;
+            }
+
+            if (res.IsSuccessStatusCode)
+            {
+                var wasNew = editId == 0;
+                CloseEditor();
+                Toast.Success(wasNew ? "ثبت شد." : "ویرایش ذخیره شد.");
+                await ReloadDossier();
+                await Load();
+            }
+            else
+            {
+                editorError = await ErrorText(res);
+            }
+        }
+        catch (Exception ex)
+        {
+            editorError = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private static string? NullIfEmpty(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+
+    private async Task DeleteSub(string kind, int id)
+    {
+        var segment = kind switch
+        {
+            "edu" => "educations",
+            "exp" => "experiences",
+            "bank" => "banks",
+            "ins" => "insurances",
+            "fam" => "families",
+            "doc" => "documents",
+            _ => null
+        };
+        if (segment == null) return;
+        var ok = await JS.InvokeAsync<bool>("confirm", "این ردیف حذف شود؟");
+        if (!ok) return;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/hrm/HrPersonnel/{segment}/{id}");
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("حذف شد.");
+                await ReloadDossier();
+                await Load();
+            }
+            else
+            {
+                Toast.Error(await ErrorText(res));
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(ex.Message);
+        }
+    }
+
+    public sealed class IdentityForm
+    {
+        public string? FirstName { get; set; } = "";
+        public string? LastName { get; set; } = "";
+        public string? FatherName { get; set; }
+        public string? BirthDate { get; set; }
+        public string? BirthPlace { get; set; }
+        public string? Gender { get; set; } = "1";
+        public string? MaritalStatus { get; set; } = "2";
+        public string? EducationLevel { get; set; }
+    }
+
+    public sealed class EmploymentForm
+    {
+        public int OrgUnitId { get; set; }
+        public int PositionId { get; set; }
+        public int GradeId { get; set; }
+        public string? EmploymentType { get; set; } = "قراردادی";
+        public string? ContractType { get; set; } = "تمام‌وقت";
+        public string? WorkLocation { get; set; }
+        public string? ShiftType { get; set; }
+        public string? BaseSalary { get; set; }
+    }
+
+    public sealed class ContactForm
+    {
+        public string? Mobile { get; set; }
+        public string? Phone { get; set; }
+        public string? Email { get; set; }
+        public string? Address { get; set; }
+        public string? PostalCode { get; set; }
+        public string? City { get; set; }
+        public string? EmergencyName { get; set; }
+        public string? EmergencyPhone { get; set; }
+        public string? EmergencyRelation { get; set; }
+    }
+
+    public sealed class EduForm
+    {
+        public string? DegreeLevel { get; set; }
+        public string? Field { get; set; }
+        public string? Institution { get; set; }
+        public string? StartYear { get; set; }
+        public string? EndYear { get; set; }
+        public string? Gpa { get; set; }
+        public string? CertificateNo { get; set; }
+        public bool IsMain { get; set; }
+    }
+
+    public sealed class ExpForm
+    {
+        public string? CompanyName { get; set; }
+        public string? JobTitle { get; set; }
+        public string? FromDate { get; set; }
+        public string? ToDate { get; set; }
+        public string? Months { get; set; }
+        public string? LeaveReason { get; set; }
+        public string? LastSalary { get; set; }
+        public bool IsVerified { get; set; }
+    }
+
+    public sealed class BankForm
+    {
+        public string? BankName { get; set; }
+        public string? AccountNo { get; set; }
+        public string? Sheba { get; set; }
+        public string? BranchName { get; set; }
+        public string? AccountType { get; set; } = "جاری";
+        public bool IsPrimary { get; set; }
+    }
+
+    public sealed class InsForm
+    {
+        public string? InsuranceType { get; set; } = "تأمین اجتماعی";
+        public string? InsuranceNo { get; set; }
+        public string? StartDate { get; set; }
+        public string? RecordMonths { get; set; }
+        public string? CoverageRate { get; set; }
+        public bool IsExempt { get; set; }
+        public string? ExemptReason { get; set; }
+    }
+
+    public sealed class FamForm
+    {
+        public string? FullName { get; set; }
+        public string? Relation { get; set; } = "همسر";
+        public string? BirthDate { get; set; }
+        public string? NationalId { get; set; }
+        public bool IsDependent { get; set; } = true;
+        public bool IsInsuranceCovered { get; set; }
+        public string? Note { get; set; }
+    }
+
+    public sealed class DocForm
+    {
+        public string? DocType { get; set; } = "شناسنامه";
+        public string? Title { get; set; }
+        public string? DocNo { get; set; }
+        public string? IssueDate { get; set; }
+        public string? ExpireDate { get; set; }
+        public string? FilePath { get; set; }
+        public bool IsVerified { get; set; }
+    }
+
+    public sealed class CreateForm
+    {
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public string? NationalId { get; set; }
+        public string? FatherName { get; set; }
+        public string Gender { get; set; } = "1";
+        public string MaritalStatus { get; set; } = "2";
+        public int OrgUnitId { get; set; }
+        public int PositionId { get; set; }
+        public string? EmploymentType { get; set; } = "قراردادی";
+        public string? HireDate { get; set; } = "1405/09/01";
+        public string? Mobile { get; set; }
+        public string? City { get; set; }
+        public int CompanyId { get; set; } = 1;
+    }
+}

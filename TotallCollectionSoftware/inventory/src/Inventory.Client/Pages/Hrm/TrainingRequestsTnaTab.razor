@@ -1,0 +1,526 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+
+<div class="row g-3 mb-4">
+    <!-- بخش ۱: درخواست‌های دوره و آموزش واحدها (گردش تأیید ۳ مرحله‌ای) -->
+    <div class="col-12">
+        <div class="card border-0 shadow-sm p-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                    <h6 class="fw-bold mb-0"><i class="bi bi-send-plus-fill text-primary"></i> درخواست دوره و آموزش واحدها (گردش ۳ مرحله‌ای)</h6>
+                    <div class="small text-muted">مسیر تأیید: <b>۱. مدیر واحد</b> ← <b>۲. واحد آموزش</b> ← <b>۳. مدیریت مالی/مدیرعامل</b> ← ثبت خودکار در نیازسنجی (TNA)</div>
+                </div>
+                <div class="d-flex gap-2 align-items-center">
+                    @if (reqData != null)
+                    {
+                        <span class="badge bg-warning-subtle text-warning-emphasis">مدیر واحد: @reqData.Counts.Step1</span>
+                        <span class="badge bg-info-subtle text-info-emphasis">آموزش: @reqData.Counts.Step2</span>
+                        <span class="badge bg-primary-subtle text-primary">مالی/مدیرعامل: @reqData.Counts.Step3</span>
+                        <span class="badge bg-success-subtle text-success">مصوب: @reqData.Counts.Approved</span>
+                    }
+                    @if (CanWrite)
+                    {
+                        <button class="btn btn-sm btn-primary" @onclick="() => showNewReqForm = !showNewReqForm">
+                            <i class="bi bi-plus-lg"></i> @(showNewReqForm ? "بستن فرم" : "ثبت درخواست واحد")
+                        </button>
+                    }
+                </div>
+            </div>
+
+            @if (showNewReqForm && reqData != null && CanWrite)
+            {
+                <div class="bg-light border rounded-3 p-3 mb-3">
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold mb-1">واحد درخواست‌کننده</label>
+                            <select class="form-select form-select-sm" @bind="fUnitId">
+                                <option value="0">-- انتخاب واحد --</option>
+                                @foreach (var u in reqData.Units)
+                                {
+                                    <option value="@u.Id">@u.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold mb-1">انتخاب از کاتالوگ دوره (اختیاری)</label>
+                            <select class="form-select form-select-sm" value="@fCourseId" @onchange="OnCoursePicked">
+                                <option value="0">-- دورهٔ پیشنهادی جدید --</option>
+                                @foreach (var c in reqData.Courses)
+                                {
+                                    <option value="@c.Id">@c.Title (@c.Hours س)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold mb-1">عنوان دورهٔ درخواستی</label>
+                            <input class="form-control form-control-sm" @bind="fTitle" maxlength="140" placeholder="مثلاً کارگاه تحلیل داده Power BI" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold mb-1">اولویت</label>
+                            <select class="form-select form-select-sm" @bind="fPriority">
+                                <option value="فوری">فوری</option>
+                                <option value="بالا">بالا</option>
+                                <option value="عادی">عادی</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold mb-1">فصل پیشنهادی اجرا</label>
+                            <select class="form-select form-select-sm" @bind="fQuarter">
+                                <option value="بهار">بهار</option>
+                                <option value="تابستان">تابستان</option>
+                                <option value="پاییز">پاییز</option>
+                                <option value="زمستان">زمستان</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold mb-1">برآورد اولیه هزینه (ریال)</label>
+                            <input type="number" class="form-control form-control-sm" @bind="fEstCost" dir="ltr" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold mb-1">توجیه کاری / هدف درخواست</label>
+                            <input class="form-control form-control-sm" @bind="fJustify" maxlength="280" placeholder="دلیل نیاز واحد و خروجی مورد انتظار…" />
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold mb-1">انتخاب پرسنل هدف (@selectedPersonIds.Count نفر انتخاب شده)</label>
+                            <div class="d-flex flex-wrap gap-1 p-2 bg-white border rounded-2" style="max-height:110px;overflow:auto;">
+                                @foreach (var p in reqData.Persons)
+                                {
+                                    var sel = selectedPersonIds.Contains(p.Id);
+                                    <button type="button" class="btn btn-sm py-0 px-2 @(sel ? "btn-primary" : "btn-outline-secondary")"
+                                            @onclick="() => TogglePerson(p.Id)">
+                                        <i class="bi @(sel ? "bi-check-circle-fill" : "bi-plus")"></i> @p.FullName
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="col-12 mt-2">
+                            <button class="btn btn-sm btn-success px-4 fw-semibold" @onclick="SubmitRequestAsync" disabled="@submittingReq">
+                                <i class="bi bi-send-check"></i> @(submittingReq ? "در حال ثبت…" : "ثبت و ارسال به مرحله ۱ (مدیر واحد)")
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <div class="d-flex flex-column gap-2">
+                @if (reqData != null)
+                {
+                    @foreach (var r in reqData.Items)
+                    {
+                        <div class="border rounded-3 p-3 bg-white">
+                            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+                                <div>
+                                    <span class="badge bg-light text-dark border me-1" dir="ltr">@r.Code</span>
+                                    <span class="fw-bold">@r.ProposedTitle</span>
+                                    <span class="badge @(r.Priority == "فوری" ? "bg-danger-subtle text-danger" : r.Priority == "بالا" ? "bg-warning-subtle text-warning-emphasis" : "bg-secondary-subtle text-secondary") ms-1">@r.Priority</span>
+                                    <div class="small text-muted mt-1">
+                                        <i class="bi bi-building"></i> واحد <b>@r.OrgUnitName</b>
+                                        <span class="mx-2">·</span>
+                                        <i class="bi bi-people"></i> <b>@r.TargetCount نفر</b>
+                                        @if (r.TargetPersonNames.Count > 0)
+                                        {
+                                            <span>(@string.Join("، ", r.TargetPersonNames.Take(4))@(r.TargetPersonNames.Count > 4 ? " …" : ""))</span>
+                                        }
+                                        <span class="mx-2">·</span>
+                                        <i class="bi bi-cash"></i> برآورد: <b>@($"{r.EstimatedCost:N0}") ریال</b>
+                                        <span class="mx-2">·</span>
+                                        فصل: <b>@r.PreferredQuarter</b>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(r.Justification))
+                                    {
+                                        <div class="small text-muted mt-1">«@r.Justification»</div>
+                                    }
+                                </div>
+                                <div class="d-flex gap-1 align-items-center">
+                                    @if (CanWrite && r.WorkflowStep is >= 1 and <= 3)
+                                    {
+                                        <button class="btn btn-sm btn-success" @onclick="() => AdvanceRequestAsync(r.Id)">
+                                            <i class="bi bi-check2-circle"></i> @NextStepButtonLabel(r.WorkflowStep)
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => RejectRequestAsync(r.Id)" title="رد درخواست">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    }
+                                    @if (CanWrite)
+                                    {
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => DeleteRequestAsync(r.Id)" title="حذف">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+
+                            <!-- استپر بصری ۳ مرحله‌ای تأیید -->
+                            <div class="hrm-wf-stepper mt-2">
+                                <div class="hrm-wf-step @StepCss(r.WorkflowStep, 1)">
+                                    <span class="dot">1</span>
+                                    <div>
+                                        <div class="title">مدیر واحد</div>
+                                        <div class="sub">@(r.UnitManagerApprover ?? (r.WorkflowStep == 1 ? "در انتظار اقدام" : "—"))</div>
+                                    </div>
+                                </div>
+                                <div class="hrm-wf-line @(r.WorkflowStep >= 2 ? "done" : "")"></div>
+                                <div class="hrm-wf-step @StepCss(r.WorkflowStep, 2)">
+                                    <span class="dot">2</span>
+                                    <div>
+                                        <div class="title">واحد آموزش</div>
+                                        <div class="sub">@(r.TrainingApprover ?? (r.WorkflowStep == 2 ? "در انتظار بررسی" : "—"))</div>
+                                    </div>
+                                </div>
+                                <div class="hrm-wf-line @(r.WorkflowStep >= 3 ? "done" : "")"></div>
+                                <div class="hrm-wf-step @StepCss(r.WorkflowStep, 3)">
+                                    <span class="dot">3</span>
+                                    <div>
+                                        <div class="title">مالی / مدیرعامل</div>
+                                        <div class="sub">@(r.FinanceApprover ?? (r.WorkflowStep == 3 ? "در انتظار تصویب" : "—"))</div>
+                                    </div>
+                                </div>
+                                <div class="hrm-wf-line @(r.WorkflowStep == 4 ? "done" : "")"></div>
+                                <div class="hrm-wf-step @(r.WorkflowStep == 4 ? "done" : r.WorkflowStep == -1 ? "rejected" : "")">
+                                    <span class="dot"><i class="bi @(r.WorkflowStep == -1 ? "bi-x" : "bi-check")"></i></span>
+                                    <div>
+                                        <div class="title">@(r.WorkflowStep == -1 ? "ردشده" : "ورود به نیازسنجی TNA")</div>
+                                        <div class="sub">@(r.WorkflowStep == -1 ? (r.RejectReason ?? "رد") : r.WorkflowStep == 4 ? "تأیید نهایی" : "در صف")</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    @if (reqData.Items.Count == 0)
+                    {
+                        <div class="text-center text-muted py-4 small">هنوز درخواستی از واحدها ثبت نشده است.</div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- بخش ۲: کارتابل نیازسنجی آموزشی (TNA) -->
+    <div class="col-12">
+        <div class="card border-0 shadow-sm p-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                    <h6 class="fw-bold mb-0"><i class="bi bi-bullseye text-primary"></i> نیازسنجی آموزشی تجمیع‌شده (TNA)</h6>
+                    <div class="small text-muted">تجمیع خودکار نیازها از ۴ منبع: ماتریس شغلی، شکاف ارزیابی عملکرد فاز ۵، درخواست واحدها و نیازهای استراتژیک</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <select class="form-select form-select-sm" style="width:auto;" value="@tnaSourceFilter" @onchange="OnTnaSourceChanged">
+                        <option value="">همهٔ منابع نیاز</option>
+                        <option value="ماتریس شغلی">ماتریس شغلی</option>
+                        <option value="ارزیابی عملکرد">ارزیابی عملکرد (فاز ۵)</option>
+                        <option value="درخواست واحد">درخواست واحدها</option>
+                        <option value="استراتژیک">استراتژیک</option>
+                    </select>
+                    @if (CanWrite)
+                    {
+                        <button class="btn btn-sm btn-primary" @onclick="SyncTnaAsync" disabled="@syncingTna">
+                            <i class="bi bi-magic"></i> @(syncingTna ? "در حال استخراج…" : "استخراج هوشمند از ماتریس و عملکرد")
+                        </button>
+                    }
+                </div>
+            </div>
+
+            @if (tnaData != null)
+            {
+                <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 bg-light border text-center">
+                            <div class="small text-muted">کل نیازهای شناسایی‌شده</div>
+                            <div class="fs-5 fw-bold text-primary">@tnaData.TotalNeeds عنوان</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 bg-light border text-center">
+                            <div class="small text-muted">مجموع فراگیران هدف</div>
+                            <div class="fs-5 fw-bold">@tnaData.TotalHeadcount نفر</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 bg-light border text-center">
+                            <div class="small text-muted">نفر-ساعت مورد نیاز</div>
+                            <div class="fs-5 fw-bold">@tnaData.TotalHours.ToString("N0") ساعت</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 bg-light border text-center">
+                            <div class="small text-muted">برآورد کل نیازسنجی</div>
+                            <div class="fs-5 fw-bold text-success">@($"{tnaData.TotalCost:N0}") ریال</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>عنوان نیاز آموزشی</th>
+                                <th>منبع کشف</th>
+                                <th>واحد</th>
+                                <th class="text-center">نفرات</th>
+                                <th style="width:130px;">امتیاز اولویت</th>
+                                <th>برآورد (ریال)</th>
+                                <th>وضعیت</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var n in tnaData.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold small">@n.Title</div>
+                                        @if (!string.IsNullOrWhiteSpace(n.Note))
+                                        {
+                                            <div class="text-muted" style="font-size:11px;">@n.Note</div>
+                                        }
+                                    </td>
+                                    <td><span class="badge @SourceBadge(n.Source)">@n.Source</span></td>
+                                    <td class="small">@n.OrgUnitName</td>
+                                    <td class="text-center fw-bold">@n.TargetCount</td>
+                                    <td>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="progress flex-grow-1" style="height:6px;">
+                                                <div class="progress-bar @(n.PriorityScore >= 80 ? "bg-danger" : n.PriorityScore >= 60 ? "bg-warning" : "bg-primary")"
+                                                     style="width:@n.PriorityScore%"></div>
+                                            </div>
+                                            <span class="small fw-bold">@n.PriorityScore</span>
+                                        </div>
+                                    </td>
+                                    <td dir="ltr" class="small">@($"{n.EstimatedCost:N0}")</td>
+                                    <td>
+                                        @if (CanWrite)
+                                        {
+                                            <select class="form-select form-select-sm py-0" style="width:135px;font-size:12px;"
+                                                    value="@n.Status" @onchange="e => ChangeTnaStatusAsync(n.Id, e.Value?.ToString())">
+                                                <option value="شناسایی‌شده">شناسایی‌شده</option>
+                                                <option value="اولویت‌بندی‌شده">اولویت‌بندی‌شده</option>
+                                                <option value="برنامه‌ریزی‌شده">برنامه‌ریزی‌شده</option>
+                                                <option value="اجراشده">اجراشده</option>
+                                                <option value="معلق">معلق</option>
+                                            </select>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-light text-dark border">@n.Status</span>
+                                        }
+                                    </td>
+                                    <td class="text-end">
+                                        @if (CanWrite)
+                                        {
+                                            <button class="btn btn-sm btn-outline-danger py-0 px-2" @onclick="() => DeleteTnaAsync(n.Id)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            @if (tnaData.Items.Count == 0)
+                            {
+                                <tr><td colspan="8" class="text-center text-muted py-4 small">نیازی ثبت نشده است؛ دکمهٔ «استخراج هوشمند» را بزنید.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool CanWrite { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private UnitReqApiDto? reqData;
+    private TnaApiDto? tnaData;
+    private bool showNewReqForm;
+    private string tnaSourceFilter = "";
+    private bool syncingTna;
+
+    // New request form
+    private int fUnitId;
+    private int fCourseId;
+    private string fTitle = "";
+    private string fPriority = "بالا";
+    private string fQuarter = "پاییز";
+    private decimal fEstCost;
+    private string fJustify = "";
+    private HashSet<int> selectedPersonIds = new();
+    private bool submittingReq;
+
+    protected override async Task OnInitializedAsync() => await LoadAllAsync();
+
+    private async Task LoadAllAsync()
+    {
+        await LoadRequestsAsync();
+        await LoadTnaAsync();
+    }
+
+    private async Task LoadRequestsAsync()
+    {
+        try { reqData = await Http.GetFromJsonAsync<UnitReqApiDto>("/api/hrm/HrTraining/unit-requests"); }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری درخواست‌های واحد: " + ex.Message); }
+    }
+
+    private async Task LoadTnaAsync()
+    {
+        try
+        {
+            var qs = string.IsNullOrWhiteSpace(tnaSourceFilter) ? "" : $"?source={Uri.EscapeDataString(tnaSourceFilter)}";
+            tnaData = await Http.GetFromJsonAsync<TnaApiDto>("/api/hrm/HrTraining/tna" + qs);
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری نیازسنجی: " + ex.Message); }
+    }
+
+    private void OnCoursePicked(ChangeEventArgs e)
+    {
+        fCourseId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        var c = reqData?.Courses.FirstOrDefault(x => x.Id == fCourseId);
+        if (c != null)
+        {
+            fTitle = c.Title;
+            fEstCost = c.Cost * Math.Max(1, selectedPersonIds.Count);
+        }
+    }
+
+    private void TogglePerson(int id)
+    {
+        if (!selectedPersonIds.Add(id)) selectedPersonIds.Remove(id);
+        var c = reqData?.Courses.FirstOrDefault(x => x.Id == fCourseId);
+        if (c != null) fEstCost = c.Cost * Math.Max(1, selectedPersonIds.Count);
+    }
+
+    private async Task SubmitRequestAsync()
+    {
+        if (fUnitId <= 0 || string.IsNullOrWhiteSpace(fTitle))
+        {
+            Toast.Error("واحد سازمانی و عنوان دوره الزامی هستند.");
+            return;
+        }
+        submittingReq = true;
+        try
+        {
+            var payload = new
+            {
+                orgUnitId = fUnitId,
+                courseId = fCourseId > 0 ? (int?)fCourseId : null,
+                proposedTitle = fTitle,
+                targetPersonIds = selectedPersonIds.ToList(),
+                priority = fPriority,
+                preferredQuarter = fQuarter,
+                estimatedCost = fEstCost,
+                justification = fJustify
+            };
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrTraining/unit-requests", payload);
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("درخواست دورهٔ واحد ثبت و به مرحله ۱ (مدیر واحد) ارسال شد.");
+                fTitle = ""; fJustify = ""; fCourseId = 0; fEstCost = 0; selectedPersonIds.Clear();
+                showNewReqForm = false;
+                await LoadRequestsAsync();
+            }
+            else Toast.Error("ثبت درخواست ناموفق بود.");
+        }
+        finally { submittingReq = false; }
+    }
+
+    private async Task AdvanceRequestAsync(int id)
+    {
+        var res = await Http.PostAsJsonAsync($"/api/hrm/HrTraining/unit-requests/{id}/advance", new { });
+        if (res.IsSuccessStatusCode)
+        {
+            Toast.Success("مرحلهٔ جاری تأیید شد و درخواست به مرحلهٔ بعد رفت.");
+            await LoadAllAsync();
+            if (OnChanged.HasDelegate) await OnChanged.InvokeAsync();
+        }
+        else Toast.Error("تأیید مرحله ناموفق بود.");
+    }
+
+    private async Task RejectRequestAsync(int id)
+    {
+        var res = await Http.PostAsJsonAsync($"/api/hrm/HrTraining/unit-requests/{id}/reject", new { note = "ردشده در گردش تأیید" });
+        if (res.IsSuccessStatusCode)
+        {
+            Toast.Warning("درخواست رد شد.");
+            await LoadRequestsAsync();
+        }
+    }
+
+    private async Task DeleteRequestAsync(int id)
+    {
+        var res = await Http.DeleteAsync($"/api/hrm/HrTraining/unit-requests/{id}");
+        if (res.IsSuccessStatusCode) { Toast.Success("درخواست حذف شد."); await LoadRequestsAsync(); }
+    }
+
+    private async Task SyncTnaAsync()
+    {
+        syncingTna = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrTraining/tna/sync", new { });
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<MsgDto>();
+                Toast.Success(body?.Message ?? "همگام‌سازی نیازسنجی انجام شد.");
+                await LoadTnaAsync();
+            }
+        }
+        finally { syncingTna = false; }
+    }
+
+    private async Task OnTnaSourceChanged(ChangeEventArgs e)
+    {
+        tnaSourceFilter = e.Value?.ToString() ?? "";
+        await LoadTnaAsync();
+    }
+
+    private async Task ChangeTnaStatusAsync(int id, string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status)) return;
+        var res = await Http.PutAsJsonAsync($"/api/hrm/HrTraining/tna/{id}/status", new { status });
+        if (res.IsSuccessStatusCode) { Toast.Success("وضعیت نیازسنجی به‌روزرسانی شد."); await LoadTnaAsync(); }
+    }
+
+    private async Task DeleteTnaAsync(int id)
+    {
+        var res = await Http.DeleteAsync($"/api/hrm/HrTraining/tna/{id}");
+        if (res.IsSuccessStatusCode) { Toast.Success("نیاز حذف شد."); await LoadTnaAsync(); }
+    }
+
+    private static string NextStepButtonLabel(int step) => step switch
+    {
+        1 => "تأیید مدیر واحد ← آموزش",
+        2 => "تأیید آموزش ← مالی/مدیرعامل",
+        3 => "تصویب نهایی ← ورود به TNA",
+        _ => "تأیید"
+    };
+
+    private static string StepCss(int current, int step)
+    {
+        if (current == -1) return "";
+        if (current > step) return "done";
+        if (current == step) return "active";
+        return "";
+    }
+
+    private static string SourceBadge(string src) => src switch
+    {
+        "ماتریس شغلی" => "bg-danger-subtle text-danger",
+        "ارزیابی عملکرد" => "bg-primary-subtle text-primary",
+        "درخواست واحد" => "bg-success-subtle text-success",
+        _ => "bg-secondary-subtle text-secondary"
+    };
+
+    private sealed class UnitReqApiDto { public List<ReqItemDto> Items { get; set; } = new(); public CountsDto Counts { get; set; } = new(); public List<IdNameDto> Units { get; set; } = new(); public List<CourseDto> Courses { get; set; } = new(); public List<PersonDto> Persons { get; set; } = new(); }
+    private sealed class CountsDto { public int Step1 { get; set; } public int Step2 { get; set; } public int Step3 { get; set; } public int Approved { get; set; } }
+    private sealed class ReqItemDto { public int Id { get; set; } public string Code { get; set; } = ""; public string OrgUnitName { get; set; } = ""; public string ProposedTitle { get; set; } = ""; public List<string> TargetPersonNames { get; set; } = new(); public int TargetCount { get; set; } public string Priority { get; set; } = ""; public string PreferredQuarter { get; set; } = ""; public decimal EstimatedCost { get; set; } public string? Justification { get; set; } public int WorkflowStep { get; set; } public string Status { get; set; } = ""; public string? UnitManagerApprover { get; set; } public string? TrainingApprover { get; set; } public string? FinanceApprover { get; set; } public string? RejectReason { get; set; } }
+    private sealed class TnaApiDto { public List<TnaItemDto> Items { get; set; } = new(); public int TotalNeeds { get; set; } public int TotalHeadcount { get; set; } public decimal TotalHours { get; set; } public decimal TotalCost { get; set; } }
+    private sealed class TnaItemDto { public int Id { get; set; } public string Source { get; set; } = ""; public string OrgUnitName { get; set; } = ""; public string Title { get; set; } = ""; public int TargetCount { get; set; } public int PriorityScore { get; set; } public decimal EstimatedHours { get; set; } public decimal EstimatedCost { get; set; } public string Status { get; set; } = ""; public string? Note { get; set; } }
+    private sealed class IdNameDto { public int Id { get; set; } public string Name { get; set; } = ""; }
+    private sealed class CourseDto { public int Id { get; set; } public string Title { get; set; } = ""; public decimal Hours { get; set; } public decimal Cost { get; set; } }
+    private sealed class PersonDto { public int Id { get; set; } public string FullName { get; set; } = ""; }
+    private sealed class MsgDto { public string? Message { get; set; } }
+}

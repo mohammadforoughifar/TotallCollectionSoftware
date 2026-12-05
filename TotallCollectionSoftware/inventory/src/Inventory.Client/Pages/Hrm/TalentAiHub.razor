@@ -1,0 +1,1053 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/talent-ai"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+
+<PageTitle>تحلیل استعداد و هوش مصنوعی — فاز ۱۲</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به تحلیل استعداد برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="hrm-pro">
+
+<div class="ait-hero mb-4">
+    <div class="ait-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="ait-hero-title"><i class="bi bi-stars"></i> تحلیل استعداد و هوش مصنوعی</div>
+            <div class="ait-hero-sub">
+                پیش‌بینی خطر ترک خدمت · جانشین‌پروری پست‌های کلیدی · مسیر شغلی · شکاف مهارتی · سناریوی ماندگاری · <code>Hrm_AIT_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <HrmThemeBar />
+            @if (summary != null)
+            {
+                <span class="ait-pill"><i class="bi bi-diagram-3"></i> @summary.Models.Total مدل</span>
+                <span class="ait-pill"><i class="bi bi-activity"></i> میانگین خطر @summary.Churn.AvgRisk</span>
+            }
+            <button class="btn ait-ghost" @onclick="Load" disabled="@loading">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border"></span>
+        <div class="mt-2 small">در حال خواندن خروجی مدل‌ها…</div>
+    </div>
+}
+
+@if (!loading && summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-2">
+            <div class="ait-kpi k1">
+                <div class="ait-kpi-l">مدل فعال</div>
+                <div class="ait-kpi-v">@summary.Models.Active</div>
+                <div class="ait-kpi-f">@summary.Models.Trial آزمایشی · دقت @summary.Models.BestAccuracy%</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ait-kpi k2">
+                <div class="ait-kpi-l">میانگین خطر</div>
+                <div class="ait-kpi-v">@summary.Churn.AvgRisk</div>
+                <div class="ait-kpi-f">@summary.Churn.Scored پرسنل امتیازدهی‌شده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ait-kpi k3">
+                <div class="ait-kpi-l">خطر بحرانی</div>
+                <div class="ait-kpi-v">@summary.Churn.Critical</div>
+                <div class="ait-kpi-f">@summary.Churn.High زیاد · @summary.Churn.Rising روند صعودی</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ait-kpi k4">
+                <div class="ait-kpi-l">جانشین آماده</div>
+                <div class="ait-kpi-v">@summary.Succession.ReadyNow</div>
+                <div class="ait-kpi-f">@summary.Succession.Positions پست کلیدی</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ait-kpi k5">
+                <div class="ait-kpi-l">شکاف مهارتی</div>
+                <div class="ait-kpi-v">@summary.Skills.Total</div>
+                <div class="ait-kpi-f">@summary.Skills.High اولویت بالا · میانگین @summary.Skills.AvgGap</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="ait-kpi k6">
+                <div class="ait-kpi-l">توصیهٔ باز</div>
+                <div class="ait-kpi-v">@summary.Recommends.Open</div>
+                <div class="ait-kpi-f">@summary.Recommends.Accepted پذیرفته · @summary.Recommends.Running در اجرا</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs ait-tabs mb-3">
+        <li class="nav-item"><button class="@TabBtn("ov")" @onclick="TabOv"><i class="bi bi-grid-1x2"></i> نمای کلی</button></li>
+        <li class="nav-item"><button class="@TabBtn("pred")" @onclick="TabPred"><i class="bi bi-graph-down-arrow"></i> ترک خدمت</button></li>
+        <li class="nav-item"><button class="@TabBtn("succ")" @onclick="TabSucc"><i class="bi bi-diagram-2"></i> جانشین‌پروری</button></li>
+        <li class="nav-item"><button class="@TabBtn("path")" @onclick="TabPath"><i class="bi bi-signpost"></i> مسیر و مهارت</button></li>
+        <li class="nav-item"><button class="@TabBtn("rec")" @onclick="TabRec"><i class="bi bi-lightbulb"></i> توصیه‌ها</button></li>
+        <li class="nav-item"><button class="@TabBtn("sim")" @onclick="TabSim"><i class="bi bi-sliders"></i> سناریو و اجرا</button></li>
+    </ul>
+
+    @if (tab == "ov")
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-lg-4">
+                <div class="ait-card h-100">
+                    <div class="ait-card-head"><span>توزیع دستهٔ خطر</span><span class="small text-muted">@summary.Churn.Scored پرسنل</span></div>
+                    <div class="p-3">
+                        @foreach (var b in summary.Churn.Bands)
+                        {
+                            <div class="mb-2">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span class="fw-bold">@b.Icon @b.Band</span>
+                                    <span class="text-muted">@b.Count نفر</span>
+                                </div>
+                                <div class="ait-bar"><div class="ait-bar-in" style="@Width(b.Count * 100 / MaxBand)"></div></div>
+                            </div>
+                        }
+                        <div class="ait-note mt-2">
+                            میانگین اطمینان مدل @summary.Churn.AvgConfidence% · افق پیش‌بینی ۱۲ ماه · دادهٔ آموزش: مهاجرت فاز ۱۱
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="ait-card h-100">
+                    <div class="ait-card-head"><span>وزن ویژگی‌ها در مدل</span><span class="small text-muted">جمع @summary.Features.WeightSum</span></div>
+                    <div class="p-3">
+                        @foreach (var f in features.Take(6))
+                        {
+                            <div class="mb-2">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span class="fw-bold">@f.Title</span>
+                                    <span class="text-muted">@f.Weight</span>
+                                </div>
+                                <div class="ait-bar"><div class="ait-bar-in f" style="@Width(f.Percent)"></div></div>
+                            </div>
+                        }
+                        <div class="ait-note mt-2">قوی‌ترین پیش‌بین: @summary.Features.TopTitle</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="ait-card h-100">
+                    <div class="ait-card-head"><span>مدل‌ها</span><span class="small text-muted">@models.Count نسخه</span></div>
+                    <div class="p-3">
+                        @foreach (var m in models)
+                        {
+                            <div class="ait-model">
+                                <div>
+                                    <div class="fw-bold small">@m.Icon @m.Title</div>
+                                    <div class="ait-code ltr">@m.Code · v@m.Version · @m.Algorithm</div>
+                                </div>
+                                <div class="text-nowrap">
+                                    <span class="ait-badge @m.StatusClass">@m.Status</span>
+                                    <span class="ait-code ms-2">@m.Accuracy%</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="ait-card">
+            <div class="ait-card-head">
+                <span>پنج پرسنل با بالاترین خطر ترک خدمت</span>
+                <span class="small text-muted">برای جزئیات، تب «ترک خدمت» را ببینید</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 ait-table">
+                    <thead>
+                        <tr><th>پرسنل</th><th>پست</th><th>واحد</th><th>امتیاز خطر</th><th>پیش‌بینی قبلی</th><th>روند</th><th>عامل اصلی</th><th>اقدام</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in predictions.Take(5))
+                        {
+                            <tr>
+                                <td>
+                                    <div class="fw-bold">@p.PersonName</div>
+                                    <div class="ait-code ltr">@p.PersonnelCode</div>
+                                </td>
+                                <td class="small">@p.PositionTitle</td>
+                                <td class="small">@p.UnitName</td>
+                                <td>
+                                    <span class="ait-badge @p.BandClass">@p.BandIcon @p.RiskScore</span>
+                                </td>
+                                <td class="ait-code">@p.PreviousScore</td>
+                                <td class="small">@p.TrendIcon @p.Trend</td>
+                                <td class="small">@p.TopFactorTitle</td>
+                                <td class="small">@p.ActionKind</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "pred")
+    {
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button class="@FilterBtn("")" @onclick="ClearBand">همه</button>
+            @foreach (var b in Bands)
+            {
+                <button class="@FilterBtn(b)" @onclick="() => PickBand(b)">@b</button>
+            }
+            <button class="btn btn-sm ait-solid ms-auto" @onclick="Recalc" disabled="@busy">
+                <i class="bi bi-play-fill"></i> اجرای دوبارهٔ مدل
+            </button>
+        </div>
+
+        <div class="ait-card">
+            <div class="ait-card-head">
+                <span>پیش‌بینی خطر ترک خدمت</span>
+                <span class="small text-muted">@FilteredPredictions.Count پرسنل · @summary.Churn.Scored در کل</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 ait-table">
+                    <thead>
+                        <tr><th>پرسنل</th><th>پست / واحد</th><th>امتیاز</th><th>دسته</th><th>تغییر</th><th>اطمینان</th><th>عامل اصلی</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in FilteredPredictions)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="fw-bold">@p.PersonName</div>
+                                    <div class="ait-code ltr">@p.PersonnelCode</div>
+                                </td>
+                                <td class="small">
+                                    @p.PositionTitle
+                                    <div class="ait-code">@p.UnitName</div>
+                                </td>
+                                <td>
+                                    <div class="ait-scorebar"><div class="ait-scorebar-in @BandFill(p.RiskBand)" style="@Width(p.RiskScore)"></div></div>
+                                    <span class="ait-code">@p.RiskScore</span>
+                                </td>
+                                <td><span class="ait-badge @p.BandClass">@p.BandIcon @p.RiskBand</span></td>
+                                <td class="small">
+                                    @p.TrendIcon @Delta(p.Delta)
+                                </td>
+                                <td class="ait-code">@p.Confidence%</td>
+                                <td class="small">@p.TopFactorTitle</td>
+                                <td>
+                                    <button class="btn btn-sm ait-mini" @onclick="() => OpenPerson(p.PersonId)" disabled="@busy">عوامل</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        @if (personDetail != null)
+        {
+            <div class="ait-card mt-3">
+                <div class="ait-card-head">
+                    <span>@personDetail.PersonName · <span class="ltr ait-code">@personDetail.PersonnelCode</span></span>
+                    <button class="btn btn-sm btn-light" @onclick="ClosePerson">بستن</button>
+                </div>
+                <div class="p-3">
+                    <div class="row g-2 mb-3">
+                        <div class="col-6 col-lg-2"><div class="ait-mk"><div class="ait-mkv">@personDetail.Prediction.RiskScore</div><div class="ait-mkl">امتیاز خطر</div></div></div>
+                        <div class="col-6 col-lg-2"><div class="ait-mk"><div class="ait-mkv">@personDetail.Prediction.RiskBand</div><div class="ait-mkl">دسته</div></div></div>
+                        <div class="col-6 col-lg-2"><div class="ait-mk"><div class="ait-mkv">@personDetail.Prediction.Confidence%</div><div class="ait-mkl">اطمینان</div></div></div>
+                        <div class="col-6 col-lg-2"><div class="ait-mk"><div class="ait-mkv">@personDetail.Prediction.PreviousScore</div><div class="ait-mkl">دورهٔ قبل</div></div></div>
+                        <div class="col-6 col-lg-2"><div class="ait-mk"><div class="ait-mkv">@personDetail.Prediction.HorizonMonths</div><div class="ait-mkl">افق (ماه)</div></div></div>
+                        <div class="col-6 col-lg-2"><div class="ait-mk"><div class="ait-mkv small">@personDetail.Prediction.ActionKind</div><div class="ait-mkl">اقدام</div></div></div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 ait-table">
+                            <thead><tr><th>عامل</th><th>مقدار مشاهده‌شده</th><th>سهم</th><th>اثر</th><th>توضیح</th></tr></thead>
+                            <tbody>
+                                @foreach (var f in personDetail.Factors)
+                                {
+                                    <tr>
+                                        <td class="fw-bold small">@f.Title</td>
+                                        <td class="ait-code ltr">@f.ObservedValue</td>
+                                        <td>
+                                            <span class="ait-badge @EffectCls(f.Effect)">@f.Contribution</span>
+                                        </td>
+                                        <td class="small">@f.Effect</td>
+                                        <td class="small text-muted">@f.Explanation</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @if (personDetail.SkillGaps.Count > 0)
+                    {
+                        <div class="mt-3">
+                            <div class="ait-sub">شکاف مهارتی این پرسنل</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var g in personDetail.SkillGaps)
+                                {
+                                    <span class="ait-chip">@g.Title: @g.CurrentLevel از @g.RequiredLevel</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+
+    @if (tab == "succ")
+    {
+        <div class="ait-note mb-3">
+            آمادگی از چهار مؤلفه ساخته می‌شود: عملکرد ۴۵٪ · شایستگی ۳۰٪ · سابقهٔ نقش ۱۵٪ · آموزش ۱۰٪ (+۴ برای سابقهٔ مدیریتی).
+            @summary.Succession.ReadyNow کاندید هم‌اکنون آماده است و @summary.Succession.CriticalPositions پست بحرانی بدون جانشین تأییدشده دارد.
+        </div>
+
+        <div class="ait-card">
+            <div class="ait-card-head"><span>جانشین‌پروری پست‌های کلیدی</span><span class="small text-muted">@successions.Count کاندید در @summary.Succession.Positions پست</span></div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 ait-table">
+                    <thead>
+                        <tr><th>پست</th><th>شاغل فعلی</th><th>رتبه</th><th>کاندید</th><th>آمادگی</th><th>بحرانیت</th><th>وضعیت</th><th>عملیات</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in successions)
+                        {
+                            <tr class="@SubRow(s.Rank > 1)">
+                                <td class="fw-bold small">@s.PositionTitle</td>
+                                <td class="small">@s.HolderName</td>
+                                <td class="ait-code">@s.Rank</td>
+                                <td>
+                                    <div class="small fw-bold">@s.CandidateName</div>
+                                    <div class="ait-code ltr">@s.CandidateCode</div>
+                                </td>
+                                <td>
+                                    <span class="ait-badge @s.BandClass">@s.BandIcon @s.ReadinessScore · @s.ReadinessBand</span>
+                                </td>
+                                <td><span class="ait-badge @s.CriticalityClass">@s.Criticality</span></td>
+                                <td><span class="@StatusBadge(s.Status)">@s.Status</span></td>
+                                <td class="text-nowrap">
+                                    @if (s.Status == "پیشنهادی")
+                                    {
+                                        <button class="btn btn-sm ait-mini" @onclick="() => ApproveSucc(s.Id)" disabled="@busy">تأیید</button>
+                                        <button class="btn btn-sm ait-mini-2" @onclick="() => RejectSucc(s.Id)" disabled="@busy">رد</button>
+                                    }
+                                    else
+                                    {
+                                        <span class="ait-code">ثبت‌شده</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (tab == "path")
+    {
+        <div class="row g-3">
+            <div class="col-12 col-xl-6">
+                <div class="ait-card h-100">
+                    <div class="ait-card-head"><span>مسیر شغلی پیشنهادی</span><span class="small text-muted">@careerPaths.Count مسیر · میانگین تناسب @summary.Career.AvgFit%</span></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 ait-table">
+                            <thead><tr><th>پرسنل</th><th>از → به</th><th>تناسب</th><th>آماده‌سازی</th><th>وضعیت</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var c in careerPaths)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="small fw-bold">@c.PersonName</div>
+                                            <div class="ait-code ltr">@c.PersonnelCode</div>
+                                        </td>
+                                        <td class="small">
+                                            @c.FromPosition
+                                            <div class="ait-code">→ @c.TargetPosition</div>
+                                        </td>
+                                        <td><span class="ait-badge @c.FitClass">@c.FitScore%</span></td>
+                                        <td class="small">@c.MonthsToReady ماه</td>
+                                        <td><span class="@StatusBadge(c.Status)">@c.Status</span></td>
+                                        <td>
+                                            @if (c.Status == "پیشنهادی")
+                                            {
+                                                <button class="btn btn-sm ait-mini" @onclick="() => ApproveCareer(c.Id)" disabled="@busy">تأیید</button>
+                                            }
+                                            else
+                                            {
+                                                <span class="ait-code">—</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-xl-6">
+                <div class="ait-card h-100">
+                    <div class="ait-card-head"><span>شکاف مهارتی</span><span class="small text-muted">@skillGaps.Count شکاف · @summary.Skills.High اولویت بالا</span></div>
+                    <div class="table-responsive" style="max-height:560px;overflow:auto">
+                        <table class="table table-sm align-middle mb-0 ait-table">
+                            <thead><tr><th>پرسنل</th><th>مهارت</th><th>سطح</th><th>فاصله</th><th>اولویت</th></tr></thead>
+                            <tbody>
+                                @foreach (var g in skillGaps)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div class="small">@g.PersonName</div>
+                                            <div class="ait-code ltr">@g.PersonnelCode</div>
+                                        </td>
+                                        <td class="small fw-bold">@g.Title</td>
+                                        <td>
+                                            <div class="ait-scorebar"><div class="ait-scorebar-in sk" style="@Width(g.Coverage)"></div></div>
+                                            <span class="ait-code">@g.CurrentLevel از @g.RequiredLevel</span>
+                                        </td>
+                                        <td class="ait-code">@g.Gap</td>
+                                        <td><span class="ait-badge @g.PriorityClass">@g.Priority</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "rec")
+    {
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button class="@RecFilterBtn("")" @onclick="ClearRecStatus">همه</button>
+            @foreach (var st in RecStatuses)
+            {
+                <button class="@RecFilterBtn(st)" @onclick="() => PickRecStatus(st)">@st</button>
+            }
+            <span class="ms-auto small text-muted">@FilteredRecs.Count توصیه</span>
+        </div>
+
+        <div class="row g-3">
+            @foreach (var r in FilteredRecs)
+            {
+                <div class="col-12 col-lg-6">
+                    <div class="ait-rec">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <div class="ait-rec-t">@r.KindIcon @r.Title</div>
+                                <div class="ait-code">@r.PersonName · <span class="ltr">@r.PersonnelCode</span> · مهلت @(r.DueDate ?? "—")</div>
+                            </div>
+                            <span class="ait-badge @r.PriorityClass">@r.Priority</span>
+                        </div>
+                        <div class="ait-rec-d">@r.Detail</div>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                            <div class="d-flex gap-2">
+                                <span class="ait-chip">اثر @r.ImpactScore/۵</span>
+                                <span class="ait-chip">تلاش @r.EffortScore/۵</span>
+                                <span class="ait-chip">@r.Owner</span>
+                            </div>
+                            <div class="d-flex gap-1 align-items-center">
+                                <span class="@StatusBadge(r.Status)">@r.Status</span>
+                                @if (r.Status == "پیشنهادی")
+                                {
+                                    <button class="btn btn-sm ait-mini" @onclick="() => ApproveRec(r.Id)" disabled="@busy">بپذیر</button>
+                                    <button class="btn btn-sm ait-mini-2" @onclick="() => RejectRec(r.Id)" disabled="@busy">رد</button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @if (tab == "sim")
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-lg-7">
+                <div class="ait-card h-100">
+                    <div class="ait-card-head"><span>سناریوهای شبیه‌سازی ماندگاری</span><span class="small text-muted">@scenarios.Count سناریو</span></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 ait-table">
+                            <thead>
+                                <tr><th>سناریو</th><th>نوع</th><th>میانگین خطر</th><th>اثر</th><th>ماندگاری</th><th>هزینه</th><th>وضعیت</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in scenarios)
+                                {
+                                    <tr>
+                                        <td class="fw-bold small">@s.Title</td>
+                                        <td><span class="ait-badge ait-kind">@s.Kind</span></td>
+                                        <td class="ait-code">@s.BaseAvgRisk → @s.SimulatedAvgRisk</td>
+                                        <td><span class="ait-badge ait-good">−@s.Drop</span></td>
+                                        <td class="small">+@s.RetentionGain%</td>
+                                        <td class="ait-code">@s.CostEstimate م.ر</td>
+                                        <td><span class="ait-badge @s.StatusClass">@s.Status</span></td>
+                                        <td>
+                                            @if (s.Status != "منتخب")
+                                            {
+                                                <button class="btn btn-sm ait-mini" @onclick="() => SelectScenario(s.Id)" disabled="@busy">انتخاب</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-5">
+                <div class="ait-card h-100">
+                    <div class="ait-card-head"><span>سناریوی تازه</span><span class="small text-muted">اثر بلافاصله محاسبه می‌شود</span></div>
+                    <div class="p-3">
+                        <div class="mb-2">
+                            <label class="ait-label">عنوان</label>
+                            <input class="form-control form-control-sm" @bind="newTitle" placeholder="مثلاً افزایش ۱۲٪ حقوق گروه عملیات" />
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-4">
+                                <label class="ait-label">افزایش حقوق ٪</label>
+                                <input type="number" class="form-control form-control-sm" @bind="newRaise" />
+                            </div>
+                            <div class="col-4">
+                                <label class="ait-label">کاهش اضافه‌کاری ٪</label>
+                                <input type="number" class="form-control form-control-sm" @bind="newOtCut" />
+                            </div>
+                            <div class="col-4">
+                                <label class="ait-label">ساعت آموزش</label>
+                                <input type="number" class="form-control form-control-sm" @bind="newHours" />
+                            </div>
+                        </div>
+                        <button class="btn btn-sm ait-solid w-100 mt-3" @onclick="CreateScenario" disabled="@busy">
+                            محاسبهٔ سناریو
+                        </button>
+                        <div class="ait-note mt-2">
+                            بهترین گزینهٔ فعلی: @summary.Scenarios.Best (+@summary.Scenarios.BestGain٪ ماندگاری)
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="ait-card">
+            <div class="ait-card-head">
+                <span>اجراهای مدل</span>
+                <span class="small text-muted">@summary.Runs.Total اجرا · آخرین @(summary.Runs.LastAt ?? "—")</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 ait-table">
+                    <thead><tr><th>مدل</th><th>زمان</th><th>مدت</th><th>رکورد</th><th>انحراف</th><th>محرک</th><th>اجراکننده</th><th>وضعیت</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in runs)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="small fw-bold">@r.ModelTitle</div>
+                                    <div class="ait-code ltr">@r.ModelCode</div>
+                                </td>
+                                <td class="ltr ait-code">@r.RunAt</td>
+                                <td class="ait-code">@Duration(r.DurationSeconds)</td>
+                                <td>@r.RecordsScored</td>
+                                <td><span class="ait-badge @r.DriftClass">@r.DriftPercent%</span></td>
+                                <td class="small">@r.Trigger</td>
+                                <td class="small">@(r.RunBy ?? "—")</td>
+                                <td><span class="ait-badge @r.StatusClass">@r.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+}
+
+</div>
+<style>
+    .ait-hero {
+        position: relative; overflow: hidden; border-radius: 18px; padding: 22px 24px; color: #fff;
+        background: linear-gradient(135deg, #2b0a3d 0%, #7e22ce 55%, #e879f9 100%);
+        box-shadow: 0 16px 38px -20px rgba(43, 10, 61, .8);
+    }
+    .ait-hero-blob {
+        position: absolute; width: 320px; height: 320px; border-radius: 50%; left: -80px; top: -140px;
+        background: radial-gradient(circle, rgba(250, 232, 255, .38), rgba(250, 232, 255, 0) 70%);
+    }
+    .ait-hero-title { font-size: 21px; font-weight: 800; }
+    .ait-hero-sub { font-size: 12.5px; opacity: .95; margin-top: 5px; }
+    .ait-hero-sub code { background: rgba(255, 255, 255, .2); border-radius: 6px; padding: 1px 6px; }
+    .ait-pill {
+        display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, .16);
+        border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; padding: 5px 12px; font-size: 12px;
+    }
+    .ait-ghost {
+        background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .34); color: #fff;
+        border-radius: 10px; font-size: 12.5px;
+    }
+    .ait-ghost:hover { background: rgba(255, 255, 255, .24); color: #fff; }
+    .ait-kpi {
+        background: #fff; border: 1px solid #f0e4f7; border-radius: 14px; padding: 12px 14px; height: 100%;
+        box-shadow: 0 10px 24px -22px rgba(43, 10, 61, .5); border-right: 3px solid #7e22ce;
+    }
+    .ait-kpi.k2 { border-right-color: #a21caf; } .ait-kpi.k3 { border-right-color: #dc2626; }
+    .ait-kpi.k4 { border-right-color: #0f766e; } .ait-kpi.k5 { border-right-color: #b45309; }
+    .ait-kpi.k6 { border-right-color: #4f46e5; }
+    .ait-kpi-l { font-size: 11.5px; color: #7b6a86; font-weight: 700; }
+    .ait-kpi-v { font-size: 20px; font-weight: 800; color: #1b1024; line-height: 1.35; }
+    .ait-kpi-f { font-size: 10.5px; color: #a79bb0; }
+    .ait-tabs { border-bottom: 1px solid #f0e4f7; }
+    .ait-tabs .nav-link {
+        border: 0; border-bottom: 2px solid transparent; color: #7b6a86; font-size: 12.5px; font-weight: 700;
+        padding: 8px 13px; background: none;
+    }
+    .ait-tabs .nav-link.active { color: #7e22ce; border-bottom-color: #7e22ce; background: none; }
+    .ait-card {
+        background: #fff; border: 1px solid #f0e4f7; border-radius: 14px; overflow: hidden;
+        box-shadow: 0 10px 26px -24px rgba(43, 10, 61, .45);
+    }
+    .ait-card-head {
+        display: flex; justify-content: space-between; align-items: center; padding: 11px 15px;
+        border-bottom: 1px solid #f8f1fb; font-weight: 800; font-size: 12.5px; color: #2a1a35;
+    }
+    .ait-table th { font-size: 11px; color: #8b7b96; font-weight: 700; white-space: nowrap; background: #fdf9ff; }
+    .ait-table td { font-size: 12px; }
+    .ait-code { font-size: 10.5px; color: #a79bb0; }
+    .ait-sub-row { background: #fdfaff; }
+    .ait-badge {
+        display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 9px;
+        font-size: 10.5px; font-weight: 700; border: 1px solid transparent; white-space: nowrap;
+    }
+    .ait-ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+    .ait-good { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .ait-warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .ait-bad { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .ait-mid { background: #faf5ff; border-color: #e9d5ff; color: #7e22ce; }
+    .ait-wait { background: #f8fafc; border-color: #e2e8f0; color: #94a3b8; }
+    .ait-kind { background: #f5f3ff; border-color: #ddd6fe; color: #5b21b6; }
+    .ait-bar { width: 100%; height: 6px; background: #f3e8fa; border-radius: 99px; overflow: hidden; }
+    .ait-bar-in { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #e879f9, #7e22ce); }
+    .ait-bar-in.f { background: linear-gradient(90deg, #c084fc, #6d28d9); }
+    .ait-scorebar { width: 76px; height: 6px; background: #f3e8fa; border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; }
+    .ait-scorebar-in { display: block; height: 100%; border-radius: 99px; background: #7e22ce; }
+    .ait-scorebar-in.crit { background: #dc2626; }
+    .ait-scorebar-in.high { background: #ea580c; }
+    .ait-scorebar-in.med { background: #ca8a04; }
+    .ait-scorebar-in.low { background: #10b981; }
+    .ait-scorebar-in.sk { background: linear-gradient(90deg, #a78bfa, #6d28d9); }
+    .ait-model {
+        display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+        border-bottom: 1px dashed #f5ebfa; padding: 6px 0;
+    }
+    .ait-model:last-child { border-bottom: 0; }
+    .ait-mk { background: #fdf9ff; border: 1px solid #f0e4f7; border-radius: 12px; padding: 8px; text-align: center; }
+    .ait-mkv { font-size: 13px; font-weight: 800; color: #1b1024; }
+    .ait-mkl { font-size: 9.5px; color: #a79bb0; }
+    .ait-note {
+        background: #faf5ff; border: 1px solid #e9d5ff; border-radius: 10px; padding: 8px 11px;
+        font-size: 11px; color: #5b21b6;
+    }
+    .ait-sub { font-size: 12px; font-weight: 800; color: #4c1d95; margin-bottom: 6px; }
+    .ait-chip {
+        display: inline-block; background: #fdf9ff; border: 1px solid #f0e4f7; border-radius: 999px;
+        padding: 2px 9px; font-size: 10.5px; color: #5b4a66;
+    }
+    .ait-rec {
+        background: #fff; border: 1px solid #f0e4f7; border-radius: 14px; padding: 13px; height: 100%;
+        box-shadow: 0 10px 24px -22px rgba(43, 10, 61, .45);
+    }
+    .ait-rec-t { font-size: 12.5px; font-weight: 800; color: #2a1a35; }
+    .ait-rec-d { font-size: 11.5px; color: #6b5a76; margin-top: 6px; }
+    .ait-label { font-size: 10.5px; color: #8b7b96; font-weight: 700; display: block; margin-bottom: 3px; }
+    .ait-solid { background: #7e22ce; border-color: #7e22ce; color: #fff; font-size: 11.5px; }
+    .ait-solid:hover { background: #6b21a8; color: #fff; }
+    .ait-mini { background: #faf5ff; border: 1px solid #e9d5ff; color: #6b21a8; font-size: 11.5px; }
+    .ait-mini:hover { background: #f3e8ff; color: #6b21a8; }
+    .ait-mini-2 { background: #fff; border: 1px solid #ede9fe; color: #7b6a86; font-size: 11.5px; }
+    .ait-road {
+        background: #fff; border: 1px solid #f0e4f7; border-radius: 18px; padding: 18px;
+        box-shadow: 0 14px 32px -26px rgba(43, 10, 61, .5);
+    }
+    .ait-road-t { font-size: 15px; font-weight: 800; color: #1b1024; }
+    .ait-road-s { font-size: 11.5px; color: #a79bb0; }
+    .ait-road-pct { font-size: 21px; font-weight: 800; color: #7e22ce; line-height: 1.1; }
+    .ait-road-pl { font-size: 10.5px; color: #a79bb0; }
+    .ait-road-bar { height: 8px; background: #f3e8fa; border-radius: 99px; overflow: hidden; margin: 12px 0 4px; }
+    .ait-road-in { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f0abfc, #7e22ce); }
+    .ait-road-sec { font-size: 12px; font-weight: 800; }
+    .ait-road-done { color: #047857; }
+    .ait-road-off { color: #a79bb0; }
+    .ait-road-card {
+        background: #fff; border: 1px solid #f0e4f7; border-radius: 12px; padding: 12px; height: 100%;
+        box-shadow: 0 8px 20px -20px rgba(126, 34, 206, .45);
+    }
+    .ait-road-phase { font-size: 10.5px; font-weight: 800; color: #7e22ce; }
+    .ait-road-name { font-size: 12.5px; font-weight: 800; color: #2a1a35; margin-top: 5px; }
+    .ait-road-metric { font-size: 11px; color: #8b7b96; margin-top: 3px; min-height: 28px; }
+    .ait-road-reason { font-size: 10px; color: #b3a7bd; margin-top: 6px; }
+    .ait-off { background: #fafafa; border-color: #eeeaf2; filter: grayscale(1); opacity: .62; box-shadow: none; }
+    .ait-off .ait-road-name, .ait-off .ait-road-phase { color: #a79bb0; }
+    .ait-off-btn {
+        margin-top: 8px; background: #f4f2f6; border: 1px solid #e9e5ee; color: #b3a7bd;
+        font-size: 10.5px; border-radius: 8px; cursor: not-allowed;
+    }
+</style>
+
+@code {
+    private bool canRead;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string tab = "ov";
+
+    private SummaryDto? summary;
+    private List<ModelRowDto> models = new();
+    private List<FeatureRowDto> features = new();
+    private List<PredictionRowDto> predictions = new();
+    private List<SuccessionRowDto> successions = new();
+    private List<CareerRowDto> careerPaths = new();
+    private List<SkillGapRowDto> skillGaps = new();
+    private List<RecommendationRowDto> recommendations = new();
+    private List<RunRowDto> runs = new();
+    private List<ScenarioRowDto> scenarios = new();
+    private PersonDetailDto? personDetail;
+
+    private string bandFilter = "";
+    private string recFilter = "";
+    private string newTitle = "";
+    private int newRaise = 10;
+    private int newOtCut = 0;
+    private int newHours = 0;
+
+    private static readonly string[] Bands = { "بحرانی", "زیاد", "متوسط", "کم" };
+    private static readonly string[] RecStatuses = { "پیشنهادی", "پذیرفته", "در حال اجرا", "ردشده" };
+
+    private List<PredictionRowDto> FilteredPredictions =>
+        string.IsNullOrEmpty(bandFilter) ? predictions : predictions.Where(p => p.RiskBand == bandFilter).ToList();
+    private List<RecommendationRowDto> FilteredRecs =>
+        string.IsNullOrEmpty(recFilter) ? recommendations : recommendations.Where(r => r.Status == recFilter).ToList();
+    private int MaxBand => summary == null || summary.Churn.Bands.Count == 0 ? 1 : summary.Churn.Bands.Max(b => b.Count);
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.TalentAi");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>("/api/hrm/HrTalentAi/summary");
+            if (summary?.HasData == true)
+            {
+                models = await Get<List<ModelRowDto>>("/api/hrm/HrTalentAi/models") ?? new();
+                features = await Get<List<FeatureRowDto>>("/api/hrm/HrTalentAi/features") ?? new();
+                predictions = await Get<List<PredictionRowDto>>("/api/hrm/HrTalentAi/predictions") ?? new();
+                successions = await Get<List<SuccessionRowDto>>("/api/hrm/HrTalentAi/successions") ?? new();
+                careerPaths = await Get<List<CareerRowDto>>("/api/hrm/HrTalentAi/careerpaths") ?? new();
+                skillGaps = await Get<List<SkillGapRowDto>>("/api/hrm/HrTalentAi/skillgaps") ?? new();
+                recommendations = await Get<List<RecommendationRowDto>>("/api/hrm/HrTalentAi/recommendations") ?? new();
+                runs = await Get<List<RunRowDto>>("/api/hrm/HrTalentAi/runs") ?? new();
+                scenarios = await Get<List<ScenarioRowDto>>("/api/hrm/HrTalentAi/scenarios") ?? new();
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن خروجی مدل‌ها: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task OpenPerson(int personId)
+    {
+        try
+        {
+            personDetail = await Get<PersonDetailDto>("/api/hrm/HrTalentAi/person/" + personId);
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن جزئیات پرسنل: " + ex.Message;
+        }
+    }
+
+    private void ClosePerson() => personDetail = null;
+
+    private async Task Recalc()
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrTalentAi/predictions/recalc", new { runBy = "کاربر جاری" });
+            if (res.IsSuccessStatusCode)
+            {
+                var row = await res.Content.ReadFromJsonAsync<RecalcResultDto>();
+                Toast.Success("مدل دوباره اجرا شد: میانگین خطر " + (row?.AvgRisk ?? 0) + " · بحرانی " + (row?.Critical ?? 0));
+                await Load();
+            }
+            else
+            {
+                Toast.Error("اجرای دوبارهٔ مدل ممکن نشد");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DecideRec(int id, string decision)
+    {
+        await PostDecision("/api/hrm/HrTalentAi/recommendations/" + id + "/decide", decision, () =>
+        {
+            recommendations = recommendations.Select(r => r.Id == id ? r with { Status = decision } : r).ToList();
+        });
+    }
+
+    private async Task DecideSuccession(int id, string decision)
+    {
+        await PostDecision("/api/hrm/HrTalentAi/successions/" + id + "/decide", decision, () =>
+        {
+            successions = successions.Select(s => s.Id == id ? s with { Status = decision } : s).ToList();
+        });
+    }
+
+    private async Task DecideCareer(int id, string decision)
+    {
+        await PostDecision("/api/hrm/HrTalentAi/careerpaths/" + id + "/decide", decision, () =>
+        {
+            careerPaths = careerPaths.Select(c => c.Id == id ? c with { Status = decision } : c).ToList();
+        });
+    }
+
+    private async Task PostDecision(string url, string decision, Action apply)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync(url, new { decision });
+            if (res.IsSuccessStatusCode)
+            {
+                apply();
+                Toast.Success("وضعیت به «" + decision + "» تغییر کرد");
+                summary = await Get<SummaryDto>("/api/hrm/HrTalentAi/summary") ?? summary;
+            }
+            else
+            {
+                Toast.Error("تغییر وضعیت ممکن نشد");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SelectScenario(int id)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrTalentAi/scenarios/" + id + "/select", new { });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("سناریو انتخاب شد");
+                scenarios = await Get<List<ScenarioRowDto>>("/api/hrm/HrTalentAi/scenarios") ?? scenarios;
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CreateScenario()
+    {
+        if (string.IsNullOrWhiteSpace(newTitle))
+        {
+            Toast.Error("عنوان سناریو را بنویسید");
+            return;
+        }
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrTalentAi/scenarios", new
+            {
+                title = newTitle,
+                kind = "ترکیبی",
+                salaryRaisePercent = newRaise,
+                overtimeCutPercent = newOtCut,
+                trainingHours = newHours,
+                createdBy = "کاربر جاری"
+            });
+            if (res.IsSuccessStatusCode)
+            {
+                var row = await res.Content.ReadFromJsonAsync<ScenarioCreatedDto>();
+                Toast.Success("سناریو محاسبه شد: ماندگاری +" + (row?.RetentionGain ?? 0) + "%");
+                newTitle = "";
+                scenarios = await Get<List<ScenarioRowDto>>("/api/hrm/HrTalentAi/scenarios") ?? scenarios;
+            }
+            else
+            {
+                Toast.Error("محاسبهٔ سناریو ممکن نشد");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
+
+    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
+    private string FilterBtn(string band) => band == bandFilter ? "btn btn-sm ait-solid" : "btn btn-sm btn-light";
+    private string RecFilterBtn(string status) => status == recFilter ? "btn btn-sm ait-solid" : "btn btn-sm btn-light";
+    private void PickBand(string band) => bandFilter = band;
+    private void ClearBand() => bandFilter = "";
+    private void PickRecStatus(string status) => recFilter = status;
+    private void ClearRecStatus() => recFilter = "";
+    private void TabOv() => tab = "ov";
+    private void TabPred() => tab = "pred";
+    private void TabSucc() => tab = "succ";
+    private void TabPath() => tab = "path";
+    private void TabRec() => tab = "rec";
+    private void TabSim() => tab = "sim";
+
+    private Task ApproveSucc(int id) => DecideSuccession(id, "تأییدشده");
+    private Task RejectSucc(int id) => DecideSuccession(id, "ردشده");
+    private Task ApproveCareer(int id) => DecideCareer(id, "پذیرفته");
+    private Task ApproveRec(int id) => DecideRec(id, "پذیرفته");
+    private Task RejectRec(int id) => DecideRec(id, "ردشده");
+    private static string SubRow(bool sub) => sub ? "ait-sub-row" : string.Empty;
+    private static string W(int pct) => "width:" + Math.Max(2, Math.Min(100, pct)) + "%";
+    private static string Width(int pct) => W(pct);
+    private static string Delta(int d) => d > 0 ? "+" + d : d.ToString();
+    private static string EffectCls(string effect) => effect == "افزایش‌دهنده" ? "ait-bad" : "ait-ok";
+    private static string BandFill(string band) => band switch
+    {
+        "بحرانی" => "crit",
+        "زیاد" => "high",
+        "متوسط" => "med",
+        _ => "low"
+    };
+    private static string StatusBadge(string status) => status switch
+    {
+        "پذیرفته" or "تأییدشده" => "ait-badge ait-ok",
+        "در حال اجرا" or "در حال توسعه" => "ait-badge ait-good",
+        "ردشده" => "ait-badge ait-wait",
+        _ => "ait-badge ait-mid"
+    };
+    private static string Duration(int seconds) =>
+        seconds >= 60 ? (seconds / 60) + " دقیقه" : seconds + " ثانیه";
+
+    public sealed record SummaryDto(bool HasData, ModelsSumDto Models, ChurnSumDto Churn, FeatureSumDto Features,
+        SuccessionSumDto Succession, CareerSumDto Career, SkillsSumDto Skills, RecSumDto Recommends,
+        RunsSumDto Runs, ScenarioSumDto Scenarios);
+    public sealed record ModelsSumDto(int Total, int Active, int Trial, int Retired, decimal BestAccuracy, List<ModelRowDto> Items);
+    public sealed record BandDto(string Band, int Count, string Cls, string Icon);
+    public sealed record ChurnSumDto(int Scored, int AvgRisk, int Critical, int High, int Medium, int Low, int Rising,
+        int AvgConfidence, List<BandDto> Bands);
+    public sealed record FeatureSumDto(int Total, int Active, string TopCode, string TopTitle, decimal WeightSum);
+    public sealed record SuccessionSumDto(int Total, int Positions, int ReadyNow, int Approved, int CriticalPositions);
+    public sealed record CareerSumDto(int Total, int Accepted, int AvgFit);
+    public sealed record SkillsSumDto(int Total, int High, int Persons, double AvgGap);
+    public sealed record RecSumDto(int Total, int Open, int Accepted, int Running, int Rejected);
+    public sealed record RunsSumDto(int Total, int Success, int Failed, string? LastAt);
+    public sealed record ScenarioSumDto(int Total, int Selected, string? Best, int BestGain);
+
+    public sealed record ModelRowDto(int Id, string Code, string Title, string Kind, string Version, string Algorithm,
+        string Status, string? TrainedAt, int SampleSize, decimal Accuracy, decimal Mae, int HorizonMonths,
+        string? Note, string StatusClass, string KindIcon)
+    {
+        public string Icon => KindIcon;
+    }
+    public sealed record FeatureRowDto(int Id, string Code, string Title, string Category, string Source, decimal Weight,
+        decimal Importance, string Direction, bool IsActive, string? Note, int Percent);
+    public sealed record FactorRowDto(string FactorCode, string Title, string ObservedValue, decimal Contribution,
+        string Effect, string? Explanation);
+    public sealed record PredictionRowDto(int Id, int PersonId, string ModelCode, int RiskScore, string RiskBand,
+        int Confidence, int HorizonMonths, string TopFactorCode, string TopFactorTitle, string Trend, int PreviousScore,
+        string PredictedAt, string ActionKind, string? Note, string PersonName, string PersonnelCode,
+        string PositionTitle, string UnitName, string BandClass, string BandIcon, string TrendIcon, int Delta,
+        List<FactorRowDto> Factors);
+    public sealed record SuccessionRowDto(int Id, int PositionId, string PositionTitle, int CandidatePersonId, int Rank,
+        int ReadinessScore, string ReadinessBand, string Criticality, string? GapSummary, string Status,
+        string CandidateName, string CandidateCode, string HolderName, string BandClass, string BandIcon,
+        string CriticalityClass);
+    public sealed record CareerRowDto(int Id, int PersonId, string FromPosition, string TargetPosition, int Step,
+        int FitScore, int MonthsToReady, string? RequiredSkills, string? Rationale, string Status,
+        string PersonName, string PersonnelCode, string FitClass);
+    public sealed record SkillGapRowDto(int Id, int PersonId, string SkillCode, string Title, int CurrentLevel,
+        int RequiredLevel, int Gap, string Priority, string Source, string? Suggestion, string PersonName,
+        string PersonnelCode, string PriorityClass, int Coverage);
+    public sealed record RecommendationRowDto(int Id, int PersonId, string Kind, string Title, string Detail,
+        string Priority, int ImpactScore, int EffortScore, string Status, string CreatedAt, string? DueDate,
+        string? Owner, string PersonName, string PersonnelCode, string PriorityClass, string StatusClass, string KindIcon);
+    public sealed record RunRowDto(int Id, string ModelCode, string ModelTitle, string RunAt, int DurationSeconds,
+        int RecordsScored, int DriftPercent, string Status, string Trigger, string? RunBy, string? Note,
+        string StatusClass, string DriftClass);
+    public sealed record ScenarioRowDto(int Id, string Title, string Kind, decimal SalaryRaisePercent,
+        decimal OvertimeCutPercent, int TrainingHours, int BaseAvgRisk, int SimulatedAvgRisk, int AffectedCount,
+        decimal CostEstimate, int RetentionGain, string Status, string CreatedAt, string? CreatedBy, string? Note,
+        int Drop, string StatusClass);
+
+    public sealed record PersonPredictionDto(int Id, int RiskScore, string RiskBand, int Confidence, int HorizonMonths,
+        string Trend, int PreviousScore, string PredictedAt, string ActionKind, string? Note, string BandClass,
+        string BandIcon, string TrendIcon);
+    public sealed record PersonGapDto(string SkillCode, string Title, int CurrentLevel, int RequiredLevel, int Gap,
+        string Priority, string Source, string? Suggestion);
+    public sealed record PersonRecDto(int Id, string Kind, string Title, string Detail, string Priority, int ImpactScore,
+        int EffortScore, string Status, string? DueDate, string? Owner);
+    public sealed record PersonPathDto(int Id, string FromPosition, string TargetPosition, int Step, int FitScore,
+        int MonthsToReady, string? RequiredSkills, string? Rationale, string Status);
+    public sealed record PersonSuccDto(int Id, string PositionTitle, int Rank, int ReadinessScore, string ReadinessBand,
+        string Criticality, string Status);
+    public sealed record PersonDetailDto(int PersonId, string PersonName, string PersonnelCode, string PositionTitle,
+        string UnitName, PersonPredictionDto Prediction, List<FactorRowDto> Factors, List<PersonGapDto> SkillGaps,
+        List<PersonRecDto> Recommendations, List<PersonPathDto> CareerPaths, List<PersonSuccDto> Successions);
+
+    public sealed record RecalcResultDto(int RunId, string RunAt, int RecordsScored, int AvgRisk, int Critical, int High, string Status);
+    public sealed record ScenarioCreatedDto(int Id, string Title, string Kind, int BaseAvgRisk, int SimulatedAvgRisk,
+        int RetentionGain, int AffectedCount, decimal CostEstimate, string Status);
+
+}

@@ -1,0 +1,548 @@
+@namespace Inventory.Client.Pages
+@page "/sales/visits"
+@inject ISalesVisitApi Api
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject NavigationManager Nav
+@inject IAuthState Auth
+@inject IJSRuntime JS
+
+<PageTitle>سفارش‌های من</PageTitle>
+
+@* با بازگشت به این تب داده از نو خوانده می‌شود (تب‌ها در DOM می‌مانند). *@
+<TabAutoRefresh OnRefresh="ReloadAsync" />
+
+<div class="vmo fade-in">
+
+    @* ============================ سربرگ ============================ *@
+    <header class="vmo-hero">
+        <span class="vmo-hero-glow"></span>
+        <div class="vmo-hero-body">
+            <span class="vmo-hero-ic"><i class="bi bi-journal-text"></i></span>
+            <div class="vmo-hero-txt">
+                <div class="vmo-hero-title">
+                    <h1>سفارش‌های من</h1>
+                    <span class="vmo-tag"><i class="bi bi-person-badge"></i> فروش میدانی</span>
+                </div>
+                <p>هر سفارش با یک نگاه: مرحلهٔ تأیید، اجزای پرداخت و تاریخ تحویل — بدون باز کردن پرونده.</p>
+            </div>
+            <div class="vmo-hero-actions">
+                @if (me?.CanCreate == true)
+                {
+                    <button class="vmo-btn is-primary" data-new-order @onclick="@(() => Nav.NavigateTo("/sales/visits/new"))">
+                        <i class="bi bi-plus-lg"></i> ثبت سفارش
+                    </button>
+                    <button class="vmo-btn is-soft" data-photo-order title="ثبت سفارش با کاتالوگ عکس‌دار"
+                            @onclick="@(() => Nav.NavigateTo("/sales/visits/catalog"))">
+                        <i class="bi bi-grid-3x3-gap"></i> <span class="d-none d-sm-inline">کاتالوگ عکسی</span>
+                    </button>
+                }
+                <button class="vmo-btn is-ghost" title="به‌روزرسانی فهرست" @onclick="ReloadAsync">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    @* ============================ کارت‌های شاخص (هم‌زمان فیلتر) ============================ *@
+    <div class="vmo-stats">
+        <button class="vmo-stat is-draft @(statusFilter == "0" ? "is-on" : "")" data-vmo-stat="draft"
+                @onclick='() => PickStatus("0")'>
+            <span class="vmo-stat-ic"><i class="bi bi-pencil-square"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">پیش‌نویس</span>
+                <b class="vmo-stat-value num">@Fa.Digits(stats?.Draft ?? 0)</b>
+            </span>
+            <span class="vmo-stat-hint">در انتظار تکمیل و ارسال</span>
+        </button>
+
+        <button class="vmo-stat is-submitted @(statusFilter == "1" ? "is-on" : "")" data-vmo-stat="submitted"
+                @onclick='() => PickStatus("1")'>
+            <span class="vmo-stat-ic"><i class="bi bi-hourglass-split"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">در انتظار تأیید</span>
+                <b class="vmo-stat-value num">@Fa.Digits(stats?.Submitted ?? 0)</b>
+            </span>
+            <span class="vmo-stat-hint">بررسی سقف تخفیف و اعتبار</span>
+        </button>
+
+        <button class="vmo-stat is-approved @(statusFilter == "2" ? "is-on" : "")" data-vmo-stat="approved"
+                @onclick='() => PickStatus("2")'>
+            <span class="vmo-stat-ic"><i class="bi bi-patch-check"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">تأییدشده</span>
+                <b class="vmo-stat-value num">@Fa.Digits(stats?.Approved ?? 0)</b>
+            </span>
+            <span class="vmo-stat-hint">در انتظار تسویهٔ مالی</span>
+        </button>
+
+        <div class="vmo-stat is-amount" data-vmo-stat="amount">
+            <span class="vmo-stat-ic"><i class="bi bi-cash-coin"></i></span>
+            <span class="vmo-stat-body">
+                <span class="vmo-stat-label">مبلغ تأییدشدهٔ دوره</span>
+                <b class="vmo-stat-value num">@Fa.Money(stats?.ApprovedAmount ?? 0)<small> ریال</small></b>
+            </span>
+            <span class="vmo-stat-hint">فروش مؤثر ویزیتوری</span>
+        </div>
+    </div>
+
+    @* ============================ نوار ابزار: فیلتر و جستجو ============================ *@
+    <div class="vmo-toolbar">
+        <div class="vmo-pills" role="group" aria-label="فیلتر وضعیت سفارش">
+            @foreach (var f in Filters)
+            {
+                <button type="button" class="vmo-pill @(statusFilter == f.Key ? "is-on" : "")"
+                        data-vmo-filter="@(string.IsNullOrEmpty(f.Key) ? "all" : f.Key)"
+                        @onclick="() => PickStatus(f.Key)">
+                    @if (!string.IsNullOrEmpty(f.Key))
+                    {
+                        <span class="vmo-dot @ToneOf(int.Parse(f.Key))"></span>
+                    }
+                    @f.Label
+                </button>
+            }
+        </div>
+
+        @* موبایل: همان فیلتر با انتخابگر بومی (لمس‌پذیرتر) *@
+        <select class="form-select form-select-sm vmo-status-native d-md-none"
+                @bind="statusFilter" @bind:after="ReloadAsync" aria-label="وضعیت سفارش">
+            <option value="">همهٔ وضعیت‌ها</option>
+            @foreach (var f in Filters.Where(x => !string.IsNullOrEmpty(x.Key)))
+            {
+                <option value="@f.Key">@f.Label</option>
+            }
+        </select>
+
+        <div class="vmo-tool-side">
+            <div class="vmo-search">
+                <i class="bi bi-search"></i>
+                <input placeholder="شماره سفارش، نام یا تلفن مشتری…"
+                       @bind="search" @bind:event="oninput" @bind:after="SearchChanged" data-vmo-search />
+                @if (!string.IsNullOrWhiteSpace(search))
+                {
+                    <button type="button" class="vmo-search-clear" title="پاک کردن جستجو" @onclick="ClearSearch">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                }
+            </div>
+            <select class="form-select form-select-sm vmo-sort" @bind="sort" aria-label="ترتیب نمایش" data-vmo-sort>
+                <option value="new">جدیدترین</option>
+                <option value="amount">بیشترین مبلغ</option>
+                <option value="delivery">نزدیک‌ترین تحویل</option>
+            </select>
+            <span class="vmo-count"><i class="bi bi-collection"></i> @Fa.Digits(items.Count) سفارش</span>
+        </div>
+    </div>
+
+    @* ============================ فهرست سفارش‌ها ============================ *@
+    @if (loading)
+    {
+        <div class="vmo-list" data-vmo-loading>
+            @for (var s = 0; s < 4; s++)
+            {
+                <div class="vmo-card is-skeleton">
+                    <span class="vmo-skel w-25"></span>
+                    <span class="vmo-skel w-50"></span>
+                    <span class="vmo-skel w-75"></span>
+                </div>
+            }
+        </div>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="vmo-empty" data-vmo-empty>
+            <span class="vmo-empty-ic"><i class="bi bi-journal-x"></i></span>
+            <h3>@(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(statusFilter) ? "هنوز سفارشی ثبت نکرده‌اید" : "سفارشی با این فیلتر پیدا نشد")</h3>
+            <p>@(string.IsNullOrWhiteSpace(search) && string.IsNullOrEmpty(statusFilter)
+                ? "اولین سفارش میدانی را ثبت کنید؛ همین‌جا وضعیت تأیید و پرداخت را می‌بینید."
+                : "فیلتر وضعیت یا عبارت جستجو را تغییر دهید.")</p>
+            <div class="d-flex gap-2 justify-content-center flex-wrap">
+                @if (!string.IsNullOrWhiteSpace(search) || !string.IsNullOrEmpty(statusFilter))
+                {
+                    <button class="vmo-btn is-soft" @onclick="ResetFilters"><i class="bi bi-arrow-counterclockwise"></i> پاک کردن فیلترها</button>
+                }
+                @if (me?.CanCreate == true)
+                {
+                    <button class="vmo-btn is-primary" @onclick="@(() => Nav.NavigateTo("/sales/visits/new"))">
+                        <i class="bi bi-plus-lg"></i> ثبت سفارش جدید
+                    </button>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="vmo-list">
+            @foreach (var o in SortedItems)
+            {
+                <article class="vmo-card @ToneOf((int)o.Status) @(IsDead(o.Status) ? "is-dead" : "")"
+                         data-vmo-order="@o.Number" @onclick="() => Open(o.Id)">
+                    <span class="vmo-rail"></span>
+
+                    @* ---------- سطر اصلی: مشتری/شماره • مبلغ • اقدام‌ها ---------- *@
+                    <div class="vmo-card-main">
+                        <div class="vmo-card-id">
+                            <span class="vmo-avatar" data-vmo-avatar>@InitialOf(o.PartyName)</span>
+                            <div class="min-w-0">
+                                <div class="vmo-party">
+                                    <b title="@o.PartyName">@o.PartyName</b>
+                                    <span class="vmo-num num" title="شماره سفارش">@o.Number</span>
+                                </div>
+                                <div class="vmo-meta">
+                                    <span class="num" title="تاریخ ثبت"><i class="bi bi-calendar3"></i> @o.Date.ToFa()</span>
+                                    <span class="vmo-sep">•</span>
+                                    <span class="num" title="تعداد اقلام">@o.LineCount.Num() قلم</span>
+                                    @if (!string.IsNullOrWhiteSpace(o.PartyMobile))
+                                    {
+                                        <span class="vmo-sep">•</span>
+                                        <span class="num" title="تلفن مشتری"><i class="bi bi-telephone"></i> @Fa.Digits(o.PartyMobile)</span>
+                                    }
+                                    @if (me?.CanApprove == true || me?.CanFinance == true)
+                                    {
+                                        <span class="vmo-sep">•</span>
+                                        <span title="ثبت‌کننده"><i class="bi bi-person"></i> @(string.IsNullOrWhiteSpace(o.CreatedByName) ? "ثبت‌کننده نامشخص" : o.CreatedByName)</span>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        <span class="vmo-pay" data-vmo-payment>
+                            <span class="vmo-pay-title"><i class="bi bi-credit-card-2-front"></i> @o.EffectivePaymentTitle</span>
+                            @if (PaymentParts(o) is { Count: > 0 } parts)
+                            {
+                                @foreach (var p in parts)
+                                {
+                                    <span class="vmo-pay-chip @p.Tone">
+                                        <i class="bi @p.Icon"></i> @p.Label
+                                        <b class="num">@Fa.Money(p.Amount)</b>
+                                    </span>
+                                }
+                            }
+                        </span>
+
+                        <div class="vmo-card-money">
+                            <b class="num" data-vmo-amount>@Fa.Money(o.TotalNet)<small> ریال</small></b>
+                            @if (o.TotalDiscount > 0)
+                            {
+                                <span class="vmo-disc" title="تخفیف سفارش"><i class="bi bi-percent"></i> @Fa.Money(o.TotalDiscount)</span>
+                            }
+                        </div>
+
+                        <div class="vmo-actions" @onclick:stopPropagation="true">
+                            @if (CanEdit(o) && o.Status != VisOrderStatus.Submitted)
+                            {
+                                <button class="vmo-act is-ghost" data-vmo-edit="@o.Number" title="ادامهٔ ویرایش"
+                                        @onclick="() => Edit(o.Id)">
+                                    <i class="bi bi-pencil"></i><span class="d-none d-xl-inline"> ویرایش</span>
+                                </button>
+                            }
+                            @if (CanEdit(o) && o.Status is VisOrderStatus.Draft or VisOrderStatus.Returned)
+                            {
+                                <button class="vmo-act is-primary" data-vmo-submit="@o.Number" title="ارسال برای تأیید مدیر"
+                                        @onclick="() => SubmitAsync(o)">
+                                    <i class="bi bi-send-check"></i> ارسال
+                                </button>
+                            }
+                            @if (CanCancel(o))
+                            {
+                                <button class="vmo-act is-danger" data-vmo-cancel="@o.Number" title="ابطال سفارش"
+                                        @onclick="() => CancelAskAsync(o)">
+                                    <i class="bi bi-x-octagon"></i>
+                                </button>
+                            }
+                            <button class="vmo-act is-primary-ghost" data-vmo-open="@o.Number" @onclick="() => Open(o.Id)">
+                                مشاهده <i class="bi bi-chevron-left"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    @* ---------- سطر دوم: وضعیت • پرداخت • تحویل و نشان‌ها • گام‌ها ---------- *@
+                    <div class="vmo-card-sub">
+                        <span class="vmo-badge @BadgeTone(o.Status)" data-vmo-status="@o.Status">
+                            <i class="bi @StatusIcon(o.Status)"></i> @VisUi.StatusText(o.Status)
+                        </span>
+
+                        <span class="vmo-badge is-ghost" title="تاریخ تحویل محصول">
+                            <i class="bi bi-truck"></i>
+                            @if (o.FinalDeliveryDate is not null)
+                            {
+                                <b class="num @(o.FinalDateChanged ? "text-amber" : "")">@o.FinalDeliveryDate.Value.ToFa()</b>
+                                @if (o.FinalDateChanged)
+                                {
+                                    <span class="vmo-was num" title="تاریخ درخواستی ویزیتور">(@o.DeliveryDate?.ToFa())</span>
+                                }
+                            }
+                            else
+                            {
+                                <b class="num">@(o.DeliveryDate?.ToFa() ?? "—")</b>
+                            }
+                        </span>
+
+                        @if (!string.IsNullOrWhiteSpace(o.SaleNumber))
+                        {
+                            <span class="vmo-badge is-invoiced" data-vmo-invoice title="شماره فاکتور فروش">
+                                <i class="bi bi-receipt"></i> @o.SaleNumber
+                            </span>
+                        }
+                        @if (o.ChequeCount > 0)
+                        {
+                            <span class="vmo-badge is-cheque" title="تعداد چک دریافتی">
+                                <i class="bi bi-bank"></i> @Fa.Digits(o.ChequeCount) چک
+                            </span>
+                        }
+                        @if (o.ReturnCount > 0)
+                        {
+                            <span class="vmo-badge is-warn" title="تعداد بار برگشت برای اصلاح">
+                                <i class="bi bi-arrow-return-left"></i> @Fa.Digits(o.ReturnCount) بار برگشتی
+                            </span>
+                        }
+                        @if (o.DiscountOverLimit)
+                        {
+                            <span class="vmo-badge is-danger" title="تخفیف بیش از سقف ویزیتور">
+                                <i class="bi bi-shield-exclamation"></i> تخفیف بیش از سقف
+                            </span>
+                        }
+
+                        <span class="vmo-steps" data-vmo-steps>
+                            @for (var idx = 0; idx < StepTitles.Length; idx++)
+                            {
+                                <span class="vmo-step @StepClass(o.Status, idx)" title="گام @(idx + 1) از @StepTitles.Length">
+                                    <i class="bi @StepTitles[idx].Icon"></i><span class="d-none d-lg-inline"> @StepTitles[idx].Title</span>
+                                </span>
+                            }
+                        </span>
+                    </div>
+
+                    @if (o.Status == VisOrderStatus.Returned && !string.IsNullOrWhiteSpace(o.DecisionNote))
+                    {
+                        <div class="vmo-note is-warn" data-vmo-return-note @onclick:stopPropagation="true">
+                            <i class="bi bi-chat-left-text"></i>
+                            <span><b>دلیل برگشت:</b> @o.DecisionNote</span>
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool loading = true;
+    private VisActorInfo? me;
+    private VisQueueStats? stats;
+    private List<VisOrderDto> items = new();
+    private string? statusFilter;
+    private string? search;
+    private string sort = "new";
+    private System.Threading.CancellationTokenSource? _debounce;
+
+    [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(Name = "status")]
+    public string? StatusParam { get; set; }
+
+    /// <summary>فیلترهای وضعیت — کلید خالی یعنی «همه».</summary>
+    private static readonly (string Key, string Label)[] Filters =
+    {
+        ("", "همه"),
+        ("0", "پیش‌نویس"),
+        ("1", "در انتظار تأیید"),
+        ("2", "تأییدشده"),
+        ("3", "برگشتی"),
+        ("5", "فروش‌شده"),
+        ("7", "ابطال‌شده")
+    };
+
+    /// <summary>چهار گام گردش سفارش — همان مسیر واقعی سامانه.</summary>
+    private static readonly (string Title, string Icon)[] StepTitles =
+    {
+        ("ثبت", "bi-pencil-square"),
+        ("تأیید مدیر", "bi-shield-check"),
+        ("مالی و فاکتور", "bi-receipt"),
+        ("تحویل", "bi-truck")
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle("سفارش‌های ویزیتوری");
+        if (!string.IsNullOrWhiteSpace(StatusParam)) statusFilter = ((int)Enum.Parse<VisOrderStatus>(StatusParam)).ToString();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            me = await Api.MeAsync();
+            stats = await Api.StatsAsync(mine: true);
+            VisOrderStatus? st = int.TryParse(statusFilter, out var v) ? (VisOrderStatus)v : null;
+            items = await Api.ListAsync(st, search, mine: true) ?? new List<VisOrderDto>();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    /// <summary>
+    /// تازه‌سازی از دکمهٔ نوسازی، تغییر فیلتر و بازگشت به تب — بدون رفرش دستی؛
+    /// چون صفحه در DOM می‌ماند، رندر هم باید دستی صدا زده شود.
+    /// </summary>
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SearchChanged()
+    {
+        _debounce?.Cancel();
+        _debounce = new System.Threading.CancellationTokenSource();
+        var token = _debounce.Token;
+        try
+        {
+            await Task.Delay(350, token);
+            if (!token.IsCancellationRequested) await LoadAsync();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task ClearSearch()
+    {
+        search = null;
+        await ReloadAsync();
+    }
+
+    private async Task ResetFilters()
+    {
+        search = null;
+        statusFilter = null;
+        await ReloadAsync();
+    }
+
+    /// <summary>کلیک روی پیل/کارت شاخص = فیلتر همان وضعیت (کلیک دوباره = برداشتن فیلتر).</summary>
+    private async Task PickStatus(string key)
+    {
+        statusFilter = statusFilter == key ? null : key;
+        await ReloadAsync();
+    }
+
+    // ---------------- نمایش ----------------
+    private IEnumerable<VisOrderDto> SortedItems => sort switch
+    {
+        "amount" => items.OrderByDescending(o => o.TotalNet),
+        "delivery" => items.OrderBy(o => o.EffectiveDeliveryDate ?? DateTime.MaxValue),
+        _ => items.OrderByDescending(o => o.Date).ThenByDescending(o => o.Id)
+    };
+
+    private static string InitialOf(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? "؟" : name.Trim()[..1];
+
+    private static bool IsDead(VisOrderStatus s) => s is VisOrderStatus.Rejected or VisOrderStatus.Canceled;
+
+    /// <summary>رنگ وضعیت — هم برای ریل کارت و هم برای نشان آن.</summary>
+    private static string ToneOf(int status) => (VisOrderStatus)status switch
+    {
+        VisOrderStatus.Draft => "is-draft",
+        VisOrderStatus.Submitted => "is-submitted",
+        VisOrderStatus.Approved => "is-approved",
+        VisOrderStatus.Returned => "is-returned",
+        VisOrderStatus.Rejected => "is-rejected",
+        VisOrderStatus.Invoiced => "is-invoiced",
+        VisOrderStatus.Closed => "is-closed",
+        _ => "is-canceled"
+    };
+
+    private static string BadgeTone(VisOrderStatus s) => $"vmo-badge-status {ToneOf((int)s)}";
+
+    private static string StatusIcon(VisOrderStatus s) => s switch
+    {
+        VisOrderStatus.Draft => "bi-pencil-square",
+        VisOrderStatus.Submitted => "bi-hourglass-split",
+        VisOrderStatus.Approved => "bi-patch-check",
+        VisOrderStatus.Returned => "bi-arrow-return-left",
+        VisOrderStatus.Rejected => "bi-slash-circle",
+        VisOrderStatus.Invoiced => "bi-receipt",
+        VisOrderStatus.Closed => "bi-check2-circle",
+        _ => "bi-x-octagon"
+    };
+
+    /// <summary>گام جاری گردش سفارش (۰=ثبت، ۱=تأیید، ۲=مالی، ۳=تحویل).</summary>
+    private static int StepIndex(VisOrderStatus s) => s switch
+    {
+        VisOrderStatus.Draft => 0,
+        VisOrderStatus.Submitted => 1,
+        VisOrderStatus.Returned => 1,
+        VisOrderStatus.Approved => 2,
+        VisOrderStatus.Invoiced => 3,
+        VisOrderStatus.Closed => 4,
+        _ => 0
+    };
+
+    private static string StepClass(VisOrderStatus s, int index)
+    {
+        if (IsDead(s)) return index == 0 ? "is-done is-muted" : "is-muted";
+        var cur = StepIndex(s);
+        if (index < cur) return "is-done";
+        if (index == cur) return s == VisOrderStatus.Returned ? "is-now is-warn" : "is-now";
+        return "";
+    }
+
+    /// <summary>اجزای پرداخت با مبلغ — برای نشان‌های ریز روی کارت.</summary>
+    private static List<(string Label, decimal Amount, string Icon, string Tone)> PaymentParts(VisOrderDto o)
+    {
+        var list = new List<(string, decimal, string, string)>();
+        if (!o.HasPaymentPlan)
+        {
+            // سفارش قدیمی: فقط روش کلی را می‌دانیم
+            return list;
+        }
+        if (o.CashAmount > 0) list.Add(("نقد", o.CashAmount, "bi-cash-coin", "is-cash"));
+        if (o.ChequeSum > 0) list.Add(("چک", o.ChequeSum, "bi-bank", "is-cheque"));
+        if (o.InstallmentSum > 0) list.Add(("اقساط", o.InstallmentSum, "bi-journal-check", "is-inst"));
+        if (o.CreditRemainder > 0) list.Add(("نسیه", o.CreditRemainder, "bi-hourglass-split", "is-credit"));
+        return list;
+    }
+
+    // ---------------- اقدام‌ها ----------------
+    private void Open(int id) => Nav.NavigateTo($"/sales/visits/{id}");
+
+    private void Edit(int id) => Nav.NavigateTo($"/sales/visits/{id}/edit");
+
+    /// <summary>ویرایش تا زمانی که مدیر تأیید نکرده: پیش‌نویس، ارسال‌شده و برگشتی.</summary>
+    private bool CanEdit(VisOrderDto o) =>
+        (o.Status is VisOrderStatus.Draft or VisOrderStatus.Submitted or VisOrderStatus.Returned)
+        && (me?.CanCreate == true || me?.CanApprove == true);
+
+    private bool CanCancel(VisOrderDto o) =>
+        o.Status is VisOrderStatus.Draft or VisOrderStatus.Returned or VisOrderStatus.Submitted;
+
+    private async Task SubmitAsync(VisOrderDto o)
+    {
+        try
+        {
+            await Api.SubmitAsync(o.Id);
+            Toast.Success($"سفارش {o.Number} برای تأیید مدیر فروش ارسال شد.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    /// <summary>ابطال با تأیید کاربر — ابطال بی‌بازگشت است.</summary>
+    private async Task CancelAskAsync(VisOrderDto o)
+    {
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("confirm", $"سفارش {o.Number} ابطال شود؟ این کار بازگشت‌پذیر نیست."); }
+        catch { ok = false; }
+        if (!ok) return;
+        await CancelAsync(o);
+    }
+
+    private async Task CancelAsync(VisOrderDto o)
+    {
+        try
+        {
+            await Api.CancelAsync(o.Id, "ابطال از فهرست سفارش‌ها");
+            Toast.Info($"سفارش {o.Number} ابطال شد.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+}

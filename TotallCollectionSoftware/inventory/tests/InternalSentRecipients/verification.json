@@ -1,0 +1,66 @@
+{
+  "verified_local_date": "2026-11-21",
+  "baseline_commit": "f2997a6a0d49b13e73d17a0ec0395f99b932fb9f",
+  "approved_recipient_scope": "initial primary recipients only; exclude action, CC, deleted and later circulation; deduplicate real login IDs",
+  "focused_build": {
+    "actual_complete_inner_service_compiled": true,
+    "actual_shared_dtos_entities_and_razor_compiled": true,
+    "warnings": 0,
+    "errors": 0,
+    "sdk": "8.0.428",
+    "analyzers_enabled": false
+  },
+  "dedicated_checks_passed": 35,
+  "existing_regression_checks": {
+    "letter_detail_runtime": 97,
+    "internal_avatars": 45,
+    "outgoing_avatars": 51,
+    "incoming_avatars": 73,
+    "unified_secretariat": 64,
+    "detail_route_contracts": 6,
+    "total": 336
+  },
+  "relational_verification": {
+    "provider": "SQLite in-memory",
+    "real_GetSentAsync_and_batch_query": true,
+    "nonempty_page_read_queries": 3,
+    "per_row_detail_fetches": 0,
+    "production_sql_server_verified": false
+  },
+  "browser_verification": {
+    "engine": "Chromium headless",
+    "viewport_widths": [
+      320,
+      360,
+      390,
+      480,
+      768,
+      1024,
+      1440
+    ],
+    "rendered_rows_checked": 56,
+    "raw_actual_razor_and_production_css": true,
+    "synthetic_avatar_fixtures": true,
+    "horizontal_overflow": false,
+    "avatar_text_overlap": false,
+    "counter_text_overflow": false,
+    "max_photo_elements_per_row": 3,
+    "max_group_width_css_px": 96,
+    "reduced_motion": true,
+    "live_blazor_wasm_verified": false
+  },
+  "scope_audit": {
+    "existing_files_changed": 4,
+    "existing_tracked_files_unchanged": 2771,
+    "new_production_files": 2,
+    "stored_photos_or_letter_bodies_changed": false,
+    "incoming_outgoing_readers_quick_product_and_print_assets_unchanged": true,
+    "newer_upstream_paths_preserved": 29
+  },
+  "full_client_api_publish_verified": false,
+  "production_http_verified": false,
+  "database_migration_required": false,
+  "deployment_performed": false,
+  "original_validation_base_commit": "58dad4dfc5790eb0733332db47300b872add152a",
+  "revalidated_after_rebase": true
+}

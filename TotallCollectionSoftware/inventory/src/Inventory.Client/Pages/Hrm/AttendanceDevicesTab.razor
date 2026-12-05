@@ -1,0 +1,386 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IJSRuntime JS
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components.Forms
+
+<div class="dev-wrap" dir="rtl">
+    @if (!string.IsNullOrEmpty(notice))
+    {
+        <div class="dev-toast @(noticeIsErr ? "err" : "ok")">
+            <i class="bi @(noticeIsErr ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i>
+            <span>@notice</span>
+            <button type="button" class="dev-toast-x" @onclick="() => notice = null"><i class="bi bi-x"></i></button>
+        </div>
+    }
+
+    <div class="row g-3">
+        <!-- ستون راست: آپلود فایل دستگاه و تنظیمات -->
+        <div class="col-lg-5">
+            <div class="dev-card">
+                <div class="dev-card-head">
+                    <div>
+                        <div class="fw-bold"><i class="bi bi-hdd-network-fill text-primary me-1"></i> ورود گروهی فایل دستگاه حضوروغیاب</div>
+                        <div class="small text-muted">پشتیبانی از ZKTeco (<code>attlog.dat</code>) و فایل CSV/اکسل دستگاه‌های ایرانی</div>
+                    </div>
+                </div>
+                <div class="dev-card-body">
+                    <div class="dev-dropzone mb-3">
+                        <div class="dev-drop-ico"><i class="bi bi-cloud-arrow-up-fill"></i></div>
+                        <div class="fw-bold small">انتخاب فایل خروجی دستگاه (<code>.dat</code> · <code>.txt</code> · <code>.csv</code>)</div>
+                        <div class="small text-muted mb-2">حداکثر ۲ مگابایت — پیش از ثبت، تمام رکوردها اعتبارسنجی می‌شوند</div>
+                        <InputFile OnChange="OnFileSelected" accept=".dat,.txt,.csv,.tsv" class="form-control form-control-sm" />
+                        @if (!string.IsNullOrEmpty(loadedFileName))
+                        {
+                            <div class="dev-file-chip mt-2"><i class="bi bi-file-earmark-check"></i> @loadedFileName</div>
+                        }
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label small fw-bold">نام دستگاه / گیت</label>
+                            <input class="form-control form-control-sm" @bind="deviceName" placeholder="مثلاً: ZKTeco ورودی اصلی" />
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small fw-bold">فرمت ورودی</label>
+                            <select class="form-select form-select-sm" @bind="formatHint">
+                                <option value="auto">تشخیص خودکار</option>
+                                <option value="ZKTeco (attlog.dat)">ZKTeco (attlog.dat)</option>
+                                <option value="CSV / اکسل دستگاه">CSV / اکسل فارسی</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
+                        <label class="form-label small fw-bold mb-0">محتوای خام تردد (یا Paste مستقیم)</label>
+                        <div class="d-flex gap-1">
+                            <button type="button" class="btn btn-xs btn-outline-secondary" @onclick="LoadSampleCsv">نمونه CSV</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary" @onclick="LoadSampleZk">نمونه ZKTeco</button>
+                            <button type="button" class="btn btn-xs btn-outline-primary" @onclick="DownloadSampleCsv" title="دانلود فایل نمونه">
+                                <i class="bi bi-download"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <textarea class="form-control form-control-sm dev-textarea mb-3" rows="6" dir="ltr"
+                              @bind="rawText" placeholder="EMP-1001,1405/09/01,08:02,ورود&#10;EMP-1001,1405/09/01,16:45,خروج"></textarea>
+
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="devAutoRebuild" @bind="autoRebuild" />
+                        <label class="form-check-label small fw-semibold" for="devAutoRebuild">
+                            بازمحاسبهٔ خودکار کارکرد روزانه و ماهانه پس از ثبت ترددها
+                        </label>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary flex-grow-1 fw-bold" disabled="@(busy || string.IsNullOrWhiteSpace(rawText))" @onclick="RunPreview">
+                            @if (busy && preview == null) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-search"></i> پیش‌نمایش و کنترل تکراری‌ها
+                        </button>
+                        @if (CanWrite && preview != null && preview.ReadyCount > 0)
+                        {
+                            <button class="btn btn-success fw-bold" disabled="@busy" @onclick="CommitImport">
+                                @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                                <i class="bi bi-check2-all"></i> ثبت نهایی (@preview.ReadyCount)
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ستون چپ: گزارش پیش‌بررسی و جدول رکوردها -->
+        <div class="col-lg-7">
+            @if (preview == null)
+            {
+                <div class="dev-empty">
+                    <div class="dev-empty-ico"><i class="bi bi-fingerprint"></i></div>
+                    <div class="fw-bold fs-6">مرکز همگام‌سازی دستگاه‌های حضوروغیاب</div>
+                    <div class="text-muted small" style="max-width:460px">
+                        فایل خروجی دستگاه بیومتریک (<code>attlog.dat</code> یا CSV) را بارگذاری کنید. سیستم به‌طور خودکار تاریخ‌های میلادی را به شمسی تبدیل کرده، ترددهای تکراری را شناسایی می‌کند و پس از تأیید شما، کارکرد ماهانه را برای حقوق و دستمزد به‌روزرسانی می‌نماید.
+                    </div>
+                </div>
+            }
+            else
+            {
+                <!-- ۴ کارت شاخص پیش‌بررسی -->
+                <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="dev-kpi slate">
+                            <small>کل سطرها</small>
+                            <b>@preview.TotalLines</b>
+                            <span>@preview.FormatDetected</span>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="dev-kpi emerald">
+                            <small>آمادهٔ ثبت</small>
+                            <b>@preview.ReadyCount</b>
+                            <span>معتبر و جدید</span>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="dev-kpi amber">
+                            <small>تکراری (ردشده)</small>
+                            <b>@preview.DuplicateCount</b>
+                            <span>قبلاً ثبت شده</span>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="dev-kpi rose">
+                            <small>نامعتبر / نامتطابق</small>
+                            <b>@(preview.UnmatchedCount + preview.InvalidCount)</b>
+                            <span>نیاز به بررسی</span>
+                        </div>
+                    </div>
+                </div>
+
+                @if (preview.AffectedPeriods.Count > 0)
+                {
+                    <div class="dev-periods mb-3">
+                        <i class="bi bi-calendar-check-fill"></i>
+                        <span>دوره‌های متأثر برای بازمحاسبهٔ کارکرد:</span>
+                        @foreach (var p in preview.AffectedPeriods)
+                        {
+                            <span class="dev-period-chip" dir="ltr">@p</span>
+                        }
+                    </div>
+                }
+
+                <div class="dev-card">
+                    <div class="dev-card-head">
+                        <div class="fw-bold small">پیش‌نمایش رکوردهای استخراج‌شده</div>
+                        <div class="dev-seg">
+                            <button class='@(filter == "all" ? "active" : "")' @onclick='() => filter = "all"'>همه (@preview.TotalLines)</button>
+                            <button class='@(filter == "Ready" ? "active" : "")' @onclick='() => filter = "Ready"'>آماده (@preview.ReadyCount)</button>
+                            <button class='@(filter == "Duplicate" ? "active" : "")' @onclick='() => filter = "Duplicate"'>تکراری (@preview.DuplicateCount)</button>
+                            <button class='@(filter == "Err" ? "active" : "")' @onclick='() => filter = "Err"'>خطا (@(preview.UnmatchedCount + preview.InvalidCount))</button>
+                        </div>
+                    </div>
+                    <div class="table-responsive" style="max-height:420px">
+                        <table class="table table-hover align-middle mb-0 dev-tbl">
+                            <thead>
+                                <tr>
+                                    <th>سطر</th>
+                                    <th>کد دستگاه / پرسنل</th>
+                                    <th>تاریخ</th>
+                                    <th>ساعت</th>
+                                    <th>نوع</th>
+                                    <th>وضعیت</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in FilteredRows.Take(200))
+                                {
+                                    <tr>
+                                        <td class="text-muted small">#@r.LineNumber</td>
+                                        <td>
+                                            <div class="fw-bold small">@(r.FullName ?? "—")</div>
+                                            <div class="small text-muted" dir="ltr">@r.BadgeCode</div>
+                                        </td>
+                                        <td dir="ltr" class="small fw-semibold">@r.WorkDate</td>
+                                        <td dir="ltr" class="small fw-semibold">@r.PunchTime</td>
+                                        <td><span class="badge bg-light text-dark border">@r.Kind</span></td>
+                                        <td>
+                                            @if (r.Status == "Ready")
+                                            {
+                                                <span class="dev-badge ok"><i class="bi bi-check-circle-fill"></i> آماده</span>
+                                            }
+                                            else if (r.Status == "Duplicate")
+                                            {
+                                                <span class="dev-badge dup"><i class="bi bi-copy"></i> تکراری</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="dev-badge err" title="@r.Message"><i class="bi bi-x-circle-fill"></i> @r.Message</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<style>
+.dev-wrap { padding-bottom: 12px; }
+.dev-toast { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 12px; margin-bottom: 14px; font-size: .87rem; font-weight: 600; }
+.dev-toast.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.dev-toast.err { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+.dev-toast-x { margin-right: auto; background: none; border: 0; color: inherit; font-size: 1.1rem; cursor: pointer; }
+
+.dev-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 18px rgba(15,23,42,.04); }
+.dev-card-head { padding: 13px 16px; border-bottom: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dev-card-body { padding: 16px; }
+
+.dev-dropzone { border: 2px dashed #cbd5e1; border-radius: 14px; padding: 18px 14px; text-align: center; background: #f8fafc; }
+.dev-drop-ico { width: 44px; height: 44px; border-radius: 12px; background: #eff6ff; color: #2563eb; display: grid; place-items: center; font-size: 1.35rem; margin: 0 auto 8px; }
+.dev-file-chip { display: inline-flex; align-items: center; gap: 6px; background: #ecfdf5; color: #047857; padding: 3px 10px; border-radius: 999px; font-size: .75rem; font-weight: 700; }
+.dev-textarea { font-family: ui-monospace, monospace; font-size: .78rem; background: #0f172a; color: #e2e8f0; border-radius: 10px; }
+.btn-xs { padding: 2px 8px; font-size: .72rem; border-radius: 7px; }
+
+.dev-empty { background: #fff; border: 2px dashed #cbd5e1; border-radius: 16px; padding: 64px 24px; text-align: center; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; }
+.dev-empty-ico { width: 58px; height: 58px; border-radius: 16px; background: #eff6ff; color: #1d4ed8; display: grid; place-items: center; font-size: 1.65rem; }
+
+.dev-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 11px 13px; border-right: 4px solid; }
+.dev-kpi.slate { border-right-color: #475569; }
+.dev-kpi.emerald { border-right-color: #10b981; }
+.dev-kpi.amber { border-right-color: #f59e0b; }
+.dev-kpi.rose { border-right-color: #e11d48; }
+.dev-kpi small { display: block; font-size: .72rem; color: #64748b; font-weight: 600; }
+.dev-kpi b { display: block; font-size: 1.25rem; font-weight: 800; color: #0f172a; margin: 2px 0; }
+.dev-kpi span { font-size: .7rem; color: #64748b; }
+
+.dev-periods { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; border-radius: 11px; padding: 8px 13px; font-size: .8rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+.dev-period-chip { background: #fff; border: 1px solid #93c5fd; color: #1d4ed8; padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 700; }
+
+.dev-seg { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 9px; gap: 2px; }
+.dev-seg button { border: 0; background: transparent; padding: 3px 9px; border-radius: 7px; font-size: .73rem; font-weight: 600; color: #475569; }
+.dev-seg button.active { background: #fff; color: #1d4ed8; box-shadow: 0 1px 3px rgba(15,23,42,.1); }
+.dev-tbl thead th { background: #f8fafc; font-size: .74rem; color: #64748b; font-weight: 700; padding: 9px 12px; position: sticky; top: 0; }
+.dev-tbl tbody td { font-size: .8rem; padding: 8px 12px; border-bottom: 1px solid #f1f5f9; }
+.dev-badge { font-size: .71rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+.dev-badge.ok { background: #ecfdf5; color: #047857; }
+.dev-badge.dup { background: #fef3c7; color: #92400e; }
+.dev-badge.err { background: #fef2f2; color: #b91c1c; }
+</style>
+
+@code {
+    [Parameter] public short Year { get; set; }
+    [Parameter] public byte Month { get; set; }
+    [Parameter] public bool CanWrite { get; set; }
+    [Parameter] public EventCallback OnSynced { get; set; }
+
+    private string deviceName = "ZKTeco ورودی اصلی";
+    private string formatHint = "auto";
+    private string rawText = "";
+    private string? loadedFileName;
+    private bool autoRebuild = true;
+    private bool busy;
+    private string filter = "all";
+    private string? notice;
+    private bool noticeIsErr;
+    private SyncPreviewDto? preview;
+
+    private IEnumerable<PreviewRowDto> FilteredRows => (preview?.Rows ?? Enumerable.Empty<PreviewRowDto>())
+        .Where(r => filter == "all"
+                 || (filter == "Ready" && r.Status == "Ready")
+                 || (filter == "Duplicate" && r.Status == "Duplicate")
+                 || (filter == "Err" && (r.Status == "Unmatched" || r.Status == "Invalid")));
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        notice = null;
+        try
+        {
+            var file = e.File;
+            loadedFileName = file.Name;
+            using var sr = new StreamReader(file.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024));
+            rawText = await sr.ReadToEndAsync();
+            await RunPreview();
+        }
+        catch (Exception ex)
+        {
+            notice = "خطا در خواندن فایل دستگاه: " + ex.Message;
+            noticeIsErr = true;
+        }
+    }
+
+    private async Task LoadSampleCsv()
+    {
+        try
+        {
+            rawText = await Http.GetStringAsync($"/api/hrm/HrAttendance/devices/sample-csv?year={Year}&month={Month}");
+            formatHint = "auto";
+            loadedFileName = "sample-punches.csv";
+            await RunPreview();
+        }
+        catch (Exception ex) { notice = ex.Message; noticeIsErr = true; }
+    }
+
+    private async Task LoadSampleZk()
+    {
+        rawText = "1001\t2026-11-22 08:03:15\t1\t0\n1001\t2026-11-22 16:47:00\t1\t1\n1002\t2026-11-22 08:11:04\t1\t0\n1002\t2026-11-22 17:02:10\t1\t1";
+        formatHint = "ZKTeco (attlog.dat)";
+        loadedFileName = "attlog.dat (نمونه)";
+        await RunPreview();
+    }
+
+    private async Task DownloadSampleCsv()
+    {
+        var resp = await Http.GetAsync($"/api/hrm/HrAttendance/devices/sample-csv?year={Year}&month={Month}");
+        if (!resp.IsSuccessStatusCode) return;
+        var bytes = await resp.Content.ReadAsByteArrayAsync();
+        await JS.InvokeVoidAsync("downloadFileFromBase64", $"Attendance_Sample_{Year}_{Month:00}.csv", "text/csv;charset=utf-8", Convert.ToBase64String(bytes));
+    }
+
+    private async Task RunPreview()
+    {
+        if (string.IsNullOrWhiteSpace(rawText)) return;
+        busy = true;
+        notice = null;
+        try
+        {
+            var resp = await Http.PostAsJsonAsync("/api/hrm/HrAttendance/devices/preview", new
+            {
+                RawText = rawText,
+                DeviceName = deviceName,
+                FormatHint = formatHint
+            });
+            if (!resp.IsSuccessStatusCode)
+            {
+                notice = $"پیش‌نمایش فایل ناموفق بود (کد {(int)resp.StatusCode}).";
+                noticeIsErr = true;
+                return;
+            }
+            preview = await resp.Content.ReadFromJsonAsync<SyncPreviewDto>();
+        }
+        catch (Exception ex)
+        {
+            notice = "خطا در پیش‌نمایش فایل: " + ex.Message;
+            noticeIsErr = true;
+        }
+        finally { busy = false; }
+    }
+
+    private async Task CommitImport()
+    {
+        if (string.IsNullOrWhiteSpace(rawText)) return;
+        busy = true;
+        notice = null;
+        try
+        {
+            var resp = await Http.PostAsJsonAsync("/api/hrm/HrAttendance/devices/commit", new
+            {
+                RawText = rawText,
+                DeviceName = deviceName,
+                FormatHint = formatHint,
+                AutoRebuild = autoRebuild
+            });
+            if (!resp.IsSuccessStatusCode)
+            {
+                notice = $"ثبت ترددها ناموفق بود (کد {(int)resp.StatusCode}).";
+                noticeIsErr = true;
+                return;
+            }
+            var res = await resp.Content.ReadFromJsonAsync<SyncCommitDto>();
+            notice = res?.Message ?? "ترددها با موفقیت ثبت شدند.";
+            noticeIsErr = false;
+            await RunPreview();
+            if (OnSynced.HasDelegate) await OnSynced.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            notice = "خطا در ثبت ترددها: " + ex.Message;
+            noticeIsErr = true;
+        }
+        finally { busy = false; }
+    }
+
+    public sealed record PreviewRowDto(int LineNumber, string BadgeCode, int? PersonId, string? FullName, string WorkDate, string PunchTime, string Kind, string Status, string? Message);
+    public sealed record SyncPreviewDto(string FormatDetected, string DeviceName, int TotalLines, int ReadyCount, int DuplicateCount, int UnmatchedCount, int InvalidCount, List<string> AffectedPeriods, List<PreviewRowDto> Rows);
+    public sealed record SyncCommitDto(int InsertedCount, int SkippedCount, List<string> RebuiltPeriods, string Message);
+}

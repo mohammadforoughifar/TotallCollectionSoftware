@@ -1,0 +1,221 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+
+@if (_loading)
+{
+    <div class="hrm-card"><div class="hrm-card-body"><div class="hrm-empty">در حال بارگذاری پروندهٔ رفاهی شما...</div></div></div>
+}
+else if (_data == null || !_data.Linked)
+{
+    <div class="hrm-card"><div class="hrm-card-body"><div class="hrm-empty">@(_data?.Message ?? "حساب کاربری شما به پروندهٔ پرسنلی متصل نیست.")</div></div></div>
+}
+else
+{
+    <div class="hrm-kpi-row">
+        <div class="hrm-kpi primary"><div class="hrm-kpi-label">وام‌های فعال من</div><div class="hrm-kpi-value">@_data.Summary.ActiveLoans</div><div class="hrm-kpi-sub">قسط ماهانه: @Fmt(_data.Summary.MonthlyLoanInstallment) ریال</div></div>
+        <div class="hrm-kpi amber"><div class="hrm-kpi-label">مانده بدهی وام (ریال)</div><div class="hrm-kpi-value">@Fmt(_data.Summary.RemainingLoanDebt)</div><div class="hrm-kpi-sub">کسر خودکار از فیش حقوقی</div></div>
+        <div class="hrm-kpi emerald"><div class="hrm-kpi-label">بن و هدایای سال @_data.Year (ریال)</div><div class="hrm-kpi-value">@Fmt(_data.Summary.VoucherTotal)</div><div class="hrm-kpi-sub">مناسبت‌های رفاهی</div></div>
+        <div class="hrm-kpi indigo"><div class="hrm-kpi-label">خسارت درمان مصوب (ریال)</div><div class="hrm-kpi-value">@Fmt(_data.Summary.ClaimsApproved)</div><div class="hrm-kpi-sub">بیمه تکمیلی درمان</div></div>
+    </div>
+
+    <div class="hrm-grid-2" style="margin-bottom:14px;">
+        <div class="hrm-card">
+            <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;">
+                <h3>💳 وام‌های من و ثبت درخواست</h3>
+                <button class="hrm-btn sm primary" @onclick="() => _showLoanReq = !_showLoanReq">@(_showLoanReq ? "بستن" : "+ درخواست وام")</button>
+            </div>
+            @if (_showLoanReq)
+            {
+                <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+                    <div class="hrm-form-grid">
+                        <div class="hrm-field"><label>نوع وام</label><select @bind="_lType"><option value="وام ضروری">وام ضروری</option><option value="وام مسکن">وام مسکن</option><option value="وام ازدواج">وام ازدواج</option><option value="وام خرید کالا">وام خرید کالا</option></select></div>
+                        <div class="hrm-field"><label>مبلغ درخواستی (ریال)</label><input type="number" step="10000000" @bind="_lAmount" /></div>
+                        <div class="hrm-field"><label>تعداد اقساط (ماه)</label><input type="number" min="3" max="36" @bind="_lMonths" /></div>
+                        <div class="hrm-field"><label>نام ضامن</label><input @bind="_lGuarantor" /></div>
+                    </div>
+                    <button class="hrm-btn sm primary" style="margin-top:8px;" @onclick="SubmitLoanAsync">ارسال درخواست وام</button>
+                </div>
+            }
+            <div class="hrm-card-body">
+                @if (_data.Loans.Count == 0) { <div class="hrm-empty">شما هیچ وام ثبت‌شده‌ای ندارید.</div> }
+                else
+                {
+                    @foreach (var l in _data.Loans)
+                    {
+                        <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <strong>@l.LoanType (@l.Code)</strong>
+                                <span class="hrm-badge @(l.WorkflowStep >= 3 ? "green" : "amber")">@l.Status</span>
+                            </div>
+                            <div class="hrm-sub" style="margin-top:4px;">اصل: @Fmt(l.PrincipalAmount) ریال · قسط ماهانه: <strong>@Fmt(l.MonthlyInstallment) ریال</strong> · مانده: <strong>@Fmt(l.RemainingAmount) ریال</strong></div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="hrm-card">
+            <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;">
+                <h3>🏥 بیمه تکمیلی و ثبت هزینه درمان</h3>
+                @if (_data.Insurance != null)
+                {
+                    <button class="hrm-btn sm primary" @onclick="() => _showClaimReq = !_showClaimReq">@(_showClaimReq ? "بستن" : "+ ثبت فاکتور خسارت")</button>
+                }
+            </div>
+            @if (_showClaimReq)
+            {
+                <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+                    <div class="hrm-form-grid">
+                        <div class="hrm-field"><label>نام بیمار</label><input @bind="_cPatient" placeholder="@_data.Person?.FullName" /></div>
+                        <div class="hrm-field"><label>رشته هزینه</label><select @bind="_cCat"><option value="دندانپزشکی">دندانپزشکی</option><option value="بستری و جراحی">بستری و جراحی</option><option value="عینک">عینک</option><option value="آزمایش و تصویربرداری">آزمایش و تصویربرداری</option></select></div>
+                        <div class="hrm-field"><label>تاریخ هزینه (شمسی)</label><HrmShamsiDateInput @bind-Value="_cDate" /></div>
+                        <div class="hrm-field"><label>مبلغ فاکتور (ریال)</label><input type="number" step="1000000" @bind="_cAmount" /></div>
+                    </div>
+                    <button class="hrm-btn sm primary" style="margin-top:8px;" @onclick="SubmitClaimAsync">ثبت خسارت</button>
+                </div>
+            }
+            <div class="hrm-card-body">
+                @if (_data.Insurance == null) { <div class="hrm-empty">بیمه‌نامه تکمیلی فعالی برای سال جاری ثبت نشده است.</div> }
+                else
+                {
+                    <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px;margin-bottom:10px;">
+                        <strong>@_data.Insurance.PlanName — @_data.Insurance.InsurerName</strong> (شماره: <code>@_data.Insurance.PolicyNo</code>)
+                        <div class="hrm-sub">پوشش: @(1 + _data.Insurance.DependentsCount) نفر (@(_data.Insurance.DependentsText ?? "اصلی")) · سهم شما: <strong>@Fmt(_data.Insurance.EmployeeMonthlyShare) ریال/ماه</strong></div>
+                        <div class="hrm-sub">سقف بستری: @Fmt(_data.Insurance.HospitalCeiling) ریال · دندان: @Fmt(_data.Insurance.DentalCeiling) ریال · عینک: @Fmt(_data.Insurance.OpticalCeiling) ریال</div>
+                    </div>
+                }
+                @if (_data.Claims.Count > 0)
+                {
+                    <div class="hrm-table-wrap">
+                        <table class="hrm-table">
+                            <thead><tr><th>رشته / تاریخ</th><th>ادعا (ریال)</th><th>مصوب (ریال)</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var c in _data.Claims)
+                                {
+                                    <tr><td>@c.ClaimCategory (@c.ExpenseDate)</td><td>@Fmt(c.ClaimedAmount)</td><td>@Fmt(c.ApprovedAmount)</td><td><span class="hrm-badge @(c.Status == "تأیید و پرداخت‌شده" ? "green" : "amber")">@c.Status</span></td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="hrm-grid-2">
+        <div class="hrm-card">
+            <div class="hrm-card-header"><h3>🎁 بن کارت‌ها و هدایای مناسبتی من</h3></div>
+            <div class="hrm-card-body">
+                @if (_data.Vouchers.Count == 0) { <div class="hrm-empty">بن مناسبتی ثبت نشده است.</div> }
+                else
+                {
+                    <div class="hrm-table-wrap">
+                        <table class="hrm-table">
+                            <thead><tr><th>مناسبت</th><th>کد بن</th><th>مبلغ (ریال)</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var v in _data.Vouchers)
+                                {
+                                    <tr><td>@v.OccasionTitle</td><td><code>@v.VoucherCode</code></td><td><strong>@Fmt(v.Amount)</strong></td><td><span class="hrm-badge green">@v.Status</span></td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="hrm-card">
+            <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;">
+                <h3>🏖️ رزرو امکانات رفاهی من</h3>
+                <button class="hrm-btn sm primary" @onclick="() => _showBookReq = !_showBookReq">@(_showBookReq ? "بستن" : "+ رزرو جدید")</button>
+            </div>
+            @if (_showBookReq)
+            {
+                <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+                    <div class="hrm-form-grid">
+                        <div class="hrm-field"><label>مرکز رفاهی</label><select @bind="_bFacId">@foreach (var f in _data.Facilities) { <option value="@f.Id">@f.Title (@f.Kind)</option> }</select></div>
+                        <div class="hrm-field"><label>تاریخ (شمسی)</label><HrmShamsiDateInput @bind-Value="_bDate" /></div>
+                        <div class="hrm-field"><label>تعداد نفر</label><input type="number" min="1" max="8" @bind="_bGuests" /></div>
+                    </div>
+                    <button class="hrm-btn sm primary" style="margin-top:8px;" @onclick="SubmitBookingAsync">ثبت رزرو</button>
+                </div>
+            }
+            <div class="hrm-card-body">
+                @if (_data.Bookings.Count == 0) { <div class="hrm-empty">هنوز رزروی ثبت نکرده‌اید.</div> }
+                else
+                {
+                    <div class="hrm-table-wrap">
+                        <table class="hrm-table">
+                            <thead><tr><th>مرکز</th><th>تاریخ شمسی</th><th>تعداد</th><th>وضعیت</th></tr></thead>
+                            <tbody>
+                                @foreach (var b in _data.Bookings)
+                                {
+                                    <tr><td>@b.FacilityTitle</td><td>@b.FromDate</td><td>@b.GuestsCount</td><td><span class="hrm-badge @(b.Status == "تأییدشده" ? "green" : "amber")">@b.Status</span></td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true, _showLoanReq, _showClaimReq, _showBookReq;
+    private MyWelResp? _data;
+
+    private string _lType = "وام ضروری", _lGuarantor = "";
+    private decimal _lAmount = 150_000_000m;
+    private int _lMonths = 12, _bFacId, _bGuests = 1;
+    private string _cPatient = "", _cCat = "دندانپزشکی", _cDate = "1405/09/14", _bDate = "1405/09/22";
+    private decimal _cAmount = 12_000_000m;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _data = await Http.GetFromJsonAsync<MyWelResp>("/api/hrm/HrSelfService/my-welfare");
+            if (_data?.Facilities.Count > 0 && _bFacId == 0) _bFacId = _data.Facilities[0].Id;
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری رفاه من: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task SubmitLoanAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-welfare/loans", new { loanType = _lType, principalAmount = _lAmount, installmentsCount = _lMonths, guarantorName = _lGuarantor });
+        if (res.IsSuccessStatusCode) { Toast.Success("درخواست وام ثبت شد."); _showLoanReq = false; await LoadAsync(); }
+        else Toast.Error("خطا در ثبت درخواست وام.");
+    }
+
+    private async Task SubmitClaimAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-welfare/claims", new { patientName = _cPatient, relation = "خود کارمند", claimCategory = _cCat, expenseDate = _cDate, claimedAmount = _cAmount });
+        if (res.IsSuccessStatusCode) { Toast.Success("فاکتور خسارت درمان ثبت شد."); _showClaimReq = false; await LoadAsync(); }
+        else Toast.Error("خطا در ثبت خسارت.");
+    }
+
+    private async Task SubmitBookingAsync()
+    {
+        var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-welfare/bookings", new { facilityId = _bFacId, fromDate = _bDate, toDate = _bDate, timeSlot = "تمام روز", guestsCount = _bGuests });
+        if (res.IsSuccessStatusCode) { Toast.Success("رزرو امکانات ثبت شد."); _showBookReq = false; await LoadAsync(); }
+        else Toast.Error("ظرفیت تکمیل یا خطا در ثبت رزرو.");
+    }
+
+    private static string Fmt(decimal v) => v.ToString("N0");
+
+    private sealed class MyWelResp { public bool Linked { get; set; } public string? Message { get; set; } public short Year { get; set; } public PersonInfo? Person { get; set; } public SummaryInfo Summary { get; set; } = new(); public List<LoanItem> Loans { get; set; } = new(); public InsInfo? Insurance { get; set; } public List<ClaimItem> Claims { get; set; } = new(); public List<VoucherItem> Vouchers { get; set; } = new(); public List<BookingItem> Bookings { get; set; } = new(); public List<FacItem> Facilities { get; set; } = new(); }
+    private sealed class PersonInfo { public string FullName { get; set; } = ""; }
+    private sealed class SummaryInfo { public int ActiveLoans { get; set; } public decimal RemainingLoanDebt { get; set; } public decimal MonthlyLoanInstallment { get; set; } public decimal VoucherTotal { get; set; } public decimal ClaimsApproved { get; set; } }
+    private sealed class LoanItem { public string Code { get; set; } = ""; public string LoanType { get; set; } = ""; public decimal PrincipalAmount { get; set; } public decimal MonthlyInstallment { get; set; } public decimal RemainingAmount { get; set; } public int WorkflowStep { get; set; } public string Status { get; set; } = ""; }
+    private sealed class InsInfo { public string InsurerName { get; set; } = ""; public string PlanName { get; set; } = ""; public string PolicyNo { get; set; } = ""; public int DependentsCount { get; set; } public string? DependentsText { get; set; } public decimal EmployeeMonthlyShare { get; set; } public decimal HospitalCeiling { get; set; } public decimal DentalCeiling { get; set; } public decimal OpticalCeiling { get; set; } }
+    private sealed class ClaimItem { public string ClaimCategory { get; set; } = ""; public string ExpenseDate { get; set; } = ""; public decimal ClaimedAmount { get; set; } public decimal ApprovedAmount { get; set; } public string Status { get; set; } = ""; }
+    private sealed class VoucherItem { public string OccasionTitle { get; set; } = ""; public string VoucherCode { get; set; } = ""; public decimal Amount { get; set; } public string Status { get; set; } = ""; }
+    private sealed class BookingItem { public string FacilityTitle { get; set; } = ""; public string FromDate { get; set; } = ""; public int GuestsCount { get; set; } public string Status { get; set; } = ""; }
+    private sealed class FacItem { public int Id { get; set; } public string Title { get; set; } = ""; public string Kind { get; set; } = ""; }
+}

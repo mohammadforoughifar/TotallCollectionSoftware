@@ -1,0 +1,26 @@
+@* Shared login/system-user avatar. Missing, broken and legacy 1x1 responses use
+   the same built-in picture; never infer a user from a name or another ID domain. *@
+<img class="user-avatar @(HasIdentity ? "" : "user-avatar-default") @CssClass" src="@PhotoUrl"
+     alt="@(HasIdentity ? "عکس کاربر" : "عکس پیش‌فرض")" width="@Size" height="@Size"
+     data-default-avatar="@UserPhotoDefaults.DataUrl"
+     onerror="@UserPhotoDefaults.ErrorHandler" onload="@UserPhotoDefaults.LoadHandler" />
+
+@code {
+    [Inject] private ApiOptions ApiCfg { get; set; } = default!;
+
+    [Parameter] public int SystemUserId { get; set; }
+    [Parameter] public int LoginUserId { get; set; }
+    [Parameter] public int Size { get; set; } = 36;
+    [Parameter] public string CssClass { get; set; } = "";
+
+    // Upload refresh keys and the existing system/login endpoint precedence stay intact.
+    [Parameter] public long CacheBust { get; set; }
+    private long _cacheBust;
+    private bool HasIdentity => SystemUserId > 0 || LoginUserId > 0;
+    private string Base => (ApiCfg?.BaseUrl ?? "").TrimEnd('/');
+    private string PhotoUrl => SystemUserId > 0 ? $"{Base}/api/SystemUsers/photo/{SystemUserId}?t={_cacheBust}"
+        : LoginUserId > 0 ? $"{Base}/api/auth/users/photo/{LoginUserId}?t={_cacheBust}"
+        : UserPhotoDefaults.DataUrl;
+
+    protected override void OnParametersSet() => _cacheBust = CacheBust;
+}

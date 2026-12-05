@@ -1,0 +1,49 @@
+{
+  "base_main": "7a6307375e2c13d481c385cee1af5b785fbafb6c",
+  "approved_policy": {
+    "private_audience": "direct_referrer_and_responder",
+    "admin_visibility": "participants_only",
+    "conversation": "threaded_replies"
+  },
+  "focused_checks": {
+    "new_runtime_checks": 261,
+    "new_source_contract_guards": 11,
+    "existing_runtime_regressions": 753,
+    "existing_entry_point_guards": 6,
+    "total": 1031
+  },
+  "new_runtime_breakdown": {
+    "sqlite_service_controller_security_and_concurrency": 157,
+    "ai_explorer_sqlite_privacy_with_fixture_permission_grants": 27,
+    "sql_server_translation_and_suppressed_schema_checks": 11,
+    "real_razor_client_state_entry_surfaces_and_parent_callbacks": 66
+  },
+  "browser_checks": {
+    "new_interactive_conversation_checks": 63,
+    "existing_shared_default_avatar_checks": 61,
+    "outgoing_self_visibility_rows": 180,
+    "outgoing_combined_avatar_rows": 108,
+    "internal_primary_recipient_rows": 56,
+    "outgoing_complete_detail_roster_widths": 9,
+    "offline_preview_cases": 12
+  },
+  "focused_builds": {
+    "projects": 12,
+    "errors": 0,
+    "new_feature_warnings": 0,
+    "latest_run_warnings": 0,
+    "earlier_inherited_warning": "WorkOrderAvatars: CS1998 in existing WorkOrders.razor; unrelated code unchanged; not reproduced in the final incremental run, not an unrelated-code repair"
+  },
+  "boundaries": {
+    "full_api_or_application_build": false,
+    "live_sql_server_upgrade_execution": false,
+    "production_authentication_or_wasm_e2e": false,
+    "production_database_writes": false,
+    "deployment_performed": false,
+    "browser_data": "synthetic; real shared Razor and production styles",
+    "sql_server": "real EF translation and provider command capture with connection opening/execution suppressed",
+    "legacy_recovery": "available legacy snapshot only; no invented lost replies or timestamps",
+    "ai_permission_resolver": "fixture grants; real AI explorer/catalog and SQL query processing",
+    "report_dashboard_and_ai_action_integrations": "source-contract guards, not full module runtime execution"
+  }
+}

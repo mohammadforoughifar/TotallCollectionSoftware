@@ -1,0 +1,858 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/self-service"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+
+<PageTitle>میز کار پرسنلی من</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به میز کار پرسنلی برای حساب کاربری شما فعال نیست.</div>
+    return;
+}
+
+<div class="hrm-pro">
+    <div class="ssp-hero mb-4">
+        <div class="ssp-hero-blob"></div>
+        <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+            <div>
+                <div class="ssp-hero-title">
+                    <i class="bi bi-person-workspace"></i>
+                    میز کار پرسنلی من
+                </div>
+                <div class="ssp-hero-sub">
+                    @if (ws?.Linked == true && ws.Person != null)
+                    {
+                        <span>
+                            <strong>@ws.Person.FullName</strong>
+                            · کد پرسنلی: <code>@ws.Person.PersonnelCode</code>
+                            · واحد: <strong>@ws.Person.UnitName</strong>
+                            @if (!string.IsNullOrWhiteSpace(ws.Person.JobTitle) && ws.Person.JobTitle != "—")
+                            {
+                                <span> · سمت: @ws.Person.JobTitle</span>
+                            }
+                        </span>
+                    }
+                    else
+                    {
+                        <span>پنل اختصاصی پرسنل لاگین‌شده — تردد و مرخصی، فیش حقوقی، درخواست‌های اداری، آموزش، رفاه و شکایات</span>
+                    }
+                </div>
+            </div>
+            <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
+                <HrmThemeBar />
+                @if (ws?.Linked == true)
+                {
+                    <span class="ssp-pill"><i class="bi bi-calendar3"></i> امروز @ws.Today</span>
+                    @if ((ws.Kpis?.UnreadNotifications ?? 0) > 0)
+                    {
+                        <span class="ssp-pill"><i class="bi bi-bell-fill"></i> @ws.Kpis!.UnreadNotifications اعلان جدید</span>
+                    }
+                }
+                <button class="btn ssp-ghost" @onclick="Load" disabled="@loading">
+                    <i class="bi bi-arrow-clockwise"></i> بازخوانی
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="alert alert-danger d-flex align-items-center justify-content-between gap-2">
+            <div><i class="bi bi-exclamation-triangle-fill me-1"></i> @error</div>
+            <button class="btn btn-sm btn-outline-danger" @onclick="Load">تلاش مجدد</button>
+        </div>
+    }
+
+    @if (loading)
+    {
+        <div class="text-center py-5 text-muted">
+            <span class="spinner-border text-primary"></span>
+            <div class="mt-2 small">در حال بارگذاری میز کار پرسنلی شما…</div>
+        </div>
+    }
+    else if (ws != null && !ws.Linked)
+    {
+        <div class="hrm-card">
+            <div class="hrm-card-header">
+                <h4><i class="bi bi-link-45deg text-primary"></i> اتصال حساب کاربری به پروندهٔ پرسنلی شما</h4>
+                <span class="hrm-badge amber">کاربر جاری: @ws.Username</span>
+            </div>
+            <div class="hrm-card-body">
+                <p class="mb-3 text-secondary">
+                    حساب کاربری <strong>@ws.Username</strong> هنوز به پروندهٔ پرسنلی شما در منابع انسانی متصل نشده است.
+                    در این بخش هر فرد صرفاً اطلاعات، فیش حقوقی، مرخصی، وام و درخواست‌های <strong>خودش</strong> را مشاهده می‌کند.
+                </p>
+
+                @if (ws.IsManager && ws.PersonsForLink != null && ws.PersonsForLink.Count > 0)
+                {
+                    <div class="hrm-form-grid" style="max-width:620px;">
+                        <div class="hrm-field">
+                            <label>انتخاب پروندهٔ پرسنلی خودتان (برای اتصال یک‌باره)</label>
+                            <select @bind="linkPersonId">
+                                <option value="0">— انتخاب کنید —</option>
+                                @foreach (var p in ws.PersonsForLink)
+                                {
+                                    <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="hrm-field">
+                            <button class="hrm-btn primary" @onclick="LinkMyAccountAsync" disabled="@(busy || linkPersonId <= 0)">
+                                <i class="bi bi-check2-circle"></i> اتصال حساب من به این پرونده
+                            </button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="alert alert-info mb-0">
+                        لطفاً از واحد منابع انسانی درخواست کنید نام کاربری <code>@ws.Username</code> را به پروندهٔ پرسنلی شما متصل کند.
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (ws?.Linked == true && ws.Person != null)
+    {
+        <!-- نوار KPI کاملاً شخصی (Bento Pro با آیکون دوتُنه) -->
+        <div class="hrm-kpi-row">
+            <div class="hrm-kpi">
+                <div class="hrm-kpi-top">
+                    <span class="hrm-duotone green"><i class="bi bi-wallet2"></i></span>
+                    <span class="hrm-badge green">@(ws.Kpis?.LatestPayLabel ?? "—")</span>
+                </div>
+                <div>
+                    <div class="k-val">@FmtRial(ws.Kpis?.LatestNetPay ?? 0m)</div>
+                    <div class="k-lbl">آخرین خالص پرداختی من</div>
+                </div>
+            </div>
+            <div class="hrm-kpi">
+                <div class="hrm-kpi-top">
+                    <span class="hrm-duotone brand"><i class="bi bi-send-check"></i></span>
+                    <span class="hrm-badge blue">@(ws.Kpis?.ApprovedRequests ?? 0) تأییدشده</span>
+                </div>
+                <div>
+                    <div class="k-val">@(ws.Kpis?.OpenRequests ?? 0)</div>
+                    <div class="k-lbl">درخواست‌های باز من</div>
+                </div>
+            </div>
+            <div class="hrm-kpi">
+                <div class="hrm-kpi-top">
+                    <span class="hrm-duotone amber"><i class="bi bi-bell"></i></span>
+                    <span class="hrm-badge amber">کل: @ws.Notifications.Count</span>
+                </div>
+                <div>
+                    <div class="k-val">@(ws.Kpis?.UnreadNotifications ?? 0)</div>
+                    <div class="k-lbl">اعلان‌های خوانده‌نشده</div>
+                </div>
+            </div>
+            <div class="hrm-kpi">
+                <div class="hrm-kpi-top">
+                    <span class="hrm-duotone teal"><i class="bi bi-file-earmark-text"></i></span>
+                    <span class="hrm-badge gray">@(ws.Kpis?.DocumentsCount ?? 0) مدرک</span>
+                </div>
+                <div>
+                    <div class="k-val">@(ws.Kpis?.PayslipsCount ?? 0) فیش</div>
+                    <div class="k-lbl">فیش حقوقی و مدارک من</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- تب‌های میز کار پرسنلی من -->
+        <ul class="nav nav-pills ssp-tabs mb-3 flex-wrap gap-1">
+            <li class="nav-item">
+                <button class="@TabBtn("punch")" @onclick='() => tab = "punch"'>
+                    <i class="bi bi-geo-alt-fill"></i> ورود، خروج و مرخصی من
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="@TabBtn("profile")" @onclick='() => tab = "profile"'>
+                    <i class="bi bi-person-vcard"></i> پرونده و اعلان‌های من
+                    @if ((ws.Kpis?.UnreadNotifications ?? 0) > 0)
+                    {
+                        <span class="badge bg-danger ms-1">@ws.Kpis!.UnreadNotifications</span>
+                    }
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="@TabBtn("payslips")" @onclick='() => tab = "payslips"'>
+                    <i class="bi bi-receipt-cutoff"></i> فیش حقوقی و مدارک من
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="@TabBtn("requests")" @onclick='() => tab = "requests"'>
+                    <i class="bi bi-send-check"></i> درخواست‌ها و ویرایش اطلاعات
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="@TabBtn("training")" @onclick='() => tab = "training"'>
+                    <i class="bi bi-mortarboard"></i> آموزش‌های من
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="@TabBtn("welfare")" @onclick='() => tab = "welfare"'>
+                    <i class="bi bi-heart-pulse"></i> رفاه من
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="@TabBtn("labor")" @onclick='() => tab = "labor"'>
+                    <i class="bi bi-shield-check"></i> روابط کار و شکایات من
+                </button>
+            </li>
+        </ul>
+
+        @if (tab == "punch")
+        {
+            <EmployeePunchLeavePanel OnDataChanged="Load" />
+        }
+        else if (tab == "training")
+        {
+            <MyTrainingTab OnDataChanged="Load" />
+        }
+        else if (tab == "welfare")
+        {
+            <MyWelfareTab />
+        }
+        else if (tab == "labor")
+        {
+            <MyLaborTab />
+        }
+        else if (tab == "profile")
+        {
+            <div class="hrm-grid-2">
+                <!-- مشخصات فردی و حکمی -->
+                <div class="hrm-card">
+                    <div class="hrm-card-header">
+                        <h4><i class="bi bi-person-badge text-primary"></i> اطلاعات پروندهٔ پرسنلی من</h4>
+                        <span class="hrm-badge green">@ws.Person.EmploymentStatus</span>
+                    </div>
+                    <div class="hrm-card-body">
+                        <div class="row g-3 small">
+                            <div class="col-6">
+                                <div class="text-muted">نام و نام خانوادگی</div>
+                                <div class="fw-bold fs-6">@ws.Person.FullName</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">کد پرسنلی</div>
+                                <div class="fw-bold font-monospace">@ws.Person.PersonnelCode</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">کد ملی</div>
+                                <div class="fw-bold font-monospace">@(string.IsNullOrWhiteSpace(ws.Person.NationalId) ? "—" : ws.Person.NationalId)</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">واحد سازمانی</div>
+                                <div class="fw-bold">@ws.Person.UnitName</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">سمت / پست سازمانی</div>
+                                <div class="fw-bold">@ws.Person.JobTitle</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">تاریخ استخدام</div>
+                                <div class="fw-bold font-monospace">@ws.Person.HireDate</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">حقوق پایه حکم</div>
+                                <div class="fw-bold text-success">@FmtRial(ws.Person.BaseSalary)</div>
+                            </div>
+                            <div class="col-6">
+                                <div class="text-muted">شماره تماس</div>
+                                <div class="fw-bold font-monospace">@ws.Person.Mobile</div>
+                            </div>
+                            <div class="col-12">
+                                <div class="text-muted">ایمیل</div>
+                                <div class="fw-bold">@ws.Person.Email</div>
+                            </div>
+                            <div class="col-12">
+                                <div class="text-muted">نشانی ثبت‌شده</div>
+                                <div class="fw-bold">@ws.Person.Address</div>
+                            </div>
+                        </div>
+                        <div class="mt-3 pt-2 border-top d-flex justify-content-end">
+                            <button class="hrm-btn ghost sm" @onclick='() => tab = "requests"'>
+                                <i class="bi bi-pencil-square"></i> درخواست ویرایش اطلاعات فردی
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- اعلان‌های شخصی من -->
+                <div class="hrm-card">
+                    <div class="hrm-card-header">
+                        <h4><i class="bi bi-bell text-warning"></i> اعلان‌ها و پیام‌های من</h4>
+                        <span class="hrm-badge blue">@ws.Notifications.Count مورد</span>
+                    </div>
+                    <div class="hrm-card-body">
+                        @if (ws.Notifications.Count == 0)
+                        {
+                            <div class="hrm-empty">اعلان جدیدی برای شما ثبت نشده است.</div>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2" style="max-height:360px;overflow-y:auto;">
+                                @foreach (var n in ws.Notifications)
+                                {
+                                    <div class="p-3 rounded-3 border @(n.IsRead ? "bg-light" : "bg-primary-subtle border-primary-subtle")">
+                                        <div class="d-flex justify-content-between align-items-start gap-2">
+                                            <div>
+                                                <div class="fw-bold small">
+                                                    @if (!n.IsRead) { <span class="badge bg-primary me-1">جدید</span> }
+                                                    @n.Title
+                                                </div>
+                                                @if (!string.IsNullOrWhiteSpace(n.Body))
+                                                {
+                                                    <div class="small text-secondary mt-1">@n.Body</div>
+                                                }
+                                                <div class="hrm-sub mt-1">@n.Kind · @n.CreatedAt</div>
+                                            </div>
+                                            @if (!n.IsRead)
+                                            {
+                                                <button class="hrm-btn sm ghost" @onclick="() => MarkReadAsync(n.Id)" disabled="@busy">
+                                                    <i class="bi bi-check2"></i> خواندم
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        else if (tab == "payslips")
+        {
+            <!-- فیش‌های حقوقی من -->
+            <div class="hrm-card">
+                <div class="hrm-card-header">
+                    <h4><i class="bi bi-cash-coin text-success"></i> فیش‌های حقوقی من (تمامی مبالغ به ریال)</h4>
+                    <span class="hrm-badge green">@ws.Payslips.Count دوره</span>
+                </div>
+                <div class="hrm-card-body p-0">
+                    @if (ws.Payslips.Count == 0)
+                    {
+                        <div class="hrm-empty">هنوز فیش حقوقی برای شما محاسبه و ثبت نشده است.</div>
+                    }
+                    else
+                    {
+                        <div class="hrm-table-wrap">
+                            <table class="hrm-table">
+                                <thead>
+                                    <tr>
+                                        <th>دوره (سال/ماه)</th>
+                                        <th>کارکرد (روز)</th>
+                                        <th>اضافه‌کار (ساعت)</th>
+                                        <th>حقوق پایه</th>
+                                        <th>جمع ناخالص</th>
+                                        <th>بیمه سهم کارمند</th>
+                                        <th>مالیات</th>
+                                        <th>کسر وام</th>
+                                        <th>خالص پرداختی</th>
+                                        <th>وضعیت</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var p in ws.Payslips)
+                                    {
+                                        <tr>
+                                            <td class="fw-bold font-monospace">@p.Year/@p.Month.ToString("00")</td>
+                                            <td>@p.PresentDays / @p.WorkDays</td>
+                                            <td>@p.OvertimeHours.ToString("0.#")</td>
+                                            <td>@FmtRial(p.BaseSalary)</td>
+                                            <td>@FmtRial(p.Gross)</td>
+                                            <td class="text-danger">@FmtRial(p.Insurance)</td>
+                                            <td class="text-danger">@FmtRial(p.Tax)</td>
+                                            <td class="text-warning-emphasis">@FmtRial(p.LoanDeduction)</td>
+                                            <td class="fw-bold text-success">@FmtRial(p.Net)</td>
+                                            <td><span class="hrm-badge @(p.Status == "پرداخت‌شده" || p.Status == "نهایی" ? "green" : "blue")">@p.Status</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- مدارک و گواهی‌های شخصی من -->
+            <div class="hrm-card">
+                <div class="hrm-card-header">
+                    <h4><i class="bi bi-folder2-open text-primary"></i> مدارک و گواهی‌های پرسنلی من</h4>
+                    <span class="hrm-badge gray">@ws.Documents.Count سند</span>
+                </div>
+                <div class="hrm-card-body p-0">
+                    @if (ws.Documents.Count == 0)
+                    {
+                        <div class="hrm-empty">مدرکی در پروندهٔ شما ثبت نشده است.</div>
+                    }
+                    else
+                    {
+                        <div class="hrm-table-wrap">
+                            <table class="hrm-table">
+                                <thead>
+                                    <tr>
+                                        <th>نوع مدرک</th>
+                                        <th>نام فایل</th>
+                                        <th>حجم</th>
+                                        <th>تاریخ بارگذاری</th>
+                                        <th>وضعیت</th>
+                                        <th>توضیحات</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var d in ws.Documents)
+                                    {
+                                        <tr>
+                                            <td class="fw-bold">@d.Kind</td>
+                                            <td class="font-monospace">@d.FileName</td>
+                                            <td>@d.SizeKb KB</td>
+                                            <td class="font-monospace">@d.UploadedAt</td>
+                                            <td><span class="hrm-badge @(d.Status == "تأییدشده" ? "green" : "amber")">@d.Status</span></td>
+                                            <td class="hrm-sub">@(string.IsNullOrWhiteSpace(d.Note) ? "—" : d.Note)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+        else if (tab == "requests")
+        {
+            <div class="hrm-grid-2">
+                <!-- ثبت درخواست اداری جدید برای خود فرد -->
+                <div class="hrm-card">
+                    <div class="hrm-card-header">
+                        <h4><i class="bi bi-plus-circle text-primary"></i> ثبت درخواست اداری جدید</h4>
+                    </div>
+                    <div class="hrm-card-body">
+                        <div class="hrm-form-grid">
+                            <div class="hrm-field">
+                                <label>نوع درخواست</label>
+                                <select @bind="reqTypeCode">
+                                    @foreach (var t in ws.RequestTypes)
+                                    {
+                                        <option value="@t.Code">@t.Title (@t.Category)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="hrm-field">
+                                <label>موضوع درخواست</label>
+                                <input @bind="reqSubject" placeholder="مثلاً: صدور گواهی اشتغال به کار برای بانک" />
+                            </div>
+                            <div class="hrm-field" style="grid-column: 1 / -1;">
+                                <label>توضیحات تکمیلی</label>
+                                <textarea rows="2" @bind="reqDetail" placeholder="جزئیات مورد نیاز واحد کارگزینی…"></textarea>
+                            </div>
+                        </div>
+                        <div class="mt-3 d-flex justify-content-end">
+                            <button class="hrm-btn primary" @onclick="SubmitRequestAsync" disabled="@busy">
+                                <i class="bi bi-send"></i> ارسال درخواست
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- درخواست ویرایش اطلاعات فردی -->
+                <div class="hrm-card">
+                    <div class="hrm-card-header">
+                        <h4><i class="bi bi-pencil-square text-success"></i> درخواست ویرایش اطلاعات پروندهٔ من</h4>
+                    </div>
+                    <div class="hrm-card-body">
+                        <div class="hrm-form-grid">
+                            <div class="hrm-field">
+                                <label>فیلد مورد نظر</label>
+                                <select @bind="chgField">
+                                    <option value="شماره موبایل">شماره موبایل</option>
+                                    <option value="ایمیل سازمانی/شخصی">ایمیل سازمانی/شخصی</option>
+                                    <option value="نشانی محل سکونت">نشانی محل سکونت</option>
+                                    <option value="شماره شبا / حساب بانکی">شماره شبا / حساب بانکی</option>
+                                    <option value="مدرک تحصیلی">مدرک تحصیلی</option>
+                                </select>
+                            </div>
+                            <div class="hrm-field">
+                                <label>مقدار جدید</label>
+                                <input @bind="chgValue" placeholder="مقدار جدید را وارد کنید" />
+                            </div>
+                            <div class="hrm-field" style="grid-column: 1 / -1;">
+                                <label>توضیح / علت تغییر</label>
+                                <input @bind="chgReason" placeholder="اختیاری" />
+                            </div>
+                        </div>
+                        <div class="mt-3 d-flex justify-content-end">
+                            <button class="hrm-btn success" @onclick="SubmitProfileChangeAsync" disabled="@busy">
+                                <i class="bi bi-check2-circle"></i> ثبت درخواست ویرایش
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- جدول درخواست‌های اداری من -->
+            <div class="hrm-card">
+                <div class="hrm-card-header">
+                    <h4><i class="bi bi-list-check text-primary"></i> پیگیری درخواست‌های من</h4>
+                    <span class="hrm-badge blue">@ws.Requests.Count درخواست</span>
+                </div>
+                <div class="hrm-card-body p-0">
+                    @if (ws.Requests.Count == 0)
+                    {
+                        <div class="hrm-empty">هنوز درخواستی ثبت نکرده‌اید.</div>
+                    }
+                    else
+                    {
+                        <div class="hrm-table-wrap">
+                            <table class="hrm-table">
+                                <thead>
+                                    <tr>
+                                        <th>کد</th>
+                                        <th>نوع</th>
+                                        <th>موضوع</th>
+                                        <th>تاریخ ثبت</th>
+                                        <th>مرحله</th>
+                                        <th>وضعیت</th>
+                                        <th>یادداشت کارگزینی</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var r in ws.Requests)
+                                    {
+                                        <tr>
+                                            <td class="font-monospace fw-bold">@r.Code</td>
+                                            <td>@r.TypeTitle</td>
+                                            <td>
+                                                <div class="fw-bold">@r.Subject</div>
+                                                @if (!string.IsNullOrWhiteSpace(r.Detail)) { <div class="hrm-sub">@r.Detail</div> }
+                                            </td>
+                                            <td class="font-monospace">@r.SubmitDate</td>
+                                            <td>@r.CurrentStep از @r.TotalSteps</td>
+                                            <td><span class="hrm-badge @StatusTone(r.Status)">@r.Status</span></td>
+                                            <td class="hrm-sub">@(string.IsNullOrWhiteSpace(r.DecisionNote) ? "—" : r.DecisionNote)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- جدول درخواست‌های ویرایش پروندهٔ من -->
+            @if (ws.ProfileChanges.Count > 0)
+            {
+                <div class="hrm-card">
+                    <div class="hrm-card-header">
+                        <h4><i class="bi bi-clock-history text-secondary"></i> سوابق درخواست ویرایش اطلاعات من</h4>
+                    </div>
+                    <div class="hrm-card-body p-0">
+                        <div class="hrm-table-wrap">
+                            <table class="hrm-table">
+                                <thead>
+                                    <tr>
+                                        <th>کد</th>
+                                        <th>فیلد</th>
+                                        <th>مقدار قبلی</th>
+                                        <th>مقدار جدید</th>
+                                        <th>تاریخ</th>
+                                        <th>وضعیت</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var c in ws.ProfileChanges)
+                                    {
+                                        <tr>
+                                            <td class="font-monospace">@c.Code</td>
+                                            <td class="fw-bold">@c.FieldTitle</td>
+                                            <td class="text-muted">@c.OldValue</td>
+                                            <td class="fw-bold text-primary">@c.NewValue</td>
+                                            <td class="font-monospace">@c.SubmitDate</td>
+                                            <td><span class="hrm-badge @StatusTone(c.Status)">@c.Status</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    }
+</div>
+
+@code {
+    private bool canRead;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string tab = "punch";
+    private WorkspaceResp? ws;
+
+    private int linkPersonId;
+    private string reqTypeCode = "";
+    private string reqSubject = "";
+    private string reqDetail = "";
+
+    private string chgField = "شماره موبایل";
+    private string chgValue = "";
+    private string chgReason = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.SelfService");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            ws = await Http.GetFromJsonAsync<WorkspaceResp>("/api/hrm/HrSelfService/my-workspace");
+            if (ws?.RequestTypes.Count > 0 && string.IsNullOrWhiteSpace(reqTypeCode))
+                reqTypeCode = ws.RequestTypes[0].Code;
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در بارگذاری میز کار پرسنلی: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LinkMyAccountAsync()
+    {
+        if (linkPersonId <= 0) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/link-user", new { personId = linkPersonId });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("حساب کاربری شما با موفقیت به پروندهٔ پرسنلی‌تان متصل شد.");
+                await Load();
+            }
+            else
+            {
+                Toast.Error(await res.Content.ReadAsStringAsync());
+            }
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task SubmitRequestAsync()
+    {
+        if (string.IsNullOrWhiteSpace(reqSubject))
+        {
+            Toast.Error("لطفاً موضوع درخواست را وارد کنید.");
+            return;
+        }
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-requests", new
+            {
+                typeCode = reqTypeCode,
+                subject = reqSubject,
+                detail = reqDetail
+            });
+            if (res.IsSuccessStatusCode)
+            {
+                reqSubject = "";
+                reqDetail = "";
+                Toast.Success("درخواست شما با موفقیت ثبت و برای کارگزینی ارسال شد.");
+                await Load();
+            }
+            else
+            {
+                Toast.Error("خطا در ثبت درخواست: " + await res.Content.ReadAsStringAsync());
+            }
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task SubmitProfileChangeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(chgValue))
+        {
+            Toast.Error("لطفاً مقدار جدید را وارد کنید.");
+            return;
+        }
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrSelfService/my-profile-change", new
+            {
+                fieldTitle = chgField,
+                newValue = chgValue,
+                reason = chgReason
+            });
+            if (res.IsSuccessStatusCode)
+            {
+                chgValue = "";
+                chgReason = "";
+                Toast.Success("درخواست ویرایش اطلاعات فردی شما ثبت شد.");
+                await Load();
+            }
+            else
+            {
+                Toast.Error("خطا در ثبت ویرایش: " + await res.Content.ReadAsStringAsync());
+            }
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task MarkReadAsync(int id)
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsync($"/api/hrm/HrSelfService/my-notifications/{id}/read", null);
+            if (res.IsSuccessStatusCode) await Load();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
+    private static string FmtRial(decimal v) => $"{v:N0} ریال";
+    private static string StatusTone(string s) => s switch
+    {
+        "تأییدشده" or "اعمال‌شده" => "green",
+        "ردشده" or "لغو" => "red",
+        "در حال تأیید" => "blue",
+        _ => "amber"
+    };
+
+    private sealed class WorkspaceResp
+    {
+        public bool Linked { get; set; }
+        public string Username { get; set; } = "";
+        public bool IsManager { get; set; }
+        public string Today { get; set; } = "";
+        public PersonDto? Person { get; set; }
+        public KpiDto? Kpis { get; set; }
+        public List<PersonOptDto>? PersonsForLink { get; set; }
+        public List<ReqTypeDto> RequestTypes { get; set; } = new();
+        public List<ReqDto> Requests { get; set; } = new();
+        public List<NotifDto> Notifications { get; set; } = new();
+        public List<DocDto> Documents { get; set; } = new();
+        public List<ChgDto> ProfileChanges { get; set; } = new();
+        public List<PayslipDto> Payslips { get; set; } = new();
+    }
+
+    private sealed class PersonOptDto
+    {
+        public int Id { get; set; }
+        public string PersonnelCode { get; set; } = "";
+        public string FullName { get; set; } = "";
+    }
+
+    private sealed class PersonDto
+    {
+        public int Id { get; set; }
+        public string PersonnelCode { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string? NationalId { get; set; }
+        public string Mobile { get; set; } = "—";
+        public string Email { get; set; } = "—";
+        public string Address { get; set; } = "—";
+        public string UnitName { get; set; } = "—";
+        public string JobTitle { get; set; } = "—";
+        public string HireDate { get; set; } = "—";
+        public decimal BaseSalary { get; set; }
+        public string EmploymentStatus { get; set; } = "فعال";
+    }
+
+    private sealed class KpiDto
+    {
+        public int OpenRequests { get; set; }
+        public int ApprovedRequests { get; set; }
+        public int UnreadNotifications { get; set; }
+        public int DocumentsCount { get; set; }
+        public int PayslipsCount { get; set; }
+        public decimal LatestNetPay { get; set; }
+        public string LatestPayLabel { get; set; } = "—";
+    }
+
+    private sealed class ReqTypeDto
+    {
+        public int Id { get; set; }
+        public string Code { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string Category { get; set; } = "";
+    }
+
+    private sealed class ReqDto
+    {
+        public int Id { get; set; }
+        public string Code { get; set; } = "";
+        public string TypeTitle { get; set; } = "";
+        public string Subject { get; set; } = "";
+        public string? Detail { get; set; }
+        public string SubmitDate { get; set; } = "";
+        public string Status { get; set; } = "";
+        public int CurrentStep { get; set; }
+        public int TotalSteps { get; set; }
+        public string? DecisionNote { get; set; }
+    }
+
+    private sealed class NotifDto
+    {
+        public int Id { get; set; }
+        public string Title { get; set; } = "";
+        public string? Body { get; set; }
+        public string Kind { get; set; } = "";
+        public string CreatedAt { get; set; } = "";
+        public bool IsRead { get; set; }
+    }
+
+    private sealed class DocDto
+    {
+        public int Id { get; set; }
+        public string Kind { get; set; } = "";
+        public string FileName { get; set; } = "";
+        public int SizeKb { get; set; }
+        public string UploadedAt { get; set; } = "";
+        public string Status { get; set; } = "";
+        public string? Note { get; set; }
+    }
+
+    private sealed class ChgDto
+    {
+        public int Id { get; set; }
+        public string Code { get; set; } = "";
+        public string FieldTitle { get; set; } = "";
+        public string OldValue { get; set; } = "";
+        public string NewValue { get; set; } = "";
+        public string SubmitDate { get; set; } = "";
+        public string Status { get; set; } = "";
+    }
+
+    private sealed class PayslipDto
+    {
+        public int Id { get; set; }
+        public int Year { get; set; }
+        public int Month { get; set; }
+        public string Status { get; set; } = "";
+        public decimal BaseSalary { get; set; }
+        public decimal Gross { get; set; }
+        public decimal Insurance { get; set; }
+        public decimal Tax { get; set; }
+        public decimal LoanDeduction { get; set; }
+        public decimal Net { get; set; }
+        public int WorkDays { get; set; }
+        public int PresentDays { get; set; }
+        public decimal OvertimeHours { get; set; }
+    }
+}

@@ -1,0 +1,285 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+        <h5 class="fw-bold mb-1"><i class="bi bi-shield-lock-fill text-primary"></i> تضامین (سفته / چک) و طب کار پرسنل</h5>
+        <div class="hrm-sub">کنترل خزانه تضامین حسن انجام کار همراه با رسید رسمی عودت + پایش معاینات بدو استخدام و ادواری سالانه</div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button class="hrm-btn ghost" @onclick="LoadAsync" disabled="@_loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+        @if (CanWrite)
+        {
+            <button class="hrm-btn soft" @onclick="() => _showMed = true"><i class="bi bi-heart-pulse"></i> ثبت معاینه طب کار</button>
+            <button class="hrm-btn primary" @onclick="() => _showGuar = true"><i class="bi bi-safe2"></i> ثبت سفته / تضمین</button>
+        }
+    </div>
+</div>
+
+<div class="hrm-grid-2">
+    <!-- بخش ۱: تضامین و سفته‌ها -->
+    <div class="hrm-card mb-0">
+        <div class="hrm-card-header">
+            <h4><i class="bi bi-safe2-fill text-primary"></i> خزانه تضامین و سفته‌ها (@_guarantees.Count)</h4>
+            <span class="hrm-badge green">در خزانه: @_guarantees.Where(x => x.Status == "در خزانه").Sum(x => x.AmountRial).ToString("N0") ریال</span>
+        </div>
+        <div class="hrm-table-wrap">
+            <table class="hrm-table">
+                <thead>
+                    <tr>
+                        <th>پرسنل</th>
+                        <th>نوع / سریال</th>
+                        <th>مبلغ (ریال)</th>
+                        <th>وضعیت</th>
+                        <th>عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var g in _guarantees)
+                    {
+                        <tr>
+                            <td><strong>@g.PersonName</strong><div class="hrm-sub">@g.PersonnelCode</div></td>
+                            <td><strong>@g.Kind</strong><div class="hrm-sub" dir="ltr">@g.SerialNo</div></td>
+                            <td dir="ltr"><strong>@g.AmountRial.ToString("N0")</strong></td>
+                            <td>
+                                <span class="hrm-badge @(g.Status == "در خزانه" ? "blue" : "green")">@g.Status</span>
+                                @if (!string.IsNullOrWhiteSpace(g.ReturnDate)) { <div class="hrm-sub">عودت: @g.ReturnDate</div> }
+                            </td>
+                            <td>
+                                <div class="d-flex gap-1">
+                                    <button class="hrm-btn sm soft" title="چاپ رسید رسمی" @onclick="() => PrintGuaranteeAsync(g.Id)"><i class="bi bi-printer"></i></button>
+                                    @if (CanWrite && g.Status == "در خزانه")
+                                    {
+                                        <button class="hrm-btn sm success" @onclick="() => ReturnGuaranteeAsync(g.Id)">عودت</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    @if (!_guarantees.Any()) { <tr><td colspan="5" class="hrm-empty">تضمینی ثبت نشده است.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- بخش ۲: طب کار و معاینات دوره‌ای -->
+    <div class="hrm-card mb-0">
+        <div class="hrm-card-header">
+            <h4><i class="bi bi-heart-pulse-fill text-danger"></i> پرونده طب کار و معاینات دوره‌ای (@_exams.Count)</h4>
+            <span class="hrm-badge amber">سررسید ≤۳۰ روز: @_exams.Count(x => x.DaysLeft.HasValue && x.DaysLeft <= 30)</span>
+        </div>
+        <div class="hrm-table-wrap">
+            <table class="hrm-table">
+                <thead>
+                    <tr>
+                        <th>پرسنل</th>
+                        <th>نوع معاینه</th>
+                        <th>تاریخ / سررسید بعدی</th>
+                        <th>نتیجه</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in _exams)
+                    {
+                        var dueTone = !m.DaysLeft.HasValue ? "gray" : m.DaysLeft < 0 ? "red" : m.DaysLeft <= 30 ? "amber" : "green";
+                        <tr>
+                            <td><strong>@m.PersonName</strong><div class="hrm-sub">@m.PersonnelCode</div></td>
+                            <td>@m.ExamType<div class="hrm-sub">@(m.CenterName ?? "—")</div></td>
+                            <td dir="ltr">
+                                @m.ExamDate
+                                <div class="mt-1"><span class="hrm-badge @dueTone">بعدی: @(m.NextDueDate ?? "—") @(m.DaysLeft.HasValue ? $"({m.DaysLeft} روز)" : "")</span></div>
+                            </td>
+                            <td>
+                                <span class="hrm-badge @(m.Result == "بلامانع" ? "green" : m.Result == "مشروط" ? "amber" : "red")">@m.Result</span>
+                                @if (!string.IsNullOrWhiteSpace(m.Restrictions)) { <div class="hrm-sub">@m.Restrictions</div> }
+                            </td>
+                        </tr>
+                    }
+                    @if (!_exams.Any()) { <tr><td colspan="4" class="hrm-empty">معاینه طب کار ثبت نشده است.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Drawer: ثبت سفته / تضمین -->
+@if (_showGuar)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _showGuar = false">
+        <div class="hrm-modal-card p-4" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-safe2 text-primary"></i> ثبت سفته / چک ضمانت</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _showGuar = false">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="hrm-field">
+                    <label>پرسنل *</label>
+                    <select @bind="_gPersonId">
+                        <option value="0">— انتخاب پرسنل —</option>
+                        @foreach (var p in _persons) { <option value="@p.Id">@p.Code — @p.Name</option> }
+                    </select>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>نوع تضمین</label><select @bind="_gKind"><option>سفته</option><option>چک ضمانت</option><option>ضمانت‌نامه بانکی</option><option>ضامن کارمند</option></select></div>
+                    <div class="hrm-field"><label>شماره سریال *</label><input @bind="_gSerial" placeholder="مثلاً SFT-1405-9821" /></div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>مبلغ (ریال)</label><input type="number" @bind="_gAmount" /></div>
+                    <div class="hrm-field"><label>تاریخ تحویل</label><HrmShamsiDateInput @bind-Value="_gDate" /></div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>نام ضامن</label><input @bind="_gGuarantor" /></div>
+                    <div class="hrm-field"><label>محل نگهداری</label><input @bind="_gVault" /></div>
+                </div>
+                <div class="hrm-field"><label>توضیحات</label><input @bind="_gNote" /></div>
+                <div class="d-flex gap-2 justify-content-end mt-2">
+                    <button class="hrm-btn ghost" @onclick="() => _showGuar = false">انصراف</button>
+                    <button class="hrm-btn primary" @onclick="SaveGuaranteeAsync" disabled="@_saving">ثبت در خزانه</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Drawer: ثبت معاینه طب کار -->
+@if (_showMed)
+{
+    <div class="hrm-modal-backdrop" @onclick="() => _showMed = false">
+        <div class="hrm-modal-card p-4" @onclick:stopPropagation="true">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold m-0"><i class="bi bi-heart-pulse text-danger"></i> ثبت معاینه طب کار</h5>
+                <button class="hrm-btn sm ghost" @onclick="() => _showMed = false">✕</button>
+            </div>
+            <div class="d-flex flex-column gap-3">
+                <div class="hrm-field">
+                    <label>پرسنل *</label>
+                    <select @bind="_mPersonId">
+                        <option value="0">— انتخاب پرسنل —</option>
+                        @foreach (var p in _persons) { <option value="@p.Id">@p.Code — @p.Name</option> }
+                    </select>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>نوع معاینه</label><select @bind="_mType"><option>ادواری سالانه</option><option>بدو استخدام</option><option>بازگشت به کار</option><option>کارت بهداشت</option></select></div>
+                    <div class="hrm-field"><label>نتیجه</label><select @bind="_mResult"><option>بلامانع</option><option>مشروط</option><option>نیازمند پیگیری</option><option>عدم صلاحیت</option></select></div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>تاریخ معاینه</label><HrmShamsiDateInput @bind-Value="_mDate" /></div>
+                    <div class="hrm-field"><label>سررسید معاینه بعدی</label><HrmShamsiDateInput @bind-Value="_mNext" /></div>
+                </div>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label>مرکز طب کار</label><input @bind="_mCenter" /></div>
+                    <div class="hrm-field"><label>پزشک معاینه‌کننده</label><input @bind="_mDoctor" /></div>
+                </div>
+                <div class="hrm-field"><label>محدودیت شغلی (در صورت مشروط)</label><input @bind="_mRestrict" placeholder="مثلاً: عدم کار در ارتفاع" /></div>
+                <div class="d-flex gap-2 justify-content-end mt-2">
+                    <button class="hrm-btn ghost" @onclick="() => _showMed = false">انصراف</button>
+                    <button class="hrm-btn primary" @onclick="SaveMedicalAsync" disabled="@_saving">ثبت معاینه</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool CanWrite { get; set; }
+
+    private bool _loading, _saving, _showGuar, _showMed;
+    private List<PersonOpt> _persons = new();
+    private List<GuarItem> _guarantees = new();
+    private List<MedItem> _exams = new();
+
+    private int _gPersonId, _mPersonId;
+    private string _gKind = "سفته", _gSerial = "", _gDate = "", _gGuarantor = "", _gVault = "خزانه مرکزی کارگزینی", _gNote = "بابت حسن انجام کار";
+    private decimal _gAmount = 2_000_000_000m;
+
+    private string _mType = "ادواری سالانه", _mResult = "بلامانع", _mDate = "", _mNext = "", _mCenter = "مرکز تخصصی طب کار", _mDoctor = "", _mRestrict = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var dash = await Http.GetFromJsonAsync<DashResp>("/api/hrm/personnel-enterprise/dashboard");
+            if (dash != null)
+            {
+                _persons = dash.Persons ?? new();
+                if (string.IsNullOrEmpty(_gDate)) _gDate = dash.Today;
+                if (string.IsNullOrEmpty(_mDate)) _mDate = dash.Today;
+            }
+            _guarantees = await Http.GetFromJsonAsync<List<GuarItem>>("/api/hrm/personnel-enterprise/guarantees") ?? new();
+            _exams = await Http.GetFromJsonAsync<List<MedItem>>("/api/hrm/personnel-enterprise/medical-exams") ?? new();
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری تضامین و طب کار: " + ex.Message); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveGuaranteeAsync()
+    {
+        if (_gPersonId <= 0 || string.IsNullOrWhiteSpace(_gSerial)) { Toast.Warning("پرسنل و شماره سریال الزامی است."); return; }
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/guarantees", new
+            {
+                personId = _gPersonId, kind = _gKind, serialNo = _gSerial, amountRial = _gAmount,
+                receiveDate = _gDate, guarantorName = _gGuarantor, vaultLocation = _gVault, note = _gNote
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success("تضمین در خزانه کارگزینی ثبت شد.");
+            _showGuar = false;
+            _gSerial = "";
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task ReturnGuaranteeAsync(int id)
+    {
+        var res = await Http.PutAsync($"/api/hrm/personnel-enterprise/guarantees/{id}/return", null);
+        if (res.IsSuccessStatusCode) { Toast.Success("عودت تضمین ثبت شد؛ می‌توانید رسید عودت را چاپ کنید."); await LoadAsync(); }
+    }
+
+    private async Task PrintGuaranteeAsync(int id)
+    {
+        var data = await Http.GetFromJsonAsync<object>($"/api/hrm/personnel-enterprise/guarantees/{id}/print-data");
+        await JS.InvokeVoidAsync("hrmPrint.guaranteeReceipt", data);
+    }
+
+    private async Task SaveMedicalAsync()
+    {
+        if (_mPersonId <= 0) { Toast.Warning("پرسنل را انتخاب کنید."); return; }
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/medical-exams", new
+            {
+                personId = _mPersonId, examType = _mType, examDate = _mDate, nextDueDate = _mNext,
+                centerName = _mCenter, doctorName = _mDoctor, result = _mResult, restrictions = _mRestrict
+            });
+            if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
+            Toast.Success("معاینه طب کار ثبت شد.");
+            _showMed = false;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private sealed class DashResp { public string Today { get; set; } = ""; public List<PersonOpt>? Persons { get; set; } }
+    private sealed class PersonOpt { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
+    private sealed class GuarItem
+    {
+        public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public string Kind { get; set; } = ""; public string SerialNo { get; set; } = ""; public decimal AmountRial { get; set; }
+        public string Status { get; set; } = ""; public string? ReturnDate { get; set; }
+    }
+    private sealed class MedItem
+    {
+        public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public string ExamType { get; set; } = ""; public string ExamDate { get; set; } = ""; public string? NextDueDate { get; set; }
+        public int? DaysLeft { get; set; } public string? CenterName { get; set; } public string Result { get; set; } = ""; public string? Restrictions { get; set; }
+    }
+}

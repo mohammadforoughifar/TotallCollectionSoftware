@@ -1,0 +1,543 @@
+@namespace Inventory.Client.Pages
+@page "/categories"
+@inject ICategoryService CategorySvc
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject IJSRuntime JS
+
+<PageTitle>گروه‌های کالا</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>گروه‌های کالا</h1>
+        <p class="lead">ساختار درختی دسته‌بندی کالاها — با زیرگروه‌های تودرتو</p>
+    </div>
+    <button class="btn btn-primary ms-auto" @onclick="OpenNew">
+        <i class="bi bi-plus-lg"></i> گروه جدید
+    </button>
+</div>
+
+@* ---------- خلاصهٔ آمار ---------- *@
+<div class="cat-stats">
+    <div class="cat-stat">
+        <span class="ic v1"><i class="bi bi-diagram-3"></i></span>
+        <div class="min-w-0">
+            <div class="lbl">کل گروه‌ها</div>
+            <div class="val num">@items.Count.Num()</div>
+        </div>
+    </div>
+    <div class="cat-stat">
+        <span class="ic v2"><i class="bi bi-folder2"></i></span>
+        <div class="min-w-0">
+            <div class="lbl">گروه‌های ریشه</div>
+            <div class="val num">@roots.Count.Num()</div>
+        </div>
+    </div>
+    <div class="cat-stat">
+        <span class="ic v3"><i class="bi bi-box-seam"></i></span>
+        <div class="min-w-0">
+            <div class="lbl">گروه‌های دارای کالا</div>
+            <div class="val num">@items.Count(c => c.ProductCount > 0).Num()</div>
+        </div>
+    </div>
+    <div class="cat-stat">
+        <span class="ic v4"><i class="bi bi-slash-circle"></i></span>
+        <div class="min-w-0">
+            <div class="lbl">غیرفعال</div>
+            <div class="val num">@items.Count(c => !c.IsActive).Num()</div>
+        </div>
+    </div>
+</div>
+
+@* ---------- نوار ابزار ---------- *@
+<div class="card mt-3">
+    <div class="card-body py-2">
+        <div class="row g-2 align-items-center">
+            <div class="col-12 col-md-4">
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input class="form-control" placeholder="جستجوی نام گروه…" @bind="search" @bind:event="oninput" />
+                </div>
+            </div>
+            <div class="col-auto">
+                <div class="form-check ms-2">
+                    <input class="form-check-input" type="checkbox" id="activeChk" checked="@activeOnly" @onchange="OnActiveChanged" />
+                    <label class="form-check-label" for="activeChk">فقط فعال‌ها</label>
+                </div>
+            </div>
+            <div class="col-auto">
+                <div class="btn-group btn-group-sm" role="group" aria-label="باز و بسته کردن شاخه‌ها">
+                    <button class="btn btn-light" title="باز کردن همهٔ شاخه‌ها" @onclick="ExpandAll">
+                        <i class="bi bi-arrows-expand"></i> باز کردن همه
+                    </button>
+                    <button class="btn btn-light" title="بستن همهٔ شاخه‌ها" @onclick="CollapseAll">
+                        <i class="bi bi-arrows-collapse"></i> بستن همه
+                    </button>
+                </div>
+            </div>
+            <div class="col-auto ms-auto fs-8 text-muted">
+                <i class="bi bi-tags"></i> @VisibleCount().Num() گروه قابل نمایش
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ---------- درخت + پنل جزئیات ---------- *@
+<div class="cat-layout mt-3">
+<div class="card">
+    <div class="card-body p-0">
+        @if (loading)
+        {
+            <div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></div>
+        }
+        else if (roots.Count == 0 || VisibleCount() == 0)
+        {
+            <div class="empty-state">
+                <i class="bi bi-tags"></i>
+                <h5>@(string.IsNullOrWhiteSpace(search) ? "هنوز گروهی تعریف نشده است" : "گروهی با این نام یافت نشد")</h5>
+                @if (string.IsNullOrWhiteSpace(search))
+                {
+                    <button class="btn btn-primary btn-sm mt-2" @onclick="OpenNew"><i class="bi bi-plus-lg"></i> تعریف اولین گروه</button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="cat-tree">
+                <ul class="cat-tree-list cat-tree-root">
+                    @foreach (var r in roots.Where(Passes))
+                    {
+                        @RenderNode(r)
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>
+
+@* ---------- پنل جزئیات گروه انتخاب‌شده ---------- *@
+<aside class="card cat-side">
+    @if (Selected is null)
+    {
+        <div class="card-body text-center text-muted py-5">
+            <i class="bi bi-hand-index-thumb fs-3 d-block mb-2"></i>
+            برای دیدن جزئیات، یک گروه را انتخاب کنید.
+        </div>
+    }
+    else
+    {
+        <div class="card-body">
+            <div class="cat-side-head">
+                <span class="cat-side-ic"><i class="bi @(Selected.Children.Count > 0 ? "bi-folder2-open" : "bi-tag")"></i></span>
+                <div class="min-w-0">
+                    <div class="cat-side-name">@Selected.C.Name</div>
+                    <div class="cat-side-path">@PathOf(Selected.C)</div>
+                </div>
+            </div>
+
+            <div class="cat-side-kv">
+                <div><span>کالاهای این گروه</span><b class="num">@Selected.C.ProductCount.Num()</b></div>
+                <div><span>جمع کالاهای شاخه</span><b class="num">@Selected.SubtreeProducts.Num()</b></div>
+                <div><span>زیرگروه مستقیم</span><b class="num">@Selected.Children.Count.Num()</b></div>
+                <div><span>عمق در درخت</span><b class="num">@((Selected.Depth + 1).Num())</b></div>
+                <div><span>وضعیت</span>
+                    <b>@if (Selected.C.IsActive) { <span class="badge badge-soft-success">فعال</span> } else { <span class="badge badge-soft-muted">غیرفعال</span> }</b>
+                </div>
+                <div><span>تاریخ ایجاد</span><b class="num">@Selected.C.CreatedAt.ToFa()</b></div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(Selected.C.Description))
+            {
+                <div class="cat-side-desc">@Selected.C.Description</div>
+            }
+
+            <div class="cat-side-actions">
+                <button class="btn btn-sm btn-primary" @onclick="() => OpenNewChild(Selected.C.Id)">
+                    <i class="bi bi-node-plus"></i> زیرگروه
+                </button>
+                <button class="btn btn-sm btn-light text-primary" @onclick="() => OpenEdit(Selected.C)">
+                    <i class="bi bi-pencil"></i> ویرایش
+                </button>
+                <button class="btn btn-sm btn-light text-danger" @onclick="() => Delete(Selected.C)">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        </div>
+    }
+</aside>
+</div>
+
+@* ---------- فرم ---------- *@
+<Modal Visible="showModal" Title="@(editing ? "ویرایش گروه کالا" : "گروه کالای جدید")" OnClose="CloseModal">
+    <ChildContent>
+    <div class="row g-3">
+        <div class="col-12">
+            <label class="form-label">نام گروه <span class="text-danger">*</span></label>
+            <input class="form-control" @bind="form.Name" placeholder="مثلاً: روغن، فیلتر، لاستیک…" />
+        </div>
+        <div class="col-12">
+            <label class="form-label">گروه والد</label>
+            <select class="form-select" @bind="parentIdStr">
+                <option value="0">— گروه ریشه (بدون والد) —</option>
+                @foreach (var c in ParentOptions())
+                {
+                    <option value="@c.Id">@(new string('\u00A0', Math.Max(0, c.Depth) * 3))@(c.Depth > 0 ? "└ " : "• ")@c.Name</option>
+                }
+            </select>
+            <div class="form-text">گروه‌های زیرمجموعهٔ همین گروه در فهرست نمایش داده نمی‌شوند (جلوگیری از حلقه).</div>
+        </div>
+        <div class="col-12">
+            <label class="form-label">شرح</label>
+            <textarea class="form-control" rows="2" @bind="form.Description"></textarea>
+        </div>
+        <div class="col-12">
+            <label class="form-label d-block">وضعیت</label>
+            <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="catStatus" id="catActive"
+                       checked="@form.IsActive" @onchange="@(() => form.IsActive = true)" />
+                <label class="form-check-label" for="catActive">فعال</label>
+            </div>
+            <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="catStatus" id="catInactive"
+                       checked="@(!form.IsActive)" @onchange="@(() => form.IsActive = false)" />
+                <label class="form-check-label" for="catInactive">غیرفعال</label>
+            </div>
+        </div>
+        @if (editing)
+        {
+            <div class="col-12 fs-8 text-muted">
+                <i class="bi bi-clock-history"></i>
+                تاریخ ایجاد: @form.CreatedAt.ToFaDateTime()
+                — @form.ProductCount.Num() کالا در این گروه
+            </div>
+        }
+    </div>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-light" @onclick="CloseModal">انصراف (Esc)</button>
+        <button class="btn btn-primary" data-hotkey="f1" title="کلید میانبر: F1" @onclick="Save" disabled="@saving">
+            @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+            ذخیره
+        </button>
+    </Footer>
+</Modal>
+
+@code {
+    // ---------------- مدل نمایش درخت ----------------
+    private sealed class CatNode
+    {
+        public ProductCategory C { get; init; } = new();
+        public List<CatNode> Children { get; } = new();
+        public int Depth;
+        public int SubtreeProducts;
+    }
+
+    private List<ProductCategory> items = new();
+    private readonly List<CatNode> roots = new();
+    private readonly Dictionary<int, CatNode> nodes = new();
+    private readonly HashSet<int> collapsed = new();
+    private bool loading = true, activeOnly, firstBuild = true;
+    private string search = "";
+    private bool Searching => !string.IsNullOrWhiteSpace(search);
+
+    private ProductCategory form = new();
+    private bool showModal, saving;
+    private bool editing => form.Id != 0;
+    private string parentIdStr = "0";
+
+    // ---------------- ساخت درخت ----------------
+    private void BuildTree()
+    {
+        roots.Clear();
+        nodes.Clear();
+
+        var byParent = items
+            .GroupBy(c => c.ParentId ?? 0)
+            .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Name, StringComparer.CurrentCulture).ToList());
+        var ids = items.Select(c => c.Id).ToHashSet();
+        var visited = new HashSet<int>();
+
+        CatNode Build(ProductCategory c, int depth)
+        {
+            var node = new CatNode { C = c, Depth = depth };
+            nodes[c.Id] = node;
+            visited.Add(c.Id);
+            if (byParent.TryGetValue(c.Id, out var kids))
+            {
+                foreach (var k in kids)
+                {
+                    if (visited.Contains(k.Id)) continue; // محافظت در برابر حلقه
+                    node.Children.Add(Build(k, depth + 1));
+                }
+            }
+            node.SubtreeProducts = c.ProductCount + node.Children.Sum(x => x.SubtreeProducts);
+            return node;
+        }
+
+        if (byParent.TryGetValue(0, out var rootList))
+        {
+            foreach (var c in rootList)
+            {
+                if (visited.Contains(c.Id)) continue;
+                roots.Add(Build(c, 0));
+            }
+        }
+
+        // گروه‌هایی که والدشان در فهرست نیست (یتیم) — به‌عنوان ریشه نمایش داده می‌شوند
+        foreach (var c in items.Where(x => !visited.Contains(x.Id)))
+        {
+            if (visited.Contains(c.Id)) continue;
+            if (c.ParentId is > 0 && ids.Contains(c.ParentId.Value)) continue;
+            roots.Add(Build(c, 0));
+        }
+
+        // بار اول: شاخه‌های عمیق‌تر از سطح ۲ بسته می‌مانند تا صفحه خلوت باشد
+        if (firstBuild)
+        {
+            firstBuild = false;
+            foreach (var n in nodes.Values.Where(n => n.Depth >= 2)) collapsed.Add(n.C.Id);
+        }
+    }
+
+    private bool IsOpen(CatNode n) => n.Children.Count > 0 && (Searching || !collapsed.Contains(n.C.Id));
+
+    private int? selectedId;
+    private CatNode? Selected =>
+        selectedId is int sid && nodes.TryGetValue(sid, out var sn) ? sn : roots.FirstOrDefault();
+
+    private static string PathOf(ProductCategory c) =>
+        string.IsNullOrWhiteSpace(c.FullPath) ? c.Name : c.FullPath.Replace(" ← ", " › ");
+
+    private void Toggle(CatNode n)
+    {
+        selectedId = n.C.Id;
+        if (n.Children.Count == 0) return;
+        if (!collapsed.Add(n.C.Id)) collapsed.Remove(n.C.Id);
+    }
+
+    private void ExpandAll() { collapsed.Clear(); }
+
+    private void CollapseAll()
+    {
+        collapsed.Clear();
+        foreach (var n in nodes.Values.Where(n => n.Children.Count > 0)) collapsed.Add(n.C.Id);
+    }
+
+    // ---------------- جستجو ----------------
+    private bool MatchesSelf(CatNode n) =>
+        !Searching || n.C.Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase);
+
+    // گروهی نمایش داده می‌شود که خودش یا یکی از زیرمجموعه‌هایش با جستجو بخواند
+    private bool Passes(CatNode n) => MatchesSelf(n) || n.Children.Any(Passes);
+
+    private int VisibleCount()
+    {
+        int Count(CatNode n) => Passes(n) ? 1 + n.Children.Where(Passes).Sum(Count) : 0;
+        return roots.Sum(Count);
+    }
+
+    private MarkupString NameMarkup(string name)
+    {
+        var q = search?.Trim();
+        if (string.IsNullOrWhiteSpace(q)) return new MarkupString(System.Net.WebUtility.HtmlEncode(name));
+        var idx = name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase);
+        if (idx < 0) return new MarkupString(System.Net.WebUtility.HtmlEncode(name));
+        var before = System.Net.WebUtility.HtmlEncode(name[..idx]);
+        var hit = System.Net.WebUtility.HtmlEncode(name.Substring(idx, q.Length));
+        var after = System.Net.WebUtility.HtmlEncode(name[(idx + q.Length)..]);
+        return new MarkupString($"{before}<mark class=\"cat-hl\">{hit}</mark>{after}");
+    }
+
+    // ---------------- رندر بازگشتی ----------------
+    private RenderFragment RenderNode(CatNode n) =>
+    @<li class="cat-node @(IsOpen(n) ? "is-open" : "is-collapsed") @(n.C.IsActive ? "" : "is-inactive")" data-depth="@n.Depth">
+        <div class="cat-row" @onclick="() => Toggle(n)">
+            <button type="button"
+                    class="cat-toggle @(n.Children.Count == 0 ? "is-leaf" : "")"
+                    aria-label="@(IsOpen(n) ? "بستن شاخه" : "باز کردن شاخه")"
+                    @onclick:stopPropagation="true"
+                    @onclick="() => Toggle(n)">
+                <i class="bi bi-chevron-down"></i>
+            </button>
+
+            <span class="cat-ic">
+                <i class="bi @(n.Children.Count > 0 ? (IsOpen(n) ? "bi-folder2-open" : "bi-folder2") : "bi-tag")"></i>
+            </span>
+
+            <span class="cat-main">
+                <span class="cat-name" title="@(string.IsNullOrWhiteSpace(n.C.FullPath) ? n.C.Name : n.C.FullPath)">@NameMarkup(n.C.Name)</span>
+                <span class="cat-meta">
+                    @if (!string.IsNullOrWhiteSpace(n.C.Description))
+                    {
+                        <span class="cat-desc" title="@n.C.Description">@n.C.Description</span>
+                    }
+                    else if (n.Children.Count > 0)
+                    {
+                        <span class="cat-desc muted">@n.Children.Count.Num() زیرگروه</span>
+                    }
+                </span>
+            </span>
+
+            <span class="cat-badges">
+                @if (n.Children.Count > 0)
+                {
+                    <span class="cat-chip kids" title="تعداد زیرگروه مستقیم">
+                        <i class="bi bi-diagram-3"></i> @n.Children.Count.Num()
+                    </span>
+                }
+                <span class="cat-chip count @(n.C.ProductCount == 0 ? "zero" : "")" title="کالاهای این گروه (بدون زیرگروه‌ها)">
+                    <i class="bi bi-box-seam"></i> @n.C.ProductCount.Num()
+                </span>
+                @if (n.Children.Count > 0 && n.SubtreeProducts > n.C.ProductCount)
+                {
+                    <span class="cat-chip total" title="جمع کالاهای کل شاخه">
+                        Σ @n.SubtreeProducts.Num()
+                    </span>
+                }
+                @if (!n.C.IsActive)
+                {
+                    <span class="cat-chip off">غیرفعال</span>
+                }
+            </span>
+
+            <span class="cat-actions" @onclick:stopPropagation="true">
+                <button type="button" class="cat-act" title="افزودن زیرگروه" @onclick="() => OpenNewChild(n.C.Id)">
+                    <i class="bi bi-node-plus"></i>
+                </button>
+                <button type="button" class="cat-act" title="ویرایش" @onclick="() => OpenEdit(n.C)">
+                    <i class="bi bi-pencil"></i>
+                </button>
+                <button type="button" class="cat-act danger" title="حذف" @onclick="() => Delete(n.C)">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </span>
+        </div>
+
+        @if (n.Children.Count > 0 && IsOpen(n))
+        {
+            <ul class="cat-tree-list cat-children">
+                @foreach (var ch in n.Children.Where(Passes))
+                {
+                    @RenderNode(ch)
+                }
+            </ul>
+        }
+    </li>;
+
+    // ---------------- بارگذاری ----------------
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle("گروه‌های کالا");
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        try
+        {
+            items = await CategorySvc.GetAllAsync(activeOnly);
+            BuildTree();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private async Task OnActiveChanged(ChangeEventArgs e)
+    {
+        activeOnly = e.Value is bool b && b;
+        collapsed.Clear();
+        firstBuild = true;
+        await Load();
+    }
+
+    // ---------------- فرم ----------------
+    private void OpenNew()
+    {
+        form = new ProductCategory { IsActive = true };
+        parentIdStr = "0";
+        showModal = true;
+    }
+
+    private void OpenNewChild(int parentId)
+    {
+        form = new ProductCategory { IsActive = true, ParentId = parentId };
+        parentIdStr = parentId.ToString();
+        collapsed.Remove(parentId);
+        showModal = true;
+    }
+
+    private void OpenEdit(ProductCategory c)
+    {
+        form = new ProductCategory
+        {
+            Id = c.Id, Name = c.Name, ParentId = c.ParentId, Description = c.Description,
+            IsActive = c.IsActive, CreatedAt = c.CreatedAt, ProductCount = c.ProductCount,
+            Depth = c.Depth, FullPath = c.FullPath
+        };
+        parentIdStr = (c.ParentId ?? 0).ToString();
+        showModal = true;
+    }
+
+    private void CloseModal() => showModal = false;
+
+    /// <summary>والدهای مجاز: خود گروه و همهٔ زیرمجموعه‌هایش حذف می‌شوند.</summary>
+    private IEnumerable<ProductCategory> ParentOptions()
+    {
+        var blocked = new HashSet<int>();
+        if (form.Id != 0)
+        {
+            blocked.Add(form.Id);
+            void Collect(int id)
+            {
+                foreach (var c in items.Where(x => x.ParentId == id))
+                    if (blocked.Add(c.Id)) Collect(c.Id);
+            }
+            Collect(form.Id);
+        }
+        return items.Where(c => !blocked.Contains(c.Id));
+    }
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(form.Name)) { Toast.Error("نام گروه را وارد کنید."); return; }
+        form.ParentId = int.TryParse(parentIdStr, out var pid) && pid > 0 ? pid : null;
+
+        // گروهی که کالا دارد نباید والد شود؛ وگرنه کالاهایش روی گروه والد باقی می‌مانند.
+        if (form.ParentId is > 0)
+        {
+            if (form.ParentId == form.Id) { Toast.Error("گروه نمی‌تواند والد خودش باشد."); return; }
+            var parent = items.FirstOrDefault(c => c.Id == form.ParentId);
+            if (parent is not null && parent.ProductCount > 0)
+            {
+                Toast.Error("گروه والد انتخاب‌شده خودش دارای کالا است؛ ابتدا کالاها را به یک زیرگروه منتقل کنید.");
+                return;
+            }
+        }
+
+        saving = true;
+        try
+        {
+            await CategorySvc.SaveAsync(form);
+            Toast.Success(editing ? "گروه کالا ویرایش شد." : "گروه کالا ثبت شد.");
+            showModal = false;
+            await Load();
+            if (form.ParentId is > 0) collapsed.Remove(form.ParentId.Value);
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+
+    private async Task Delete(ProductCategory c)
+    {
+        var ok = await JS.InvokeAsync<bool>("confirm", $"آیا از حذف گروه «{c.Name}» مطمئن هستید؟");
+        if (!ok) return;
+        try
+        {
+            await CategorySvc.DeleteAsync(c.Id);
+            Toast.Success("گروه کالا حذف شد.");
+            await Load();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+}

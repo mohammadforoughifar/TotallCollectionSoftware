@@ -1,0 +1,297 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="hrm-kpi-row">
+    <div class="hrm-kpi primary"><div class="hrm-kpi-label">تسهیلات فعال</div><div class="hrm-kpi-value">@(_kpis?.ActiveCount ?? 0)</div><div class="hrm-kpi-sub">کل پرونده‌ها: @(_kpis?.TotalLoans ?? 0)</div></div>
+    <div class="hrm-kpi amber"><div class="hrm-kpi-label">در انتظار تأیید</div><div class="hrm-kpi-value">@(_kpis?.PendingCount ?? 0)</div><div class="hrm-kpi-sub">گردش ۲مرحله‌ای رفاه ← مالی</div></div>
+    <div class="hrm-kpi indigo"><div class="hrm-kpi-label">مانده کل تسهیلات (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.TotalRemaining ?? 0)</div><div class="hrm-kpi-sub">پرداخت‌شده: @Fmt(_kpis?.TotalPaid ?? 0) ریال</div></div>
+    <div class="hrm-kpi emerald"><div class="hrm-kpi-label">کسر اقساط ماهانه (ریال)</div><div class="hrm-kpi-value">@Fmt(_kpis?.MonthlyPayrollDeduction ?? 0)</div><div class="hrm-kpi-sub">تسویه‌شده: @(_kpis?.SettledCount ?? 0) فقره</div></div>
+</div>
+
+<div class="hrm-card" style="margin-bottom:14px;">
+    <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+            <h3>💳 مدیریت وام و تسهیلات پرسنلی (کسر خودکار در حقوق — ریال)</h3>
+            <div class="hrm-sub">گردش کار ۲مرحله‌ای (تأیید رفاه ← تأیید مالی و صدور دفترچه اقساط)، انتقال خودکار اقساط سررسید به فاز ۴ حقوق و چاپ رسمی A4</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select class="form-select form-select-sm" style="width:92px" @bind="_postYear">
+                <option value="1403">۱۴۰۳</option><option value="1404">۱۴۰۴</option><option value="1405">۱۴۰۵</option>
+            </select>
+            <select class="form-select form-select-sm" style="width:115px" @bind="_postMonth">
+                @for (byte m = 1; m <= 12; m++) { <option value="@m">ماه @m</option> }
+            </select>
+            <button class="hrm-btn primary" @onclick="PostToPayrollAsync" disabled="@_posting">
+                @(_posting ? "در حال انتقال..." : "💸 انتقال اقساط سررسید به حقوق (فاز ۴)")
+            </button>
+            <button class="hrm-btn" @onclick="() => _showCreate = !_showCreate">@(_showCreate ? "بستن فرم" : "+ ثبت درخواست وام جدید")</button>
+        </div>
+    </div>
+
+    @if (_showCreate)
+    {
+        <div class="hrm-card-body" style="border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+            <div class="hrm-form-grid">
+                <div class="hrm-field">
+                    <label>پرسنل متقاضی</label>
+                    <select @bind="_newPersonId">
+                        <option value="0">-- انتخاب پرسنل --</option>
+                        @foreach (var p in _persons) { <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option> }
+                    </select>
+                </div>
+                <div class="hrm-field">
+                    <label>نوع وام</label>
+                    <select @bind="_newType">
+                        <option value="وام ضروری">وام ضروری</option><option value="وام مسکن">وام مسکن</option>
+                        <option value="وام ازدواج">وام ازدواج</option><option value="وام خرید کالا">وام خرید کالا</option>
+                        <option value="مساعده اضطراری">مساعده اضطراری</option>
+                    </select>
+                </div>
+                <div class="hrm-field"><label>مبلغ اصل وام (ریال)</label><input type="number" step="10000000" @bind="_newPrincipal" /></div>
+                <div class="hrm-field"><label>کارمزد سالانه (%)</label><input type="number" step="0.5" @bind="_newFee" /></div>
+                <div class="hrm-field"><label>تعداد اقساط (ماه)</label><input type="number" min="1" max="60" @bind="_newMonths" /></div>
+                <div class="hrm-field"><label>سال شروع کسر (شمسی)</label><input type="number" @bind="_newStartYear" /></div>
+                <div class="hrm-field"><label>ماه شروع کسر (شمسی)</label><input type="number" min="1" max="12" @bind="_newStartMonth" /></div>
+                <div class="hrm-field"><label>نام ضامن</label><input @bind="_newGuarantor" placeholder="مثلاً: رضا محمدی" /></div>
+                <div class="hrm-field" style="grid-column:span 2;"><label>توضیحات</label><input @bind="_newNote" placeholder="علت درخواست یا توضیحات تکمیلی" /></div>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:8px;">
+                <button class="hrm-btn primary" @onclick="CreateLoanAsync" disabled="@_saving">ثبت درخواست وام</button>
+                <button class="hrm-btn" @onclick="() => _showCreate = false">انصراف</button>
+            </div>
+        </div>
+    }
+
+    <div class="hrm-card-body">
+        @if (_loading) { <div class="hrm-empty">در حال بارگذاری پرونده‌های وام...</div> }
+        else if (_rows.Count == 0) { <div class="hrm-empty">هیچ پروندهٔ وامی ثبت نشده است.</div> }
+        else
+        {
+            <div class="hrm-table-wrap">
+                <table class="hrm-table">
+                    <thead>
+                        <tr>
+                            <th>کد</th><th>پرسنل</th><th>نوع وام</th><th>اصل وام (ریال)</th><th>جمع بازپرداخت (ریال)</th>
+                            <th>قسط ماهانه (ریال)</th><th>پیشرفت بازپرداخت</th><th>مانده (ریال)</th><th>وضعیت گردش کار</th><th>عملیات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _rows)
+                        {
+                            var pct = r.TotalRepayable > 0 ? Math.Min(100, (int)Math.Round(r.PaidAmount * 100m / r.TotalRepayable)) : 0;
+                            <tr>
+                                <td><code>@r.Code</code></td>
+                                <td><strong>@r.PersonName</strong><div class="hrm-sub">@r.PersonnelCode · ضامن: @(r.GuarantorName ?? "—")</div></td>
+                                <td>@r.LoanType<div class="hrm-sub">کارمزد @r.AnnualFeePercent% · @r.InstallmentsCount قسط</div></td>
+                                <td>@Fmt(r.PrincipalAmount)</td>
+                                <td>@Fmt(r.TotalRepayable)</td>
+                                <td><strong>@Fmt(r.MonthlyInstallment)</strong></td>
+                                <td style="min-width:130px;">
+                                    <div style="font-size:11px;margin-bottom:3px;">@r.PaidInstallments / @r.InstallmentsCount قسط (@pct%)</div>
+                                    <div style="height:6px;background:#e2e8f0;border-radius:4px;overflow:hidden;">
+                                        <div style="height:100%;width:@(pct)%;background:#0f766e;"></div>
+                                    </div>
+                                </td>
+                                <td>@Fmt(r.RemainingAmount)</td>
+                                <td><span class="hrm-badge @StatusBadge(r.WorkflowStep)">@r.Status</span></td>
+                                <td style="white-space:nowrap;">
+                                    @if (r.WorkflowStep == 1)
+                                    {
+                                        <button class="hrm-btn sm primary" @onclick="() => AdvanceAsync(r.Id)">تأیید رفاه ✓</button>
+                                        <button class="hrm-btn sm danger" @onclick="() => RejectAsync(r.Id)">رد</button>
+                                    }
+                                    else if (r.WorkflowStep == 2)
+                                    {
+                                        <button class="hrm-btn sm primary" @onclick="() => AdvanceAsync(r.Id)">تأیید مالی و صدور اقساط ✓</button>
+                                        <button class="hrm-btn sm danger" @onclick="() => RejectAsync(r.Id)">رد</button>
+                                    }
+                                    else if (r.WorkflowStep >= 3)
+                                    {
+                                        <button class="hrm-btn sm" @onclick="() => ShowScheduleAsync(r.Id)">📋 دفترچه اقساط</button>
+                                        <button class="hrm-btn sm primary" @onclick="() => PrintScheduleAsync(r.Id)">🖨️ چاپ A4</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="hrm-grid-2">
+    <div class="hrm-card">
+        <div class="hrm-card-header"><h3>📊 توزیع سبد تسهیلات بر اساس نوع وام (میلیون ریال)</h3></div>
+        <div class="hrm-card-body"><canvas id="wel-loans-chart" style="max-height:240px;"></canvas></div>
+    </div>
+    <div class="hrm-card">
+        <div class="hrm-card-header" style="display:flex;justify-content:space-between;align-items:center;">
+            <h3>📋 دفترچه اقساط وام انتخاب‌شده</h3>
+            @if (_selectedLoan != null)
+            {
+                <button class="hrm-btn sm primary" @onclick="() => PrintScheduleAsync(_selectedLoan.Id)">🖨️ چاپ دفترچه رسمی</button>
+            }
+        </div>
+        <div class="hrm-card-body">
+            @if (_selectedLoan == null)
+            {
+                <div class="hrm-empty">برای مشاهدهٔ اقساط، روی «دفترچه اقساط» یک وام فعال کلیک کنید.</div>
+            }
+            else
+            {
+                <div class="hrm-sub" style="margin-bottom:8px;">
+                    <strong>@_selectedLoan.Code</strong> — @_selectedLoan.PersonName (@_selectedLoan.LoanType) · کل بازپرداخت: <strong>@Fmt(_selectedLoan.TotalRepayable) ریال</strong> · مانده: <strong>@Fmt(_selectedLoan.RemainingAmount) ریال</strong>
+                </div>
+                <div class="hrm-table-wrap" style="max-height:240px;overflow-y:auto;">
+                    <table class="hrm-table">
+                        <thead><tr><th>قسط</th><th>سررسید شمسی</th><th>مبلغ (ریال)</th><th>وضعیت</th><th>مرجع حقوق</th></tr></thead>
+                        <tbody>
+                            @foreach (var ins in _selectedInstallments)
+                            {
+                                <tr>
+                                    <td>@ins.InstallmentNo</td>
+                                    <td>@ins.DueYear/@ins.DueMonth.ToString("00")</td>
+                                    <td>@Fmt(ins.Amount)</td>
+                                    <td><span class="hrm-badge @(ins.Status == "سررسید نشده" ? "amber" : "green")">@ins.Status</span></td>
+                                    <td><code>@(ins.PayrollRef ?? "—")</code></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private bool _loading = true, _showCreate, _saving, _posting;
+    private short _postYear = 1405, _newStartYear = 1405;
+    private byte _postMonth = 9, _newStartMonth = 10;
+    private int _newPersonId, _newMonths = 12;
+    private string _newType = "وام ضروری", _newGuarantor = "", _newNote = "";
+    private decimal _newPrincipal = 200_000_000m, _newFee = 4m;
+
+    private LoanKpisDto? _kpis;
+    private List<LoanRowDto> _rows = new();
+    private List<ByTypeDto> _byType = new();
+    private List<PersonRefDto> _persons = new();
+    private LoanDetailDto? _selectedLoan;
+    private List<InstallmentDto> _selectedInstallments = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var resp = await Http.GetFromJsonAsync<LoansResponseDto>("/api/hrm/HrWelfare/loans");
+            if (resp != null)
+            {
+                _postYear = resp.Year; _newStartYear = resp.Year;
+                _kpis = resp.Kpis; _rows = resp.Rows; _byType = resp.ByType; _persons = resp.Persons;
+                if (_newPersonId == 0 && _persons.Count > 0) _newPersonId = _persons[0].Id;
+            }
+        }
+        catch (Exception ex) { Toast.Error("خطا در بارگذاری وام‌ها: " + ex.Message); }
+        finally { _loading = false; StateHasChanged(); await RenderChartAsync(); }
+    }
+
+    private async Task RenderChartAsync()
+    {
+        if (_byType.Count == 0) return;
+        try
+        {
+            await JS.InvokeVoidAsync("hrmCharts.renderBar", "wel-loans-chart",
+                _byType.Select(x => x.Type).ToArray(),
+                _byType.Select(x => Math.Round((double)(x.Amount / 1_000_000m), 1)).ToArray(),
+                "اصل وام (میلیون ریال)", "#0f766e");
+        }
+        catch { }
+    }
+
+    private async Task CreateLoanAsync()
+    {
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/loans", new
+            {
+                personId = _newPersonId, loanType = _newType, principalAmount = _newPrincipal,
+                annualFeePercent = _newFee, installmentsCount = _newMonths,
+                startYear = _newStartYear, startMonth = _newStartMonth,
+                guarantorName = _newGuarantor, note = _newNote
+            });
+            if (res.IsSuccessStatusCode)
+            {
+                Toast.Success("درخواست وام ثبت و به کارتابل رفاه ارسال شد.");
+                _showCreate = false; _newGuarantor = ""; _newNote = "";
+                await LoadAsync(); await OnChanged.InvokeAsync();
+            }
+            else Toast.Error("خطا در ثبت وام.");
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task AdvanceAsync(int id)
+    {
+        var res = await Http.PostAsync($"/api/hrm/HrWelfare/loans/{id}/advance", null);
+        if (res.IsSuccessStatusCode) { Toast.Success("مرحلهٔ گردش کار وام با موفقیت ارتقا یافت."); await LoadAsync(); await OnChanged.InvokeAsync(); }
+        else Toast.Error("عدم امکان ارتقا.");
+    }
+
+    private async Task RejectAsync(int id)
+    {
+        var res = await Http.PostAsJsonAsync($"/api/hrm/HrWelfare/loans/{id}/reject", new { reason = "عدم تأیید کمیته رفاه/مالی" });
+        if (res.IsSuccessStatusCode) { Toast.Warning("درخواست وام رد شد."); await LoadAsync(); }
+    }
+
+    private async Task PostToPayrollAsync()
+    {
+        _posting = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrWelfare/loans/post-payroll", new { year = _postYear, monthNo = _postMonth });
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<PostRespDto>();
+                Toast.Success(body?.Message ?? "اقساط با موفقیت به حقوق منتقل شد.");
+                await LoadAsync(); await OnChanged.InvokeAsync();
+            }
+            else Toast.Error("خطا در انتقال اقساط به حقوق.");
+        }
+        finally { _posting = false; }
+    }
+
+    private async Task ShowScheduleAsync(int id)
+    {
+        var resp = await Http.GetFromJsonAsync<ScheduleResponseDto>($"/api/hrm/HrWelfare/loans/{id}/installments");
+        if (resp != null) { _selectedLoan = resp.Loan; _selectedInstallments = resp.Installments; }
+    }
+
+    private async Task PrintScheduleAsync(int id)
+    {
+        var resp = await Http.GetFromJsonAsync<ScheduleResponseDto>($"/api/hrm/HrWelfare/loans/{id}/installments");
+        if (resp?.Loan == null) return;
+        _selectedLoan = resp.Loan; _selectedInstallments = resp.Installments;
+        await JS.InvokeVoidAsync("hrmPrint.loanSchedule", new { loan = resp.Loan, installments = resp.Installments });
+    }
+
+    private static string Fmt(decimal v) => v.ToString("N0");
+    private static string StatusBadge(int step) => step switch { 1 => "amber", 2 => "blue", 3 => "green", 4 => "teal", _ => "red" };
+
+    private sealed class LoansResponseDto { public short Year { get; set; } public LoanKpisDto? Kpis { get; set; } public List<ByTypeDto> ByType { get; set; } = new(); public List<LoanRowDto> Rows { get; set; } = new(); public List<PersonRefDto> Persons { get; set; } = new(); }
+    private sealed class LoanKpisDto { public int TotalLoans { get; set; } public int ActiveCount { get; set; } public int PendingCount { get; set; } public int SettledCount { get; set; } public decimal TotalPrincipal { get; set; } public decimal TotalPaid { get; set; } public decimal TotalRemaining { get; set; } public decimal MonthlyPayrollDeduction { get; set; } }
+    private sealed class ByTypeDto { public string Type { get; set; } = ""; public int Count { get; set; } public decimal Amount { get; set; } }
+    private sealed class LoanRowDto { public int Id { get; set; } public string Code { get; set; } = ""; public int PersonId { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = ""; public string LoanType { get; set; } = ""; public decimal PrincipalAmount { get; set; } public decimal AnnualFeePercent { get; set; } public int InstallmentsCount { get; set; } public decimal TotalRepayable { get; set; } public decimal MonthlyInstallment { get; set; } public decimal PaidAmount { get; set; } public decimal RemainingAmount { get; set; } public int PaidInstallments { get; set; } public string? GuarantorName { get; set; } public int WorkflowStep { get; set; } public string Status { get; set; } = ""; }
+    private sealed class ScheduleResponseDto { public LoanDetailDto? Loan { get; set; } public List<InstallmentDto> Installments { get; set; } = new(); }
+    private sealed class LoanDetailDto { public int Id { get; set; } public string Code { get; set; } = ""; public string LoanType { get; set; } = ""; public decimal PrincipalAmount { get; set; } public decimal AnnualFeePercent { get; set; } public int InstallmentsCount { get; set; } public decimal TotalFeeAmount { get; set; } public decimal TotalRepayable { get; set; } public decimal MonthlyInstallment { get; set; } public decimal PaidAmount { get; set; } public decimal RemainingAmount { get; set; } public string? RequestDate { get; set; } public string? GuarantorName { get; set; } public string Status { get; set; } = ""; public string PersonName { get; set; } = ""; public string PersonnelCode { get; set; } = ""; public string NationalId { get; set; } = ""; public string OrgUnit { get; set; } = ""; }
+    private sealed class InstallmentDto { public int InstallmentNo { get; set; } public short DueYear { get; set; } public byte DueMonth { get; set; } public decimal Amount { get; set; } public string Status { get; set; } = ""; public string? PayrollRef { get; set; } }
+    private sealed class PersonRefDto { public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string FullName { get; set; } = ""; }
+    private sealed class PostRespDto { public string? Message { get; set; } }
+}

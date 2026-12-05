@@ -1,0 +1,55 @@
+@* Complete detail roster, deliberately independent of the current-user/list policy.
+   Later circulation and all real sender/recipient/signer identities remain visible. *@
+@if (people.Count > 0)
+{
+    <section class="scard outgoing-circulation-people" aria-label="افراد گردش نامه">
+        <h3><i class="bi bi-people-fill"></i> افراد گردش نامه — @people.Count.FaDigits() نفر</h3>
+        <div class="ppl">
+            @foreach (var person in people)
+            {
+                var roles = string.Join("، ", person.Roles);
+                <span @key="person.UserId" class="pp" title="@(person.FullName + " — " + roles)">
+                    <UserAvatar LoginUserId="person.UserId" Size="28" />
+                    <span class="outgoing-participant-name">@person.FullName<small>@roles</small></span>
+                </span>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public OutgoingLetterDetailDto? Letter { get; set; }
+    private List<OutgoingLetterParticipantDto> people = new();
+
+    protected override void OnParametersSet()
+    {
+        var byId = new Dictionary<int, OutgoingLetterParticipantDto>();
+        void Add(int id, string? name, IEnumerable<string>? roles)
+        {
+            if (id <= 0) return;
+            if (!byId.TryGetValue(id, out var person))
+                byId[id] = person = new() { UserId = id, FullName = name ?? "" };
+            else if (string.IsNullOrWhiteSpace(person.FullName) && !string.IsNullOrWhiteSpace(name)) person.FullName = name;
+            foreach (var role in roles ?? Array.Empty<string>())
+                if (!string.IsNullOrWhiteSpace(role) && !person.Roles.Contains(role)) person.Roles.Add(role);
+        }
+        if (Letter is not null)
+        {
+            Add(Letter.SenderUserId, Letter.SenderName, new[] { "فرستندهٔ اصلی" });
+            foreach (var person in Letter.CirculationParticipants ?? new())
+                if (person is not null) Add(person.UserId, person.FullName, person.Roles);
+            // Safe fallback for old APIs; never infer unknown later participants.
+            foreach (var person in Letter.ReciversGirande ?? new())
+                if (person is not null) Add(person.AvatarLoginUserId ?? person.UserId, person.FullName, new[] { "گیرندهٔ اصلی" });
+            foreach (var person in Letter.ReciversErja ?? new())
+                if (person is not null) Add(person.AvatarLoginUserId ?? person.UserId, person.FullName, new[] { "ارجاع" });
+            foreach (var person in Letter.ReciversHamesh ?? new())
+                if (person is not null) Add(person.AvatarLoginUserId ?? person.UserId, person.FullName, new[] { "هامش" });
+            foreach (var signer in Letter.Signers ?? new())
+                if (signer is not null) Add(signer.UserId, signer.DisplayName, new[] { "امضاکننده" });
+        }
+        people = byId.Values.ToList();
+        foreach (var person in people)
+            if (string.IsNullOrWhiteSpace(person.FullName)) person.FullName = "کاربر نامشخص";
+    }
+}

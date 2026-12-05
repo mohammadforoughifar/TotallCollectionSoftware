@@ -1,0 +1,1734 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/analytics"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>داشبورد تحلیلی منابع انسانی — فاز ۱۵</PageTitle>
+
+@if (!canRead)
+{
+    <div class="alert alert-warning">دسترسی به داشبورد تحلیلی برای شما فعال نیست.</div>
+    return;
+}
+
+<div class="hrm-pro">
+
+<div class="anl-hero mb-4">
+    <div class="anl-hero-blob"></div>
+    <div class="d-flex flex-wrap align-items-center gap-3 position-relative">
+        <div>
+            <div class="anl-hero-title"><i class="bi bi-bar-chart-line-fill"></i> داشبورد تحلیلی منابع انسانی</div>
+            <div class="anl-hero-sub">
+                شاخص → داشبورد و ویجت → هدف → عکس وضعیت → هشدار → پیش‌بینی نیرو → بینش · جدول‌های <code>Hrm_ANL_*</code>
+            </div>
+        </div>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <HrmThemeBar />
+            <span class="anl-pill"><i class="bi bi-activity"></i> شاخص‌های زنده: @(@live?.Counts.OnTarget ?? 0) هم‌راستا با هدف</span>
+            <button class="btn anl-ghost" @onclick="Load" disabled="@loading">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+            @if (canWrite)
+            {
+                <button class="btn anl-ghost" @onclick="Evaluate"><i class="bi bi-lightning-charge"></i> ارزیابی هشدارها</button>
+                <button class="btn anl-ghost" @onclick="OpenNewInsight"><i class="bi bi-journal-text"></i> بینش جدید</button>
+            }
+        </div>
+    </div>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (loading)
+{
+    <div class="text-center py-5 text-muted">
+        <span class="spinner-border"></span>
+        <div class="mt-2 small">در حال خواندن داده‌های تحلیلی…</div>
+    </div>
+}
+
+@if (!loading && summary != null && summary.HasData)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-2">
+            <div class="anl-kpi anl-k1">
+                <div class="anl-kpi-l">داشبورد فعال</div>
+                <div class="anl-kpi-v">@summary.Dashboards.Active</div>
+                <div class="anl-kpi-f">@summary.Dashboards.Widgets ویجت · پیش‌فرض: @summary.Dashboards.DefaultDashboard</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="anl-kpi anl-k2">
+                <div class="anl-kpi-l">شاخص تعریف‌شده</div>
+                <div class="anl-kpi-v">@summary.Metrics.Active</div>
+                <div class="anl-kpi-f">@summary.Metrics.WithTarget شاخص دارای هدف</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="anl-kpi anl-k3">
+                <div class="anl-kpi-l">عکس وضعیت</div>
+                <div class="anl-kpi-v">@summary.Snapshots.Total</div>
+                <div class="anl-kpi-f">آخرین دوره: @(summary.Snapshots.LatestPeriod ?? "—") · @summary.Snapshots.Values مقدار</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="anl-kpi anl-k4">
+                <div class="anl-kpi-l">تحقق هدف</div>
+                <div class="anl-kpi-v">@summary.LastPeriod.Coverage٪</div>
+                <div class="anl-kpi-f">@summary.LastPeriod.OnTarget بهتر · @summary.LastPeriod.OffTarget بدتر</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="anl-kpi anl-k5">
+                <div class="anl-kpi-l">هشدار باز</div>
+                <div class="anl-kpi-v">@summary.Alerts.Open</div>
+                <div class="anl-kpi-f">@summary.Alerts.High با شدت بالا · @summary.Alerts.Rules قاعده</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-2">
+            <div class="anl-kpi anl-k6">
+                <div class="anl-kpi-l">کمبود نیرو</div>
+                <div class="anl-kpi-v">@summary.Forecasts.Shortage</div>
+                <div class="anl-kpi-f">@summary.Forecasts.Units واحد پیش‌بینی‌شده · @summary.Insights.Published بینش</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-pills anl-tabs mb-3">
+        <li class="nav-item"><button class="nav-link @(tab == "live" ? "active" : "")" @onclick='() => tab = "live"'><i class="bi bi-activity"></i> شاخص‌های زنده</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "dash" ? "active" : "")" @onclick='() => tab = "dash"'><i class="bi bi-grid-1x2"></i> داشبوردها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "metrics" ? "active" : "")" @onclick='() => tab = "metrics"'><i class="bi bi-bullseye"></i> شاخص‌ها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "snap" ? "active" : "")" @onclick='() => tab = "snap"'><i class="bi bi-camera"></i> عکس وضعیت</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "target" ? "active" : "")" @onclick='() => tab = "target"'><i class="bi bi-flag"></i> هدف‌ها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "alerts" ? "active" : "")" @onclick='() => tab = "alerts"'><i class="bi bi-bell"></i> هشدارها</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "fc" ? "active" : "")" @onclick='() => tab = "fc"'><i class="bi bi-graph-up"></i> پیش‌بینی نیرو</button></li>
+        <li class="nav-item"><button class="nav-link @(tab == "ins" ? "active" : "")" @onclick='() => tab = "ins"'><i class="bi bi-journal-text"></i> بینش‌ها</button></li>
+    </ul>
+
+    @if (tab == "live")
+    {
+        <div class="anl-card">
+            <div class="anl-card-head">
+                <span><i class="bi bi-activity"></i> شاخص‌های محاسبه‌شده از دادهٔ واقعی فازهای ۱ تا ۱۴ — دورهٔ @(live?.Period ?? "—")</span>
+                <span class="anl-chip">@(live?.Counts.Total ?? 0) شاخص</span>
+            </div>
+            <div class="p-3">
+                @foreach (var item in live?.Items ?? new List<LiveItemDto>())
+                {
+                    <div class="anl-live">
+                        <span class="anl-live-title">@item.Title</span>
+                        <span class="anl-live-src">@item.Source</span>
+                        <span class="anl-live-track"><span class="anl-live-fill @(item.Status == "بدتر" ? "bad" : item.Status == "بهتر" ? "good" : "flat")" style="width:@Math.Min(100, item.Percent)%"></span></span>
+                        <span class="anl-live-num">@item.Value @item.Unit</span>
+                        <span class="anl-live-target">هدف: @(item.Target > 0 ? item.Target.ToString("N0") : "—")</span>
+                        <span class="anl-badge @StatusClass(item.Status)">@item.Status</span>
+                    </div>
+                }
+            </div>
+            <div class="anl-card-foot">
+                تولید در @(live?.GeneratedAt ?? "—") · @(@live?.Counts.OnTarget ?? 0) شاخص بهتر از هدف،
+                @(@live?.Counts.OffTarget ?? 0) بدتر، @(@live?.Counts.Unknown ?? 0) بی‌تغییر
+            </div>
+        </div>
+    }
+
+    @if (tab == "dash")
+    {
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="anl-card h-100">
+                    <div class="anl-card-head">
+                        <span><i class="bi bi-grid-1x2-fill"></i> داشبوردها</span>
+                        @if (canWrite)
+                        {
+                            <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewDashboard"><i class="bi bi-plus-lg"></i> داشبورد جدید</button>
+                        }
+                    </div>
+                    <table class="table table-sm anl-table mb-0">
+                        <thead><tr><th>کد</th><th>عنوان</th><th>مخاطب</th><th>دوره</th><th>ویجت</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                        <tbody>
+                            @foreach (var d in dashboards)
+                            {
+                                <tr class="anl-row" @onclick="() => SelectDashboard(d)">
+                                    <td class="mono">@d.Code</td>
+                                    <td class="fw-bold">@d.Title @(d.IsDefault ? "★" : "")</td>
+                                    <td class="small">@d.Audience</td>
+                                    <td class="small">@d.Period</td>
+                                    <td class="text-center">@d.WidgetCount</td>
+                                    <td><span class="anl-badge @(d.Status == "فعال" ? "anl-good" : "anl-flat")">@d.Status</span></td>
+                                    @if (canWrite)
+                                    {
+                                        <td class="text-end text-nowrap">
+                                            <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenDashboard(d)"><i class="bi bi-pencil"></i></button>
+                                            <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("dashboards", d.Id, d.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="anl-card h-100">
+                    <div class="anl-card-head">
+                        <span><i class="bi bi-layout-three-columns"></i> ویجت‌ها @(selectedDashboard == null ? "" : "— " + selectedDashboard.Title)</span>
+                        @if (canWrite && selectedDashboard != null)
+                        {
+                            <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewWidget"><i class="bi bi-plus-lg"></i> ویجت جدید</button>
+                        }
+                    </div>
+                    <table class="table table-sm anl-table mb-0">
+                        <thead><tr><th>#</th><th>عنوان</th><th>نوع</th><th>شاخص</th><th>اندازه</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                        <tbody>
+                            @foreach (var w in widgets)
+                            {
+                                <tr>
+                                    <td class="text-center">@w.OrderNo</td>
+                                    <td class="fw-bold">@w.Title</td>
+                                    <td class="small">@w.Kind</td>
+                                    <td class="mono small">@w.MetricCode</td>
+                                    <td class="text-center">@w.Size</td>
+                                    @if (canWrite)
+                                    {
+                                        <td class="text-end text-nowrap">
+                                            <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenWidget(w)"><i class="bi bi-pencil"></i></button>
+                                            <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("widgets", w.Id, w.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                            @if (widgets.Count == 0)
+                            {
+                                <tr><td colspan="@(canWrite ? 6 : 5)" class="text-center text-muted py-4">ویجتی برای نمایش نیست.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (tab == "metrics")
+    {
+        <div class="anl-card">
+            <div class="anl-card-head">
+                <span><i class="bi bi-bullseye"></i> تعریف شاخص‌ها</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewMetric"><i class="bi bi-plus-lg"></i> شاخص جدید</button>
+                }
+            </div>
+            <table class="table table-sm anl-table mb-0">
+                <thead><tr><th>کد</th><th>عنوان</th><th>دسته</th><th>واحد</th><th>جهت مطلوب</th><th>منبع</th><th>هدف</th><th>فعال</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var m in metrics)
+                    {
+                        <tr>
+                            <td class="mono">@m.Code</td>
+                            <td class="fw-bold">@m.Title</td>
+                            <td><span class="anl-badge anl-soft">@m.Category</span></td>
+                            <td class="small">@m.Unit</td>
+                            <td class="small">@m.Direction</td>
+                            <td class="small text-muted">@m.Source</td>
+                            <td class="text-center">@m.TargetCount</td>
+                            <td class="text-center">@(m.IsActive ? "✓" : "—")</td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenMetric(m)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("metrics", m.Id, m.Title)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "snap")
+    {
+        <div class="anl-card mb-3">
+            <div class="anl-card-head">
+                <span><i class="bi bi-camera-fill"></i> عکس وضعیت دوره‌ای</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewSnapshot"><i class="bi bi-plus-lg"></i> عکس وضعیت جدید</button>
+                }
+            </div>
+            <table class="table table-sm anl-table mb-0">
+                <thead><tr><th>کد</th><th>دوره</th><th>تاریخ</th><th>دامنه</th><th>مقدار</th><th>تحقق</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var s in snapshots)
+                    {
+                        <tr class="anl-row" @onclick="() => SelectSnapshot(s)">
+                            <td class="mono">@s.Code</td>
+                            <td class="mono">@s.Period</td>
+                            <td class="mono small">@s.SnapshotDate</td>
+                            <td class="small">@s.Scope</td>
+                            <td class="text-center">@s.ValueCount</td>
+                            <td class="text-center">@s.AvgPercent٪</td>
+                            <td><span class="anl-badge @(s.Status == "نهایی" ? "anl-good" : "anl-flat")">@s.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenSnapshot(s)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm anl-icon" title="مقدار جدید" @onclick="() => OpenNewValue(s)"><i class="bi bi-plus-circle"></i></button>
+                                    <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("snapshots", s.Id, s.Code)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="anl-card">
+            <div class="anl-card-head">
+                <span><i class="bi bi-list-columns"></i> مقادیر @(selectedSnapshot == null ? "" : "— " + selectedSnapshot.Code)</span>
+            </div>
+            <table class="table table-sm anl-table mb-0">
+                <thead><tr><th>شاخص</th><th>مقدار</th><th>هدف</th><th>تحقق</th><th>روند</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var v in values)
+                    {
+                        <tr>
+                            <td class="fw-bold">@v.MetricTitle</td>
+                            <td class="text-center">@v.Value.ToString("N0") @v.MetricUnit</td>
+                            <td class="text-center">@(v.TargetValue > 0 ? v.TargetValue.ToString("N0") : "—")</td>
+                            <td class="text-center">@v.Percent٪</td>
+                            <td class="text-center small">@v.Trend</td>
+                            <td><span class="anl-badge @StatusClass(v.Status)">@v.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenValue(v)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("values", v.Id, v.MetricTitle)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    @if (values.Count == 0)
+                    {
+                        <tr><td colspan="@(canWrite ? 7 : 6)" class="text-center text-muted py-4">مقداری برای نمایش نیست.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "target")
+    {
+        <div class="anl-card">
+            <div class="anl-card-head">
+                <span><i class="bi bi-flag-fill"></i> هدف‌های شاخص</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewTarget"><i class="bi bi-plus-lg"></i> هدف جدید</button>
+                }
+            </div>
+            <table class="table table-sm anl-table mb-0">
+                <thead><tr><th>شاخص</th><th>دوره</th><th>مقدار هدف</th><th>رواداری</th><th>مالک</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var t in targets)
+                    {
+                        <tr>
+                            <td class="fw-bold">@t.MetricTitle</td>
+                            <td class="mono">@t.Period</td>
+                            <td class="text-center">@t.TargetValue.ToString("N0") @t.MetricUnit</td>
+                            <td class="text-center">@t.TolerancePercent٪</td>
+                            <td class="small">@t.OwnerName</td>
+                            <td><span class="anl-badge @(t.Status == "فعال" ? "anl-good" : "anl-flat")">@t.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenTarget(t)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("targets", t.Id, t.MetricTitle)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "alerts")
+    {
+        <div class="anl-card mb-3">
+            <div class="anl-card-head">
+                <span><i class="bi bi-sliders"></i> قواعد هشدار</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewRule"><i class="bi bi-plus-lg"></i> قاعدهٔ جدید</button>
+                }
+            </div>
+            <table class="table table-sm anl-table mb-0">
+                <thead><tr><th>کد</th><th>عنوان</th><th>شاخص</th><th>شرط</th><th>شدت</th><th>هشدار</th><th>فعال</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var r in rules)
+                    {
+                        <tr>
+                            <td class="mono">@r.Code</td>
+                            <td class="fw-bold">@r.Title</td>
+                            <td class="small">@r.MetricTitle</td>
+                            <td class="mono small">@r.Operator @r.Threshold.ToString("N0")@(r.Threshold2.HasValue ? " و " + r.Threshold2.Value.ToString("N0") : "")</td>
+                            <td><span class="anl-badge @SevClass(r.Severity)">@r.Severity</span></td>
+                            <td class="text-center">@r.AlertCount</td>
+                            <td class="text-center">@(r.IsActive ? "✓" : "—")</td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenRule(r)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("rules", r.Id, r.Code)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="anl-card">
+            <div class="anl-card-head">
+                <span><i class="bi bi-bell-fill"></i> هشدارها</span>
+                <span class="anl-chip">@alertsOpen باز</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewAlert"><i class="bi bi-plus-lg"></i> هشدار دستی</button>
+                }
+            </div>
+            <table class="table table-sm anl-table mb-0">
+                <thead><tr><th>دوره</th><th>شاخص</th><th>مقدار</th><th>شدت</th><th>پیام</th><th>تاریخ</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var a in alerts)
+                    {
+                        <tr>
+                            <td class="mono">@a.Period</td>
+                            <td class="small fw-bold">@a.MetricTitle</td>
+                            <td class="text-center">@a.Value.ToString("N0")</td>
+                            <td><span class="anl-badge @SevClass(a.Severity)">@a.Severity</span></td>
+                            <td class="small">@a.Message</td>
+                            <td class="mono small">@a.DetectedDate</td>
+                            <td><span class="anl-badge @StatusClass(a.Status)">@a.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenAlert(a)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("alerts", a.Id, a.MetricTitle)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "fc")
+    {
+        <div class="anl-card">
+            <div class="anl-card-head">
+                <span><i class="bi bi-graph-up-arrow"></i> پیش‌بینی نیاز نیروی انسانی</span>
+                @if (canWrite)
+                {
+                    <button class="btn btn-sm anl-ghost-dark" @onclick="OpenNewForecast"><i class="bi bi-plus-lg"></i> پیش‌بینی جدید</button>
+                }
+            </div>
+            <table class="table table-sm anl-table mb-0">
+                <thead><tr><th>کد</th><th>واحد</th><th>دوره</th><th>افق</th><th>سناریو</th><th>فعلی</th><th>خروج</th><th>استخدام</th><th>شکاف</th><th>وضعیت</th>@(canWrite ? "<th></th>" : "")</tr></thead>
+                <tbody>
+                    @foreach (var f in forecasts)
+                    {
+                        <tr>
+                            <td class="mono">@f.Code</td>
+                            <td class="fw-bold">@f.UnitName</td>
+                            <td class="mono small">@f.Period</td>
+                            <td class="small">@f.Horizon</td>
+                            <td><span class="anl-badge anl-soft">@f.Scenario</span></td>
+                            <td class="text-center">@f.CurrentHeadCount</td>
+                            <td class="text-center">@f.ExpectedExits</td>
+                            <td class="text-center">@f.ExpectedHires</td>
+                            <td class="text-center fw-bold @(f.Gap > 0 ? "text-danger" : f.Gap < 0 ? "text-primary" : "text-success")">@f.Gap</td>
+                            <td><span class="anl-badge @(f.Status == "کمبود" ? "anl-bad" : f.Status == "مازاد" ? "anl-info" : "anl-good")">@f.Status</span></td>
+                            @if (canWrite)
+                            {
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm anl-icon" title="ویرایش" @onclick="() => OpenForecast(f)"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm anl-icon text-danger" title="حذف" @onclick='() => DeleteRow("forecasts", f.Id, f.Code)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (tab == "ins")
+    {
+        <div class="row g-3">
+            @foreach (var i in insights)
+            {
+                <div class="col-lg-6">
+                    <div class="anl-card h-100">
+                        <div class="anl-card-head">
+                            <span><i class="bi bi-journal-text"></i> @i.Title</span>
+                            <span class="anl-badge @(i.Status == "منتشرشده" ? "anl-good" : i.Status == "آرشیو" ? "anl-flat" : "anl-info")">@i.Status</span>
+                        </div>
+                        <div class="p-3">
+                            <div class="small text-muted mb-2">
+                                <span class="mono">@i.Code</span> · دورهٔ @i.Period · @i.Category · @i.OwnerName
+                            </div>
+                            <p class="mb-2">@i.Body</p>
+                            @if (!string.IsNullOrWhiteSpace(i.Action))
+                            {
+                                <div class="anl-action"><i class="bi bi-lightbulb"></i> اقدام پیشنهادی: @i.Action</div>
+                            }
+                            @if (canWrite)
+                            {
+                                <div class="d-flex gap-2 mt-2">
+                                    <button class="btn btn-sm anl-ghost-dark" @onclick="() => OpenInsight(i)"><i class="bi bi-pencil"></i> ویرایش</button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick='() => DeleteRow("insights", i.Id, i.Code)' disabled="@busy"><i class="bi bi-trash"></i></button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+            @if (insights.Count == 0)
+            {
+                <div class="col-12"><div class="alert alert-light text-center">بینشی ثبت نشده است.</div></div>
+            }
+        </div>
+    }
+}
+
+@if (editor != null)
+{
+    <div class="anl-drawer-bg" @onclick="CloseEditor"></div>
+    <div class="anl-drawer">
+        <div class="anl-drawer-head">
+            <div class="fw-bold">@EditorTitle()</div>
+            <button class="btn btn-sm btn-light" @onclick="CloseEditor"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="anl-drawer-body">
+            @if (editorError != null)
+            {
+                <div class="alert alert-danger py-2 small">@editorError</div>
+            }
+
+            @if (editor == "dashboard")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="daForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="daForm.Title" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2">
+                        <label class="form-label">مخاطب</label>
+                        <select class="form-select form-select-sm" @bind="daForm.Audience">
+                            @foreach (var x in lookups?.Audiences ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                    <div class="col-6 mb-2">
+                        <label class="form-label">دورهٔ به‌روزرسانی</label>
+                        <select class="form-select form-select-sm" @bind="daForm.Period">
+                            @foreach (var x in lookups?.DashboardPeriods ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label">مالک</label><input class="form-control form-control-sm" @bind="daForm.OwnerName" /></div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="anlDef" @bind="daForm.IsDefault" />
+                    <label class="form-check-label small" for="anlDef">داشبورد پیش‌فرض باشد</label>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="daForm.Status">
+                        @foreach (var x in lookups?.DashboardStatuses ?? new List<string>()) { <option value="@x">@x</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="daForm.Note" /></div>
+            }
+
+            @if (editor == "widget")
+            {
+                <div class="mb-2">
+                    <label class="form-label">داشبورد</label>
+                    <select class="form-select form-select-sm" @bind="wgForm.DashboardId">
+                        @foreach (var x in lookups?.Dashboards ?? new List<DashOpt>()) { <option value="@x.Id">@x.Code — @x.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">شاخص (اختیاری)</label>
+                    <select class="form-select form-select-sm" @bind="wgForm.MetricId">
+                        <option value="0">— بدون شاخص</option>
+                        @foreach (var x in lookups?.Metrics ?? new List<MetricOpt>()) { <option value="@x.Id">@x.Code — @x.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="wgForm.Title" /></div>
+                <div class="row g-2">
+                    <div class="col-5 mb-2">
+                        <label class="form-label">نوع</label>
+                        <select class="form-select form-select-sm" @bind="wgForm.Kind">
+                            @foreach (var x in lookups?.WidgetKinds ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                    <div class="col-3 mb-2">
+                        <label class="form-label">اندازه</label>
+                        <select class="form-select form-select-sm" @bind="wgForm.Size">
+                            @foreach (var x in lookups?.WidgetSizes ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2"><label class="form-label">ترتیب</label><input class="form-control form-control-sm" @bind="wgForm.OrderNo" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2"><label class="form-label">رنگ</label><input class="form-control form-control-sm" @bind="wgForm.Color" placeholder="#4338ca" /></div>
+                    <div class="col-6 mb-2"><label class="form-label">هشدار زیر</label><input class="form-control form-control-sm" @bind="wgForm.WarnBelow" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="wgForm.Note" /></div>
+            }
+
+            @if (editor == "metric")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="meForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="meForm.Title" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2">
+                        <label class="form-label">دسته</label>
+                        <select class="form-select form-select-sm" @bind="meForm.Category">
+                            @foreach (var x in lookups?.Categories ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2">
+                        <label class="form-label">واحد</label>
+                        <select class="form-select form-select-sm" @bind="meForm.Unit">
+                            @foreach (var x in lookups?.Units ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2">
+                        <label class="form-label">جهت مطلوب</label>
+                        <select class="form-select form-select-sm" @bind="meForm.Direction">
+                            @foreach (var x in lookups?.Directions ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label">منبع داده</label><input class="form-control form-control-sm" @bind="meForm.Source" /></div>
+                <div class="mb-2"><label class="form-label">فرمول</label><input class="form-control form-control-sm" @bind="meForm.Formula" /></div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="anlAct" @bind="meForm.IsActive" />
+                    <label class="form-check-label small" for="anlAct">شاخص فعال باشد</label>
+                </div>
+            }
+
+            @if (editor == "snapshot")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="snForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">دوره</label><input class="form-control form-control-sm" @bind="snForm.Period" placeholder="1405/09" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2"><label class="form-label">تاریخ</label><HrmShamsiDateInput @bind-Value="snForm.SnapshotDate" Placeholder="1405/09/01" /></div>
+                    <div class="col-6 mb-2">
+                        <label class="form-label">دامنه</label>
+                        <select class="form-select form-select-sm" @bind="snForm.Scope">
+                            @foreach (var x in lookups?.SnapshotScopes ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label">تهیه‌کننده</label><input class="form-control form-control-sm" @bind="snForm.PreparedBy" /></div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="snForm.Status">
+                        @foreach (var x in lookups?.SnapshotStatuses ?? new List<string>()) { <option value="@x">@x</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="snForm.Note" /></div>
+            }
+
+            @if (editor == "value")
+            {
+                <div class="mb-2">
+                    <label class="form-label">عکس وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="vaForm.SnapshotId">
+                        @foreach (var x in lookups?.Snapshots ?? new List<SnapOpt>()) { <option value="@x.Id">@x.Code — @x.Period</option> }
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">شاخص</label>
+                    <select class="form-select form-select-sm" @bind="vaForm.MetricId">
+                        @foreach (var x in lookups?.Metrics ?? new List<MetricOpt>()) { <option value="@x.Id">@x.Code — @x.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2"><label class="form-label">مقدار</label><input class="form-control form-control-sm" @bind="vaForm.Value" /></div>
+                    <div class="col-6 mb-2"><label class="form-label">هدف</label><input class="form-control form-control-sm" @bind="vaForm.TargetValue" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="vaForm.Note" /></div>
+                <div class="alert anl-hint py-2 small mb-0">اگر هدف خالی بماند، از هدف ثبت‌شدهٔ همان دوره استفاده می‌شود؛ درصد تحقق، وضعیت و روند خودکار محاسبه می‌شوند.</div>
+            }
+
+            @if (editor == "target")
+            {
+                <div class="mb-2">
+                    <label class="form-label">شاخص</label>
+                    <select class="form-select form-select-sm" @bind="tgForm.MetricId">
+                        @foreach (var x in lookups?.Metrics ?? new List<MetricOpt>()) { <option value="@x.Id">@x.Code — @x.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">دوره</label><input class="form-control form-control-sm" @bind="tgForm.Period" placeholder="1405/09" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">مقدار هدف</label><input class="form-control form-control-sm" @bind="tgForm.TargetValue" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">رواداری٪</label><input class="form-control form-control-sm" @bind="tgForm.TolerancePercent" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">مالک</label><input class="form-control form-control-sm" @bind="tgForm.OwnerName" /></div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="tgForm.Status">
+                        @foreach (var x in lookups?.TargetStatuses ?? new List<string>()) { <option value="@x">@x</option> }
+                    </select>
+                </div>
+            }
+
+            @if (editor == "rule")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="ruForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="ruForm.Title" /></div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">شاخص</label>
+                    <select class="form-select form-select-sm" @bind="ruForm.MetricId">
+                        @foreach (var x in lookups?.Metrics ?? new List<MetricOpt>()) { <option value="@x.Id">@x.Code — @x.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2">
+                        <label class="form-label">عملگر</label>
+                        <select class="form-select form-select-sm" @bind="ruForm.Operator">
+                            @foreach (var x in lookups?.RuleOperators ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2"><label class="form-label">آستانه</label><input class="form-control form-control-sm" @bind="ruForm.Threshold" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">کران دوم</label><input class="form-control form-control-sm" @bind="ruForm.Threshold2" /></div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">شدت</label>
+                    <select class="form-select form-select-sm" @bind="ruForm.Severity">
+                        @foreach (var x in lookups?.Severities ?? new List<string>()) { <option value="@x">@x</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">پیام هشدار</label><input class="form-control form-control-sm" @bind="ruForm.Message" /></div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="anlRule" @bind="ruForm.IsActive" />
+                    <label class="form-check-label small" for="anlRule">قاعده فعال باشد</label>
+                </div>
+            }
+
+            @if (editor == "alert")
+            {
+                <div class="mb-2">
+                    <label class="form-label">شاخص</label>
+                    <select class="form-select form-select-sm" @bind="alForm.MetricId">
+                        @foreach (var x in lookups?.Metrics ?? new List<MetricOpt>()) { <option value="@x.Id">@x.Code — @x.Title</option> }
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">قاعده (اختیاری)</label>
+                    <select class="form-select form-select-sm" @bind="alForm.RuleId">
+                        <option value="0">— هشدار دستی</option>
+                        @foreach (var x in lookups?.Rules ?? new List<RuleOpt>()) { <option value="@x.Id">@x.Code — @x.Title</option> }
+                    </select>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">دوره</label><input class="form-control form-control-sm" @bind="alForm.Period" placeholder="1405/09" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">مقدار</label><input class="form-control form-control-sm" @bind="alForm.Value" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">تاریخ تشخیص</label><HrmShamsiDateInput @bind-Value="alForm.DetectedDate" Placeholder="1405/09/01" /></div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">شدت</label>
+                    <select class="form-select form-select-sm" @bind="alForm.Severity">
+                        @foreach (var x in lookups?.Severities ?? new List<string>()) { <option value="@x">@x</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">پیام</label><textarea class="form-control form-control-sm" rows="2" @bind="alForm.Message"></textarea></div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="alForm.Status">
+                        @foreach (var x in lookups?.AlertStatuses ?? new List<string>()) { <option value="@x">@x</option> }
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">مسئول پیگیری</label><input class="form-control form-control-sm" @bind="alForm.OwnerName" /></div>
+            }
+
+            @if (editor == "forecast")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="fcForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">واحد سازمانی</label><input class="form-control form-control-sm" @bind="fcForm.UnitName" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">دوره</label><input class="form-control form-control-sm" @bind="fcForm.Period" placeholder="1405/09" /></div>
+                    <div class="col-4 mb-2">
+                        <label class="form-label">افق</label>
+                        <select class="form-select form-select-sm" @bind="fcForm.Horizon">
+                            @foreach (var x in lookups?.Horizons ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                    <div class="col-4 mb-2">
+                        <label class="form-label">سناریو</label>
+                        <select class="form-select form-select-sm" @bind="fcForm.Scenario">
+                            @foreach (var x in lookups?.Scenarios ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-4 mb-2"><label class="form-label">نیروی فعلی</label><input class="form-control form-control-sm" @bind="fcForm.CurrentHeadCount" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">خروج پیش‌بینی</label><input class="form-control form-control-sm" @bind="fcForm.ExpectedExits" /></div>
+                    <div class="col-4 mb-2"><label class="form-label">استخدام پیش‌بینی</label><input class="form-control form-control-sm" @bind="fcForm.ExpectedHires" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">مسئول</label><input class="form-control form-control-sm" @bind="fcForm.OwnerName" /></div>
+                <div class="mb-2"><label class="form-label">یادداشت</label><input class="form-control form-control-sm" @bind="fcForm.Note" /></div>
+                <div class="alert anl-hint py-2 small mb-0">شکاف (کمبود/مازاد) از «نیروی فعلی + خروج − استخدام» محاسبه می‌شود.</div>
+            }
+
+            @if (editor == "insight")
+            {
+                <div class="row g-2">
+                    <div class="col-5 mb-2"><label class="form-label">کد</label><input class="form-control form-control-sm" @bind="inForm.Code" /></div>
+                    <div class="col-7 mb-2"><label class="form-label">عنوان</label><input class="form-control form-control-sm" @bind="inForm.Title" /></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-6 mb-2"><label class="form-label">دوره</label><input class="form-control form-control-sm" @bind="inForm.Period" placeholder="1405/09" /></div>
+                    <div class="col-6 mb-2">
+                        <label class="form-label">دسته</label>
+                        <select class="form-select form-select-sm" @bind="inForm.Category">
+                            @foreach (var x in lookups?.Categories ?? new List<string>()) { <option value="@x">@x</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2"><label class="form-label">متن تحلیل</label><textarea class="form-control form-control-sm" rows="4" @bind="inForm.Body"></textarea></div>
+                <div class="mb-2"><label class="form-label">اقدام پیشنهادی</label><input class="form-control form-control-sm" @bind="inForm.Action" /></div>
+                <div class="mb-2"><label class="form-label">مالک</label><input class="form-control form-control-sm" @bind="inForm.OwnerName" /></div>
+                <div class="mb-2">
+                    <label class="form-label">وضعیت</label>
+                    <select class="form-select form-select-sm" @bind="inForm.Status">
+                        @foreach (var x in lookups?.InsightStatuses ?? new List<string>()) { <option value="@x">@x</option> }
+                    </select>
+                </div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-primary btn-sm px-4" @onclick="Save" disabled="@busy">
+                    <i class="bi bi-check2"></i> ذخیره
+                </button>
+                <button class="btn btn-light btn-sm" @onclick="CloseEditor">انصراف</button>
+            </div>
+        </div>
+    </div>
+}
+
+</div>
+<style>
+    .anl-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 22px 24px;
+        background: linear-gradient(135deg, #0b1220 0%, #1e3a8a 45%, #0ea5e9 100%); color: #fff;
+        box-shadow: 0 18px 40px -22px rgba(30, 58, 138, .8); }
+    .anl-hero-blob { position: absolute; width: 340px; height: 340px; border-radius: 50%; left: -100px; top: -160px;
+        background: radial-gradient(circle, rgba(186, 230, 253, .4), rgba(186, 230, 253, 0) 70%); }
+    .anl-hero-title { font-size: 22px; font-weight: 900; letter-spacing: -.2px; }
+    .anl-hero-sub { font-size: 12.5px; opacity: .94; margin-top: 6px; }
+    .anl-hero-sub code { background: rgba(255,255,255,.18); color: #fff; border-radius: 6px; padding: 1px 6px; font-size: 11.5px; }
+    .anl-pill { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.16);
+        border: 1px solid rgba(255,255,255,.3); border-radius: 999px; padding: 6px 12px; font-size: 12px; }
+    .anl-ghost { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.32); font-size: 12.5px; font-weight: 700; }
+    .anl-ghost:hover { background: rgba(255,255,255,.26); color: #fff; }
+    .anl-ghost-dark { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; font-size: 12px; font-weight: 700; }
+    .anl-ghost-dark:hover { background: #dbeafe; color: #1e40af; }
+    .anl-kpi { border-radius: 16px; padding: 12px 14px; border: 1px solid #e5e7eb; background: #fff; height: 100%; }
+    .anl-kpi-l { font-size: 11.5px; color: #6b7280; }
+    .anl-kpi-v { font-size: 22px; font-weight: 900; line-height: 1.3; }
+    .anl-kpi-f { font-size: 11px; color: #6b7280; }
+    .anl-k1 { border-top: 3px solid #1d4ed8; } .anl-k1 .anl-kpi-v { color: #1d4ed8; }
+    .anl-k2 { border-top: 3px solid #0ea5e9; } .anl-k2 .anl-kpi-v { color: #0369a1; }
+    .anl-k3 { border-top: 3px solid #8b5cf6; } .anl-k3 .anl-kpi-v { color: #6d28d9; }
+    .anl-k4 { border-top: 3px solid #10b981; } .anl-k4 .anl-kpi-v { color: #047857; }
+    .anl-k5 { border-top: 3px solid #f59e0b; } .anl-k5 .anl-kpi-v { color: #b45309; }
+    .anl-k6 { border-top: 3px solid #ef4444; } .anl-k6 .anl-kpi-v { color: #b91c1c; }
+    .anl-tabs .nav-link { font-size: 12.5px; font-weight: 700; color: #374151; border-radius: 10px; }
+    .anl-tabs .nav-link.active { background: #1d4ed8; color: #fff; }
+    .anl-card { border: 1px solid #e5e7eb; border-radius: 16px; background: #fff; overflow: hidden; }
+    .anl-card-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px;
+        background: #f8fafc; border-bottom: 1px solid #e5e7eb; font-weight: 800; font-size: 13px; color: #1e3a8a; }
+    .anl-card-head .anl-chip { margin-inline-start: auto; background: #eff6ff; color: #1d4ed8; border-radius: 999px;
+        padding: 2px 10px; font-size: 11.5px; font-weight: 700; }
+    .anl-card-head .btn { margin-inline-start: auto; }
+    .anl-card-foot { padding: 10px 16px; font-size: 11.5px; color: #6b7280; border-top: 1px dashed #e5e7eb; }
+    .anl-table th { font-size: 11.5px; color: #4b5563; background: #fff; }
+    .anl-table td { font-size: 12.5px; vertical-align: middle; }
+    .anl-row { cursor: pointer; }
+    .anl-row:hover { background: #eff6ff; }
+    .anl-badge { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
+    .anl-good { background: #dcfce7; color: #166534; }
+    .anl-bad { background: #fee2e2; color: #b91c1c; }
+    .anl-info { background: #dbeafe; color: #1d4ed8; }
+    .anl-flat { background: #f3f4f6; color: #6b7280; }
+    .anl-soft { background: #eff6ff; color: #1d4ed8; }
+    .anl-icon { border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; color: #1d4ed8; }
+    .anl-icon:hover { background: #eff6ff; border-color: #bfdbfe; }
+    .anl-live { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px dashed #eef2f7; }
+    .anl-live-title { width: 210px; font-size: 12.5px; font-weight: 700; color: #1e293b; }
+    .anl-live-src { width: 130px; font-size: 10.5px; color: #94a3b8; }
+    .anl-live-track { flex: 1; height: 12px; background: #eff6ff; border-radius: 99px; overflow: hidden; }
+    .anl-live-fill { display: block; height: 100%; }
+    .anl-live-fill.good { background: linear-gradient(90deg, #10b981, #6ee7b7); }
+    .anl-live-fill.bad { background: linear-gradient(90deg, #ef4444, #fca5a5); }
+    .anl-live-fill.flat { background: linear-gradient(90deg, #94a3b8, #cbd5e1); }
+    .anl-live-num { width: 110px; font-size: 12px; font-weight: 700; text-align: center; }
+    .anl-live-target { width: 96px; font-size: 11px; color: #6b7280; }
+    .anl-action { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: #075985; }
+    .anl-drawer-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 1055; }
+    .anl-drawer { position: fixed; top: 0; inset-inline-start: 0; height: 100vh; width: min(620px, 96vw);
+        background: #fff; z-index: 1060; box-shadow: 0 0 40px rgba(15, 23, 42, .3); display: flex; flex-direction: column; }
+    .anl-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px;
+        border-bottom: 1px solid #e5e7eb; background: #f8fafc; }
+    .anl-drawer-body { padding: 16px 18px; overflow: auto; }
+    .anl-hint { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; border-radius: 10px; }
+    @@media (max-width: 767.98px) { .anl-live { flex-wrap: wrap; } .anl-live-title, .anl-live-src { width: auto; } }
+</style>
+
+@code {
+    private bool canRead;
+    private bool canWrite;
+    private bool busy;
+    private bool loading = true;
+    private string? error;
+    private string tab = "live";
+
+    private SummaryDto? summary;
+    private LiveDto? live;
+    private List<DashRowDto> dashboards = new();
+    private List<WidgetRowDto> widgets = new();
+    private List<MetricRowDto> metrics = new();
+    private List<SnapshotRowDto> snapshots = new();
+    private List<ValueRowDto> values = new();
+    private List<TargetRowDto> targets = new();
+    private List<RuleRowDto> rules = new();
+    private List<AlertRowDto> alerts = new();
+    private int alertsOpen;
+    private List<ForecastRowDto> forecasts = new();
+    private List<InsightRowDto> insights = new();
+    private LookupsDto? lookups;
+
+    private DashRowDto? selectedDashboard;
+    private SnapshotRowDto? selectedSnapshot;
+
+    private string? editor;
+    private int editId;
+    private string? editorError;
+
+    private DashboardForm daForm = new();
+    private WidgetForm wgForm = new();
+    private MetricForm meForm = new();
+    private SnapshotForm snForm = new();
+    private ValueForm vaForm = new();
+    private TargetForm tgForm = new();
+    private RuleForm ruForm = new();
+    private AlertForm alForm = new();
+    private ForecastForm fcForm = new();
+    private InsightForm inForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        canRead = Auth.Has("Hrm.Access") || Auth.Has("Hrm.Read") || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Analytics");
+        canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Analytics");
+        if (!canRead) { loading = false; return; }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            summary = await Get<SummaryDto>("/api/hrm/HrAnalytics/summary");
+            live = await Get<LiveDto>("/api/hrm/HrAnalytics/live");
+            var da = await Get<DashboardsDto>("/api/hrm/HrAnalytics/dashboards");
+            dashboards = da?.Rows ?? new();
+            var mt = await Get<MetricsDto>("/api/hrm/HrAnalytics/metrics");
+            metrics = mt?.Rows ?? new();
+            var sn = await Get<SnapshotsDto>("/api/hrm/HrAnalytics/snapshots");
+            snapshots = sn?.Rows ?? new();
+            var tg = await Get<TargetsDto>("/api/hrm/HrAnalytics/targets");
+            targets = tg?.Rows ?? new();
+            var ru = await Get<RulesDto>("/api/hrm/HrAnalytics/rules");
+            rules = ru?.Rows ?? new();
+            var al = await Get<AlertsDto>("/api/hrm/HrAnalytics/alerts");
+            alerts = al?.Rows ?? new();
+            alertsOpen = al?.Open ?? 0;
+            var fc = await Get<ForecastsDto>("/api/hrm/HrAnalytics/forecasts");
+            forecasts = fc?.Rows ?? new();
+            var ins = await Get<InsightsDto>("/api/hrm/HrAnalytics/insights");
+            insights = ins?.Rows ?? new();
+            if (canWrite) lookups = await Get<LookupsDto>("/api/hrm/HrAnalytics/lookups");
+            if (selectedDashboard != null) await LoadWidgets(selectedDashboard.Id);
+            else if (dashboards.Count > 0) await LoadWidgets(dashboards[0].Id);
+            if (selectedSnapshot != null) await LoadValues(selectedSnapshot.Id);
+            else if (snapshots.Count > 0) await LoadValues(snapshots[0].Id);
+        }
+        catch (Exception ex)
+        {
+            error = "خطا در خواندن داده‌های تحلیلی: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadWidgets(int dashboardId)
+    {
+        try
+        {
+            var res = await Get<WidgetsDto>($"/api/hrm/HrAnalytics/widgets?dashboardId={dashboardId}");
+            widgets = res?.Rows ?? new();
+        }
+        catch (Exception ex) { error = "خطا در خواندن ویجت‌ها: " + ex.Message; }
+    }
+
+    private async Task LoadValues(int snapshotId)
+    {
+        try
+        {
+            var res = await Get<ValuesDto>($"/api/hrm/HrAnalytics/values?snapshotId={snapshotId}");
+            values = res?.Rows ?? new();
+        }
+        catch (Exception ex) { error = "خطا در خواندن مقادیر شاخص: " + ex.Message; }
+    }
+
+    private async Task SelectDashboard(DashRowDto d)
+    {
+        selectedDashboard = d;
+        await LoadWidgets(d.Id);
+    }
+
+    private async Task SelectSnapshot(SnapshotRowDto s)
+    {
+        selectedSnapshot = s;
+        await LoadValues(s.Id);
+    }
+
+    private static string StatusClass(string? status) => status switch
+    {
+        "بهتر" or "بسته" or "منتشرشده" or "فعال" => "anl-good",
+        "بدتر" or "بالا" => "anl-bad",
+        "باز" or "متوسط" => "anl-info",
+        _ => "anl-flat"
+    };
+
+    private static string SevClass(string? severity) => severity switch
+    {
+        "بالا" => "anl-bad",
+        "متوسط" => "anl-info",
+        _ => "anl-flat"
+    };
+
+    private async Task Evaluate()
+    {
+        if (!canWrite) return;
+        busy = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/alerts/evaluate", new { period = (string?)null });
+            if (res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadFromJsonAsync<EvalResultDto>();
+                Toast.Success(body?.Message ?? "ارزیابی هشدارها انجام شد.");
+                await Load();
+            }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    private string EditorTitle() => editor switch
+    {
+        "dashboard" => editId > 0 ? "ویرایش داشبورد" : "داشبورد جدید",
+        "widget" => editId > 0 ? "ویرایش ویجت" : "ویجت جدید",
+        "metric" => editId > 0 ? "ویرایش شاخص" : "شاخص جدید",
+        "snapshot" => editId > 0 ? "ویرایش عکس وضعیت" : "عکس وضعیت جدید",
+        "value" => editId > 0 ? "ویرایش مقدار شاخص" : "مقدار شاخص جدید",
+        "target" => editId > 0 ? "ویرایش هدف" : "هدف جدید",
+        "rule" => editId > 0 ? "ویرایش قاعدهٔ هشدار" : "قاعدهٔ هشدار جدید",
+        "alert" => editId > 0 ? "ویرایش هشدار" : "هشدار دستی",
+        "forecast" => editId > 0 ? "ویرایش پیش‌بینی" : "پیش‌بینی جدید",
+        "insight" => editId > 0 ? "ویرایش بینش" : "بینش تحلیلی جدید",
+        _ => "فرم"
+    };
+
+    private void OpenEditor(string kind, int id = 0)
+    {
+        editor = kind;
+        editId = id;
+        editorError = null;
+    }
+
+    private void CloseEditor()
+    {
+        editor = null;
+        editId = 0;
+        editorError = null;
+    }
+
+    private void OpenNewDashboard()
+    {
+        daForm = new DashboardForm { Audience = "همه", Period = "ماهانه", Status = "فعال" };
+        OpenEditor("dashboard");
+    }
+    private void OpenDashboard(DashRowDto d)
+    {
+        daForm = new DashboardForm
+        {
+            Code = d.Code, Title = d.Title, Audience = d.Audience, Period = d.Period,
+            OwnerName = d.OwnerName, Status = d.Status, IsDefault = d.IsDefault, Note = d.Note
+        };
+        OpenEditor("dashboard", d.Id);
+    }
+
+    private void OpenNewWidget()
+    {
+        wgForm = new WidgetForm
+        {
+            DashboardId = selectedDashboard?.Id ?? 0,
+            OrderNo = widgets.Count == 0 ? "1" : (widgets.Max(w => w.OrderNo) + 1).ToString(),
+            Kind = "کارت شاخص", Size = "S"
+        };
+        OpenEditor("widget");
+    }
+    private void OpenWidget(WidgetRowDto w)
+    {
+        wgForm = new WidgetForm
+        {
+            DashboardId = w.DashboardId, MetricId = w.MetricId ?? 0, Title = w.Title, Kind = w.Kind,
+            Size = w.Size, OrderNo = w.OrderNo.ToString(), Color = w.Color, WarnBelow = w.WarnBelow?.ToString(), Note = w.Note
+        };
+        OpenEditor("widget", w.Id);
+    }
+
+    private void OpenNewMetric()
+    {
+        meForm = new MetricForm { Category = "نیرو", Unit = "نفر", Direction = "بالاتر بهتر", IsActive = true };
+        OpenEditor("metric");
+    }
+    private void OpenMetric(MetricRowDto m)
+    {
+        meForm = new MetricForm
+        {
+            Code = m.Code, Title = m.Title, Category = m.Category, Source = m.Source, Unit = m.Unit,
+            Direction = m.Direction, Formula = m.Formula, IsActive = m.IsActive
+        };
+        OpenEditor("metric", m.Id);
+    }
+
+    private void OpenNewSnapshot()
+    {
+        snForm = new SnapshotForm { Period = "1405/09", SnapshotDate = "1405/09/01", Scope = "سازمان", Status = "پیش‌نویس" };
+        OpenEditor("snapshot");
+    }
+    private void OpenSnapshot(SnapshotRowDto s)
+    {
+        snForm = new SnapshotForm
+        {
+            Code = s.Code, Period = s.Period, SnapshotDate = s.SnapshotDate, Scope = s.Scope,
+            Status = s.Status, PreparedBy = s.PreparedBy, Note = s.Note
+        };
+        OpenEditor("snapshot", s.Id);
+    }
+
+    private void OpenNewValue(SnapshotRowDto s)
+    {
+        vaForm = new ValueForm { SnapshotId = s.Id, MetricId = lookups?.Metrics.FirstOrDefault()?.Id ?? 0, Value = "0" };
+        OpenEditor("value");
+    }
+    private void OpenValue(ValueRowDto v)
+    {
+        vaForm = new ValueForm
+        {
+            SnapshotId = v.SnapshotId, MetricId = v.MetricId, Value = v.Value.ToString(),
+            TargetValue = v.TargetValue.ToString(), Note = v.Note
+        };
+        OpenEditor("value", v.Id);
+    }
+
+    private void OpenNewTarget()
+    {
+        tgForm = new TargetForm
+        {
+            MetricId = lookups?.Metrics.FirstOrDefault()?.Id ?? 0, Period = "1405/09",
+            TolerancePercent = "5", Status = "فعال"
+        };
+        OpenEditor("target");
+    }
+    private void OpenTarget(TargetRowDto t)
+    {
+        tgForm = new TargetForm
+        {
+            MetricId = t.MetricId, Period = t.Period, TargetValue = t.TargetValue.ToString(),
+            TolerancePercent = t.TolerancePercent.ToString(), OwnerName = t.OwnerName, Status = t.Status
+        };
+        OpenEditor("target", t.Id);
+    }
+
+    private void OpenNewRule()
+    {
+        ruForm = new RuleForm
+        {
+            MetricId = lookups?.Metrics.FirstOrDefault()?.Id ?? 0, Operator = "کوچک‌تر از",
+            Severity = "متوسط", IsActive = true
+        };
+        OpenEditor("rule");
+    }
+    private void OpenRule(RuleRowDto r)
+    {
+        ruForm = new RuleForm
+        {
+            Code = r.Code, Title = r.Title, MetricId = r.MetricId, Operator = r.Operator,
+            Threshold = r.Threshold.ToString(), Threshold2 = r.Threshold2?.ToString(),
+            Severity = r.Severity, Message = r.Message, IsActive = r.IsActive
+        };
+        OpenEditor("rule", r.Id);
+    }
+
+    private void OpenNewAlert()
+    {
+        alForm = new AlertForm
+        {
+            MetricId = lookups?.Metrics.FirstOrDefault()?.Id ?? 0, Period = "1405/09",
+            DetectedDate = "1405/09/01", Severity = "متوسط", Status = "باز"
+        };
+        OpenEditor("alert");
+    }
+    private void OpenAlert(AlertRowDto a)
+    {
+        alForm = new AlertForm
+        {
+            RuleId = a.RuleId ?? 0, MetricId = a.MetricId, Period = a.Period, Value = a.Value.ToString(),
+            Severity = a.Severity, Message = a.Message, DetectedDate = a.DetectedDate,
+            Status = a.Status, OwnerName = a.OwnerName
+        };
+        OpenEditor("alert", a.Id);
+    }
+
+    private void OpenNewForecast()
+    {
+        fcForm = new ForecastForm
+        {
+            Period = "1405/09", Horizon = "۱ سال", Scenario = "پایه",
+            CurrentHeadCount = "0", ExpectedExits = "0", ExpectedHires = "0"
+        };
+        OpenEditor("forecast");
+    }
+    private void OpenForecast(ForecastRowDto f)
+    {
+        fcForm = new ForecastForm
+        {
+            Code = f.Code, UnitName = f.UnitName, Period = f.Period, Horizon = f.Horizon, Scenario = f.Scenario,
+            CurrentHeadCount = f.CurrentHeadCount.ToString(), ExpectedExits = f.ExpectedExits.ToString(),
+            ExpectedHires = f.ExpectedHires.ToString(), OwnerName = f.OwnerName, Note = f.Note
+        };
+        OpenEditor("forecast", f.Id);
+    }
+
+    private void OpenNewInsight()
+    {
+        inForm = new InsightForm { Period = "1405/09", Category = "نیرو", Status = "پیش‌نویس" };
+        OpenEditor("insight");
+    }
+    private void OpenInsight(InsightRowDto i)
+    {
+        inForm = new InsightForm
+        {
+            Code = i.Code, Title = i.Title, Period = i.Period, Category = i.Category, Body = i.Body,
+            Action = i.Action, OwnerName = i.OwnerName, Status = i.Status
+        };
+        OpenEditor("insight", i.Id);
+    }
+
+    private async Task Save()
+    {
+        if (!canWrite) return;
+        busy = true;
+        editorError = null;
+        try
+        {
+            HttpResponseMessage res;
+            switch (editor)
+            {
+                case "dashboard":
+                {
+                    if (string.IsNullOrWhiteSpace(daForm.Code) || string.IsNullOrWhiteSpace(daForm.Title))
+                    { editorError = "کد و عنوان داشبورد الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(daForm.Code), title = NE(daForm.Title), audience = NE(daForm.Audience),
+                        period = NE(daForm.Period), ownerName = NE(daForm.OwnerName),
+                        status = NE(daForm.Status), isDefault = daForm.IsDefault, note = NE(daForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/dashboards/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/dashboards", payload);
+                    break;
+                }
+
+                case "widget":
+                {
+                    if (wgForm.DashboardId <= 0) { editorError = "انتخاب داشبورد الزامی است."; return; }
+                    if (string.IsNullOrWhiteSpace(wgForm.Title)) { editorError = "عنوان ویجت الزامی است."; return; }
+                    var payload = new
+                    {
+                        dashboardId = wgForm.DashboardId,
+                        metricId = wgForm.MetricId > 0 ? wgForm.MetricId : (int?)null,
+                        title = NE(wgForm.Title), kind = NE(wgForm.Kind), size = NE(wgForm.Size),
+                        orderNo = PInt(wgForm.OrderNo) ?? 0, color = NE(wgForm.Color),
+                        warnBelow = PDec(wgForm.WarnBelow), note = NE(wgForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/widgets/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/widgets", payload);
+                    break;
+                }
+
+                case "metric":
+                {
+                    if (string.IsNullOrWhiteSpace(meForm.Code) || string.IsNullOrWhiteSpace(meForm.Title))
+                    { editorError = "کد و عنوان شاخص الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(meForm.Code), title = NE(meForm.Title), category = NE(meForm.Category),
+                        source = NE(meForm.Source), unit = NE(meForm.Unit), direction = NE(meForm.Direction),
+                        formula = NE(meForm.Formula), isActive = meForm.IsActive
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/metrics/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/metrics", payload);
+                    break;
+                }
+
+                case "snapshot":
+                {
+                    if (string.IsNullOrWhiteSpace(snForm.Code)) { editorError = "کد عکس وضعیت الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(snForm.Code), period = NE(snForm.Period), snapshotDate = NE(snForm.SnapshotDate),
+                        scope = NE(snForm.Scope), status = NE(snForm.Status),
+                        preparedBy = NE(snForm.PreparedBy), note = NE(snForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/snapshots/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/snapshots", payload);
+                    break;
+                }
+
+                case "value":
+                {
+                    if (vaForm.SnapshotId <= 0) { editorError = "انتخاب عکس وضعیت الزامی است."; return; }
+                    if (vaForm.MetricId <= 0) { editorError = "انتخاب شاخص الزامی است."; return; }
+                    var payload = new
+                    {
+                        snapshotId = vaForm.SnapshotId, metricId = vaForm.MetricId,
+                        value = PDec(vaForm.Value), targetValue = PDec(vaForm.TargetValue), note = NE(vaForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/values/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/values", payload);
+                    break;
+                }
+
+                case "target":
+                {
+                    if (tgForm.MetricId <= 0) { editorError = "انتخاب شاخص الزامی است."; return; }
+                    var payload = new
+                    {
+                        metricId = tgForm.MetricId, period = NE(tgForm.Period),
+                        targetValue = PDec(tgForm.TargetValue),
+                        tolerancePercent = PInt(tgForm.TolerancePercent) ?? 0,
+                        ownerName = NE(tgForm.OwnerName), status = NE(tgForm.Status)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/targets/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/targets", payload);
+                    break;
+                }
+
+                case "rule":
+                {
+                    if (string.IsNullOrWhiteSpace(ruForm.Code) || string.IsNullOrWhiteSpace(ruForm.Title))
+                    { editorError = "کد و عنوان قاعده الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(ruForm.Code), title = NE(ruForm.Title), metricId = ruForm.MetricId,
+                        @operator = NE(ruForm.Operator),
+                        threshold = PDec(ruForm.Threshold), threshold2 = PDec(ruForm.Threshold2),
+                        severity = NE(ruForm.Severity), message = NE(ruForm.Message), isActive = ruForm.IsActive
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/rules/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/rules", payload);
+                    break;
+                }
+
+                case "alert":
+                {
+                    if (alForm.MetricId <= 0) { editorError = "انتخاب شاخص الزامی است."; return; }
+                    var payload = new
+                    {
+                        ruleId = alForm.RuleId > 0 ? alForm.RuleId : (int?)null,
+                        metricId = alForm.MetricId, period = NE(alForm.Period), value = PDec(alForm.Value),
+                        severity = NE(alForm.Severity), message = NE(alForm.Message),
+                        detectedDate = NE(alForm.DetectedDate), status = NE(alForm.Status),
+                        ownerName = NE(alForm.OwnerName)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/alerts/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/alerts", payload);
+                    break;
+                }
+
+                case "forecast":
+                {
+                    if (string.IsNullOrWhiteSpace(fcForm.Code) || string.IsNullOrWhiteSpace(fcForm.UnitName))
+                    { editorError = "کد و واحد سازمانی الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(fcForm.Code), unitName = NE(fcForm.UnitName), period = NE(fcForm.Period),
+                        horizon = NE(fcForm.Horizon), scenario = NE(fcForm.Scenario),
+                        currentHeadCount = PInt(fcForm.CurrentHeadCount) ?? 0,
+                        expectedExits = PInt(fcForm.ExpectedExits) ?? 0,
+                        expectedHires = PInt(fcForm.ExpectedHires) ?? 0,
+                        ownerName = NE(fcForm.OwnerName), note = NE(fcForm.Note)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/forecasts/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/forecasts", payload);
+                    break;
+                }
+
+                case "insight":
+                {
+                    if (string.IsNullOrWhiteSpace(inForm.Code) || string.IsNullOrWhiteSpace(inForm.Title))
+                    { editorError = "کد و عنوان بینش الزامی است."; return; }
+                    var payload = new
+                    {
+                        code = NE(inForm.Code), title = NE(inForm.Title), period = NE(inForm.Period),
+                        category = NE(inForm.Category), body = NE(inForm.Body), action = NE(inForm.Action),
+                        ownerName = NE(inForm.OwnerName), status = NE(inForm.Status)
+                    };
+                    res = editId > 0
+                        ? await Http.PutAsJsonAsync($"/api/hrm/HrAnalytics/insights/{editId}", payload)
+                        : await Http.PostAsJsonAsync("/api/hrm/HrAnalytics/insights", payload);
+                    break;
+                }
+
+                default:
+                    return;
+            }
+
+            if (res.IsSuccessStatusCode)
+            {
+                var wasNew = editId == 0;
+                CloseEditor();
+                Toast.Success(wasNew ? "ثبت شد." : "ذخیره شد.");
+                await Load();
+            }
+            else editorError = await ErrorText(res);
+        }
+        catch (Exception ex)
+        {
+            editorError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteRow(string kind, int id, string label)
+    {
+        if (!canWrite) return;
+        if (!await ConfirmAsync($"«{label}» حذف شود؟")) return;
+        busy = true;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/hrm/HrAnalytics/{kind}/{id}");
+            if (res.IsSuccessStatusCode) { Toast.Success("حذف شد."); await Load(); }
+            else Toast.Error(await ErrorText(res));
+        }
+        finally { busy = false; }
+    }
+
+    // ================= کمکی =================
+    private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
+
+    private static int? PInt(string? v) => int.TryParse((v ?? "").Trim(), out var i) ? i : null;
+
+    private static decimal? PDec(string? v)
+        => decimal.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private static string? NE(string? v) => string.IsNullOrWhiteSpace(v) ? null : v!.Trim();
+
+    private async Task<bool> ConfirmAsync(string message) => await JS.InvokeAsync<bool>("confirm", message);
+
+    private async Task<string> ErrorText(HttpResponseMessage res)
+    {
+        var raw = await res.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(raw)) return $"خطا ({(int)res.StatusCode})";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? raw;
+        }
+        catch { }
+        return raw.Length > 300 ? raw[..300] : raw;
+    }
+
+    // ================= DTO =================
+    public sealed record DashAggDto(int Total, int Active, int Widgets, string? DefaultDashboard);
+    public sealed record CategoryCountDto(string Category, int Count);
+    public sealed record MetricAggDto(int Total, int Active, List<CategoryCountDto> ByCategory, int WithTarget);
+    public sealed record SnapAggDto(int Total, int Finalized, int Draft, int Values, string? LatestPeriod, string? LatestStatus);
+    public sealed record LastPeriodDto(string? Period, int OnTarget, int OffTarget, int Flat, int Coverage);
+    public sealed record TargetAggDto(int Total, int Active, int Periods);
+    public sealed record AlertAggDto(int Rules, int ActiveRules, int Total, int Open, int Reviewing, int Closed, int High);
+    public sealed record FcAggDto(int Total, int Shortage, int Surplus, int Units);
+    public sealed record InsAggDto(int Total, int Published, int Draft);
+
+    public sealed class SummaryDto
+    {
+        public bool HasData { get; set; }
+        public DashAggDto Dashboards { get; set; } = new(0, 0, 0, null);
+        public MetricAggDto Metrics { get; set; } = new(0, 0, new List<CategoryCountDto>(), 0);
+        public SnapAggDto Snapshots { get; set; } = new(0, 0, 0, 0, null, null);
+        public LastPeriodDto LastPeriod { get; set; } = new(null, 0, 0, 0, 0);
+        public TargetAggDto Targets { get; set; } = new(0, 0, 0);
+        public AlertAggDto Alerts { get; set; } = new(0, 0, 0, 0, 0, 0, 0);
+        public FcAggDto Forecasts { get; set; } = new(0, 0, 0, 0);
+        public InsAggDto Insights { get; set; } = new(0, 0, 0);
+    }
+
+    public sealed record LiveItemDto(string Code, string Title, string Category, string Unit, string Direction,
+        string Source, decimal Value, decimal Target, int Percent, string Status);
+    public sealed record LiveCountsDto(int Total, int OnTarget, int OffTarget, int Unknown);
+    public sealed class LiveDto
+    {
+        public string Period { get; set; } = "";
+        public string GeneratedAt { get; set; } = "";
+        public List<LiveItemDto> Items { get; set; } = new();
+        public LiveCountsDto Counts { get; set; } = new(0, 0, 0, 0);
+    }
+
+    public sealed record DashRowDto(int Id, string Code, string Title, string Audience, string Period,
+        string? OwnerName, string Status, bool IsDefault, string? Note, int WidgetCount, string? CreatedAt);
+    public sealed record DashboardsDto(int Count, List<DashRowDto> Rows);
+
+    public sealed record WidgetRowDto(int Id, int DashboardId, string? DashboardCode, string? DashboardTitle,
+        int? MetricId, string? MetricCode, string? MetricTitle, string? MetricUnit, string Title, string Kind,
+        string Size, int OrderNo, string? Color, decimal? WarnBelow, string? Note);
+    public sealed record WidgetsDto(int Count, List<WidgetRowDto> Rows);
+
+    public sealed record MetricRowDto(int Id, string Code, string Title, string Category, string Source,
+        string Unit, string Direction, string? Formula, bool IsActive, int TargetCount);
+    public sealed record MetricsDto(int Count, List<MetricRowDto> Rows);
+
+    public sealed record SnapshotRowDto(int Id, string Code, string Period, string SnapshotDate, string Scope,
+        string Status, string? PreparedBy, string? Note, int ValueCount, int OnTarget, int OffTarget, int AvgPercent);
+    public sealed record SnapshotsDto(int Count, List<SnapshotRowDto> Rows);
+
+    public sealed record ValueRowDto(int Id, int SnapshotId, string? SnapshotCode, string? Period,
+        string? SnapshotStatus, int MetricId, string? MetricCode, string? MetricTitle, string? MetricUnit,
+        string? Direction, decimal Value, decimal TargetValue, int Percent, string Status, string Trend, string? Note);
+    public sealed record ValuesDto(int Count, List<ValueRowDto> Rows);
+
+    public sealed record TargetRowDto(int Id, int MetricId, string? MetricCode, string? MetricTitle,
+        string? MetricUnit, string? Direction, string Period, decimal TargetValue, int TolerancePercent,
+        string? OwnerName, string Status);
+    public sealed record TargetsDto(int Count, List<TargetRowDto> Rows);
+
+    public sealed record RuleRowDto(int Id, string Code, string Title, int MetricId, string? MetricCode,
+        string? MetricTitle, string? MetricUnit, string Operator, decimal Threshold, decimal? Threshold2,
+        string Severity, string? Message, bool IsActive, int AlertCount);
+    public sealed record RulesDto(int Count, List<RuleRowDto> Rows);
+
+    public sealed record AlertRowDto(int Id, int? RuleId, string? RuleCode, int MetricId, string? MetricCode,
+        string? MetricTitle, string? MetricUnit, string Period, decimal Value, decimal Threshold,
+        string Severity, string Message, string DetectedDate, string Status, string? OwnerName);
+    public sealed record AlertsDto(int Count, int Open, int High, List<AlertRowDto> Rows);
+    public sealed record EvalResultDto(int Created, int Skipped, string? Message, List<object>? Details);
+
+    public sealed record ForecastRowDto(int Id, string Code, string UnitName, string Period, string Horizon,
+        string Scenario, int CurrentHeadCount, int ExpectedExits, int ExpectedHires, int Gap, string Status,
+        string? OwnerName, string? Note);
+    public sealed record ForecastsDto(int Count, int Shortage, int Surplus, List<ForecastRowDto> Rows);
+
+    public sealed record InsightRowDto(int Id, string Code, string Title, string Period, string Category,
+        string Body, string? Action, string? OwnerName, string Status);
+    public sealed record InsightsDto(int Count, int Published, List<InsightRowDto> Rows);
+
+    public sealed record DashOpt(int Id, string Code, string Title);
+    public sealed record MetricOpt(int Id, string Code, string Title, string Unit, string Category, string Direction);
+    public sealed record SnapOpt(int Id, string Code, string Period, string Status);
+    public sealed record RuleOpt(int Id, string Code, string Title);
+
+    public sealed class LookupsDto
+    {
+        public List<DashOpt> Dashboards { get; set; } = new();
+        public List<MetricOpt> Metrics { get; set; } = new();
+        public List<SnapOpt> Snapshots { get; set; } = new();
+        public List<RuleOpt> Rules { get; set; } = new();
+        public List<string> Periods { get; set; } = new();
+        public List<string> Audiences { get; set; } = new();
+        public List<string> DashboardPeriods { get; set; } = new();
+        public List<string> DashboardStatuses { get; set; } = new();
+        public List<string> WidgetKinds { get; set; } = new();
+        public List<string> WidgetSizes { get; set; } = new();
+        public List<string> Categories { get; set; } = new();
+        public List<string> Units { get; set; } = new();
+        public List<string> Directions { get; set; } = new();
+        public List<string> SnapshotStatuses { get; set; } = new();
+        public List<string> SnapshotScopes { get; set; } = new();
+        public List<string> TargetStatuses { get; set; } = new();
+        public List<string> RuleOperators { get; set; } = new();
+        public List<string> Severities { get; set; } = new();
+        public List<string> AlertStatuses { get; set; } = new();
+        public List<string> Horizons { get; set; } = new();
+        public List<string> Scenarios { get; set; } = new();
+        public List<string> InsightStatuses { get; set; } = new();
+        public List<string> ForecastStatuses { get; set; } = new();
+    }
+
+    private sealed class DashboardForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public string? Audience { get; set; } = "همه";
+        public string? Period { get; set; } = "ماهانه";
+        public string? OwnerName { get; set; } = "";
+        public string? Status { get; set; } = "فعال";
+        public bool IsDefault { get; set; }
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class WidgetForm
+    {
+        public int DashboardId { get; set; }
+        public int MetricId { get; set; }
+        public string? Title { get; set; } = "";
+        public string? Kind { get; set; } = "کارت شاخص";
+        public string? Size { get; set; } = "S";
+        public string? OrderNo { get; set; } = "1";
+        public string? Color { get; set; } = "";
+        public string? WarnBelow { get; set; } = "";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class MetricForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public string? Category { get; set; } = "نیرو";
+        public string? Source { get; set; } = "";
+        public string? Unit { get; set; } = "نفر";
+        public string? Direction { get; set; } = "بالاتر بهتر";
+        public string? Formula { get; set; } = "";
+        public bool IsActive { get; set; } = true;
+    }
+
+    private sealed class SnapshotForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Period { get; set; } = "1405/09";
+        public string? SnapshotDate { get; set; } = "1405/09/01";
+        public string? Scope { get; set; } = "سازمان";
+        public string? Status { get; set; } = "پیش‌نویس";
+        public string? PreparedBy { get; set; } = "";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class ValueForm
+    {
+        public int SnapshotId { get; set; }
+        public int MetricId { get; set; }
+        public string? Value { get; set; } = "0";
+        public string? TargetValue { get; set; } = "";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class TargetForm
+    {
+        public int MetricId { get; set; }
+        public string? Period { get; set; } = "1405/09";
+        public string? TargetValue { get; set; } = "";
+        public string? TolerancePercent { get; set; } = "5";
+        public string? OwnerName { get; set; } = "";
+        public string? Status { get; set; } = "فعال";
+    }
+
+    private sealed class RuleForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public int MetricId { get; set; }
+        public string? Operator { get; set; } = "کوچک‌تر از";
+        public string? Threshold { get; set; } = "0";
+        public string? Threshold2 { get; set; } = "";
+        public string? Severity { get; set; } = "متوسط";
+        public string? Message { get; set; } = "";
+        public bool IsActive { get; set; } = true;
+    }
+
+    private sealed class AlertForm
+    {
+        public int RuleId { get; set; }
+        public int MetricId { get; set; }
+        public string? Period { get; set; } = "1405/09";
+        public string? Value { get; set; } = "0";
+        public string? Severity { get; set; } = "متوسط";
+        public string? Message { get; set; } = "";
+        public string? DetectedDate { get; set; } = "1405/09/01";
+        public string? Status { get; set; } = "باز";
+        public string? OwnerName { get; set; } = "";
+    }
+
+    private sealed class ForecastForm
+    {
+        public string? Code { get; set; } = "";
+        public string? UnitName { get; set; } = "";
+        public string? Period { get; set; } = "1405/09";
+        public string? Horizon { get; set; } = "۱ سال";
+        public string? Scenario { get; set; } = "پایه";
+        public string? CurrentHeadCount { get; set; } = "0";
+        public string? ExpectedExits { get; set; } = "0";
+        public string? ExpectedHires { get; set; } = "0";
+        public string? OwnerName { get; set; } = "";
+        public string? Note { get; set; } = "";
+    }
+
+    private sealed class InsightForm
+    {
+        public string? Code { get; set; } = "";
+        public string? Title { get; set; } = "";
+        public string? Period { get; set; } = "1405/09";
+        public string? Category { get; set; } = "نیرو";
+        public string? Body { get; set; } = "";
+        public string? Action { get; set; } = "";
+        public string? OwnerName { get; set; } = "";
+        public string? Status { get; set; } = "پیش‌نویس";
+    }
+}

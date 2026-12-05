@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Inventory.Client</RootNamespace><AssemblyName>LetterReplyIncomingUiProbe</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems><EnableDefaultContentItems>false</EnableDefaultContentItems><EnableDefaultRazorGenerateItems>false</EnableDefaultRazorGenerateItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../OutgoingLetterAvatars/OutgoingLetterAvatars.csproj" />
+    <RazorComponent Include="../../../src/Inventory.Client/_Imports.razor" Link="_Imports.razor" />
+    <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/_Imports.razor" Link="Pages/Office/_Imports.razor" />
+    <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Guides/IncomingLetterGuide.razor" Link="Pages/Office/Guides/IncomingLetterGuide.razor" />
+    <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/Incoming/IncomingLetterCartable.razor" Link="Pages/Office/Letters/Incoming/IncomingLetterCartable.razor" />
+    <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/Incoming/IncomingReservationManager.razor" Link="Pages/Office/Letters/Incoming/IncomingReservationManager.razor" />
+  </ItemGroup>
+</Project>

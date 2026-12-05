@@ -1,0 +1,11 @@
+@* Compatibility adapter for Orders' non-nullable date fields. Reuse the existing Persian calendar. *@
+<DatePicker Value="Value" ValueChanged="OnDateChanged" />
+
+@code {
+    [Parameter] public DateTime Value { get; set; }
+    [Parameter] public EventCallback<DateTime> ValueChanged { get; set; }
+
+    private Task OnDateChanged(DateTime? value) => value.HasValue
+        ? ValueChanged.InvokeAsync(value.Value)
+        : Task.CompletedTask;
+}

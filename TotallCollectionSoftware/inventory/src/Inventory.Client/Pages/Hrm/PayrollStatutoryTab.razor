@@ -1,0 +1,492 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IJSRuntime JS
+@using System.Net.Http.Json
+
+<div class="stat-wrap" dir="rtl">
+    @if (!string.IsNullOrEmpty(notice))
+    {
+        <div class="stat-toast @(noticeIsErr ? "err" : "ok")">
+            <i class="bi @(noticeIsErr ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i>
+            <span>@notice</span>
+            <button type="button" class="stat-toast-x" @onclick="() => notice = null"><i class="bi bi-x"></i></button>
+        </div>
+    }
+
+    @if (loading && report == null)
+    {
+        <div class="stat-skeleton">
+            <div class="spinner-border text-primary"></div>
+            <div>در حال بررسی انطباق کد ملی، شماره بیمه و شبای پرسنل...</div>
+        </div>
+    }
+    else if (report != null)
+    {
+        var readinessPct = report.TotalSlips == 0
+            ? 0
+            : (int)Math.Round(100.0 * (report.TotalSlips - report.WarningCount) / report.TotalSlips);
+
+        <!-- نوار سلامت و پیش‌بررسی انطباق -->
+        <div class="stat-health">
+            <div class="stat-health-right">
+                <div class="stat-ring @(readinessPct == 100 ? "ok" : readinessPct >= 70 ? "warn" : "bad")">
+                    <span>@readinessPct%</span>
+                </div>
+                <div>
+                    <div class="stat-health-title">
+                        وضعیت آمادگی خروجی‌های قانونی — @report.PeriodTitle
+                        <span class="stat-pill @(report.PeriodLocked ? "locked" : "open")">
+                            <i class="bi @(report.PeriodLocked ? "bi-lock-fill" : "bi-unlock")"></i>
+                            @report.PeriodStatus
+                        </span>
+                    </div>
+                    <div class="stat-health-sub">
+                        @report.CompanyName · تعداد فیش: <b>@report.TotalSlips</b> نفر ·
+                        کد ملی معتبر: <b>@report.ValidNationalIds/@report.TotalSlips</b> ·
+                        شماره بیمه: <b>@(report.ValidInsuranceCount + report.ExemptInsuranceCount)/@report.TotalSlips</b> ·
+                        شبا معتبر (MOD-97): <b>@report.ValidShebaCount/@report.TotalSlips</b>
+                    </div>
+                </div>
+            </div>
+            <div class="stat-health-controls">
+                <div class="stat-inline-field">
+                    <label>کد کارگاه (۱۰ رقم)</label>
+                    <input class="form-control form-control-sm" dir="ltr" maxlength="10"
+                           @bind="workshopCode" placeholder="0000000000" />
+                </div>
+                <div class="stat-inline-field sm">
+                    <label>شماره لیست</label>
+                    <input class="form-control form-control-sm" dir="ltr" maxlength="10"
+                           @bind="listNo" placeholder="01" />
+                </div>
+                <button class="btn btn-sm btn-outline-primary stat-refresh-btn" @onclick="LoadPreflight" disabled="@loading">
+                    <i class="bi bi-arrow-clockwise"></i> بازبینی مجدد
+                </button>
+            </div>
+        </div>
+
+        <!-- ۴ کارت شاخص کلیدی قانونی -->
+        <div class="row g-3 mb-3">
+            <div class="col-6 col-xl-3">
+                <div class="stat-kpi emerald">
+                    <div class="stat-kpi-head">
+                        <span>کل حق بیمه (۳۰٪)</span>
+                        <i class="bi bi-shield-check"></i>
+                    </div>
+                    <div class="stat-kpi-val">@Money(report.TotalInsuranceEmployee + report.TotalInsuranceEmployer20 + report.TotalUnemployment3)</div>
+                    <div class="stat-kpi-foot">کارمند ۷٪: @Money(report.TotalInsuranceEmployee) · کارفرما ۲۳٪: @Money(report.TotalInsuranceEmployer20 + report.TotalUnemployment3)</div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="stat-kpi violet">
+                    <div class="stat-kpi-head">
+                        <span>مالیات حقوق ماهانه</span>
+                        <i class="bi bi-bank"></i>
+                    </div>
+                    <div class="stat-kpi-val">@Money(report.TotalTax)</div>
+                    <div class="stat-kpi-foot">جمع ناخالص دوره: @Money(report.TotalGross) ریال</div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="stat-kpi blue">
+                    <div class="stat-kpi-head">
+                        <span>آماده واریز بانکی (شبا معتبر)</span>
+                        <i class="bi bi-credit-card-2-front"></i>
+                    </div>
+                    <div class="stat-kpi-val">@Money(report.ReadyBankPayable)</div>
+                    <div class="stat-kpi-foot">@report.ValidShebaCount نفر آماده واریز از @Money(report.TotalNetPayable) خالص کل</div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="stat-kpi @(report.WarningCount == 0 ? "teal" : "amber")" style="cursor:pointer" @onclick="ToggleWarningsOnly">
+                    <div class="stat-kpi-head">
+                        <span>هشدارهای انطباق داده</span>
+                        <i class="bi @(report.WarningCount == 0 ? "bi-patch-check" : "bi-exclamation-diamond")"></i>
+                    </div>
+                    <div class="stat-kpi-val">@report.WarningCount <small>پرسنل</small></div>
+                    <div class="stat-kpi-foot">@(report.WarningCount == 0 ? "تمام پرونده‌ها آماده ارسال رسمی" : "کلیک برای فیلتر پرونده‌های دارای هشدار")</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ۳ کارت اصلی دانلود خروجی‌های رسمی -->
+        <div class="row g-3 mb-4">
+            <div class="col-lg-4">
+                <div class="stat-card tamin">
+                    <div class="stat-card-top">
+                        <div class="stat-icon tamin"><i class="bi bi-file-earmark-zip-fill"></i></div>
+                        <div>
+                            <div class="stat-card-title">دیسکت بیمه تأمین اجتماعی</div>
+                            <div class="stat-card-sub">سازگار با سامانه es.tamin.ir (نسخه dBase III)</div>
+                        </div>
+                    </div>
+                    <div class="stat-tags">
+                        <span>DSKKAR00.DBF</span>
+                        <span>DSKWOR00.DBF</span>
+                        <span>اکسل بازبینی</span>
+                    </div>
+                    <div class="stat-metrics">
+                        <div><small>بیمه‌شدگان</small><b>@(report.TotalSlips - report.ExemptInsuranceCount) نفر</b></div>
+                        <div><small>مشمول بیمه</small><b>@Money(report.TotalInsurable)</b></div>
+                        <div><small>سهم ۷٪ + ۲۳٪</small><b>@Money(report.TotalInsuranceEmployee + report.TotalInsuranceEmployer20 + report.TotalUnemployment3)</b></div>
+                    </div>
+                    <div class="stat-actions">
+                        <button class="btn btn-emerald flex-grow-1" disabled="@(downloading != null || report.TotalSlips == 0)"
+                                @onclick='() => DownloadFile($"/api/hrm/HrPayroll/statutory/tamin-zip?year={Year}&month={Month}&workshopCode={Uri.EscapeDataString(workshopCode ?? "")}&listNo={Uri.EscapeDataString(listNo ?? "01")}", $"Tamin_{Year}_{Month:00}.zip", "application/zip", "tamin-zip")'>
+                            @if (downloading == "tamin-zip") { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-download"></i> دریافت بستهٔ دیسکت (ZIP)
+                        </button>
+                        <button class="btn btn-outline-secondary" title="فایل اکسل بازبینی" disabled="@(downloading != null || report.TotalSlips == 0)"
+                                @onclick='() => DownloadFile($"/api/hrm/HrPayroll/statutory/tamin-csv?year={Year}&month={Month}&workshopCode={Uri.EscapeDataString(workshopCode ?? "")}", $"Tamin_{Year}_{Month:00}.csv", "text/csv;charset=utf-8", "tamin-csv")'>
+                            <i class="bi bi-file-earmark-spreadsheet"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="stat-card tax">
+                    <div class="stat-card-top">
+                        <div class="stat-icon tax"><i class="bi bi-building-check"></i></div>
+                        <div>
+                            <div class="stat-card-title">سامانه مالیات بر درآمد حقوق</div>
+                            <div class="stat-card-sub">سازگار با پرتال salary.tax.gov.ir</div>
+                        </div>
+                    </div>
+                    <div class="stat-tags">
+                        <span>WP (خلاصه)</span>
+                        <span>WK (پرسنل)</span>
+                        <span>WH (ریز حقوق)</span>
+                    </div>
+                    <div class="stat-metrics">
+                        <div><small>حقوق‌بگیران</small><b>@report.TotalSlips نفر</b></div>
+                        <div><small>کد ملی معتبر</small><b>@report.ValidNationalIds نفر</b></div>
+                        <div><small>جمع مالیات</small><b>@Money(report.TotalTax)</b></div>
+                    </div>
+                    <div class="stat-actions">
+                        <button class="btn btn-violet flex-grow-1" disabled="@(downloading != null || report.TotalSlips == 0)"
+                                @onclick='() => DownloadFile($"/api/hrm/HrPayroll/statutory/tax-zip?year={Year}&month={Month}", $"Tax_Salary_{Year}_{Month:00}.zip", "application/zip", "tax-zip")'>
+                            @if (downloading == "tax-zip") { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-download"></i> دریافت بستهٔ مالیات (WP/WK/WH)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="stat-card bank">
+                    <div class="stat-card-top">
+                        <div class="stat-icon bank"><i class="bi bi-bank2"></i></div>
+                        <div>
+                            <div class="stat-card-title">پرداخت گروهی بانکی (پایا / شبا)</div>
+                            <div class="stat-card-sub">اعتبارسنجی خودکار شبای ۲۶ کاراکتری (ISO MOD-97)</div>
+                        </div>
+                    </div>
+                    <div class="stat-tags">
+                        <span>Paya XML</span>
+                        <span>Excel CSV</span>
+                        <span>MOD-97 Verified</span>
+                    </div>
+                    <div class="stat-metrics">
+                        <div><small>شبا معتبر</small><b>@report.ValidShebaCount از @report.TotalSlips</b></div>
+                        <div><small>مبلغ آماده واریز</small><b>@Money(report.ReadyBankPayable)</b></div>
+                        <div><small>کسری شبا</small><b>@(report.TotalSlips - report.ValidShebaCount) نفر</b></div>
+                    </div>
+                    <div class="stat-actions">
+                        <button class="btn btn-blue flex-grow-1" disabled="@(downloading != null || report.ValidShebaCount == 0)"
+                                @onclick='() => DownloadFile($"/api/hrm/HrPayroll/statutory/bank-xml?year={Year}&month={Month}", $"Bank_ACH_{Year}_{Month:00}.xml", "application/xml;charset=utf-8", "bank-xml")'>
+                            @if (downloading == "bank-xml") { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-code-slash"></i> فایل پایا (XML)
+                        </button>
+                        <button class="btn btn-outline-primary" disabled="@(downloading != null || report.TotalSlips == 0)"
+                                @onclick='() => DownloadFile($"/api/hrm/HrPayroll/statutory/bank-csv?year={Year}&month={Month}", $"Bank_Paya_{Year}_{Month:00}.csv", "text/csv;charset=utf-8", "bank-csv")'>
+                            @if (downloading == "bank-csv") { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-file-earmark-excel"></i> اکسل
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- جدول بازبینی انطباق پرسنل پیش از ارسال -->
+        <div class="stat-table-card">
+            <div class="stat-table-head">
+                <div>
+                    <div class="fw-bold">جدول کنترل انطباق پرسنل پیش از ارسال رسمی</div>
+                    <div class="small text-muted">بررسی یکجا کد ملی، شماره بیمه، شبا و مبالغ قانونی هر پرسنل</div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <div class="stat-seg">
+                        <button class='@(filterMode == "all" ? "active" : "")' @onclick='() => filterMode = "all"'>همه (@report.TotalSlips)</button>
+                        <button class='@(filterMode == "warn" ? "active" : "")' @onclick='() => filterMode = "warn"'>دارای هشدار (@report.WarningCount)</button>
+                        <button class='@(filterMode == "ok" ? "active" : "")' @onclick='() => filterMode = "ok"'>آماده (@(report.TotalSlips - report.WarningCount))</button>
+                    </div>
+                    <input class="form-control form-control-sm" style="width:210px"
+                           placeholder="جستجوی نام، کد ملی یا شبا..." @bind="search" @bind:event="oninput" />
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 stat-tbl">
+                    <thead>
+                        <tr>
+                            <th>پرسنل</th>
+                            <th>کد ملی</th>
+                            <th>شماره بیمه</th>
+                            <th>بانک و شماره شبا</th>
+                            <th class="text-end">مشمول بیمه</th>
+                            <th class="text-end">مالیات</th>
+                            <th class="text-end">خالص واریزی</th>
+                            <th>وضعیت انطباق</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in FilteredRows)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="fw-bold">@r.FullName</div>
+                                    <div class="small text-muted" dir="ltr">@r.PersonnelCode · @r.WorkDays روز</div>
+                                </td>
+                                <td dir="ltr">
+                                    <span class="stat-check @(r.NationalIdValid ? "ok" : "bad")">
+                                        <i class="bi @(r.NationalIdValid ? "bi-check-circle-fill" : "bi-x-circle-fill")"></i>
+                                        @(string.IsNullOrWhiteSpace(r.NationalId) ? "ثبت نشده" : r.NationalId)
+                                    </span>
+                                </td>
+                                <td dir="ltr">
+                                    @if (r.InsuranceExempt)
+                                    {
+                                        <span class="stat-check muted"><i class="bi bi-slash-circle"></i> معاف</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="stat-check @(r.InsuranceValid ? "ok" : "bad")">
+                                            <i class="bi @(r.InsuranceValid ? "bi-check-circle-fill" : "bi-exclamation-circle-fill")"></i>
+                                            @(string.IsNullOrWhiteSpace(r.InsuranceNo) ? "ثبت نشده" : r.InsuranceNo)
+                                        </span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="small fw-semibold">@r.BankName</div>
+                                    <div class="stat-sheba @(r.ShebaValid ? "ok" : "bad")" dir="ltr">
+                                        @(string.IsNullOrWhiteSpace(r.Sheba) ? "شبا ثبت نشده" : r.Sheba)
+                                    </div>
+                                </td>
+                                <td class="text-end">@Money(r.InsurableAmount)</td>
+                                <td class="text-end">@Money(r.TaxAmount)</td>
+                                <td class="text-end fw-bold text-success">@Money(r.NetAmount)</td>
+                                <td>
+                                    @if (r.Warnings.Count == 0)
+                                    {
+                                        <span class="stat-badge ok"><i class="bi bi-check2-all"></i> آماده ارسال</span>
+                                    }
+                                    else
+                                    {
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @foreach (var w in r.Warnings)
+                                            {
+                                                <span class="stat-badge warn">@w</span>
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+.stat-wrap { padding-bottom: 12px; }
+.stat-toast { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 12px; margin-bottom: 14px; font-size: .88rem; font-weight: 600; }
+.stat-toast.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.stat-toast.err { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+.stat-toast-x { margin-right: auto; background: none; border: 0; color: inherit; font-size: 1.1rem; cursor: pointer; }
+.stat-skeleton { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 48px 20px; text-align: center; color: #64748b; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+
+.stat-health { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px 20px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; box-shadow: 0 4px 18px rgba(15,23,42,.04); }
+.stat-health-right { display: flex; align-items: center; gap: 16px; }
+.stat-ring { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .95rem; flex-shrink: 0; border: 4px solid; }
+.stat-ring.ok { background: #ecfdf5; border-color: #10b981; color: #047857; }
+.stat-ring.warn { background: #fffbeb; border-color: #f59e0b; color: #b45309; }
+.stat-ring.bad { background: #fef2f2; border-color: #ef4444; color: #b91c1c; }
+.stat-health-title { font-weight: 800; font-size: 1rem; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stat-health-sub { font-size: .82rem; color: #64748b; margin-top: 4px; }
+.stat-pill { font-size: .72rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+.stat-pill.locked { background: #eef2ff; color: #4338ca; }
+.stat-pill.open { background: #f1f5f9; color: #475569; }
+.stat-health-controls { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.stat-inline-field { display: flex; flex-direction: column; gap: 3px; width: 130px; }
+.stat-inline-field.sm { width: 84px; }
+.stat-inline-field label { font-size: .7rem; color: #64748b; font-weight: 600; }
+.stat-refresh-btn { height: 31px; display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+
+.stat-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 16px; border-right: 4px solid transparent; transition: transform .15s, box-shadow .15s; height: 100%; }
+.stat-kpi:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15,23,42,.06); }
+.stat-kpi.emerald { border-right-color: #10b981; }
+.stat-kpi.violet { border-right-color: #7c3aed; }
+.stat-kpi.blue { border-right-color: #2563eb; }
+.stat-kpi.teal { border-right-color: #0d9488; }
+.stat-kpi.amber { border-right-color: #f59e0b; }
+.stat-kpi-head { display: flex; justify-content: space-between; align-items: center; font-size: .78rem; color: #64748b; font-weight: 600; }
+.stat-kpi-head i { font-size: 1.1rem; opacity: .7; }
+.stat-kpi-val { font-size: 1.25rem; font-weight: 800; color: #0f172a; margin: 6px 0 4px; }
+.stat-kpi-val small { font-size: .78rem; font-weight: 600; color: #64748b; }
+.stat-kpi-foot { font-size: .73rem; color: #64748b; }
+
+.stat-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px; height: 100%; box-shadow: 0 4px 18px rgba(15,23,42,.04); position: relative; overflow: hidden; }
+.stat-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; }
+.stat-card.tamin::before { background: linear-gradient(90deg, #059669, #10b981); }
+.stat-card.tax::before { background: linear-gradient(90deg, #5b21b6, #8b5cf6); }
+.stat-card.bank::before { background: linear-gradient(90deg, #1d4ed8, #0ea5e9); }
+.stat-card-top { display: flex; align-items: center; gap: 12px; }
+.stat-icon { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; font-size: 1.35rem; flex-shrink: 0; }
+.stat-icon.tamin { background: #ecfdf5; color: #059669; }
+.stat-icon.tax { background: #f5f3ff; color: #6d28d9; }
+.stat-icon.bank { background: #eff6ff; color: #2563eb; }
+.stat-card-title { font-weight: 800; font-size: .98rem; color: #0f172a; }
+.stat-card-sub { font-size: .75rem; color: #64748b; margin-top: 2px; }
+.stat-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.stat-tags span { font-size: .7rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #f1f5f9; color: #334155; font-family: ui-monospace, monospace; }
+.stat-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: #f8fafc; border-radius: 12px; padding: 10px 12px; }
+.stat-metrics small { display: block; font-size: .68rem; color: #64748b; }
+.stat-metrics b { font-size: .82rem; color: #0f172a; }
+.stat-actions { display: flex; gap: 8px; margin-top: auto; }
+.btn-emerald { background: #059669; color: #fff; border: 0; font-weight: 700; font-size: .84rem; border-radius: 10px; padding: 9px 12px; }
+.btn-emerald:hover:not(:disabled) { background: #047857; color: #fff; }
+.btn-violet { background: #6d28d9; color: #fff; border: 0; font-weight: 700; font-size: .84rem; border-radius: 10px; padding: 9px 12px; }
+.btn-violet:hover:not(:disabled) { background: #5b21b6; color: #fff; }
+.btn-blue { background: #2563eb; color: #fff; border: 0; font-weight: 700; font-size: .84rem; border-radius: 10px; padding: 9px 12px; }
+.btn-blue:hover:not(:disabled) { background: #1d4ed8; color: #fff; }
+
+.stat-table-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 18px rgba(15,23,42,.04); }
+.stat-table-head { padding: 14px 18px; border-bottom: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.stat-seg { display: inline-flex; background: #f1f5f9; padding: 3px; border-radius: 10px; gap: 2px; }
+.stat-seg button { border: 0; background: transparent; padding: 4px 11px; border-radius: 8px; font-size: .77rem; font-weight: 600; color: #475569; }
+.stat-seg button.active { background: #fff; color: #4c1d95; box-shadow: 0 1px 4px rgba(15,23,42,.1); }
+.stat-tbl thead th { background: #f8fafc; font-size: .76rem; color: #64748b; font-weight: 700; border-bottom: 1px solid #e2e8f0; padding: 10px 14px; }
+.stat-tbl tbody td { font-size: .83rem; padding: 10px 14px; border-bottom: 1px solid #f1f5f9; }
+.stat-check { display: inline-flex; align-items: center; gap: 5px; font-family: ui-monospace, monospace; font-size: .78rem; font-weight: 600; }
+.stat-check.ok { color: #059669; }
+.stat-check.bad { color: #dc2626; }
+.stat-check.muted { color: #64748b; font-family: inherit; }
+.stat-sheba { font-family: ui-monospace, monospace; font-size: .74rem; }
+.stat-sheba.ok { color: #0f172a; }
+.stat-sheba.bad { color: #dc2626; font-weight: 600; }
+.stat-badge { font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
+.stat-badge.ok { background: #ecfdf5; color: #047857; }
+.stat-badge.warn { background: #fef3c7; color: #92400e; }
+</style>
+
+@code {
+    [Parameter] public short Year { get; set; }
+    [Parameter] public byte Month { get; set; }
+    [Parameter] public bool CanWrite { get; set; }
+
+    private short loadedYear;
+    private byte loadedMonth;
+    private bool loading;
+    private string? downloading;
+    private string? notice;
+    private bool noticeIsErr;
+    private string? workshopCode;
+    private string? listNo = "01";
+    private string filterMode = "all";
+    private string search = "";
+    private PreflightDto? report;
+
+    private IEnumerable<ComplianceRowDto> FilteredRows => (report?.Rows ?? Enumerable.Empty<ComplianceRowDto>())
+        .Where(r => filterMode == "all"
+                 || (filterMode == "warn" && r.Warnings.Count > 0)
+                 || (filterMode == "ok" && r.Warnings.Count == 0))
+        .Where(r => string.IsNullOrWhiteSpace(search)
+                 || r.FullName.Contains(search, StringComparison.OrdinalIgnoreCase)
+                 || r.PersonnelCode.Contains(search, StringComparison.OrdinalIgnoreCase)
+                 || r.NationalId.Contains(search, StringComparison.OrdinalIgnoreCase)
+                 || r.Sheba.Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Year != loadedYear || Month != loadedMonth)
+        {
+            loadedYear = Year;
+            loadedMonth = Month;
+            await LoadPreflight();
+        }
+    }
+
+    private async Task LoadPreflight()
+    {
+        loading = true;
+        notice = null;
+        try
+        {
+            var url = $"/api/hrm/HrPayroll/statutory/preflight?year={Year}&month={Month}";
+            if (!string.IsNullOrWhiteSpace(workshopCode))
+                url += $"&workshopCode={Uri.EscapeDataString(workshopCode)}";
+            report = await Http.GetFromJsonAsync<PreflightDto>(url);
+            if (report != null && string.IsNullOrWhiteSpace(workshopCode))
+                workshopCode = report.WorkshopCode;
+        }
+        catch (Exception ex)
+        {
+            notice = "خطا در دریافت پیش‌بررسی خروجی‌های قانونی: " + ex.Message;
+            noticeIsErr = true;
+        }
+        finally { loading = false; }
+    }
+
+    private void ToggleWarningsOnly()
+        => filterMode = filterMode == "warn" ? "all" : "warn";
+
+    private async Task DownloadFile(string url, string fileName, string contentType, string key)
+    {
+        downloading = key;
+        notice = null;
+        try
+        {
+            var resp = await Http.GetAsync(url);
+            if (!resp.IsSuccessStatusCode)
+            {
+                notice = $"تولید فایل {fileName} ناموفق بود (کد {(int)resp.StatusCode}).";
+                noticeIsErr = true;
+                return;
+            }
+            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            var b64 = Convert.ToBase64String(bytes);
+            await JS.InvokeVoidAsync("downloadFileFromBase64", fileName, contentType, b64);
+            notice = $"فایل رسمی «{fileName}» با موفقیت تولید و دانلود شد.";
+            noticeIsErr = false;
+        }
+        catch (Exception ex)
+        {
+            notice = "خطا در دانلود فایل: " + ex.Message;
+            noticeIsErr = true;
+        }
+        finally { downloading = null; }
+    }
+
+    private static string Money(decimal v) => string.Format("{0:N0}", v);
+
+    public sealed record ComplianceRowDto(
+        int PersonId, string PersonnelCode, string FullName,
+        string NationalId, bool NationalIdValid,
+        string InsuranceNo, bool InsuranceExempt, bool InsuranceValid,
+        string BankName, string Sheba, bool ShebaValid,
+        int WorkDays, decimal GrossAmount, decimal InsurableAmount,
+        decimal InsuranceEmployee, decimal InsuranceEmployer, decimal UnemploymentInsurance,
+        decimal TaxAmount, decimal NetAmount, List<string> Warnings);
+
+    public sealed record PreflightDto(
+        short Year, byte MonthNo, string PeriodTitle, string PeriodStatus, bool PeriodLocked,
+        string CompanyName, string WorkshopCode,
+        int TotalSlips, int ValidNationalIds, int ValidInsuranceCount, int ExemptInsuranceCount,
+        int ValidShebaCount, int WarningCount,
+        decimal TotalGross, decimal TotalInsurable, decimal TotalInsuranceEmployee,
+        decimal TotalInsuranceEmployer20, decimal TotalUnemployment3,
+        decimal TotalTax, decimal TotalNetPayable, decimal ReadyBankPayable,
+        List<ComplianceRowDto> Rows);
+}

@@ -1,0 +1,33 @@
+@namespace LetterReplyTests
+@using Microsoft.AspNetCore.Components
+@using Inventory.Client.Shared
+@inject UiState State
+@inject UiSession Session
+<div class="fixture-wrap">
+    <div class="fixture-notice">محیط آزمون — نامه‌ها و کاربران این صفحه ساختگی‌اند و به سرور اصلی متصل نیستند.</div>
+    <div class="fixture-controls">
+        <select aria-label="نوع نامه" @bind="kind"><option value="inner">نامه داخلی</option><option value="incoming">نامه وارده</option><option value="outgoing">نامه صادره</option></select>
+        <button data-test="reset" @onclick="Reset">گفتگو</button>
+        <button data-test="empty" @onclick="Empty">بدون پاسخ</button>
+        <button data-test="load-error" @onclick="LoadError">خطای دریافت</button>
+        <button data-test="lost-ack" @onclick="LoseAck">قطع تأیید ارسال</button>
+        <button data-test="other-user" @onclick="OtherUser">بینندهٔ دیگر</button>
+        <button data-test="long" @onclick="LongText">متن بلند</button>
+    </div>
+    <div class="fixture-letter"><div class="fixture-meta"><span>شماره نامه: ۱۴۰۵ / ۱۲۸</span><span>واحد برنامه‌ریزی</span><span>عادی</span></div><h1>@Title</h1><p>با سلام و احترام، خواهشمند است گزارش پیوست را بررسی کرده و نظر خود را دربارهٔ زمان‌بندی پیشنهادی اعلام فرمایید.</p></div>
+    <LetterConversation @key="version" @ref="conversation" Kind="@kind" SourceId="101" />
+    <div class="fixture-stats" data-fixture-stats>پیام‌های نمونه: @State.Rows.Count | درخواست‌های ارسال: @State.Posts.Count | @notice</div>
+</div>
+@code {
+    private string kind = "inner", notice = "";
+    private int version;
+    private LetterConversation? conversation;
+    private string Title => kind == "inner" ? "بررسی پیشنهاد همکاری" : kind == "incoming" ? "درخواست اطلاعات تکمیلی" : "ارسال گزارش ماهانه";
+    protected override void OnInitialized() => State.Reset();
+    private void Reset() { State.Reset(); Session.SetUser(3); notice = ""; ++version; }
+    private void Empty() { State.Reset(); State.Rows.Clear(); notice = ""; ++version; }
+    private async Task LoadError() { State.FailNextLoad = true; if (conversation != null) await conversation.RefreshAsync(); }
+    private void LoseAck() { State.LoseNextAck = true; notice = "تأیید نخستین ارسال قطع می‌شود؛ تلاش مجدد همان درخواست را بررسی می‌کند."; }
+    private void OtherUser() { Session.SetUser(1); State.MayWrite = false; State.RootErjaId = null; ++version; }
+    private void LongText() { State.Reset(); State.Rows[3].Text = new string('ژ', 2000) + "\n" + string.Join(" ", Enumerable.Repeat("گزارش تکمیلی بررسی پیشنهاد همکاری", 18)); ++version; }
+}

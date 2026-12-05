@@ -1,0 +1,2740 @@
+@namespace Inventory.Client.Pages
+@page "/sales/visits/new"
+@page "/sales/visits/{Id:int}/edit"
+@using Inventory.Shared
+@using Inventory.Shared.Dtos
+@inject ISalesVisitApi Api
+@inject ITrsAccountService AccountSvc
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>@(Id > 0 ? "ویرایش سفارش ویزیتوری" : "ثبت سفارش ویزیتوری جدید")</PageTitle>
+
+<div class="fin-page-container fade-in vis-form">
+    <VisitOrderHeader PhotoStyle="false" IsEdit="@(Id > 0)" CompanyName="@(me?.CompanyName)" OnSwitch="GoCatalogStyle" />
+
+    @if (lastSaved is not null)
+    {
+        <div class="alert alert-success d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 rounded-4 mb-4 border border-success-subtle shadow-sm" data-last-saved>
+            <div class="d-flex align-items-center gap-2.5">
+                <div class="fin-avatar bg-emerald-subtle text-emerald"><i class="bi bi-check-lg fs-5"></i></div>
+                <div>
+                    <div class="fw-800 text-dark fs-7.5">سفارش شماره @lastSaved.Number با موفقیت ثبت شد</div>
+                    <div class="fs-8 text-secondary">
+                        @(lastSubmitted
+                            ? "سفارش جهت تأیید مدیر فروش ارسال شد و فرم برای ثبت سفارش جدید آماده است."
+                            : "پیشنویس ذخیره شد و فرم برای ثبت سفارش جدید آماده است.")
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-success fin-btn-pill px-3" @onclick="OpenLastSaved">
+                    <i class="bi bi-receipt me-1"></i> مشاهدهٔ سفارش
+                </button>
+                <button class="btn btn-sm btn-light fin-btn-pill px-2.5" @onclick="@(() => lastSaved = null)">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+        </div>
+    }
+
+
+@if (loading)
+{
+    <div class="vis-loading" data-loading-skeleton>
+        <div class="vis-skeleton vis-skel-head"></div>
+        <div class="vis-skeleton vis-skel-row"></div>
+        <div class="vis-skeleton vis-skel-row"></div>
+        <div class="vis-skeleton vis-skel-row"></div>
+    </div>
+}
+else if (blocked is not null)
+{
+    <div class="empty-state" data-form-blocked>
+        <i class="bi bi-shield-lock"></i>
+        <h5>ثبت سفارش برای شما مجاز نیست</h5>
+        <div class="text-muted fs-8">@blocked</div>
+    </div>
+}
+else
+{
+    <div class="row vis-grid vis-form-layout">
+        @* ---------------- ستون فرم ---------------- *@
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header vis-card-header">
+                    <i class="bi bi-person-vcard"></i><span class="card-title">مشخصات سفارش</span>
+                    <span class="vis-card-hint">اطلاعات پایهٔ سفارش</span>
+                </div>
+                <div class="card-body">
+                    @* یک شبکهٔ واحد با فاصلهٔ یکسان افقی/عمودی؛ دیگر ردیفهای تودرتو
+                       با g-2 و mt-1 وجود ندارد تا فاصلهٔ ستونها ناهماهنگ شود. *@
+                    <div class="row vis-grid">
+                        <div class="col-12 col-md-6 vis-field">
+                            <label class="form-label">مشتری <span class="text-danger">*</span></label>
+                            @* جستجو داخل خود کمبو است: نام، موبایل یا تلفن را تایپ کنید (فیلتر سمت سرور) *@
+                            <div class="vis-inline-field">
+                                <div class="vis-field-grow">
+                                    <SearchSelect @key="formKey"
+                                                  Items="customerLookup"
+                                                  Value="model.PartyId"
+                                                  ValueChanged="OnCustomerPicked"
+                                                  RemoteSearch="true"
+                                                  SearchChanged="SearchCustomersAsync"
+                                                  ConstrainToModal="true"
+                                                  Placeholder="جستجوی مشتری — نام، موبایل یا تلفن…" />
+                                </div>
+                                <button class="btn btn-outline-primary vis-icon-btn" @onclick="OpenCustomer"
+                                        title="مشتری جدید — فرم تعریف مشتری (طرف حساب)">
+                                    <i class="bi bi-person-plus"></i>
+                                </button>
+                            </div>
+                            @if (customers.Count == 0)
+                            {
+                                <div class="vis-field-note text-warning">
+                                    <i class="bi bi-exclamation-triangle"></i>
+                                    برای شرکت شما مشتری فعالی ثبت نشده است؛ با دکمهٔ «مشتری جدید» همینجا اضافه کنید.
+                                </div>
+                            }
+                        </div>
+                        <div class="col-12 col-md-6 vis-field">
+                            <label class="form-label">انبار <span class="text-danger">*</span></label>
+                            <SearchSelect Items="@WarehouseLookup" Value="model.WarehouseId"
+                                          ValueChanged="OnWarehousePicked" Placeholder="انتخاب انبار…"
+                                          ShowAllOnFocus="true" ConstrainToModal="true" />
+                            @if (warehouses.Count == 0)
+                            {
+                                <div class="vis-field-note text-danger" data-no-warehouse>
+                                    <i class="bi bi-exclamation-triangle"></i>
+                                    هیچ انبار فعالی برای شرکت شما تعریف نشده است؛ از مدیر سیستم بخواهید
+                                    در «انبارها» انبار این شرکت را ثبت کند.
+                                </div>
+                            }
+                        </div>
+                        <div class="col-12 col-md-4 vis-field vis-field--sm">
+                            <label class="form-label">روش پرداخت</label>
+                            <div class="vis-pay-method" data-vis-pay-method>
+                                <b class="fs-8">@PaymentMethodText</b>
+                                <span class="fs-9 text-muted">جزئیات را در «پرداخت ترکیبی» زیر تنظیم کنید</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4 vis-field vis-field--sm">
+                            <label class="form-label">تاریخ سفارش</label>
+                            <DatePicker @bind-Value="orderDate" />
+                        </div>
+                        <div class="col-12 col-md-4 vis-field vis-field--sm">
+                            <label class="form-label">
+                                تاریخ دریافت محصول <span class="text-danger">*</span>
+                                <i class="bi bi-info-circle text-muted" title="تاریخ تحویل مورد نظر شما؛ مدیر میتواند تاریخ نهایی را تغییر دهد و هر دو تاریخ در سابقه میماند."></i>
+                            </label>
+                            <DatePicker @bind-Value="deliveryDate" />
+                            @if (deliveryDate.HasValue && DeliveryBeforeOrder)
+                            {
+                                <div class="vis-field-note text-danger" data-delivery-date-error>
+                                    <i class="bi bi-exclamation-triangle"></i>
+                                    تاریخ دریافت نمی‌تواند پیش از تاریخ سفارش (@(orderDate?.Date.ToFa())) باشد.
+                                </div>
+                            }
+                            else if (deliveryDate.HasValue)
+                            {
+                                <div class="vis-field-note vis-date-note">
+                                    <i class="bi bi-truck"></i>
+                                    تحویل: <b>@deliveryDate.Value.ToFa()</b>
+                                    <span class="text-muted">(@PersianDate.DayName(deliveryDate.Value))</span>
+                                </div>
+                            }
+                        </div>
+                        <div class="col-12 vis-field">
+                            <label class="form-label">توضیحات</label>
+                            <input class="form-control" @bind="model.Note" placeholder="توضیح کوتاه (اختیاری)" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ---------------- سطرهای کالا ---------------- *@
+            <div class="card vis-stack">
+                <div class="card-header vis-card-header">
+                    <i class="bi bi-box-seam"></i><span class="card-title">کالاها</span>
+                    <div class="vis-card-actions">
+                        <span class="vis-counter">@Fa.Digits(model.Lines.Count) سطر</span>
+                        @if (ZeroStockCount > 0)
+                        {
+                            <span class="zs-badge" data-zero-count><i class="bi bi-x-octagon"></i> @Fa.Digits(ZeroStockCount) قلم ناموجود</span>
+                        }
+                        @* همان رفتار و همان کلید میانبر فرم فروش: دکمه سطر خالی میسازد (F2) *@
+                        <button class="btn btn-sm btn-outline-primary" data-hotkey="f2" title="کلید میانبر: F2"
+                                @onclick="AddEmptyLine" disabled="@(model.WarehouseId <= 0)">
+                            <i class="bi bi-plus-lg"></i> افزودن سطر (F2)
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    @if (me is not null && me.ProductCount == 0)
+                    {
+                        <div class="alert alert-warning py-2 px-2 fs-8" data-no-product>
+                            <i class="bi bi-exclamation-triangle"></i>
+                            برای شرکت <b>@(string.IsNullOrWhiteSpace(me.CompanyName) ? "شما" : me.CompanyName)</b>
+                            هیچ کالای فعالی تعریف نشده است؛ از مدیر سیستم بخواهید کالاهای این شرکت را ثبت کند.
+                        </div>
+                    }
+
+                    @if (model.WarehouseId <= 0)
+                    {
+                        <div class="form-text text-warning">
+                            <i class="bi bi-exclamation-triangle"></i>
+                            ابتدا انبار را انتخاب کنید تا بتوانید سطر کالا اضافه کنید.
+                        </div>
+                    }
+
+                    @* اقلام: گرید واکنشگرا، بدون جدول پهن و بدون هیچ اسکرول داخلی *@
+                    @if (model.Lines.Count == 0)
+                    {
+                        <div class="vis-empty" data-no-lines>
+                            <div class="vis-empty-ico"><i class="bi bi-basket"></i></div>
+                            <h6>هنوز کالایی اضافه نشده است</h6>
+                            <p>با کلید F2 یا دکمهٔ زیر یک سطر بسازید، سپس کالا را داخل همان سطر انتخاب کنید.</p>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="AddEmptyLine" disabled="@(model.WarehouseId <= 0)">
+                                <i class="bi bi-plus-lg"></i> افزودن سطر (F2)
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="vis-lines" data-no-scroll>
+                            <div class="vis-lines-head">
+                                <span class="vis-h-name">کالا</span>
+                                <span class="vis-h-qty">مقدار</span>
+                                <span class="vis-h-price">قیمت واحد (ریال)</span>
+                                <span class="vis-h-disc" title="تا ۹۹ = درصد | از ۱۰۰ به بالا = مبلغ ریالی">تخفیف</span>
+                                <span class="vis-h-total">جمع</span>
+                                <span class="vis-h-del"></span>
+                            </div>
+                            @foreach (var l in model.Lines)
+                            {
+                                var available = AvailableOf(l);
+                                var shortage = ShortageOf(l);
+                                <div @key="l" class="vis-line @(IsOutOfStock(l) ? "zs-row zs-row--card" : "") @(shortage > 0 && !IsOutOfStock(l) ? "is-short" : "")" data-shortage="@(shortage > 0 ? "1" : "0")" data-zero-stock="@(IsOutOfStock(l) ? "1" : "0")">
+                                    <div class="vis-cell c-name">
+                                        <span class="vis-cell-label">کالا</span>
+                                        @* کمبوی درونسطری: هیچ منوی fixed و هیچ JS مختصاتگیری نیست،
+                                           پس با کیبورد موبایل/اسکرول نمیپرد. F2 همان سطر را باز میکند. *@
+                                        <div class="vis-combo">
+                                            <div class="vis-combo-ctl">
+                                                <i class="bi bi-box-seam"></i>
+                                                <input class="form-control form-control-sm vis-combo-input"
+                                                       value="@ComboText(l)" placeholder="جستجوی کالا…" autocomplete="off"
+                                                       @onfocus="@(() => OpenCombo(l))"
+                                                       @oninput="e => OnComboInput(l, e.Value?.ToString())"
+                                                       @onkeydown="e => OnComboKey(l, e)" />
+                                                @if (IsComboOpen(l))
+                                                {
+                                                    <i class="bi bi-x-lg vis-combo-close" @onclick="CloseCombo"></i>
+                                                }
+                                                else
+                                                {
+                                                    <i class="bi bi-chevron-down vis-combo-chev" @onclick="@(() => OpenCombo(l))"></i>
+                                                }
+                                            </div>
+                                            @if (l.ProductId > 0)
+                                            {
+                                                <div class="vis-combo-selected">@l.ProductName <span>@l.ProductCode — @l.Unit</span></div>
+                                            }
+                                             @if (IsComboOpen(l))
+                                             {
+                                                 var matches = ComboMatches();
+                                                 <div class="vis-combo-menu" data-combo-menu>
+                                                     @if (comboLoading)
+                                                     {
+                                                         <div class="vis-combo-empty">در حال بارگذاری کالاها…</div>
+                                                     }
+                                                     else
+                                                     {
+                                                         @foreach (var opt in matches)
+                                                         {
+                                                             <div class="vis-combo-opt" @onmousedown:preventDefault="true"
+                                                                  @onclick="@(() => PickCombo(l, opt.Id))">
+                                                                 <span>@opt.Name</span><small>@opt.InfoText</small>
+                                                                 @if (zeroStockIds.Contains(opt.Id))
+                                                                 {
+                                                                     <em class="zs-opt">ناموجود</em>
+                                                                 }
+                                                                 @if (HasNoSalePrice(opt.Id))
+                                                                 {
+                                                                     <em class="zs-opt" data-missing-sale-price-option>بدون قیمت فروش</em>
+                                                                 }
+                                                             </div>
+                                                         }
+                                                         @if (matches.Count == 0)
+                                                         {
+                                                             <div class="vis-combo-empty">موردی یافت نشد؛ عبارت را دقیقتر کنید.</div>
+                                                         }
+                                                         @if (comboProducts.PageCount > 1)
+                                                         {
+                                                             <div class="vis-combo-paging" data-products-pagination @onmousedown:preventDefault="true">
+                                                                 <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(comboProducts.Page <= 1)"
+                                                                         @onclick="() => LoadProductPageAsync(comboProducts.Page - 1)">قبلی</button>
+                                                                 <span>صفحه @Fa.Digits(comboProducts.Page) از @Fa.Digits(comboProducts.PageCount) · @Fa.Digits(comboProducts.TotalCount) کالا</span>
+                                                                 <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(comboProducts.Page >= comboProducts.PageCount)"
+                                                                         @onclick="() => LoadProductPageAsync(comboProducts.Page + 1)">بعدی</button>
+                                                             </div>
+                                                         }
+                                                     }
+                                                 </div>
+                                             }
+                                        </div>
+                                        @if (IsOutOfStock(l))
+                                        {
+                                            <div class="zs-alert" data-zero-stock-alert>
+                                                <i class="bi bi-x-octagon"></i><b>موجودی صفر</b>
+                                                <span>در «@WarehouseName» موجود نیست — پیش از ارسال سفارش اصلاح کنید</span>
+                                            </div>
+                                        }
+                                        else if (shortage > 0)
+                                        {
+                                            <div class="zs-alert zs-alert--warn" data-shortage-alert>
+                                                <i class="bi bi-exclamation-triangle"></i><b>کسری موجودی</b>
+                                                <span>موجودی @Fa.Number(available) — سفارش @Fa.Number(l.Quantity)</span>
+                                            </div>
+                                        }
+                                    </div>
+                                    <div class="vis-cell c-qty">
+                                        <span class="vis-cell-label">مقدار</span>
+                                        <input class="form-control form-control-sm num @(IsOutOfStock(l) ? "zs-qty-input" : "")"
+                                               value="@l.Quantity.ToString("0.##")"
+                                               inputmode="@(UnitAllowsFraction(l) == false ? "numeric" : "decimal")"
+                                               @onchange="e => SetQty(l, e.Value?.ToString())" />
+                                        @if (UnitAllowsFraction(l) == false)
+                                        {
+                                            <div class="vis-cell-note text-danger" data-fraction-error>
+                                                <i class="bi bi-exclamation-triangle"></i> واحد «@l.Unit» فقط مقدار صحیح می‌پذیرد
+                                            </div>
+                                        }
+                                        @if (IsOutOfStock(l))
+                                        {
+                                            <div class="vis-cell-note text-danger" data-stock-alarm>
+                                                <i class="bi bi-x-octagon"></i> موجودی ۰
+                                            </div>
+                                        }
+                                        else if (shortage > 0)
+                                        {
+                                            <div class="vis-cell-note text-danger" data-stock-alarm>
+                                                <i class="bi bi-exclamation-triangle"></i>
+                                                موجودی @Fa.Number(available) — کسری @Fa.Number(shortage)
+                                            </div>
+                                        }
+                                        else if (l.ProductId > 0)
+                                        {
+                                            <div class="vis-cell-note vis-minor">موجودی: @Fa.Number(available) @l.Unit</div>
+                                        }
+                                    </div>
+                                    <div class="vis-cell c-price">
+                                        <span class="vis-cell-label">قیمت واحد (ریال)</span>
+                                        @* قیمت واحد برای ویزیتور خاکستری و غیرقابل ویرایش است (فقط خواندنی) *@
+                                        <MoneyInput Value="l.UnitPrice"
+                                                    ValueChanged="v => SetPrice(l, v)"
+                                                    Disabled="@(me?.CanEditVisitPrice != true)"
+                                                    ReadOnly="@(me?.CanEditVisitPrice != true)"
+                                                    CssClass="@($"form-control form-control-sm text-center num {(me?.CanEditVisitPrice != true ? "bg-light text-muted" : "")}")" />
+                                        @if (MissingSalePrice(l))
+                                        {
+                                            <div class="vis-cell-note text-danger" role="alert" data-missing-sale-price>
+                                                <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                                                قیمت فروش این کالا ثبت نشده یا صفر است؛ از مسئول قیمت‌گذاری بخواهید قیمت فروش را ثبت کند.
+                                            </div>
+                                        }
+                                    </div>
+                                    <div class="vis-cell c-disc">
+                                        <span class="vis-cell-label">تخفیف</span>
+                                        @* دو حالته: تا ۹۹ = درصد، از ۱۰۰ به بالا = مبلغ ریالی *@
+                                         <div class="input-group input-group-sm">
+                                             <input class="form-control form-control-sm text-center num"
+                                                    value="@DiscountText(l)"
+                                                    @onfocus="RefreshDiscountOnFocus"
+                                                    @oninput="e => OnDiscountInput(l, e.Value?.ToString())"
+                                                    @onblur="e => OnDiscountBlur(l)"
+                                                    inputmode="numeric" dir="ltr" />
+                                            <span class="input-group-text @(l.DiscountIsAmount ? "text-primary" : "")"
+                                                  title="@(l.DiscountIsAmount ? "مبلغ ریالی" : "درصد")">
+                                                @(l.DiscountIsAmount ? "ریال" : "٪")
+                                            </span>
+                                        </div>
+                                        @* مبلغ تخفیف همان ردیف — همیشه به ریال نمایش داده میشود *@
+                                        @if (LineDiscount(l) > 0)
+                                        {
+                                            <div class="vis-cell-note discount-line" data-line-discount="@LineDiscount(l)">
+                                                <span class="text-danger num">@Fa.Money(LineDiscount(l)) ریال</span>
+                                                @if (l.DiscountIsAmount)
+                                                {
+                                                    <span class="text-muted">(@Fa.Digits(l.DiscountPercent) درصد)</span>
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                    <div class="vis-cell c-total">
+                                        <span class="vis-cell-label">جمع سطر</span>
+                                        <div class="vis-line-total num">@Fa.Money(l.LineTotal) <small>ریال</small></div>
+                                    </div>
+                                    <div class="vis-cell c-del">
+                                        <button class="btn btn-sm btn-outline-danger vis-del-btn" title="حذف سطر"
+                                                @onclick="@(() => model.Lines.Remove(l))">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (me?.IsSalesManager == true)
+                    {
+                        <div class="badge bg-info-subtle text-info border border-info-subtle p-2 mt-2 d-inline-flex align-items-center gap-1">
+                            <i class="bi bi-shield-check"></i> نقش مدیر فروش: سقف تخفیف ویزیتوری برای شما اعمال نمی‌شود.
+                        </div>
+                    }
+                    else if (me != null)
+                    {
+                        <div class="form-text mt-2 text-warning-emphasis">
+                            <i class="bi bi-info-circle ms-1"></i> سقف تخفیف مجاز شما: <b>@Fa.Digits(me.MaxDiscountPercent) درصد</b> (تخفیف بالاتر مجاز نیست).
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        @* ---------------- بازبینی مالی و اقدامها (تمامعرض، زیر کالاها) ---------------- *@
+        <div class="col-12 vis-stack">
+            <div class="vis-review" data-review-bar>
+                <div class="vis-kpi"><span>جمع کل</span><b class="num">@Fa.Money(Gross) <small>ریال</small></b></div>
+                <div class="vis-kpi"><span>تخفیف</span><b class="num text-danger">@Fa.Money(Discount) <small>ریال</small></b></div>
+                <div class="vis-kpi vis-kpi-total"><span>قابل پرداخت</span><b class="num">@Fa.Money(Net) <small>ریال</small></b></div>
+            </div>
+
+            @* ---------------- پرداخت ترکیبی + عکس چک ----------------
+               همان تجربهٔ فاکتور خرید/فروش: چهار جزء هم‌زمان، باقی‌ماندهٔ هر جزء،
+               و عکس چک که مالی در کارتابل مالی تأیید/رد می‌کند. *@
+            <div class="vis-pay-card" data-vis-payment-plan>
+                <div class="vis-pay-card-head">
+                    <span class="fw-700"><i class="bi bi-credit-card-2-front text-primary ms-1"></i> پرداخت ترکیبی</span>
+                    <span class="fs-9 text-muted">
+                        چند جزء را هم‌زمان فعال کنید؛ باقی‌ماندهٔ هر جزء از مبلغ سفارش و اجزای قبلی محاسبه می‌شود.
+                    </span>
+                </div>
+                <div class="pay-tabs" role="group" aria-label="اجزای پرداخت">
+                    <button type="button" class="pay-tab @(useCash ? "active" : "")" data-vis-pay-comp="cash"
+                            aria-pressed="@(useCash ? "true" : "false")" @onclick="ToggleCash">
+                        <i class="bi bi-cash-coin"></i> نقدی
+                    </button>
+                    <button type="button" class="pay-tab @(useCheque ? "active" : "")" data-vis-pay-comp="cheque"
+                            aria-pressed="@(useCheque ? "true" : "false")" @onclick="ToggleCheque">
+                        <i class="bi bi-bank"></i> چک
+                    </button>
+                    <button type="button" class="pay-tab @(useInstallment ? "active" : "")" data-vis-pay-comp="installment"
+                            aria-pressed="@(useInstallment ? "true" : "false")" @onclick="ToggleInstallment">
+                        <i class="bi bi-journal-check"></i> اقساطی
+                    </button>
+                    <button type="button" class="pay-tab @(useCredit ? "active" : "")" data-vis-pay-comp="credit"
+                            aria-pressed="@(useCredit ? "true" : "false")" @onclick="ToggleCredit">
+                        <i class="bi bi-hourglass-split"></i> نسیه
+                    </button>
+                </div>
+
+                <div class="vis-pay-summary" data-vis-pay-summary>
+                    <span>مبلغ سفارش: <b class="num">@Fa.Money(Net)</b></span>
+                    <span>نقد: <b class="num text-success" data-vis-cash-sum>@Fa.Money(CashPart)</b></span>
+                    <span>چک: <b class="num" data-vis-cheque-sum>@Fa.Money(ChequeSum)</b></span>
+                    <span>اقساط: <b class="num" data-vis-inst-sum>@Fa.Money(InstSum)</b></span>
+                    <span class="@(PaymentRemaining < -1 ? "text-warning fw-700" : PaymentRemaining > 1 ? "text-danger fw-700" : "text-success fw-700")">
+                        @(PaymentRemaining < -1 ? "مازاد پرداخت: " : "باقی‌مانده: ")
+                        <b class="num" data-vis-remain>@Fa.Money(Math.Abs(PaymentRemaining))</b>
+                    </span>
+                </div>
+
+                @* ---------- جزء نقدی ---------- *@
+                @if (useCash)
+                {
+                    <div class="vis-pay-part" data-vis-cash-box>
+                        <div class="row g-2 align-items-end">
+                            @if (HasNonCash)
+                            {
+                                <div class="col-6 col-md-3">
+                                    <label class="form-label fs-8">دریافت نقدی (بخشی از مبلغ)</label>
+                                    <input class="form-control form-control-sm num" value="@cashAmountText"
+                                           @oninput="OnCashAmountInput" inputmode="numeric" dir="ltr"
+                                           placeholder="0" data-vis-cash-input />
+                                </div>
+                            }
+                            <div class="col-6 col-md-3">
+                                <label class="form-label fs-8">نوع دریافت نقدی</label>
+                                <SearchSelect Items="CashTypeLookup" Value="@((int)CashKind + 1)"
+                                              ValueChanged="OnCashTypePicked" AllowClear="false"
+                                              ConstrainToModal="true" />
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fs-8">صندوق/بانک</label>
+                                <div class="vis-pay-account" data-vis-cash-account>
+                                    <SearchSelect Items="@CashAccountLookup" Value="@(trsAccountId ?? 0)"
+                                                  ValueChanged="OnCashAccountPicked" Placeholder="انتخاب صندوق/بانک…"
+                                                  ConstrainToModal="true" />
+                                    <button type="button" class="btn btn-outline-primary"
+                                            title="تعریف صندوق/بانک جدید" aria-label="تعریف صندوق/بانک جدید"
+                                            @onclick="() => OpenQuickBank(CashKind == CashType.Cash ? TreasuryAccountKind.Cash : TreasuryAccountKind.Bank)">
+                                        <i class="bi bi-plus-lg"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-2 fs-9 pb-1">
+                                @if (HasNonCash)
+                                {
+                                    <span>باقی‌مانده پس از نقد:
+                                        <b class="num text-primary" data-vis-remain-cash>@Fa.Money(RemainingAfterCash)</b>
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">تمام مبلغ نقدی است.</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                @* ---------- جزء چک + عکس چک ---------- *@
+                @if (useCheque)
+                {
+                    <div class="vis-pay-part" data-vis-cheque-box>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                            <span class="fs-8 fw-700">چک‌های دریافتی از مشتری</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary ms-auto"
+                                    data-vis-add-cheque data-hotkey="f2" title="کلید میانبر: F2" @onclick="AddCheque">
+                                <i class="bi bi-plus-lg"></i> افزودن چک (F2)
+                            </button>
+                        </div>
+                        @for (var ci = 0; ci < cheques.Count; ci++)
+                        {
+                            var i = ci;
+                            <div class="row g-2 align-items-end mb-2" data-vis-cheque-row="@i">
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label fs-8">شماره چک/صیاد *</label>
+                                    <input class="form-control form-control-sm" @bind="cheques[i].Number" dir="ltr" />
+                                </div>
+                                <div class="col-6 col-md-3">
+                                    <label class="form-label fs-8">بانک</label>
+                                    <div class="input-group input-group-sm">
+                                        <SearchSelectStr Items="@ChequeBankNames" Value="@(cheques[i].BankName ?? "")"
+                                                         ValueChanged="@(name => cheques[i].BankName = name)"
+                                                         Placeholder="نام بانک…" AllowCustomValue="true"
+                                                         ConstrainToModal="true" />
+                                        <button type="button" class="btn btn-outline-primary" title="افزودن بانک"
+                                                aria-label="افزودن بانک" @onclick="() => OpenChequeBank(i)">
+                                            <i class="bi bi-plus-lg"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label fs-8">صاحب چک</label>
+                                    <input class="form-control form-control-sm" @bind="cheques[i].OwnerName" />
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label fs-8">مبلغ (ریال) *</label>
+                                    <input class="form-control form-control-sm num" value="@chequeAmounts[i]"
+                                           @oninput="e => chequeAmounts[i] = Fa.FormatTyping(e.Value?.ToString())"
+                                           inputmode="numeric" dir="ltr" data-vis-cheque-amount="@i" />
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label fs-8">سررسید چک *</label>
+                                    <DatePicker @bind-Value="chequeDates[i]" />
+                                </div>
+                                <div class="col-6 col-md-1 text-center">
+                                    <button type="button" class="btn btn-sm btn-light" title="حذف چک"
+                                            aria-label="حذف چک" data-vis-remove-cheque="@i"
+                                            @onclick="() => RemoveCheque(i)">
+                                        <i class="bi bi-x-lg text-danger"></i>
+                                    </button>
+                                </div>
+                                <div class="col-12 fs-9">
+                                    <span class="text-muted">@(RemainingAfterCheque(i) < 0 ? "مازاد این چک:" : "باقی‌مانده پس از این چک:")</span>
+                                    <b class="num text-primary" data-vis-rem-cheque="@i">@Fa.Money(Math.Abs(RemainingAfterCheque(i)))</b> ریال
+                                </div>
+                            </div>
+                        }
+                        @if (cheques.Count == 0)
+                        {
+                            <div class="fs-8 text-muted">هنوز چکی اضافه نشده است.</div>
+                        }
+
+                        @* عکس چک — همان چیزی که مالی در کارتابل مالی تأیید/رد می‌کند.
+                           پیش از ذخیره، فایل با RefId = -1 آپلود و هنگام ذخیره به سفارش منتقل می‌شود. *@
+                        <div class="mt-2">
+                            <VisChequePhotos @key="formKey" OrderId="@PhotoRefId" CanUpload="@CanEditPhotos"
+                                             OnLoaded="OnChequePhotosLoaded" />
+                        </div>
+                    </div>
+                }
+
+                @* ---------- جزء اقساط ---------- *@
+                @if (useInstallment)
+                {
+                    <div class="vis-pay-part" data-vis-inst-box>
+                        <div class="row g-2 align-items-end mb-2">
+                            <div class="col-6 col-md-2">
+                                <label class="form-label fs-8">تعداد قسط</label>
+                                <input class="form-control form-control-sm num" type="number" min="1" max="60"
+                                       @bind="instCount" dir="ltr" />
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label fs-8">تاریخ اولین قسط</label>
+                                <DatePicker @bind-Value="instFirstDue" />
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <label class="form-label fs-8">فاصله (روز)</label>
+                                <input class="form-control form-control-sm num" type="number" min="1"
+                                       @bind="instIntervalDays" dir="ltr" />
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <button type="button" class="btn btn-sm btn-primary w-100"
+                                        data-vis-build-inst @onclick="() => BuildInstallments()">
+                                    <i class="bi bi-journal-plus"></i> ساخت دفترچه
+                                </button>
+                            </div>
+                        </div>
+                        @if (installments.Count > 0)
+                        {
+                            <div class="vis-inst-table">
+                                <table class="table table-sm align-middle mb-1">
+                                    <thead>
+                                        <tr>
+                                            <th>قسط</th><th>سررسید</th><th class="text-start">مبلغ (ریال)</th>
+                                            <th class="text-start">باقی‌مانده پس از این قسط</th><th></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for (var ii = 0; ii < installments.Count; ii++)
+                                        {
+                                            var i = ii;
+                                            <tr data-vis-inst-row="@i">
+                                                <td class="num">قسط @Fa.Digits(i + 1)</td>
+                                                <td style="max-width:170px"><DatePicker @bind-Value="instDates[i]" /></td>
+                                                <td class="text-start">
+                                                    <input class="form-control form-control-sm num" value="@instAmounts[i]"
+                                                           @oninput="e => instAmounts[i] = Fa.FormatTyping(e.Value?.ToString())"
+                                                           inputmode="numeric" dir="ltr" />
+                                                </td>
+                                                <td class="text-start">
+                                                    <b class="num text-primary" data-vis-rem-inst="@i">@Fa.Money(Math.Abs(RemainingAfterInstallment(i)))</b>
+                                                </td>
+                                                <td>
+                                                    <button type="button" class="btn btn-sm btn-light"
+                                                            data-vis-remove-inst="@i" @onclick="() => RemoveInstallment(i)">
+                                                        <i class="bi bi-x-lg text-danger"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="fs-8">
+                                جمع اقساط: <b class="num">@Fa.Money(InstSum)</b> —
+                                باقی‌ماندهٔ تجمعی: <b class="num text-primary" data-vis-remain-inst>@Fa.Money(PaymentRemaining)</b>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @* ---------- جزء نسیه ---------- *@
+                @if (useCredit)
+                {
+                    <div class="row g-2 align-items-end vis-pay-part" data-vis-credit-box>
+                        <div class="col-6 col-md-4">
+                            <label class="form-label fs-8">تاریخ سررسید نسیه <span class="text-danger">*</span></label>
+                            <DatePicker @bind-Value="creditDue" />
+                        </div>
+                        <div class="col-12 col-md-8 fs-8 pb-1">
+                            مبلغ نسیه (باقی‌ماندهٔ نهایی):
+                            <b class="num text-danger" data-vis-credit-amount>@Fa.Money(Math.Max(0, PaymentRemaining))</b> ریال
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @if (OverLimit)
+            {
+                <div class="alert alert-warning py-2 px-2 mt-2 fs-8 mb-0">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    تخفیف یک یا چند سطر از سقف مجاز شما بیشتر است؛ امکان ثبت سفارش وجود ندارد.
+                </div>
+            }
+
+            @if (ShortLines.Count > 0)
+            {
+                <div class="alert alert-warning py-2 px-2 mt-2 mb-0 fs-8" data-stock-summary>
+                    <b><i class="bi bi-exclamation-triangle"></i> @(ShortLines.Any(s => s.Available <= 0) ? "کالای ناموجود / کسری موجودی" : "کسری موجودی") در @Fa.Digits(ShortLines.Count) قلم:</b>
+                    @foreach (var sh in ShortLines)
+                    {
+                        <div class="fs-9">
+                            @sh.Line.ProductName — موجودی @Fa.Number(sh.Available)، نیاز @Fa.Number(sh.Line.Quantity)
+                        </div>
+                    }
+                    <div class="fs-9 mt-1">ثبت سفارش انجام میشود؛ ولی پیش از ثبت فروش باید موجودی تأمین شود.</div>
+                </div>
+            }
+
+            @* سفارش «در انتظار تأیید» دیگر دکمهٔ ارسال ندارد *@
+            @if (!CanSubmit)
+            {
+                <div class="alert alert-info vis-status-note" data-pending-note>
+                    <i class="bi bi-hourglass-split"></i>
+                    این سفارش در انتظار تأیید مدیر است؛ با ذخیرهٔ تغییرات، همچنان در صف تأیید میماند.
+                </div>
+            }
+
+            <div class="vis-actionbar">
+                <div class="vis-action-btns">
+                    @if (CanSubmit)
+                    {
+                        <button class="btn btn-primary" disabled="@(saving || checkingDiscountCap)" @onclick="@(() => SaveAsync(true))">
+                            <i class="bi bi-send-check"></i> ذخیره و ارسال برای تأیید
+                        </button>
+                    }
+                    <button class="btn btn-outline-secondary" data-hotkey="f1" disabled="@(saving || checkingDiscountCap)" @onclick="@(() => SaveAsync(false))">
+                        <i class="bi bi-save"></i> @(Id > 0 ? "ذخیرهٔ تغییرات (F1)" : "ذخیرهٔ پیش‌نویس (F1)")
+                    </button>
+                </div>
+                <div class="vis-field-note vis-action-note">
+                    @(CanSubmit
+                        ? "تا زمانی که ارسال نکنید، سفارش روی موجودی و حساب مشتری هیچ اثری ندارد."
+                        : "تغییرات ذخیرهشده به اطلاع مدیر فروش میرسد.")
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* ================== آلارم کسری موجودی — پیش از ثبت ==================
+   قاعدهٔ کارفرما: اگر موجودی کافی نیست آلارم داده شود؛ با «تأیید» کاربر ثبت انجام
+   می‌شود و با «انصراف» کار متوقف می‌ماند (هیچ سفارشی ذخیره نمی‌شود).
+   ==================================================================== *@
+@if (showStockConfirm)
+{
+    <div class="vis-modal-back" data-shop-dialog>
+        <div class="vis-modal" data-stock-confirm>
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <i class="bi bi-exclamation-triangle-fill text-warning fs-4"></i>
+                <b>@(ShortLines.Any(s => s.Available <= 0) ? "کالای ناموجود و کسری موجودی انبار" : "کسری موجودی انبار")</b>
+            </div>
+            <div class="fs-8 mb-2">
+                برای @Fa.Digits(ShortLines.Count) قلم، موجودی انبار «@WarehouseName» کمتر از مقدار سفارش است:
+            </div>
+            <table class="table table-sm mb-2">
+                <thead><tr><th>کالا</th><th class="text-start">نیاز</th><th class="text-start">موجودی</th><th class="text-start">کسری</th></tr></thead>
+                <tbody>
+                    @foreach (var sh in ShortLines)
+                    {
+                        <tr>
+                            <td class="fs-8">@sh.Line.ProductName</td>
+                            <td class="text-start fs-8 num">@Fa.Number(sh.Line.Quantity)</td>
+                            <td class="text-start fs-8 num">@Fa.Number(sh.Available)</td>
+                            <td class="text-start fs-8 num text-danger">@Fa.Number(sh.Shortage)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="fs-8 text-muted mb-3">
+                @(pendingSubmit
+                    ? "با تأیید شما، سفارش با همین مقادیر ثبت و ارسال میشود؛ تأمین موجودی پیش از ثبت فروش لازم است."
+                    : "با تأیید شما، پیشنویس سفارش با همین مقادیر ثبت میشود؛ تأمین موجودی پیش از ثبت فروش لازم است.")
+            </div>
+            <div class="d-flex gap-2 justify-content-end">
+                <button class="btn btn-light" data-stock-cancel data-hotkey="esc" @onclick="CancelStockSave">انصراف</button>
+                <button class="btn btn-warning" data-stock-proceed data-hotkey="f1" @onclick="ProceedWithShortage">
+                    <i class="bi bi-check2-circle"></i> تأیید و ادامهٔ ثبت سفارش
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ================== مشتری جدید ==================
+   فرم واقعی «طرف حساب جدید» ماژول تعریف مشتری — همان کامپوننت /parties
+   ================================================== *@
+<PartyFormModal Visible="showCustomerForm"
+                Type="PartyType.Customer"
+                AllowReferrerPicker="false"
+                OnSaved="OnCustomerSaved"
+                OnCancel="CloseCustomer" />
+
+@* ================== افزودن بانک چک ==================
+   نام بانک فقط در فهرست محلی (localStorage) نگه داشته می‌شود؛ حساب خزانه لازم نیست.
+   ===================================================== *@
+@if (showChequeBank)
+{
+    <div class="vis-modal-back" data-shop-dialog data-vis-cheque-bank>
+        <div class="vis-modal">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <i class="bi bi-bank text-primary fs-4"></i>
+                <b>افزودن بانک چک</b>
+            </div>
+            <div class="fs-8 text-muted mb-2">
+                نام بانک در فهرست بانک‌های چک این دستگاه ذخیره می‌شود و دفعهٔ بعد هم پیشنهاد می‌شود.
+            </div>
+            <input class="form-control form-control-sm" @bind="newChequeBankName" @bind:event="oninput"
+                   dir="ltr" placeholder="نام بانک…" data-vis-new-bank />
+            <div class="d-flex gap-2 justify-content-end mt-3">
+                <button class="btn btn-light" data-hotkey="esc" @onclick="CloseChequeBank">انصراف</button>
+                <button class="btn btn-primary" data-hotkey="f1" disabled="@savingChequeBank"
+                        @onclick="SaveChequeBank">
+                    @if (savingChequeBank) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+                    <i class="bi bi-check2 ms-1"></i> افزودن
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* ================== تعریف سریع صندوق/بانک ==================
+   همان مودال فاکتور خرید و فروش؛ حساب ساخته‌شده بلافاصله در حساب‌های نقدی می‌نشیند.
+   ============================================================ *@
+<QuickBankModal @bind-Visible="showQuickBank" DefaultKind="@quickBankDefaultKind"
+                InvoiceFormKey="@($"vis-{formKey}")" OnAccountCreated="OnQuickBankCreated" />
+
+
+</div>
+
+<style>
+/* ========================================================
+   استایل‌های مدرن و چشم‌نواز FinTech برای گزارش طلب و بدهی
+   ======================================================== */
+.fin-page-container {
+    max-width: 1440px;
+    margin: 0 auto;
+}
+
+/* سربرگ */
+.fin-header {
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 1.3rem 1.6rem;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
+    border: 1px solid #e2e8f0;
+}
+.fin-header-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    box-shadow: 0 6px 16px -2px rgba(79, 70, 229, 0.35);
+    flex-shrink: 0;
+}
+.fin-badge-status {
+    background: #eef2ff;
+    color: #4338ca;
+    font-weight: 700;
+    font-size: 0.72rem;
+    padding: 0.3rem 0.75rem;
+    border: 1px solid #c7d2fe;
+}
+.fin-btn-pill {
+    border-radius: 20px;
+    padding: 0.45rem 1rem;
+    font-weight: 700;
+    font-size: 0.8rem;
+    transition: all 0.2s;
+}
+
+/* کارت‌های شاخص KPI لوکس */
+.fin-kpi-card {
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 1.25rem 1.4rem;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.03);
+    transition: transform 0.2s, box-shadow 0.2s;
+    position: relative;
+    overflow: hidden;
+}
+.fin-kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08);
+}
+.fin-kpi-card.border-rose { border-top: 4px solid #ef4444; }
+.fin-kpi-card.border-emerald { border-top: 4px solid #10b981; }
+.fin-kpi-card.border-indigo { border-top: 4px solid #4f46e5; }
+.fin-kpi-card.border-slate { border-top: 4px solid #64748b; }
+
+.fin-kpi-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+.fin-kpi-value {
+    font-size: 1.5rem;
+    font-weight: 900;
+    line-height: 1.2;
+}
+.fin-kpi-unit {
+    font-size: 0.72rem;
+    color: #94a3b8;
+    margin-top: 0.1rem;
+}
+.fin-kpi-icon-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.35rem;
+    flex-shrink: 0;
+}
+.fin-kpi-footer {
+    border-top: 1px dashed #f1f5f9;
+}
+
+/* کارت فیلتر */
+.fin-filter-card {
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 1.1rem 1.4rem;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.03);
+}
+.fin-label {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #475569;
+    margin-bottom: 0.35rem;
+    display: block;
+}
+.fin-input {
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    font-size: 0.82rem;
+}
+.fin-btn-submit {
+    border-radius: 10px;
+    height: 33px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.88rem;
+    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+}
+
+/* جدول داده‌ها */
+.fin-table-card {
+    background: #ffffff;
+    border-radius: 18px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+}
+.fin-table-header {
+    padding: 1.1rem 1.4rem;
+    border-bottom: 1px solid #f1f5f9;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #fbfcfe;
+}
+.fin-table-header-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+}
+.fin-table-title {
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: #0f172a;
+    margin-bottom: 0.1rem;
+}
+.fin-table-sub {
+    font-size: 0.72rem;
+    color: #64748b;
+    margin-bottom: 0;
+}
+
+.fin-table {
+    margin-bottom: 0;
+    font-size: 0.82rem;
+}
+.fin-table thead th {
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 700;
+    font-size: 0.74rem;
+    padding: 0.85rem 0.9rem;
+    border-bottom: 1.5px solid #e2e8f0;
+    white-space: nowrap;
+}
+.fin-table tbody td {
+    padding: 0.85rem 0.9rem;
+    border-bottom: 1px solid #f1f5f9;
+}
+.fin-table-row:hover {
+    background: #f8fafc;
+}
+.fin-table-total-row {
+    background: #f8fafc;
+    border-top: 2px solid #cbd5e1;
+}
+.fin-table-total-row td {
+    padding: 1rem 0.9rem;
+}
+
+.fin-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: #eef2ff;
+    color: #4f46e5;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 0.82rem;
+    flex-shrink: 0;
+}
+.fin-avatar-lg {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 1.4rem;
+    flex-shrink: 0;
+}
+
+/* صفحه صورت‌حساب شخص */
+.fin-statement-header-card {
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 1.3rem 1.6rem;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.04);
+}
+.fin-statement-kpi-badge {
+    padding: 0.85rem 1.4rem;
+    border-radius: 14px;
+    text-align: left;
+    min-width: 220px;
+}
+.fin-statement-kpi-badge.badge-debtor {
+    background: #fef2f2;
+    border: 1.5px solid #fecaca;
+    color: #b91c1c;
+}
+.fin-statement-kpi-badge.badge-creditor {
+    background: #f0fdf4;
+    border: 1.5px solid #bbf7d0;
+    color: #15803d;
+}
+.fin-statement-kpi-badge.badge-settled {
+    background: #f8fafc;
+    border: 1.5px solid #e2e8f0;
+    color: #475569;
+}
+.fin-statement-kpi-sub {
+    font-size: 0.72rem;
+    font-weight: 600;
+    opacity: 0.85;
+}
+.fin-statement-kpi-val {
+    font-size: 1.45rem;
+    font-weight: 900;
+    line-height: 1.2;
+    margin: 0.15rem 0;
+}
+.fin-statement-kpi-status {
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+
+.fin-opening-row {
+    background: #fffbeb !important;
+}
+.fin-opening-row:hover {
+    background: #fef3c7 !important;
+}
+
+.text-rose { color: #e11d48 !important; }
+.bg-rose-subtle { background-color: #ffe4e6 !important; }
+.text-emerald { color: #059669 !important; }
+.bg-emerald-subtle { background-color: #d1fae5 !important; }
+.text-indigo { color: #4f46e5 !important; }
+.bg-indigo-subtle { background-color: #eef2ff !important; }
+.text-amber { color: #d97706 !important; }
+.bg-amber-subtle { background-color: #fef3c7 !important; }
+.text-slate { color: #475569 !important; }
+.bg-slate-subtle { background-color: #f1f5f9 !important; }
+.text-purple { color: #7c3aed !important; }
+.bg-purple-subtle { background-color: #ede9fe !important; }
+
+.spin {
+    animation: finSpin 0.7s linear infinite;
+}
+@@keyframes finSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.fade-in {
+    animation: finFadeIn 0.25s ease-in-out;
+}
+@@keyframes finFadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+</style>
+
+<style>
+/* ========================================================
+   استایل‌های مدرن گزارش خرید و فروش
+   ======================================================== */
+.bg-indigo-gradient {
+    background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%) !important;
+    color: #ffffff !important;
+}
+.bg-emerald-gradient {
+    background: linear-gradient(135deg, #10b981 0%, #047857 100%) !important;
+    color: #ffffff !important;
+}
+.fin-badge-indigo {
+    background: #eef2ff;
+    color: #4338ca;
+    font-weight: 700;
+    font-size: 0.72rem;
+    padding: 0.3rem 0.75rem;
+    border: 1px solid #c7d2fe;
+}
+.fin-badge-emerald {
+    background: #d1fae5;
+    color: #065f46;
+    font-weight: 700;
+    font-size: 0.72rem;
+    padding: 0.3rem 0.75rem;
+    border: 1px solid #a7f3d0;
+}
+.border-purple { border-top: 4px solid #7c3aed !important; }
+.border-amber { border-top: 4px solid #f59e0b !important; }
+</style>
+
+
+<style>
+    .vis-modal-back { position: fixed; inset: 0; background: rgba(15,23,42,.55); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 1rem; }
+    .vis-modal { background: #fff; border-radius: 16px; padding: 1.4rem 1.6rem; width: 100%; max-width: 500px; box-shadow: 0 10px 30px rgba(0,0,0,0.15); }
+    .fs-8 { font-size: .8rem; }
+    .fs-9 { font-size: .72rem; }
+    .discount-line { text-align: center; line-height: 1.4; }
+    .discount-line > span { display: inline-block; margin: 0 .1rem; }
+</style>
+
+
+<style>
+/* ==========================================================================
+   طراحی یکدست فرم «ثبت / ویرایش سفارش ویزیتوری»
+   همهٔ فاصلهها از چند متغیر میآیند تا فاصلهای ستونها در هیچ بخشی کم/زیاد نشود:
+   --vis-gap = فاصلهٔ ستونها و ردیفها | --vis-pad = padd حاشیهٔ کارت
+   --vis-gap-sm = فاصلهٔ عناصر داخل یک فیلد | --vis-radius = شعاع یکسان کارتها
+   selectorها با .vis-form محدود شدهاند تا ترتیب تگهای استایل تبهای دیگر اثر نکند.
+   ========================================================================== */
+.vis-form {
+    /* هیچ عنصری نباید صفحه را افقی پهن کند؛ clip برخلاف hidden اسکرولکانتنر
+       نمیسازد و به position:sticky آسیب نمیزند. */
+    max-width: 100%; overflow-x: clip;
+    /* فاصلهٔ آیکون و متن کف دارد: با تراکم بقیه له نمیشود */
+    --vis-icon-gap: .55rem;
+    --vis-ctl-f: .74rem;   /* اندازهٔ قلم کنترلها؛ در نماهای کوچک با vw کوچک میشود */
+    --vis-ctl-h: 30px;    /* حداقل ارتفاع باکسها */
+    --vis-gap: 1rem;
+    --vis-gap-sm: .5rem;
+    --vis-pad: 1.15rem;
+    --vis-radius: 14px;
+    --vis-line: #e6ecf4;
+    --vis-ink: #0f172a;
+    --vis-muted: #64748b;
+    --vis-accent: #4f46e5;
+}
+.vis-form, .vis-form * { box-sizing: border-box; }
+.vis-form > .fin-header { margin-bottom: 1rem; }
+
+/* تنها منبع فاصلهٔ بین ستونها — هم افقی و هم عمودی */
+.vis-form .vis-grid {
+    --bs-gutter-x: var(--vis-gap);
+    --bs-gutter-y: var(--vis-gap);
+}
+.vis-form .vis-stack { margin-top: var(--vis-gap); }
+
+/* فیلدها */
+.vis-form .vis-field { min-width: 0; }
+.vis-form .form-label {
+    margin-bottom: .35rem;
+    font-size: .78rem;
+    font-weight: 700;
+    color: #475569;
+}
+.vis-form .form-control,
+.vis-form .form-select { border-radius: 10px; }
+.vis-form .vis-inline-field {
+    display: flex;
+    align-items: stretch;
+    gap: var(--vis-gap-sm);
+}
+.vis-form .vis-field-grow { flex: 1 1 auto; min-width: 0; }
+.vis-form .vis-icon-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-inline: .8rem;
+    border-radius: 10px;
+}
+.vis-form .vis-field-note {
+    margin-top: .4rem;
+    font-size: .72rem;
+    line-height: 1.65;
+}
+.vis-form .vis-date-note {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .3rem;
+    padding: .4rem .6rem;
+    border-radius: 9px;
+    background: #f1f5ff;
+    color: #3730a3;
+}
+
+/* کارتها و سربرگها */
+.vis-form .card {
+    border: 1px solid var(--vis-line);
+    border-radius: var(--vis-radius);
+    box-shadow: 0 3px 16px rgba(15, 23, 42, .04);
+}
+.vis-form .card-header.vis-card-header {
+    display: flex;
+    align-items: center;
+    gap: var(--vis-icon-gap);
+    padding: .8rem var(--vis-pad);
+    background: linear-gradient(180deg, #ffffff, #f8fafc);
+    border-bottom: 1px solid var(--vis-line);
+    border-radius: var(--vis-radius) var(--vis-radius) 0 0;
+}
+.vis-form .vis-card-header > i { color: var(--vis-accent); font-size: .95rem; }
+.vis-form .vis-card-header .card-title { margin: 0; font-size: .85rem; font-weight: 800; }
+.vis-form .vis-card-hint {
+    margin-inline-start: auto;
+    font-size: .72rem;
+    color: var(--vis-muted);
+}
+.vis-form .vis-card-actions {
+    margin-inline-start: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--vis-icon-gap);
+    flex-wrap: wrap;
+}
+.vis-form .vis-counter { font-size: .74rem; color: var(--vis-muted); white-space: nowrap; }
+.vis-form .card-body { padding: var(--vis-pad); }
+.vis-form .card-body > .alert { margin-top: var(--vis-gap); margin-bottom: 0; }
+
+/* ===== اقلام: گرید واکنشگرا، بدون جدول پهن و بدون اسکرول داخلی =====
+   هیچ پهنای حداقل، لبهٔ اسکرول، محدودیت ارتفاع یا جدول واکنشگرای پهن وجود ندارد؛
+   ردیفها صفحه را بهصورت عمودی رشد میدهند (اسکرول صفحه مجاز، اسکرول داخلی خیر). */
+.vis-form .vis-lines { margin-top: var(--vis-gap); }
+.vis-form .vis-lines-head,
+.vis-form .vis-line {
+    display: grid;
+    grid-template-columns: minmax(0, 2.4fr) minmax(0, .85fr) minmax(0, 1.3fr) minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, .65fr);
+    grid-template-areas: "name qty price disc total del";
+    gap: var(--vis-gap-sm);
+    align-items: start;
+    min-width: 0;
+}
+.vis-form .vis-lines-head {
+    padding: .5rem .6rem;
+    background: #f8fafc;
+    border: 1px solid var(--vis-line);
+    border-radius: 10px;
+    font-size: .74rem;
+    font-weight: 700;
+    color: var(--vis-muted);
+}
+.vis-form .vis-lines-head > span { min-width: 0; }
+.vis-form .vis-h-name { grid-area: name; }
+.vis-form .vis-h-qty { grid-area: qty; }
+.vis-form .vis-h-price { grid-area: price; }
+.vis-form .vis-h-disc { grid-area: disc; }
+.vis-form .vis-h-total { grid-area: total; }
+.vis-form .vis-h-del { grid-area: del; }
+.vis-form .vis-line {
+    margin-top: var(--vis-gap-sm);
+    padding: .65rem .6rem;
+    border: 1px solid var(--vis-line);
+    border-radius: 12px;
+    background: #fff;
+    transition: box-shadow 180ms cubic-bezier(.2,.8,.2,1), transform 180ms cubic-bezier(.2,.8,.2,1);
+}
+.vis-form .vis-line:hover { transform: translateY(-1px); box-shadow: 0 6px 18px -8px rgba(15,23,42,.22); }
+.vis-form .vis-line.is-short { border-color: var(--warning); }
+.vis-form .vis-cell { min-width: 0; }
+.vis-form .c-name { grid-area: name; }
+.vis-form .c-qty { grid-area: qty; }
+.vis-form .c-price { grid-area: price; }
+.vis-form .c-disc { grid-area: disc; }
+.vis-form .c-total { grid-area: total; }
+.vis-form .c-del { grid-area: del; }
+.vis-form .vis-cell-label { display: none; margin-bottom: .2rem; font-size: .62rem; font-weight: 700; color: var(--vis-muted); }
+.vis-form .vis-line .form-control,
+.vis-form .vis-line .input-group,
+.vis-form .vis-line .ss { min-width: 0; width: 100%; }
+.vis-form .vis-cell-note {
+    margin-top: .25rem;
+    font-size: .7rem;
+    line-height: 1.5;
+    color: var(--vis-muted);
+    overflow-wrap: anywhere;
+}
+.vis-form .vis-line-total {
+    padding: .45rem .35rem;
+    border-radius: 9px;
+    background: var(--primary-50);
+    font-size: .8rem;
+    font-weight: 800;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.vis-form .vis-line-total small { font-size: .65rem; font-weight: 500; color: var(--vis-muted); }
+.vis-form .vis-del-btn { width: 100%; }
+/* ===== کمبوباکس درونسطری کالاها =====
+   منو در جریان عادی صفحه است (نه position:fixed)، حداکثر ۵ گزینه رندر میشود،
+   و هیچ max-height/overflow ندارد ← بدون اسکرول داخلی و بدون پرش. */
+.vis-form .vis-combo { position: relative; min-width: 0; }
+.vis-form .vis-combo-ctl {
+    display: flex; align-items: center; gap: var(--vis-icon-gap); min-width: 0;
+    border: 1px solid var(--vis-line); border-radius: 10px; background: #fff;
+    padding: .1rem .35rem;
+    transition: border-color 180ms cubic-bezier(.2,.8,.2,1);
+}
+.vis-form .vis-combo:focus-within .vis-combo-ctl { border-color: var(--vis-accent); }
+.vis-form .vis-combo-ctl > i { flex: 0 0 auto; font-size: .75rem; color: var(--vis-accent); }
+.vis-form .vis-combo-input {
+    flex: 1 1 auto; min-width: 0; width: 100%;
+    border: 0 !important; box-shadow: none !important; background: transparent !important;
+    padding: .3rem .1rem !important;
+    font-size: var(--vis-ctl-f) !important; min-height: var(--vis-ctl-h); line-height: 1.4;
+}
+.vis-form .vis-combo-chev { color: var(--vis-muted) !important; font-size: .62rem !important; cursor: pointer; }
+.vis-form .vis-combo-close { color: var(--danger) !important; font-size: .68rem !important; cursor: pointer; }
+.vis-form .vis-combo-selected {
+    margin-top: .2rem; font-size: .66rem; color: var(--vis-ink); font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.vis-form .vis-combo-selected span { font-weight: 500; color: var(--vis-muted); }
+.vis-form .vis-combo-menu {
+    margin-top: .3rem; padding: .2rem;
+    border: 1px solid var(--vis-line); border-radius: 10px; background: #fff;
+    box-shadow: 0 6px 18px -8px rgba(15, 23, 42, .18);
+}
+.vis-form .vis-combo-opt {
+    display: flex; flex-direction: column; gap: .05rem;
+    padding: .3rem .4rem; border-radius: 7px; cursor: pointer; font-size: .7rem;
+    transition: background 150ms ease;
+}
+.vis-form .vis-combo-opt:hover { background: var(--primary-50); }
+.vis-form .vis-combo-opt small { font-size: .6rem; color: var(--vis-muted); overflow-wrap: anywhere; }
+.vis-form .vis-combo-empty { padding: .3rem .4rem; font-size: .66rem; color: var(--vis-muted); }
+.vis-form .vis-combo-paging {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem;
+    padding: .4rem .25rem .2rem; border-top: 1px solid var(--vis-line);
+    font-size: .65rem; color: var(--vis-muted);
+}
+.vis-form .vis-combo-paging .btn { font-size: .65rem; padding: .15rem .45rem; }
+
+/* ===== فاصلهٔ آیکون و متن =====
+   آیکونها کنار متن نباید بچسبند: دکمهها flex میشوند تا gap حتی برای متنِ خام
+   (text node) هم اعمال شود؛ در یادداشتها/هشدارها هم margin-inline-end میگیرند.
+   آیکون تنها (مثل سطل حذف / ×) چون تکآیتم است، هیچ فاصلهای اضافه نمیگیرد. */
+.vis-form .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    gap: var(--vis-icon-gap);
+}
+.vis-form .btn > i { margin: 0 !important; flex: 0 0 auto; }
+.vis-form .card-header.vis-card-header > i,
+.vis-form .vis-combo-ctl > i,
+.vis-form .vis-card-actions > i { flex: 0 0 auto; }
+.vis-form .vis-cell-note > i,
+.vis-form .vis-field-note > i,
+.vis-form .vis-status-note > i,
+.vis-form .vis-action-note > i,
+.vis-form .vis-date-note > i,
+.vis-form .fin-header .badge > i,
+.vis-form .alert > i,
+.vis-form .vis-combo-selected > i { margin-inline-end: var(--vis-icon-gap); flex: 0 0 auto; }
+
+
+/* حالت خالی و اسکلتون */
+.vis-form .vis-empty {
+    margin-top: var(--vis-gap);
+    padding: 1.5rem 1rem;
+    text-align: center;
+    border: 1px dashed var(--vis-line);
+    border-radius: 12px;
+}
+.vis-form .vis-empty-ico {
+    display: grid; place-items: center;
+    width: 56px; height: 56px; margin: 0 auto .6rem;
+    border-radius: 16px; background: var(--primary-50); color: var(--primary); font-size: 1.35rem;
+}
+.vis-form .vis-empty h6 { font-size: .88rem; font-weight: 800; }
+.vis-form .vis-empty p { margin: .3rem 0 .7rem; font-size: .74rem; line-height: 1.7; color: var(--vis-muted); }
+@@keyframes vis-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.vis-form .vis-loading { display: grid; gap: var(--vis-gap-sm); }
+.vis-form .vis-skeleton {
+    height: 2.6rem; border-radius: 12px;
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: vis-shimmer 1.4s linear infinite;
+}
+.vis-form .vis-skel-head { height: 3.6rem; }
+
+/* نوار بازبینی مالی: ۳ شاخص کنارهم (حتی روی موبایل) */
+.vis-form .vis-review {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--vis-gap-sm);
+    min-width: 0;
+}
+.vis-form .vis-kpi {
+    display: flex; flex-direction: column; gap: .2rem;
+    min-width: 0;
+    padding: .7rem .8rem;
+    border: 1px solid var(--vis-line);
+    border-radius: 12px;
+    background: #fff;
+}
+.vis-form .vis-kpi > span { font-size: .72rem; color: var(--vis-muted); }
+.vis-form .vis-kpi > b { font-size: .9rem; font-weight: 800; color: var(--vis-ink); overflow-wrap: anywhere; }
+.vis-form .vis-kpi small { font-size: .68rem; font-weight: 500; color: var(--vis-muted); }
+.vis-form .vis-kpi-total { border-color: #dbe4ff; background: linear-gradient(135deg, #eef2ff, #f8fafc); }
+.vis-form .vis-kpi-total > b { color: var(--vis-accent); font-size: 1.05rem; }
+
+/* ---------- پرداخت ترکیبی (نقد + چک + اقساط + نسیه) ---------- */
+.vis-form .vis-pay-card {
+    border: 1px solid var(--vis-line);
+    border-radius: 14px;
+    background: #f8fafc;
+    padding: .75rem .85rem;
+    margin-top: .55rem;
+}
+.vis-form .vis-pay-card-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem;
+    margin-bottom: .5rem;
+}
+.vis-form .vis-pay-method { display: flex; flex-direction: column; gap: .1rem; }
+.vis-form .pay-tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.vis-form .pay-tab {
+    border: 1px solid #cbd5e1; background: #fff; border-radius: 10px;
+    padding: .32rem .68rem; font-size: .78rem; color: #334155;
+}
+.vis-form .pay-tab.active { background: var(--vis-accent, #1d4ed8); border-color: var(--vis-accent, #1d4ed8); color: #fff; font-weight: 700; }
+.vis-form .vis-pay-summary {
+    display: flex; flex-wrap: wrap; gap: .25rem .9rem; align-items: center;
+    margin-top: .5rem; padding: .4rem .65rem;
+    border: 1px dashed #cbd5e1; border-radius: 10px; background: #fff; font-size: .78rem;
+}
+.vis-form .vis-pay-summary b { font-variant-numeric: tabular-nums; }
+.vis-form .vis-pay-part { margin-top: .65rem; padding-top: .6rem; border-top: 1px dashed #e2e8f0; }
+.vis-form .vis-pay-part .form-label { margin-bottom: .15rem; }
+.vis-form .vis-pay-part .fs-8 { font-size: .76rem; }
+.vis-form .vis-pay-part .fs-9 { font-size: .7rem; }
+/* صندوق/بانک: SearchSelect یک div است، نه input مستقیمِ Bootstrap input-group.
+   عرض آن باید قبل از دکمهٔ افزودن محاسبه شود تا در گوشی دکمه و علامت پاک‌کردن جابه‌جا نشوند. */
+.vis-form .vis-pay-account { display: flex; align-items: stretch; width: 100%; min-width: 0; }
+.vis-form .vis-pay-account > .ss { flex: 1 1 0; min-width: 0; }
+.vis-form .vis-pay-account > .ss > .form-control {
+    width: 100%; min-width: 0; height: 100%;
+    padding-left: 2.35rem; /* جای دکمهٔ پاک‌کردن در انتهای ورودی RTL */
+}
+.vis-form .vis-pay-account > .btn {
+    flex: 0 0 auto; min-width: 2.5rem; display: inline-flex;
+    align-items: center; justify-content: center;
+    margin-inline-start: .4rem; border-radius: 9px;
+}
+@@media (max-width: 576px) {
+    .vis-form .vis-pay-card { padding: .6rem .55rem; }
+    .vis-form .vis-pay-summary { font-size: .72rem; }
+}
+
+/* نوار اقدام */
+.vis-form .vis-actionbar {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: var(--vis-gap);
+    margin-top: var(--vis-gap);
+    padding: .8rem var(--vis-pad);
+    border: 1px solid var(--vis-line);
+    border-radius: var(--vis-radius);
+    background: #fff;
+}
+.vis-form .vis-action-btns { display: flex; flex-wrap: wrap; gap: var(--vis-gap-sm); }
+.vis-form .vis-action-btns .btn {
+    padding: .6rem .9rem; border-radius: 10px; font-size: .82rem; font-weight: 700;
+    transition: transform 180ms cubic-bezier(.2,.8,.2,1), box-shadow 180ms cubic-bezier(.2,.8,.2,1);
+}
+.vis-form .vis-action-btns .btn:hover:not(:disabled) { transform: translateY(-1px); }
+.vis-form .vis-action-note { margin: 0; font-size: .72rem; color: var(--vis-muted); }
+.vis-form .vis-status-note { font-size: .74rem; line-height: 1.7; margin-top: var(--vis-gap); }
+/* ---------- تراکم پیوسته: هرچی نما کوچیکتر، باکسها و ردیفها کوچیکتر ----------
+   برخلاف نسخهٔ قبل (دو مقدار ثابت .5rem/.4rem)، همهٔ توکنها با clamp()+vw ساخته
+   شدند: از ۱۰۸۰px تا ۳۲۰px نرم کوچک میشوند تا کاربر مجبور نباشد زیاد اسکرول کند.
+   منوی کمبوی کالاها همچنان درونسطری و بدون اسکرول داخلی باقی میماند. */
+@@media (max-width: 1080px) {
+    .vis-form {
+        --vis-gap: clamp(.26rem, calc(.55vw + .16rem), .5rem);
+        --vis-gap-sm: clamp(.14rem, calc(.3vw + .09rem), .28rem);
+        --vis-pad: clamp(.34rem, calc(.72vw + .22rem), .6rem);
+        --vis-radius: clamp(8px, calc(.9vw + 5px), 11px);
+        /* کوچک میشود ولی هیچگاه کمتر از ۶٫۷px نمیشود */
+        --vis-icon-gap: clamp(.42rem, calc(.2vw + .36rem), .6rem);
+        --vis-ctl-f: clamp(.66rem, calc(.5vw + .5rem), .76rem);
+        --vis-ctl-h: clamp(26px, calc(2.5vw + 17px), 34px);
+        line-height: 1.32;
+    }
+    .vis-form .vis-card-hint,
+    .vis-form .vis-date-note,
+    .vis-form .vis-minor,
+    .vis-form .vis-action-note { display: none; }
+    .vis-form .card-header.vis-card-header { padding: var(--vis-pad) var(--vis-pad); }
+    .vis-form .card-header.vis-card-header .card-title { font-size: clamp(.7rem, calc(.5vw + .54rem), .78rem); }
+    .vis-form .card-body { padding: var(--vis-pad); }
+    .vis-form .vis-stack { gap: var(--vis-gap) !important; }
+
+    /* همهٔ باکسها همقدم با عرض نما کوچک میشوند */
+    .vis-form .form-label {
+        font-size: clamp(.56rem, calc(.4vw + .46rem), .66rem);
+        margin-bottom: var(--vis-gap-sm);
+    }
+    .vis-form .form-control, .vis-form .form-select, .vis-form .vis-combo-ctl {
+        font-size: var(--vis-ctl-f);
+        min-height: var(--vis-ctl-h);
+        padding: var(--vis-gap-sm) var(--vis-pad);
+        border-radius: var(--vis-radius);
+    }
+    .vis-form .vis-combo-input {
+        padding: var(--vis-gap-sm) .1rem !important;
+        font-size: var(--vis-ctl-f) !important; min-height: var(--vis-ctl-h);
+    }
+    .vis-form .vis-field-note { font-size: clamp(.56rem, calc(.4vw + .46rem), .64rem); margin-top: var(--vis-gap-sm); }
+
+    /* ردیف کالا: ۲ ستونهٔ خوانا + برچسب کنار ورودی (دیگر هر سلول دو خط عمودی نیست) */
+    .vis-form .vis-lines-head { display: none; }
+    .vis-form .vis-line {
+        position: relative;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        grid-template-areas: "name name" "qty price" "disc total" !important;
+        row-gap: var(--vis-gap-sm);
+        padding: var(--vis-gap-sm);
+        padding-inline-end: calc(var(--vis-ctl-h) + var(--vis-gap-sm));
+        border-radius: var(--vis-radius);
+    }
+    .vis-form .vis-line:hover { transform: none; }
+    .vis-form .c-name { grid-area: name; }
+    .vis-form .c-qty { grid-area: qty; }
+    .vis-form .c-price { grid-area: price; }
+    .vis-form .c-disc { grid-area: disc; }
+    .vis-form .c-total { grid-area: total; }
+    .vis-form .c-del {
+        grid-area: auto; position: absolute; inset-inline-end: var(--vis-gap-sm); top: var(--vis-gap-sm);
+        width: var(--vis-ctl-h); height: var(--vis-ctl-h);
+    }
+    .vis-form .vis-del-btn { width: 100%; height: 100%; padding: 0; display: grid; place-items: center; font-size: var(--vis-ctl-f); }
+    .vis-form .vis-line .vis-cell:not(.c-name):not(.c-del) {
+        display: flex; align-items: center; flex-wrap: wrap; gap: var(--vis-icon-gap);
+    }
+    .vis-form .vis-line .vis-cell > .vis-cell-label {
+        display: block; flex: 0 0 auto; max-width: 44%;
+        font-size: clamp(.48rem, calc(.32vw + .4rem), .56rem); line-height: 1.1;
+        margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .vis-form .vis-line .vis-cell > .form-control,
+    .vis-form .vis-line .vis-cell > .input-group,
+    .vis-form .vis-line .vis-cell > .vis-line-total {
+        flex: 1 1 45%; min-width: 0; margin: 0;
+        font-size: var(--vis-ctl-f); min-height: var(--vis-ctl-h);
+        padding: var(--vis-gap-sm) var(--vis-gap-sm);
+    }
+    .vis-form .vis-line .vis-cell > .vis-cell-note { flex: 1 1 100%; }
+    .vis-form .vis-line .input-group-text { font-size: clamp(.54rem, calc(.4vw + .44rem), .66rem); padding: 0 var(--vis-gap-sm); }
+    .vis-form .vis-combo-selected { font-size: clamp(.56rem, calc(.4vw + .46rem), .66rem); margin-top: var(--vis-gap-sm); }
+    .vis-form .card-header.vis-card-header,
+    .vis-form .vis-combo-ctl,
+    .vis-form .vis-card-actions,
+    .vis-form .btn { gap: var(--vis-icon-gap); }
+    .vis-form .vis-combo-menu { margin-top: var(--vis-gap-sm); padding: var(--vis-gap-sm); }
+    .vis-form .vis-combo-opt {
+        padding: var(--vis-gap-sm) var(--vis-gap-sm);
+        font-size: var(--vis-ctl-f);
+    }
+    .vis-form .vis-combo-opt small { display: none; }
+    .vis-form .vis-cell-note { font-size: clamp(.52rem, calc(.36vw + .44rem), .6rem); margin-top: 0; }
+    .vis-form .vis-line-total small,
+    .vis-form .vis-kpi small { display: none; }
+
+    .vis-form .vis-review { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: var(--vis-gap-sm); }
+    .vis-form .vis-kpi { padding: var(--vis-gap-sm) var(--vis-pad); }
+    .vis-form .vis-kpi > span { font-size: clamp(.5rem, calc(.35vw + .42rem), .58rem); }
+    .vis-form .vis-kpi > b { font-size: clamp(.62rem, calc(.5vw + .48rem), .76rem); }
+    .vis-form .vis-kpi-total > b { font-size: clamp(.72rem, calc(.6vw + .56rem), .88rem); }
+
+    .vis-form .vis-empty { padding: var(--vis-gap) var(--vis-pad); }
+    .vis-form .vis-empty-ico { width: clamp(32px, calc(4vw + 24px), 44px); height: clamp(32px, calc(4vw + 24px), 44px); font-size: 1rem; }
+    .vis-form .vis-empty h6 { font-size: clamp(.76rem, calc(.5vw + .58rem), .85rem); }
+    .vis-form .vis-empty p { font-size: clamp(.6rem, calc(.4vw + .5rem), .68rem); }
+
+    /* نوار اقدام چسبان بازگشت: کاربر برای رسیدن به دکمهها نباید تا ته اسکرول کند.
+       فقط وقتی نوار پایین اپ هست، بالاتر از آن (۶۲px) میایستد تا تداخل پیش نیاید. */
+    .vis-form .vis-actionbar {
+        position: sticky; bottom: 0; z-index: 20; background: #fff;
+        flex-direction: column; align-items: stretch; gap: var(--vis-gap-sm);
+        padding: var(--vis-gap-sm); border-radius: var(--vis-radius);
+        box-shadow: 0 -6px 20px -8px rgba(15, 23, 42, .18);
+    }
+    .app-mobile .vis-form .vis-actionbar { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
+    .vis-form .vis-action-btns { flex-direction: row; gap: var(--vis-gap-sm); }
+    .vis-form .vis-action-btns .btn { flex: 1 1 0; padding: var(--vis-gap-sm); font-size: var(--vis-ctl-f); }
+    .vis-form .vis-status-note { padding: var(--vis-gap-sm) var(--vis-pad); font-size: clamp(.56rem, calc(.4vw + .46rem), .64rem); }
+}
+@@media (max-width: 720px) {
+    .vis-form { line-height: 1.28; }
+    /* سه فیلد کوتاه (روش پرداخت / تاریخ سفارش / تاریخ تحویل) دوتایی میشوند */
+    .vis-form .vis-grid > .vis-field.vis-field--sm {
+        width: 50% !important; flex: 0 0 50% !important; max-width: 50% !important;
+    }
+    .vis-form .vis-grid > .vis-field.vis-field--sm:last-of-type { width: 50% !important; }
+    .vis-form .fin-header .badge,
+    .vis-form .vis-counter { font-size: .6rem; }
+    .vis-form .vis-kpi { padding: var(--vis-gap-sm); }
+}
+</style>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private bool loading = true;
+    private bool saving;
+    private bool checkingDiscountCap;
+    private bool showCustomerForm;
+
+    private VisActorInfo? me;
+    private VisOrderCommand model = new() { Date = DateTime.Now };
+
+    /// <summary>وضعیت سفارش هنگام باز کردن فرم ویرایش — برای تصمیم دربارهٔ دکمهٔ ارسال.</summary>
+    private VisOrderStatus? originalStatus;
+
+    /// <summary>
+    /// فقط پیشنویس و سفارش برگشتی قابل ارسال است. سفارش «در انتظار تأیید» قبلاً
+    /// ارسال شده و ارسال مجدد هم در سرور رد میشود؛ پس دکمهٔ ارسال نمایش داده نمیشود.
+    /// </summary>
+    private bool CanSubmit => Id == 0
+        || originalStatus is null or VisOrderStatus.Draft or VisOrderStatus.Returned;
+
+    /// <summary>آخرین سفارشِ ثبت‌شده در همین صفحه — بعد از ثبت، فرم پاک می‌شود تا سفارش بعدی زده شود.</summary>
+    private VisOrderDto? lastSaved;
+
+    /// <summary>آیا سفارش آخر ارسال شد یا فقط پیشنویس ذخیره شد (متن بنر موفقیت).</summary>
+    private bool lastSubmitted;
+
+    /// <summary>کلید بازسازی کنترل‌ها — با پاک‌سازی فرم زیاد می‌شود تا متن انتخابگرها هم خالی شود.</summary>
+    private int formKey;
+
+    /// <summary>تاریخ سفارش (شمسی در UI) — پیش‌فرض امروز</summary>
+    private DateTime? orderDate = DateTime.Today;
+
+    /// <summary>تاریخ درخواستی دریافت محصول — پیش‌فرض امروز</summary>
+    private DateTime? deliveryDate = DateTime.Today;
+    private List<VisWarehouseLite> warehouses = new();
+    private List<LookupItem> WarehouseLookup => warehouses
+        .Select(w => new LookupItem { Id = w.Id, Name = w.Name }).ToList();
+    private List<VisCustomerLite> customers = new();
+
+    /// <summary>گزینه‌های کمبوی مشتری (نام — موبایل) برای انتخابگر جستجودار.</summary>
+    private List<LookupItem> customerLookup = new();
+
+    private System.Threading.CancellationTokenSource? _custDebounce;
+
+    private const int ComboPageSize = 5;
+    private VisProductPage comboProducts = new();
+    private bool comboLoading;
+    private int comboRequestVersion;
+    private CancellationTokenSource? _comboDebounce;
+
+    /// <summary>فقط گزینه‌های صفحهٔ جاریِ کمبوی کالا.</summary>
+    private List<LookupItem> productLookup = new();
+
+    /// <summary>کالاهای صفحهٔ جاری و سطرهای انتخاب‌شده، نه کل کاتالوگ.</summary>
+    private Dictionary<int, VisProductLite> productIndex = new();
+
+    /// <summary>کالاهای غیرخدماتی با موجودی صفر در انبار جاری (برای نشان «ناموجود» در کمبو).</summary>
+    private HashSet<int> zeroStockIds = new();
+
+    /// <summary>سطری که کمبوی درونسطریاش باز است (فقط یکی، چون منوها صفحه را رشد میدهند).</summary>
+    private VisOrderLineDto? comboLine;
+    private string comboQuery = "";
+
+    private bool IsComboOpen(VisOrderLineDto l) => ReferenceEquals(l, comboLine);
+    private string ComboText(VisOrderLineDto l)
+        => IsComboOpen(l) ? comboQuery : (l.ProductName ?? "");
+
+    private List<LookupItem> ComboMatches() => productLookup;
+
+    private async Task OpenCombo(VisOrderLineDto l)
+    {
+        comboLine = l;
+        comboQuery = "";
+        _comboDebounce?.Cancel();
+        await LoadProductPageAsync(1);
+    }
+
+    private void CloseCombo()
+    {
+        _comboDebounce?.Cancel();
+        comboRequestVersion++;
+        comboLoading = false;
+        comboLine = null;
+        comboQuery = "";
+    }
+
+    private async Task OnComboInput(VisOrderLineDto l, string? value)
+    {
+        comboLine = l;
+        comboQuery = value ?? "";
+        _comboDebounce?.Cancel();
+        var debounce = _comboDebounce = new CancellationTokenSource();
+        comboRequestVersion++;
+        comboLoading = true;
+        productLookup = new();
+        try
+        {
+            await Task.Delay(250, debounce.Token);
+            if (IsComboOpen(l)) await LoadProductPageAsync(1);
+        }
+        catch (TaskCanceledException) { }
+    }
+    private void OnComboKey(VisOrderLineDto l, KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") { CloseCombo(); return; }
+        if (e.Key != "Enter" || comboLoading) return;
+        var matches = ComboMatches();
+        if (matches.Count > 0) PickCombo(l, matches[0].Id);
+    }
+    private void PickCombo(VisOrderLineDto l, int productId)
+    {
+        OnLineProductPicked(l, productId);
+        CloseCombo();
+    }
+
+    // Zero sale prices are allowed by the catalog. Warn rather than treating the
+    // input as editable: visitors must ask a pricing manager to update the catalog.
+    private bool MissingSalePrice(VisOrderLineDto line) =>
+        me?.CanEditVisitPrice != true && line.ProductId > 0 && line.UnitPrice <= 0;
+    private bool HasNoSalePrice(int productId) =>
+        me?.CanEditVisitPrice != true && productIndex.TryGetValue(productId, out var product) && product.SalePrice <= 0;
+
+    // ==================================================================
+    //  پرداخت ترکیبی — همان سه جزء فاکتور خرید و فروش + نسیه (باقی‌مانده)
+    //  ویزیتور می‌تواند چند جزء را هم‌زمان فعال کند؛ باقی‌ماندهٔ هر جزء از
+    //  مبلغ سفارش و اجزای قبلی محاسبه می‌شود (قاعدهٔ PaymentMix).
+    // ==================================================================
+    private bool useCash = true, useCheque, useInstallment, useCredit;
+    private CashType cashKind = CashType.Cash;
+
+    /// <summary>
+    /// نوع دریافت نقدی به‌صورت فقط‌خواندنی — همان الگوی فرم فاکتور (OrderForm.CashKind).
+    /// فیلد اصلی <see cref="cashKind"/> است و با انتخاب کاربر عوض می‌شود؛ مارک‌آپ
+    /// (انتخابگر نوع دریافت و دکمهٔ «تعریف صندوق/بانک») از این نام بزرگ‌حرف استفاده می‌کند.
+    /// </summary>
+    private CashType CashKind => cashKind;
+
+    private int? trsAccountId;
+    private string cashAmountText = "";
+    private DateTime? creditDue;
+    private List<TrsAccount> bankAccounts = new();
+    private bool showQuickBank;
+    private TreasuryAccountKind quickBankDefaultKind = TreasuryAccountKind.Bank;
+
+    private List<ChequeDto> cheques = new();
+    private List<string> chequeAmounts = new();
+    private List<DateTime?> chequeDates = new();
+
+    private List<InstallmentDto> installments = new();
+    private List<string> instAmounts = new();
+    private List<DateTime?> instDates = new();
+    private int instCount = 3;
+    private int instIntervalDays = 30;
+    private DateTime? instFirstDue;
+
+    private bool showChequeBank;
+    private bool savingChequeBank;
+    private int? chequeBankIndex;
+    private string newChequeBankName = "";
+    private List<string> customChequeBanks = new();
+
+    /// <summary>عکس‌های چکِ همین فرم (پیش از ذخیره، پیش‌نویس).</summary>
+    private List<VisOrderAttachmentDto> chequePhotos = new();
+
+    private static readonly string[] PopularChequeBanks =
+    {
+        "بانک ملت", "بانک ملی", "بانک صادرات", "بانک تجارت", "بانک سپه", "بانک سامان",
+        "بانک پاسارگاد", "بانک پارسیان", "بانک رسالت", "بانک مهر ایران", "بانک کشاورزی",
+        "بانک مسکن", "بانک رفاه", "بانک آینده", "بانک شهر"
+    };
+
+    private List<string> ChequeBankNames => PopularChequeBanks
+        .Concat(customChequeBanks)
+        .Concat(bankAccounts.Where(a => !string.IsNullOrWhiteSpace(a.BankName)).Select(a => a.BankName!))
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private List<LookupItem> CashTypeLookup => new()
+    {
+        new() { Id = 1, Name = "وجه نقد" },
+        new() { Id = 2, Name = "کارت‌خوان (POS)" },
+        new() { Id = 3, Name = "کارت به کارت" }
+    };
+
+    private List<LookupItem> CashAccountLookup =>
+        AccountsForCashType(cashKind).Select(a => new LookupItem { Id = a.Id, Name = a.DisplayName }).ToList();
+
+    private List<TrsAccount> AccountsForCashType(CashType ct) => ct switch
+    {
+        CashType.Cash => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash).ToList(),
+        CashType.CardReader => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Pos or TreasuryAccountKind.Bank).ToList(),
+        CashType.CardTransfer => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Bank or TreasuryAccountKind.Pos).ToList(),
+        _ => bankAccounts
+    };
+
+    private void OnCashTypePicked(int id)
+    {
+        cashKind = id switch { 2 => CashType.CardReader, 3 => CashType.CardTransfer, _ => CashType.Cash };
+        var valid = AccountsForCashType(cashKind);
+        if (trsAccountId.HasValue && !valid.Any(a => a.Id == trsAccountId.Value))
+            trsAccountId = valid.FirstOrDefault(a => a.IsDefault)?.Id ?? valid.FirstOrDefault()?.Id;
+    }
+
+    private void OnCashAccountPicked(int id) => trsAccountId = id > 0 ? id : null;
+
+    private void OpenChequeBank(int index) { chequeBankIndex = index; newChequeBankName = ""; showChequeBank = true; }
+    private void CloseChequeBank() => showChequeBank = false;
+
+    private async Task SaveChequeBank()
+    {
+        var name = newChequeBankName.Trim();
+        if (savingChequeBank || string.IsNullOrWhiteSpace(name) || chequeBankIndex is not int index || index >= cheques.Count)
+            return;
+        savingChequeBank = true;
+        try
+        {
+            // بانک چک ویزیتور در فهرست محلی نگه داشته می‌شود (حساب بانکی شرکت لازم نیست).
+            var updated = customChequeBanks.Append(name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            try
+            {
+                await JS.InvokeVoidAsync("localStorage.setItem", "invoiceCheque.customBanks",
+                    System.Text.Json.JsonSerializer.Serialize(updated));
+            }
+            catch { /* localStorage اختیاری است */ }
+            customChequeBanks = updated;
+            cheques[index].BankName = name;
+            showChequeBank = false;
+        }
+        finally { savingChequeBank = false; }
+    }
+
+    private void OpenQuickBank(TreasuryAccountKind defaultKind = TreasuryAccountKind.Bank)
+    {
+        quickBankDefaultKind = defaultKind;
+        showQuickBank = true;
+    }
+
+    private void OnQuickBankCreated(TrsAccount account)
+    {
+        if (!bankAccounts.Any(a => a.Id == account.Id)) bankAccounts.Add(account);
+        if (AccountsForCashType(cashKind).Any(a => a.Id == account.Id)) trsAccountId = account.Id;
+        StateHasChanged();
+    }
+
+    private bool HasNonCash => useCheque || useInstallment || useCredit;
+
+    /// <summary>جزء نقدی — اگر تنها جزء باشد تمام مبلغ سفارش است.</summary>
+    private decimal CashPart => !HasNonCash ? Net
+        : useCash ? Fa.ParseDecimal(cashAmountText) : 0;   // تب نقدی خاموش ⇒ صفر
+
+    /// <summary>جمع چک‌ها — جزء خاموش یعنی صفر (سطرها برای فعال‌سازی مجدد نگه داشته می‌شوند).</summary>
+    private decimal ChequeSum => useCheque
+        ? cheques.Select((c, i) => Fa.ParseDecimal(chequeAmounts.ElementAtOrDefault(i))).Sum() : 0;
+
+    private decimal InstSum => useInstallment
+        ? installments.Select((c, i) => Fa.ParseDecimal(instAmounts.ElementAtOrDefault(i))).Sum() : 0;
+
+    /// <summary>باقی‌ماندهٔ نهایی = مبلغ سفارش − (نقد + چک + اقساط) — همان مبلغ نسیه.</summary>
+    private decimal PaymentRemaining => Net - CashPart - ChequeSum - InstSum;
+    private decimal RemainingAfterCash => Net - CashPart;
+
+    private decimal RemainingAfterCheque(int i)
+    {
+        if (cheques.Count == 0) return RemainingAfterCash;
+        var upto = Math.Min(i, chequeAmounts.Count - 1);
+        decimal sum = CashPart;
+        for (var k = 0; k <= upto; k++) sum += Fa.ParseDecimal(chequeAmounts[k]);
+        return Net - sum;
+    }
+
+    private decimal RemainingAfterInstallment(int i)
+    {
+        if (installments.Count == 0) return RemainingAfterCash - ChequeSum;
+        var upto = Math.Min(i, instAmounts.Count - 1);
+        decimal sum = CashPart + ChequeSum;
+        for (var k = 0; k <= upto; k++) sum += Fa.ParseDecimal(instAmounts[k]);
+        return Net - sum;
+    }
+
+    /// <summary>روش پرداخت اعلامی — سرور ترکیبی/تک‌جزء را از مبالغ واقعی می‌سازد.</summary>
+    private PaymentMethod DeclaredMethod =>
+        SalesVisitPaymentPlan.MethodOf(useCash && CashPart > 0, ChequeSum > 0, InstSum > 0,
+            PaymentRemaining > PaymentMix.Tolerance / 2);
+
+    private string PaymentMethodText => PaymentMix.Fa(DeclaredMethod);
+
+    private bool CanEditPhotos => Id == 0 || originalStatus is VisOrderStatus.Draft or VisOrderStatus.Returned;
+
+    /// <summary>شناسهٔ مالک عکس‌های چک — سفارش موجود یا پیش‌نویس (-1).</summary>
+    private int PhotoRefId => Id > 0 ? Id : VisAttachmentCategories.DraftRefId;
+
+    private void OnChequePhotosLoaded(List<VisOrderAttachmentDto> list) => chequePhotos = list ?? new();
+
+    private void ToggleCash()
+    {
+        useCash = !useCash;
+        if (!useCash && !HasNonCash) useCash = true;   // حداقل یک جزء باید بماند
+    }
+
+    private void ToggleCheque()
+    {
+        useCheque = !useCheque;
+        if (useCheque && cheques.Count == 0) AddCheque();
+    }
+
+    private void ToggleInstallment()
+    {
+        useInstallment = !useInstallment;
+        if (useInstallment && installments.Count == 0) BuildInstallments(silent: true);
+    }
+
+    private void ToggleCredit()
+    {
+        useCredit = !useCredit;
+        if (useCredit && creditDue is null) creditDue = DateTime.Today.AddMonths(1);
+    }
+
+    private void OnCashAmountInput(ChangeEventArgs e) => cashAmountText = Fa.FormatTyping(e.Value?.ToString());
+
+    private void AddCheque()
+    {
+        if (!useCheque) useCheque = true;
+        var rest = PaymentRemaining;
+        cheques.Add(new ChequeDto { Number = "", DueDate = DateTime.Today.AddMonths(2) });
+        chequeAmounts.Add(rest > 0 ? Fa.FormatTyping(rest.ToString("0")) : "");
+        chequeDates.Add(DateTime.Today.AddMonths(2));
+    }
+
+    private void RemoveCheque(int i)
+    {
+        if (i < 0 || i >= cheques.Count) return;
+        cheques.RemoveAt(i); chequeAmounts.RemoveAt(i); chequeDates.RemoveAt(i);
+    }
+
+    private void RemoveInstallment(int i)
+    {
+        if (i < 0 || i >= installments.Count) return;
+        installments.RemoveAt(i); instAmounts.RemoveAt(i); instDates.RemoveAt(i);
+    }
+
+    private void BuildInstallments(bool silent = false)
+    {
+        if (instCount < 1) { if (!silent) Toast.Error("تعداد قسط را وارد کنید."); return; }
+        if (instFirstDue is null) instFirstDue = DateTime.Today.AddMonths(1);
+        var payable = Math.Max(0, Net - CashPart - ChequeSum);
+        if (payable <= 0) { if (!silent) Toast.Error("مبلغ قابل قسط‌بندی باقی نمانده است."); return; }
+
+        installments.Clear(); instAmounts.Clear(); instDates.Clear();
+        var per = Math.Round(payable / instCount);
+        for (var i = 0; i < instCount; i++)
+        {
+            var amount = i == instCount - 1 ? payable - per * (instCount - 1) : per;
+            var due = instFirstDue!.Value.Date.AddDays(instIntervalDays * i);
+            installments.Add(new InstallmentDto { No = i + 1, Amount = amount, DueDate = due });
+            instAmounts.Add(Fa.FormatTyping(amount.ToString("0")));
+            instDates.Add(due);
+        }
+        if (!silent) Toast.Info($"{Fa.Digits(instCount)} قسط ساخته شد.");
+    }
+
+    /// <summary>
+    /// پرداخت ترکیبی را روی فرمان سوار می‌کند و ایرادهای فرم را برمی‌گرداند (null = سالم).
+    /// همین قواعد در سرور هم مستقلاً اعمال می‌شوند؛ اینجا فقط تجربهٔ کاربر بهتر می‌شود.
+    /// </summary>
+    private string? ApplyPaymentPlanToModel()
+    {
+        var total = Net;
+        // اگر جزء دیگری فعال نیست، نقدی = کل مبلغ سفارش (همان قاعدهٔ سرور).
+        var cash = HasNonCash ? CashPart : total;
+        if (HasNonCash && cash > 0 && total > 0 && cash >= total)
+            return "دریافت نقدی نمی‌تواند برابر یا بیشتر از مبلغ سفارش باشد؛ اگر تمام مبلغ نقدی است، جزء نقدی را تنها بگذارید.";
+        var chequeSum = ChequeSum;
+        var instSum = InstSum;
+        var remaining = total - cash - chequeSum - instSum;
+
+        var problem = SalesVisitPaymentPlan.ValidateCheques(useCheque, BuildChequeList());
+        if (problem is not null) return problem;
+        problem = SalesVisitPaymentPlan.ValidateInstallments(useInstallment, BuildInstallmentList());
+        if (problem is not null) return problem;
+        problem = SalesVisitPaymentPlan.ValidateRemainder(total, cash, chequeSum, instSum, useCredit, creditDue);
+        if (problem is not null) return problem;
+
+        // عکس چک برای نوع پرداخت چکی الزامی است (قاعدهٔ کارفرما).
+        if ((useCheque || chequeSum > 0) && chequePhotos.Count == 0)
+            return "نوع پرداخت چکی است؛ عکس چک را در بخش «عکس چک‌ها» بارگذاری کنید.";
+
+        if (cash > 0 && trsAccountId is not > 0)
+            return "برای دریافت نقدی، صندوق یا بانک را انتخاب کنید.";
+
+        model.PaymentMethod = DeclaredMethod;
+        model.CashAmount = cash;
+        model.CashType = cash > 0 ? cashKind : null;
+        model.TrsAccountId = cash > 0 ? trsAccountId : null;
+        model.Cheques = useCheque ? BuildChequeList() : new List<ChequeDto>();
+        model.Installments = useInstallment ? BuildInstallmentList() : new List<InstallmentDto>();
+        model.DueDate = remaining > PaymentMix.Tolerance / 2 && useCredit ? creditDue?.Date : null;
+        if (model.DueDate is null && remaining > PaymentMix.Tolerance / 2)
+            return "تاریخ سررسید نسیه را وارد کنید.";
+        model.ChequeAttachmentIds = chequePhotos.Select(p => p.Id).ToList();
+        return null;
+    }
+
+    private List<ChequeDto> BuildChequeList()
+    {
+        var list = new List<ChequeDto>();
+        for (var i = 0; i < cheques.Count; i++)
+        {
+            var amount = Fa.ParseDecimal(chequeAmounts.ElementAtOrDefault(i));
+            var due = chequeDates.ElementAtOrDefault(i);
+            if (string.IsNullOrWhiteSpace(cheques[i].Number) && amount <= 0) continue;   // سطر خالی نادیده گرفته می‌شود
+            list.Add(new ChequeDto
+            {
+                Number = (cheques[i].Number ?? "").Trim(),
+                BankName = cheques[i].BankName,
+                OwnerName = cheques[i].OwnerName,
+                AccountInfo = cheques[i].AccountInfo,
+                TrsAccountId = cheques[i].TrsAccountId,
+                Amount = amount,
+                DueDate = due?.Date ?? default
+            });
+        }
+        return list;
+    }
+
+    private List<InstallmentDto> BuildInstallmentList()
+    {
+        var list = new List<InstallmentDto>();
+        for (var i = 0; i < installments.Count; i++)
+        {
+            var amount = Fa.ParseDecimal(instAmounts.ElementAtOrDefault(i));
+            var due = instDates.ElementAtOrDefault(i);
+            if (amount <= 0) continue;
+            list.Add(new InstallmentDto { No = i + 1, Amount = amount, DueDate = due?.Date ?? default });
+        }
+        return list;
+    }
+
+    /// <summary>بارگذاری حساب‌های خزانه برای جزء نقدی (یک‌بار).</summary>
+    private async Task EnsureAccountsAsync()
+    {
+        if (bankAccounts.Count > 0) return;
+        try
+        {
+            bankAccounts = await AccountSvc.GetAllAsync(activeOnly: true) ?? new();
+            var def = bankAccounts.FirstOrDefault(a => a.IsDefault) ?? bankAccounts.FirstOrDefault();
+            trsAccountId ??= def?.Id;
+        }
+        catch { /* انتخاب حساب در فرم هم اختیاری است؛ سرور در ثبت نهایی کنترل می‌کند */ }
+    }
+
+    /// <summary>پیش‌فرض اجزای پرداخت از سفارش بارگذاری‌شده (ویرایش).</summary>
+    private void LoadPaymentPlanFrom(VisOrderDto o)
+    {
+        useCheque = o.Cheques.Count > 0 || o.PaymentMethod is PaymentMethod.Cheque or PaymentMethod.Mixed;
+        useInstallment = o.Installments.Count > 0 || o.PaymentMethod is PaymentMethod.Installment or PaymentMethod.Mixed;
+        useCash = o.CashAmount > 0 || !HasNonCash;
+        useCredit = o.PaymentMethod is PaymentMethod.Credit || o.CreditRemainder > PaymentMix.Tolerance / 2;
+        cashKind = o.CashType ?? CashType.Cash;
+        trsAccountId = o.TrsAccountId;
+        cashAmountText = o.CashAmount > 0 ? Fa.FormatTyping(o.CashAmount.ToString("0")) : "";
+        creditDue = o.DueDate?.Date ?? (useCredit ? DateTime.Today.AddMonths(1) : null);
+        chequePhotos = o.ChequeAttachments.ToList();
+
+        cheques.Clear(); chequeAmounts.Clear(); chequeDates.Clear();
+        foreach (var c in o.Cheques)
+        {
+            cheques.Add(new ChequeDto
+            {
+                Id = c.Id, Number = c.Number, BankName = c.BankName, OwnerName = c.OwnerName,
+                AccountInfo = c.AccountInfo, TrsAccountId = c.TrsAccountId, Amount = c.Amount, DueDate = c.DueDate
+            });
+            chequeAmounts.Add(c.Amount > 0 ? Fa.FormatTyping(c.Amount.ToString("0")) : "");
+            chequeDates.Add(c.DueDate == default ? null : c.DueDate);
+        }
+
+        installments.Clear(); instAmounts.Clear(); instDates.Clear();
+        foreach (var i in o.Installments.OrderBy(x => x.DueDate))
+        {
+            installments.Add(new InstallmentDto { Id = i.Id, No = installments.Count + 1, Amount = i.Amount, DueDate = i.DueDate });
+            instAmounts.Add(i.Amount > 0 ? Fa.FormatTyping(i.Amount.ToString("0")) : "");
+            instDates.Add(i.DueDate == default ? null : i.DueDate);
+        }
+        if (useInstallment && installments.Count > 0)
+        {
+            instCount = installments.Count;
+            instFirstDue = instDates.FirstOrDefault() ?? DateTime.Today.AddMonths(1);
+        }
+    }
+
+    private void ResetPaymentPlan()
+    {
+        useCash = true; useCheque = false; useInstallment = false; useCredit = false;
+        cashKind = CashType.Cash;
+        cashAmountText = "";
+        creditDue = null;
+        cheques.Clear(); chequeAmounts.Clear(); chequeDates.Clear();
+        installments.Clear(); instAmounts.Clear(); instDates.Clear();
+        chequePhotos = new();
+        var def = bankAccounts.FirstOrDefault(a => a.IsDefault) ?? bankAccounts.FirstOrDefault();
+        trsAccountId = def?.Id;
+    }
+
+    private static bool ExceedsCap(VisOrderLineDto line, decimal cap) => line.DiscountIsAmount
+        ? LineDiscount(line) * 100m > line.Quantity * line.UnitPrice * cap
+        : line.DiscountPercent > cap;
+    private decimal Gross => model.Lines.Sum(l => l.Quantity * l.UnitPrice);
+    private decimal Discount => model.Lines.Sum(LineDiscount);
+    private decimal Net => Gross - Discount;
+    private bool OverLimit => me?.IsSalesManager != true
+                              && me != null
+                              && model.Lines.Any(l => ExceedsCap(l, me.MaxDiscountPercent));
+
+    private async Task<bool> RefreshDiscountCapAsync()
+    {
+        try
+        {
+            var current = await Api.MeAsync();
+            if (current is null) throw new InvalidOperationException("اطلاعات سقف تخفیف دریافت نشد.");
+            me = current;
+            return true;
+        }
+        catch (Exception ex) { Toast.Error($"بازخوانی سقف تخفیف ممکن نشد: {ex.Message}"); return false; }
+    }
+
+    private async Task RefreshDiscountOnFocus() { await RefreshDiscountCapAsync(); }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle(Id > 0 ? "ویرایش سفارش" : "سفارش جدید");
+        try
+        {
+            me = await Api.MeAsync();
+            // پاسخ خالی/نامعتبر سرور نباید به NullReferenceException روی me.CanCreate
+            // (و بعداً me.DefaultWarehouseId / me.ProductCount) تبدیل شود.
+            if (me is null)
+            {
+                blocked = "اطلاعات دسترسی شما از سرور دریافت نشد؛ لطفاً یکبار این تب را بازسازی کنید.";
+                loading = false;
+                return;
+            }
+
+            // نقش تأییدکننده/مالی، نقش ثبت‌کننده نیست: مدیر فروش هیچ مسیر «ثبت سفارش جدید» ندارد.
+            // (مدیر سیستم که هم Create دارد هم Approve، برای پشتیبانی از همین آدرس می‌تواند فرم را ببیند،
+            //  ولی در منو و فهرست هیچ دکمهٔ «سفارش جدید» نمی‌بیند.)
+            if (Id == 0 && !me.CanCreate)
+            {
+                blocked = me.CanApprove
+                    ? "شما نقش تأییدکننده دارید و ثبت سفارش از طریق ویزیتور انجام می‌شود؛ برای بررسی و تأیید از «همهٔ درخواست‌ها» استفاده کنید."
+                    : "مجوز «ثبت سفارش ویزیتوری» برای شما فعال نیست.";
+                loading = false;
+                return;
+            }
+
+            // سلیقهٔ سبک نمایش: اگر ویزیتور «عکسی» را انتخاب کرده باشد،
+            // سفارش جدید مستقیم در کاتالوگ باز می‌شود (ویرایش سفارش موجود دست‌نخورده است).
+            if (Id == 0 && await WantsCatalogStyleAsync())
+            {
+                Nav.NavigateTo("/sales/visits/catalog");
+                return;
+            }
+
+            warehouses = await Api.WarehousesAsync() ?? new List<VisWarehouseLite>();
+            await EnsureAccountsAsync();
+            if (model.WarehouseId == 0) model.WarehouseId = me.DefaultWarehouseId;
+            await ReloadProductLookupAsync();
+            customers = await Api.CustomersAsync(null) ?? new List<VisCustomerLite>();
+            RebuildCustomerLookup();
+
+            if (Id > 0)
+            {
+                var o = await Api.GetAsync(Id);
+                if (o is null)
+                {
+                    Toast.Error("سفارش یافت نشد.");
+                    Nav.NavigateTo("/sales/visits");
+                    return;
+                }
+                // ویزیتور فقط پیش‌نویس، برگشتی یا ارسال‌شده را می‌تواند ویرایش کند؛ مدیر در هر وضعیتی قبل از فاکتورشدن حق ویرایش دارد
+                var canEditThis = me.CanApprove || me.IsAdmin
+                    ? o.Status is VisOrderStatus.Draft or VisOrderStatus.Submitted or VisOrderStatus.Returned or VisOrderStatus.Approved
+                    : o.Status is VisOrderStatus.Draft or VisOrderStatus.Returned or VisOrderStatus.Submitted;
+
+                if (!canEditThis)
+                {
+                    Toast.Error("این سفارش در وضعیتی نیست که قابل ویرایش باشد.");
+                    Nav.NavigateTo($"/sales/visits/{o.Id}");
+                    return;
+                }
+                originalStatus = o.Status;
+                model = new VisOrderCommand
+                {
+                    Id = o.Id,
+                    Date = o.Date,
+                    DeliveryDate = o.DeliveryDate,
+                    PartyId = o.PartyId,
+                    WarehouseId = o.WarehouseId,
+                    PaymentMethod = o.PaymentMethod,
+                    Note = o.Note,
+                    Lines = (o.Lines ?? new List<VisOrderLineDto>()).ToList()
+                };
+                if (!customers.Any(c => c.Id == o.PartyId))
+                    customers.Insert(0, new VisCustomerLite { Id = o.PartyId, Name = o.PartyName });
+
+                LoadPaymentPlanFrom(o);
+                orderDate = o.Date.Date;
+                deliveryDate = (o.DeliveryDate ?? o.Date).Date;
+                // در ویرایش، کالاهای خارج از صفحهٔ اول هم باید قیمت و موجودی انبار را داشته باشند.
+                await ReloadProductLookupAsync(refreshSelected: false);
+                try
+                {
+                    await RefreshSelectedProductsAsync();
+                }
+                catch (Exception ex)
+                {
+                    blocked = $"دریافت قیمت فروش ممکن نشد: {ex.Message}";
+                    return;
+                }
+            }
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    /// <summary>تغییر انبار باید مانند select قبلی، فهرست کالاهای همان انبار را تازه کند.</summary>
+    private async Task OnWarehousePicked(int warehouseId)
+    {
+        if (model.WarehouseId == warehouseId) return;
+        model.WarehouseId = warehouseId;
+        await ReloadProductLookupAsync();
+    }
+
+    /// <summary>بارگذاری صفحهٔ اول انبار؛ فقط کالاهای سطرهای انتخاب‌شده جداگانه نگه داشته می‌شوند.</summary>
+    private async Task ReloadProductLookupAsync(bool refreshSelected = true)
+    {
+        CloseCombo();
+        productIndex.Clear();
+        productLookup = new();
+        zeroStockIds = new();
+        comboProducts = new();
+        if (model.WarehouseId <= 0) return;
+        await LoadProductPageAsync(1);
+        if (!refreshSelected || !model.Lines.Any(l => l.ProductId > 0)) return;
+        try
+        {
+            await RefreshSelectedProductsAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private async Task LoadProductPageAsync(int page)
+    {
+        if (model.WarehouseId <= 0) return;
+        var version = ++comboRequestVersion;
+        comboLoading = true;
+        try
+        {
+            var result = await Api.ProductsAsync(model.WarehouseId, comboQuery.Trim(), page, ComboPageSize);
+            if (version != comboRequestVersion) return;
+            comboProducts = result ?? new VisProductPage();
+            productLookup = comboProducts.Items.Select(p => new LookupItem
+            {
+                Id = p.Id,
+                Name = string.IsNullOrWhiteSpace(p.Code) ? p.Name : $"{p.Code} — {p.Name}",
+                InfoText = $"موجودی: {Fa.Number(p.Stock)} {p.Unit}"
+            }).ToList();
+            var selectedIds = model.Lines.Select(l => l.ProductId).ToHashSet();
+            foreach (var id in productIndex.Keys.Where(id => !selectedIds.Contains(id)).ToList()) productIndex.Remove(id);
+            foreach (var product in comboProducts.Items) productIndex[product.Id] = product;
+            zeroStockIds = comboProducts.Items.Where(p => !p.IsService && p.Stock <= 0).Select(p => p.Id).ToHashSet();
+        }
+        catch (Exception ex) { if (version == comboRequestVersion) Toast.Error(ex.Message); }
+        finally { if (version == comboRequestVersion) comboLoading = false; }
+    }
+
+    private async Task RefreshSelectedProductsAsync()
+    {
+        var ids = model.Lines.Select(l => l.ProductId).Where(id => id > 0).Distinct().ToList();
+        if (ids.Count == 0) return;
+        var warehouseId = model.WarehouseId;
+        var selected = await Api.ProductPricesAsync(ids, warehouseId);
+        if (warehouseId != model.WarehouseId) return;
+        var prices = selected.ToDictionary(p => p.Id, p => p.SalePrice);
+        if (ids.Any(id => !prices.ContainsKey(id)))
+            throw new InvalidOperationException("قیمت برخی کالاهای سفارش یافت نشد.");
+        foreach (var product in selected) productIndex[product.Id] = product;
+        if (me?.CanEditVisitPrice != true)
+            foreach (var line in model.Lines.Where(l => l.ProductId > 0))
+            {
+                line.UnitPrice = prices[line.ProductId];
+                RecalcLine(line);
+            }
+    }
+
+    /// <summary>ساخت گزینه‌های کمبو؛ نام و موبایل با هم تا جستجو روی هر دو ممکن باشد.</summary>
+    private void RebuildCustomerLookup()
+    {
+        customerLookup = customers.Select(c => new LookupItem
+        {
+            Id = c.Id,
+            Name = string.IsNullOrWhiteSpace(c.Mobile) ? c.Name : $"{c.Name} — {c.Mobile}",
+            InfoText = CustomerInfo(c)
+        }).ToList();
+    }
+
+    /// <summary>زیرنویس مشتری در کمبو: تلفن و معرف ثبت‌شدهٔ مشتری، مستقل از ثبت‌کنندهٔ سفارش.</summary>
+    private static string? CustomerInfo(VisCustomerLite c)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(c.Phone)) parts.Add($"تلفن: {c.Phone}");
+        if (!string.IsNullOrWhiteSpace(c.ReferrerName))
+            parts.Add($"معرف: {c.ReferrerName}");
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// جستجوی مشتری داخل خود کمبو (سمت سرور): نام، موبایل یا تلفن.
+    /// انتخابگر در حالت RemoteSearch کار می‌کند، پس هر متنی که کاربر تایپ کند به سرور می‌رود.
+    /// </summary>
+    private async Task SearchCustomersAsync(string? search)
+    {
+        _custDebounce?.Cancel();
+        _custDebounce = new System.Threading.CancellationTokenSource();
+        var token = _custDebounce.Token;
+        try { await Task.Delay(250, token); if (token.IsCancellationRequested) return; }
+        catch (TaskCanceledException) { return; }
+
+        var selected = customers.FirstOrDefault(c => c.Id == model.PartyId);
+        try
+        {
+            customers = await Api.CustomersAsync(search) ?? new List<VisCustomerLite>();
+            // مشتری انتخاب‌شده حتی اگر در نتیجهٔ جستجو نباشد، باید در فهرست بماند تا نامش نمایش داده شود
+            if (selected is not null && customers.All(c => c.Id != selected.Id))
+                customers.Insert(0, selected);
+            RebuildCustomerLookup();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    /// <summary>انتخاب مشتری از کمبوی جستجودار.</summary>
+    private void OnCustomerPicked(int partyId) => model.PartyId = partyId;
+
+    /// <summary>
+    /// تنها راه افزودن سطر: دکمه/کلید میانبر F2. سطر خالی ساخته میشود و
+    /// کمبوی درونسطری همان سطر بیدرنگ باز میشود (بدون نیاز به فوکوس/کلیک).
+    /// سرچ سراسری کالا حذف شده است؛ فیلتر کردن فقط داخل کمبوی همان سطر انجام میشود.
+    /// </summary>
+    private async Task AddEmptyLine()
+    {
+        if (model.WarehouseId <= 0) { Toast.Error("ابتدا انبار را انتخاب کنید."); return; }
+
+        var line = new VisOrderLineDto
+        {
+            ProductId = 0,
+            ProductName = "",
+            ProductCode = "",
+            Unit = "",
+            Quantity = 1,
+            UnitPrice = 0,
+            DiscountPercent = 0,
+            DiscountAmount = 0,
+            LineTotal = 0
+        };
+        model.Lines.Add(line);
+        // منوی درونسطری همان سطر همان لحظه باز میشود: بدون فوکوس، بدون کیبورد موبایل،
+        // بدون مختصات fixed → نه میپرد و نه بسته میشود.
+        comboLine = line;
+        comboQuery = "";
+        await LoadProductPageAsync(1);
+    }
+
+    /// <summary>انتخاب کالا برای یک سطر (از انتخابگر داخل سطر).</summary>
+    private void OnLineProductPicked(VisOrderLineDto line, int productId)
+    {
+        var p = productLookup.FirstOrDefault(x => x.Id == productId);
+        // اطلاعات کالای صفحهٔ جاری یا سطرهای انتخاب‌شده در حافظه نگه داشته می‌شود.
+        var full = productIndex.TryGetValue(productId, out var cached) ? cached : null;
+
+        if (productId <= 0)
+        {
+            line.ProductId = 0;
+            line.ProductName = "";
+            line.ProductCode = "";
+            line.Unit = "";
+            line.UnitPrice = 0;
+            RecalcLine(line);
+            return;
+        }
+
+        var name = full?.Name ?? p?.Name ?? "";
+        // نام کالا در LookupItem به شکل «کد — نام» است؛ برای نمایش سطر، کد را جدا می‌کنیم
+        line.ProductId = productId;
+        line.ProductName = name;
+        if (full is not null)
+        {
+            line.ProductCode = full.Code;
+            line.Unit = full.Unit;
+            line.UnitPrice = full.SalePrice;
+        }
+        if (string.IsNullOrWhiteSpace(line.Unit)) line.Unit = "";
+        if (line.Quantity <= 0) line.Quantity = 1;
+        RecalcLine(line);
+
+        // سطرهای دیگر نباید همان کالا را داشته باشند
+        var dup = model.Lines.Where(l => !ReferenceEquals(l, line) && l.ProductId == productId).ToList();
+        foreach (var d in dup) model.Lines.Remove(d);
+    }
+
+    /// <summary>تاریخ دریافت محصول پیش از تاریخ سفارش انتخاب شده است؟</summary>
+    private bool DeliveryBeforeOrder
+        => deliveryDate.HasValue && deliveryDate.Value.Date < (orderDate?.Date ?? DateTime.Today);
+
+    /// <summary>نوع مقدار واحد کالا در این سطر (null = نامشخص یا کالا انتخاب نشده).</summary>
+    private bool? UnitAllowsFraction(VisOrderLineDto line)
+        => line.ProductId > 0 && productIndex.TryGetValue(line.ProductId, out var p) ? p.AllowsFractionalQuantity : null;
+
+    private void SetQty(VisOrderLineDto line, string? value)
+    {
+        var parsed = Math.Max(0, Fa.ParseDecimal(value));
+        // واحدِ «صحیح» اعشار نمی‌پذیرد: مقدار در همان لحظهٔ ورود به عدد صحیح گرد می‌شود
+        // و ثبت نهایی هم در SaveAsync بررسی می‌شود.
+        if (UnitAllowsFraction(line) == false && !ShopQuantityRules.IsWhole(parsed))
+            Toast.Warning($"واحد «{line.Unit}» فقط مقدار صحیح می‌پذیرد؛ مقدار اعشاری ثبت نمی‌شود.");
+        line.Quantity = UnitAllowsFraction(line) == false ? decimal.Truncate(parsed) : parsed;
+        RecalcLine(line);
+    }
+
+    private void SetPrice(VisOrderLineDto line, string? value)
+    {
+        if (me?.CanEditVisitPrice != true) return;
+        line.UnitPrice = Math.Max(0, Fa.ParseDecimal(value));
+        RecalcLine(line);
+    }
+
+    /// <summary>قیمت واحد از کامپوننت MoneyInput (مقدار عددی آماده)</summary>
+    private void SetPrice(VisOrderLineDto line, decimal value)
+    {
+        if (me?.CanEditVisitPrice != true) return;
+        line.UnitPrice = Math.Max(0, value);
+        RecalcLine(line);
+    }
+
+    private void SetDiscount(VisOrderLineDto line, string? value) => OnDiscountInput(line, value);
+
+    /// <summary>
+    /// تخفیف ریالی یک سطر — منبع واحد محاسبه در فرم.
+    /// <para>قاعدهٔ ورود: عدد تا ۹۹ درصد است و از ۱۰۰ به بالا مبلغ ریالی؛ در حالت ریالی
+    /// مبلغ بیش از جمع سطر پذیرفته نمی‌شود.</para>
+    /// </summary>
+    private static decimal LineDiscount(VisOrderLineDto line)
+    {
+        var gross = Round2(line.Quantity * line.UnitPrice);
+        if (line.DiscountIsAmount)
+            return Math.Clamp(Math.Round(line.DiscountAmount, 0), 0, Math.Max(0, gross));
+        return Math.Round(gross * Math.Clamp(line.DiscountPercent, 0, 99) / 100m, 0);
+    }
+
+    private static void RecalcLine(VisOrderLineDto line)
+    {
+        var gross = Round2(line.Quantity * line.UnitPrice);
+        var discount = LineDiscount(line);
+        // درصد معادل برای نمایش و سنجش سقف مدیر
+        line.DiscountPercent = line.DiscountIsAmount
+            ? (gross > 0 ? Math.Round(discount * 100m / gross, 2) : 0)
+            : Math.Clamp(line.DiscountPercent, 0, 99);
+        line.DiscountAmount = discount;
+        line.LineTotal = gross - discount;
+    }
+
+    /// <summary>متن نمایشی فیلد تخفیف: درصدی بدون جداکننده، ریالی با جداکنندهٔ سه‌رقمی.</summary>
+    private static string DiscountText(VisOrderLineDto line)
+        => line.DiscountIsAmount
+            ? Fa.FormatTyping(line.DiscountAmount.ToString("0", System.Globalization.CultureInfo.InvariantCulture))
+            : line.DiscountPercent.ToString("0.##");
+
+    /// <summary>
+    /// ورودی تخفیف — هستهٔ قاعدهٔ دو حالته.
+    /// مقدار پاک‌شده اگر ≤ ۹۹ باشد درصد و از ۱۰۰ به بالا مبلغ ریالی در نظر گرفته می‌شود.
+    /// چون مقدارها در DOM نگه‌داری می‌شوند (و نه با @bind)، تایپ کاربر وسط کار پرش نمی‌کند.
+    /// </summary>
+    private void OnDiscountInput(VisOrderLineDto line, string? raw)
+    {
+        var value = Math.Max(0, Fa.ParseDecimal(raw));
+        if (value <= 99)
+        {
+            line.DiscountIsAmount = false;
+            line.DiscountPercent = value;
+            line.DiscountAmount = 0;
+        }
+        else
+        {
+            line.DiscountIsAmount = true;
+            line.DiscountAmount = value;   // سقف با جمع سطر در RecalcLine اعمال می‌شود
+        }
+        RecalcLine(line);
+    }
+
+    /// <summary>پس از خروج از فیلد، متن با قالب درست (جداکننده/بدون جداکننده) بازنویسی می‌شود.</summary>
+    private void OnDiscountBlur(VisOrderLineDto line)
+    {
+        RecalcLine(line);
+        StateHasChanged();
+    }
+
+    private static decimal Round2(decimal v) => Math.Round(v, 2);
+
+    // ================== آلارم کسری موجودی ==================
+    /// <summary>پیام مسدود بودن فرم (نقش تأییدکننده یا نداشتن مجوز ثبت).</summary>
+    private string? blocked;
+
+    private bool showStockConfirm;
+    private bool pendingSubmit;
+
+    /// <summary>موجودی همین انبار برای کالای سطر (از فهرست کالاهای انبار).</summary>
+    private decimal AvailableOf(VisOrderLineDto l)
+        => l.ProductId > 0 && productIndex.TryGetValue(l.ProductId, out var p) ? p.Stock : 0m;
+
+    /// <summary>مقدار کسری همان سطر (صفر = موجودی کافی است).</summary>
+    private decimal ShortageOf(VisOrderLineDto l)
+        => l.ProductId > 0 ? Math.Max(0, l.Quantity - AvailableOf(l)) : 0m;
+
+    /// <summary>کالای انتخابشده (غیرخدماتی) در انبار جاری موجودی صفر دارد؛ مستقل از مقدار سطر،
+    /// یعنی همان لحظهٔ انتخاب کالا آلارم میآید نه بعد از وارد کردن تعداد.</summary>
+    private bool IsOutOfStock(VisOrderLineDto l)
+        => l.ProductId > 0 && productIndex.TryGetValue(l.ProductId, out var p)
+           && !p.IsService && p.Stock <= 0;
+    private int ZeroStockCount => model.Lines.Count(IsOutOfStock);
+
+    private sealed record ShortLine(VisOrderLineDto Line, decimal Available, decimal Shortage);
+
+    /// <summary>سطرهای دارای کسری موجودی — برای آلارم ردیف و پنجرهٔ تأیید.</summary>
+    private List<ShortLine> ShortLines => model.Lines
+        .Where(l => l.ProductId > 0 && ShortageOf(l) > 0)
+        .Select(l => new ShortLine(l, AvailableOf(l), ShortageOf(l)))
+        .ToList();
+
+    private string WarehouseName => warehouses.FirstOrDefault(w => w.Id == model.WarehouseId)?.Name ?? "—";
+
+    /// <summary>انصراف در پنجرهٔ کسری: هیچ چیزی ذخیره نمی‌شود (کار متوقف می‌شود).</summary>
+    private void CancelStockSave()
+    {
+        showStockConfirm = false;
+        Toast.Info("ثبت سفارش متوقف شد؛ مقدار سفارش را با موجودی انبار متناسب کنید یا موجودی را تأمین کنید.");
+    }
+
+    /// <summary>تأیید کاربر روی آلارم کسری: ثبت سفارش ادامه پیدا می‌کند.</summary>
+    private async Task ProceedWithShortage()
+    {
+        showStockConfirm = false;
+        await DoSaveAsync(pendingSubmit);
+    }
+
+    /// <summary>سلیقهٔ ذخیره‌شدهٔ کاربر برای سبک سفارش‌گیری (روی همین دستگاه/مرورگر).</summary>
+    private async Task<bool> WantsCatalogStyleAsync()
+    {
+        try { return await JS.InvokeAsync<string>("localStorage.getItem", "vis.orderStyle") == "catalog"; }
+        catch { return false; }
+    }
+
+    /// <summary>رفتن به سبک عکسی و ثبت سلیقه.</summary>
+    private async Task GoCatalogStyle()
+    {
+        try { await JS.InvokeVoidAsync("localStorage.setItem", "vis.orderStyle", "catalog"); } catch { }
+        Nav.NavigateTo("/sales/visits/catalog");
+    }
+
+    private async Task SaveAsync(bool submit)
+    {
+        if (saving || checkingDiscountCap) return;
+        checkingDiscountCap = true;
+        try { if (!await RefreshDiscountCapAsync()) return; }
+        finally { checkingDiscountCap = false; }
+        // محافظ: اگر وضعیت سفارش عوض شده یا دکمهای قدیمی فراخوانی شده،
+        // هیچگاه SubmitAfterSave=true برای سفارش در انتظار تأیید ارسال نشود.
+        if (!CanSubmit) submit = false;
+        if (model.PartyId <= 0) { Toast.Error("مشتری را انتخاب کنید."); return; }
+        if (model.WarehouseId <= 0) { Toast.Error("انبار را انتخاب کنید."); return; }
+        if (model.Lines.Count == 0) { Toast.Error("حداقل یک کالا اضافه کنید."); return; }
+        if (model.Lines.Any(l => l.ProductId <= 0)) { Toast.Error("در هر سطر یک کالا انتخاب کنید (یا سطر خالی را حذف کنید)."); return; }
+        if (model.Lines.Any(l => l.Quantity <= 0)) { Toast.Error("مقدار هر سطر باید بزرگ‌تر از صفر باشد."); return; }
+        if (deliveryDate is null) { Toast.Error("تاریخ دریافت محصول را انتخاب کنید."); return; }
+        if (DeliveryBeforeOrder)
+        {
+            Toast.Error($"تاریخ دریافت محصول ({deliveryDate.Value.ToFa()}) نمی‌تواند پیش از تاریخ سفارش ({orderDate?.Date.ToFa()}) باشد.");
+            return;
+        }
+
+        // نوع مقدار کالا: واحدِ «صحیح» اعشار نمی‌پذیرد و واحدِ نامشخص باید تعیین شود.
+        foreach (var line in model.Lines.Where(l => l.ProductId > 0))
+        {
+            // فقط قاعدهٔ صریح «فقط صحیح» مانع ثبت است؛ واحد نامشخص جلوی ثبت را نمی‌گیرد.
+            if (UnitAllowsFraction(line) == false && !ShopQuantityRules.IsWhole(line.Quantity))
+            {
+                Toast.Error($"مقدار «{line.ProductName}» با واحد «{line.Unit}» باید عدد صحیح باشد؛ مقدار اعشاری مجاز نیست.");
+                return;
+            }
+        }
+
+        // فقط نقش فعال مدیر فروش از سقف تخفیف مستثناست.
+        if (me?.IsSalesManager != true && me != null)
+        {
+            var invalidLine = model.Lines.FirstOrDefault(l => ExceedsCap(l, me.MaxDiscountPercent));
+            if (invalidLine is not null)
+            {
+                Toast.Error($"درصد تخفیف سطر «{invalidLine.ProductName}» ({Fa.Digits(invalidLine.DiscountPercent)}٪) بیش از سقف مجاز شما ({Fa.Digits(me.MaxDiscountPercent)}٪) است.");
+                return;
+            }
+        }
+
+        // پرداخت ترکیبی: اعتبارسنجی اجزا پیش از هر ثبت (همان قواعد سرور).
+        var paymentProblem = ApplyPaymentPlanToModel();
+        if (paymentProblem is not null) { Toast.Error(paymentProblem); return; }
+
+        // آلارم کسری موجودی: کاربر باید صریحاً تأیید کند، وگرنه ثبت متوقف می‌شود
+        if (ShortLines.Count > 0)
+        {
+            pendingSubmit = submit;
+            showStockConfirm = true;
+            return;
+        }
+
+        await DoSaveAsync(submit);
+    }
+
+    private async Task DoSaveAsync(bool submit)
+    {
+        if (saving) return;
+        saving = true;
+        try
+        {
+            model.Date = orderDate?.Date ?? DateTime.Today;
+            model.DeliveryDate = deliveryDate?.Date ?? DateTime.Today;
+            model.SubmitAfterSave = submit && CanSubmit;
+            var saved = await Api.SaveAsync(model);
+            // سرور ممکن است بدنهٔ خالی/null بفرستد (ApiClient در آن حالت default!
+            // برمیگرداند). بدون این نالچک، saved.Number دقیقاً همان
+            // NullReferenceException گزارششده هنگام «ثبت سفارش» است.
+            if (saved is null)
+            {
+                Toast.Error("نتیجهٔ ثبت سفارش از سرور دریافت نشد؛ پیش از تکرار، فهرست سفارشها را بازخوانی کنید (ممکن است سفارش ثبت شده باشد).");
+                return;
+            }
+            lastSubmitted = submit && CanSubmit;
+            Toast.Success(lastSubmitted
+                ? $"سفارش {saved.Number} برای تأیید مدیر فروش ارسال شد."
+                : $"پیش‌نویس سفارش {saved.Number} ذخیره شد.");
+
+            if (Id > 0)
+            {
+                // ویرایش سفارش موجود: بازگشت به همان سفارش
+                Nav.NavigateTo($"/sales/visits/{saved.Id}");
+                return;
+            }
+
+            // سفارش جدید: فرم پاک می‌شود تا بلافاصله سفارش بعدی ثبت شود (بدون رفتن به صفحهٔ دیگر)
+            lastSaved = saved;
+            await ResetForNextOrderAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+
+    /// <summary>پس از ثبت سفارش: پاک‌سازی کامل فرم برای سفارش بعدی (انبار انتخاب‌شده می‌ماند تا ثبت سریع‌تر شود).</summary>
+    private async Task ResetForNextOrderAsync()
+    {
+        model = new VisOrderCommand
+        {
+            Date = DateTime.Today,
+            DeliveryDate = DateTime.Today,
+            WarehouseId = model.WarehouseId
+        };
+        ResetPaymentPlan();
+        orderDate = DateTime.Today;
+        deliveryDate = DateTime.Today;
+        originalStatus = null;
+        CloseCombo();
+        formKey++;   // انتخابگر مشتری از نو ساخته می‌شود (متن قبلی پاک می‌شود)
+        try { customers = await Api.CustomersAsync(null) ?? customers; }
+        catch { /* فهرست قبلی کافی است */ }
+        RebuildCustomerLookup();
+        await ReloadProductLookupAsync();
+    }
+
+    private void OpenLastSaved()
+    {
+        if (lastSaved is not null) Nav.NavigateTo($"/sales/visits/{lastSaved.Id}");
+    }
+
+    /// <summary>باز کردن «فرم تعریف مشتری» — همان فرم واقعی طرف حساب.</summary>
+    private void OpenCustomer() => showCustomerForm = true;
+
+    private void CloseCustomer() => showCustomerForm = false;
+
+    /// <summary>پس از ثبت مشتری در فرم واقعی طرف حساب: انتخاب خودکار و تازه‌سازی فهرست.</summary>
+    private async Task OnCustomerSaved(Party created)
+    {
+        showCustomerForm = false;
+        if (created is null) { Toast.Error("مشتری جدید ثبت شد ولی اطلاعات آن دریافت نشد؛ از فهرست انتخاب کنید."); return; }
+        try { customers = await Api.CustomersAsync(null) ?? customers; }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        model.PartyId = created.Id;
+        if (!customers.Any(c => c.Id == created.Id))
+            customers.Insert(0, new VisCustomerLite { Id = created.Id, Name = created.Name, Mobile = created.Mobile, Phone = created.Phone, Address = created.Address });
+        RebuildCustomerLookup();
+        Toast.Success($"مشتری «{created.Name}» در تعریف مشتریان ثبت شد و انتخاب شد.");
+    }
+}

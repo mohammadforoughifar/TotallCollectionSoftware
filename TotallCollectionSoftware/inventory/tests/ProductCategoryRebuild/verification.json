@@ -1,0 +1,64 @@
+{
+  "base": "7e4a6337ecad1a2efedd8a19ceb2119e7691b11e",
+  "change_scope": "Insert-only startup product category reconstruction; no existing category/product/index changes.",
+  "sdk": "8.0.428",
+  "focused_build": {
+    "success": true,
+    "warnings": 0,
+    "errors": 0,
+    "full_api_reference": false
+  },
+  "focused_checks": {
+    "total": 91,
+    "real_sqlite": 64,
+    "sqlserver_provider_simulated_transport_and_tsql_parser": 27,
+    "successful_complete_runs": 3,
+    "repeat_runs_not_counted_as_new_checks": true
+  },
+  "source_contracts": {
+    "passed": 9,
+    "purpose": "Startup wiring, owner/collation rules and insert-only boundary; not a full API compilation."
+  },
+  "regressions": {
+    "CompanyRequestOffline": {
+      "passed": 7,
+      "build_warnings": 0
+    },
+    "QuickProductEntry": {
+      "passed": 95,
+      "build_warnings": 6,
+      "warning_scope": "Nullable warnings in unchanged OrderForm.razor and MinutesApiService.cs; no unrelated repairs."
+    },
+    "ShopInputReliability": {
+      "success": true,
+      "runner_emits_numeric_count": false,
+      "build_warnings": 0
+    }
+  },
+  "preservation": {
+    "existing_file_changed": "src/Inventory.Api/Data/DbInitializer.cs",
+    "scope_in_existing_file": "Only the category reconstruction block; UTF-8 BOM and surrounding bytes preserved.",
+    "other_baseline_tracked_files_unchanged": 2934,
+    "original_checkout_files_unchanged": 2708
+  },
+  "limitations": {
+    "live_sql_server_executed": false,
+    "live_sql_server_suite": "Optional --sqlserver on an explicitly provided disposable server; isolated random test database. Compiled, not executed here.",
+    "sqlserver_test_boundary": "Simulated ADO transport and SQL syntax parsing are not live SQL Server collation, locking or query-runtime proof.",
+    "sqlite_test_boundary": "Actual SQLite engine with production helper/entities and restricted EF model. Custom SQLite collation is synthetic, not SQL Server.",
+    "full_application_build": false,
+    "production_database_access": false,
+    "deployment": false
+  },
+  "tested_source_sha256": {
+    "src/Inventory.Api/Data/DbInitializer.cs": "d862a7ae28b016cdd6a63b4da641fae29d24eb282a22d6ef6f25a5f4d9885f8c",
+    "src/Inventory.Api/Data/ProductCategoryRebuilder.cs": "78ccea9708fba8604b7980ff3ddaca4a8a55ad3d7d4af335280afba8ee615ddd",
+    "tests/ProductCategoryRebuild/Fixtures.cs": "edb2fbe8a9c1def57e0c1c4a970201edc4c4e96626b7b5726eb5fc0eb56f2483",
+    "tests/ProductCategoryRebuild/LiveSqlServerChecks.cs": "4eb28d204d1e1706cff7bc106bded1f9c148f61eb3acd302b028f7b6c0fa928c",
+    "tests/ProductCategoryRebuild/Program.cs": "800e7a25c58569bd2085502d4f19329b5bf6efa0713091f44e359a27afc530d4",
+    "tests/ProductCategoryRebuild/SqlServerChecks.cs": "e26feff1bee7edd685e9cbbac83a793a7669680e32445c59b1b98d9a65e04bc2",
+    "tests/ProductCategoryRebuild/SqliteChecks.cs": "dc28d66511264beabbbfef34cda8858da008d01f4e2e8d29009f1bfc6f6d93a0",
+    "tests/ProductCategoryRebuild/ProductCategoryRebuild.csproj": "667d8113b184f342eb9ca8fd533d1534fff49a39e53677aa0fa4ed74f55aab76",
+    "tests/ProductCategoryRebuild/source_contracts.py": "e36997c1d87afa533e56b1ea7adf069b88535108eaa1c92c9c48f64efbe2dae2"
+  }
+}

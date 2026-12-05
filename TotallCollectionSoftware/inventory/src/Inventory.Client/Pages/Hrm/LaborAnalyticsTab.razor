@@ -1,0 +1,485 @@
+@namespace Inventory.Client.Pages
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+@if (_loading)
+{
+    <div class="hrm-card">
+        <div class="hrm-card-body text-center py-5 text-muted">
+            <span class="spinner-border text-primary"></span>
+            <div class="mt-2 small">در حال تحلیل شاخص‌های ریسک و روابط کار…</div>
+        </div>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-exclamation-triangle-fill me-1"></i> @_error</span>
+        <button class="btn btn-sm btn-outline-danger" @onclick="LoadAsync">تلاش مجدد</button>
+    </div>
+}
+else
+{
+    <!-- ردیف KPI ریسک و انضباط (Bento Pro) -->
+    <div class="hrm-kpi-row">
+        <div class="hrm-kpi">
+            <div class="hrm-kpi-top">
+                <span class="hrm-duotone red"><i class="bi bi-exclamation-octagon"></i></span>
+                <span class="hrm-badge red"><span class="hrm-pulse-dot live"></span> فوری</span>
+            </div>
+            <div>
+                <div class="k-val">@_highRiskCount نفر</div>
+                <div class="k-lbl">پرسنل پرریسک و بحرانی (از @_riskRows.Count)</div>
+            </div>
+        </div>
+        <div class="hrm-kpi">
+            <div class="hrm-kpi-top">
+                <span class="hrm-duotone amber"><i class="bi bi-shield-exclamation"></i></span>
+                <span class="hrm-badge amber">@_byCategory.Count دسته</span>
+            </div>
+            <div>
+                <div class="k-val">@_totalViolations مورد</div>
+                <div class="k-lbl">کل تخلفات ثبت‌شده</div>
+            </div>
+        </div>
+        <div class="hrm-kpi">
+            <div class="hrm-kpi-top">
+                <span class="hrm-duotone brand"><i class="bi bi-envelope-paper"></i></span>
+                <span class="hrm-badge blue">@_warnings.Count(w => w.Status == "فعال") فعال</span>
+            </div>
+            <div>
+                <div class="k-val">@_warnings.Count ابلاغیه</div>
+                <div class="k-lbl">اخطارهای انضباطی صادره</div>
+            </div>
+        </div>
+        <div class="hrm-kpi">
+            <div class="hrm-kpi-top">
+                <span class="hrm-duotone green"><i class="bi bi-speedometer2"></i></span>
+                <span class="hrm-badge @(_avgRiskScore < 35 ? "green" : _avgRiskScore < 60 ? "amber" : "red")">
+                    @(_avgRiskScore < 35 ? "مطلوب" : _avgRiskScore < 60 ? "نیازمند پایش" : "هشدار")
+                </span>
+            </div>
+            <div>
+                <div class="k-val">@_avgRiskScore.ToString("0.#") / 100</div>
+                <div class="k-lbl">میانگین شاخص ریسک سازمانی</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- دو نمودار تحلیلی واقعی با HrmChartCanvas -->
+    <div class="hrm-grid-2">
+        <HrmChartCanvas Kind="hbar"
+                        Title="توزیع تخلفات به تفکیک دسته"
+                        Subtitle="تحلیل فراوانی موارد ثبت‌شده در واحدهای سازمان"
+                        Badge="@($"{_totalViolations} مورد")"
+                        HeightPx="250"
+                        Labels="@_catLabels"
+                        Values="@_catValues"
+                        Colors="@_barColors"
+                        Unit="مورد" />
+
+        <HrmChartCanvas Kind="donut"
+                        Title="توزیع آرای کمیتهٔ انضباطی"
+                        Subtitle="سهم انواع تصمیمات صادره توسط کمیته‌ها"
+                        Badge="@($"{_byDecision.Sum(x => x.Count)} رأی")"
+                        HeightPx="250"
+                        Labels="@_decLabels"
+                        Values="@_decValues"
+                        Colors="@_donutColors"
+                        CenterTitle="کل آرا"
+                        CenterValue="@_byDecision.Sum(x => x.Count).ToString()"
+                        Unit="رأی" />
+    </div>
+
+    <!-- جدول شاخص ریسک انضباطی پرسنل (مرتب و خوانا) -->
+    <div class="hrm-card">
+        <div class="hrm-card-header">
+            <h4><i class="bi bi-speedometer2 text-danger"></i> رتبه‌بندی ریسک انضباطی پرسنل</h4>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                <div class="hrm-chip-group">
+                    <button type="button" class="hrm-chip @(string.IsNullOrEmpty(_riskFilter) ? "active" : "")" @onclick='() => _riskFilter = ""'>همه (@_riskRows.Count)</button>
+                    <button type="button" class="hrm-chip @(_riskFilter == "بحرانی" ? "active" : "")" @onclick='() => _riskFilter = "بحرانی"'>بحرانی</button>
+                    <button type="button" class="hrm-chip @(_riskFilter == "متوسط" ? "active" : "")" @onclick='() => _riskFilter = "متوسط"'>متوسط</button>
+                    <button type="button" class="hrm-chip @(_riskFilter == "ایمن" ? "active" : "")" @onclick='() => _riskFilter = "ایمن"'>ایمن</button>
+                </div>
+                <input class="form-control form-control-sm" style="width:190px;"
+                       placeholder="جستجو نام یا کد پرسنلی…"
+                       @bind="_search" @bind:event="oninput" />
+                <button class="hrm-btn sm ghost" @onclick="LoadAsync">
+                    <i class="bi bi-arrow-clockwise"></i> بروزرسانی
+                </button>
+            </div>
+        </div>
+        <div class="hrm-card-body p-0">
+            @if (!FilteredRisks.Any())
+            {
+                <div class="hrm-empty">موردی مطابق فیلتر یافت نشد.</div>
+            }
+            else
+            {
+                <div class="hrm-table-wrap">
+                    <table class="hrm-table">
+                        <thead>
+                            <tr>
+                                <th>پرسنل</th>
+                                <th>تخلفات</th>
+                                <th>اخطار فعال</th>
+                                <th style="min-width:180px;">امتیاز ریسک (۰ تا ۱۰۰)</th>
+                                <th>سطح ریسک</th>
+                                <th>اقدام سریع</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in FilteredRisks)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="fw-bold">@r.PersonName</div>
+                                        <div class="hrm-sub font-monospace">@r.PersonnelCode</div>
+                                    </td>
+                                    <td><span class="fw-bold">@r.Violations</span> مورد</td>
+                                    <td><span class="fw-bold text-warning-emphasis">@r.ActiveWarnings</span> فعال</td>
+                                    <td>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="hrm-risk-bar flex-grow-1">
+                                                <div class="hrm-risk-fill" style="width:@Math.Clamp(r.RiskScore, 4, 100)%;background:@RiskColor(r.RiskLevel);"></div>
+                                            </div>
+                                            <span class="fw-bold small" style="min-width:34px;">@r.RiskScore</span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="hrm-badge @RiskTone(r.RiskLevel)">
+                                            <span class="hrm-pulse-dot @(r.RiskLevel == "بحرانی" ? "live" : "")"></span>
+                                            @r.RiskLevel
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <button class="hrm-btn sm ghost" @onclick="() => OpenQuickWarning(r.PersonId)">
+                                            <i class="bi bi-exclamation-diamond text-warning"></i> صدور اخطار
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- جدول ابلاغیه‌های اخطار انضباطی با چاپ رسمی A4 -->
+    <div class="hrm-card">
+        <div class="hrm-card-header">
+            <h4><i class="bi bi-file-earmark-text text-primary"></i> ابلاغیه‌های اخطار انضباطی و چاپ رسمی A4</h4>
+            <span class="hrm-badge blue">@_warnings.Count ابلاغیه</span>
+        </div>
+        <div class="hrm-card-body p-0">
+            @if (_warnings.Count == 0)
+            {
+                <div class="hrm-empty">هنوز اخطاری صادر نشده است.</div>
+            }
+            else
+            {
+                <div class="hrm-table-wrap">
+                    <table class="hrm-table">
+                        <thead>
+                            <tr>
+                                <th>کد</th>
+                                <th>پرسنل</th>
+                                <th>نوع</th>
+                                <th>عنوان</th>
+                                <th>تاریخ صدور</th>
+                                <th>مدت اعتبار</th>
+                                <th>وضعیت</th>
+                                <th>چاپ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var w in _warnings)
+                            {
+                                <tr>
+                                    <td class="font-monospace fw-bold">@w.Code</td>
+                                    <td>
+                                        <div class="fw-bold">@w.PersonName</div>
+                                        <div class="hrm-sub font-monospace">@w.PersonnelCode</div>
+                                    </td>
+                                    <td><span class="hrm-badge @(w.Kind == "کتبی" ? "red" : "amber")">@w.Kind</span></td>
+                                    <td>@w.Title</td>
+                                    <td class="font-monospace">@w.IssueDate</td>
+                                    <td>@w.EffectiveMonths ماه</td>
+                                    <td><span class="hrm-badge @(w.Status == "فعال" ? "red" : "gray")">@w.Status</span></td>
+                                    <td>
+                                        <button class="hrm-btn sm ghost" @onclick="() => PrintWarningAsync(w.Id)">
+                                            <i class="bi bi-printer"></i> چاپ A4
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- مودال سریع صدور اخطار از روی ردیف پرسنل پرریسک -->
+    @if (_quickWarnModal)
+    {
+        <div class="hrm-modal-backdrop" @onclick="() => _quickWarnModal = false">
+            <div class="hrm-modal-card" @onclick:stopPropagation="true">
+                <div class="hrm-card-header">
+                    <h4><i class="bi bi-exclamation-triangle text-warning"></i> صدور سریع اخطار انضباطی</h4>
+                    <button class="hrm-btn sm ghost" @onclick="() => _quickWarnModal = false">✕</button>
+                </div>
+                <div class="hrm-card-body">
+                    <div class="hrm-form-grid">
+                        <div class="hrm-field">
+                            <label>پرسنل</label>
+                            <select @bind="_wPersonId">
+                                @foreach (var p in _persons)
+                                {
+                                    <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="hrm-field">
+                            <label>نوع اخطار</label>
+                            <select @bind="_wKind">
+                                <option value="شفاهی">تذکر شفاهی</option>
+                                <option value="کتبی">اخطار کتبی با درج در پرونده</option>
+                                <option value="توبیخ">توبیخ رسمی</option>
+                            </select>
+                        </div>
+                        <div class="hrm-field">
+                            <label>تاریخ صدور (شمسی)</label>
+                            <HrmShamsiDateInput @bind-Value="_wDate" />
+                        </div>
+                        <div class="hrm-field">
+                            <label>مدت اعتبار (ماه)</label>
+                            <input type="number" min="1" max="36" @bind="_wMonths" />
+                        </div>
+                        <div class="hrm-field" style="grid-column:1 / -1;">
+                            <label>عنوان اخطار</label>
+                            <input @bind="_wTitle" placeholder="مثلاً: تأخیر مکرر در ورود به محل کار" />
+                        </div>
+                        <div class="hrm-field" style="grid-column:1 / -1;">
+                            <label>شرح و مستندات</label>
+                            <textarea rows="3" @bind="_wReason" placeholder="شرح دقیق تخلف و تذکرهای قبلی…"></textarea>
+                        </div>
+                    </div>
+                    <div class="mt-3 d-flex justify-content-end gap-2">
+                        <button class="hrm-btn ghost" @onclick="() => _quickWarnModal = false">انصراف</button>
+                        <button class="hrm-btn warning" @onclick="SubmitQuickWarningAsync" disabled="@_saving">
+                            <i class="bi bi-check2-circle"></i> ثبت و صدور اخطار
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public EventCallback OnDataChanged { get; set; }
+
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+    private string _search = "";
+    private string _riskFilter = "";
+
+    private List<RiskRow> _riskRows = new();
+    private List<ChartItem> _byCategory = new();
+    private List<ChartItem> _byDecision = new();
+    private List<WarnRow> _warnings = new();
+    private List<PersonItem> _persons = new();
+
+    private int _highRiskCount;
+    private int _totalViolations;
+    private double _avgRiskScore;
+
+    private string[] _catLabels = Array.Empty<string>();
+    private double[] _catValues = Array.Empty<double>();
+    private string[] _decLabels = Array.Empty<string>();
+    private double[] _decValues = Array.Empty<double>();
+
+    private static readonly string[] _barColors = { "#2563eb", "#f59e0b", "#ef4444", "#8b5cf6", "#0d9488", "#64748b" };
+    private static readonly string[] _donutColors = { "#10b981", "#f59e0b", "#ef4444", "#6366f1", "#0ea5e9" };
+
+    private bool _quickWarnModal;
+    private int _wPersonId;
+    private string _wKind = "کتبی";
+    private string _wDate = "";
+    private int _wMonths = 6;
+    private string _wTitle = "";
+    private string _wReason = "";
+
+    private IEnumerable<RiskRow> FilteredRisks => _riskRows.Where(r =>
+        (string.IsNullOrWhiteSpace(_riskFilter) || r.RiskLevel == _riskFilter) &&
+        (string.IsNullOrWhiteSpace(_search)
+            || r.PersonName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || r.PersonnelCode.Contains(_search, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    public async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var resp = await Http.GetFromJsonAsync<AnalyticsResp>("/api/hrm/HrLabor/analytics");
+            if (resp != null)
+            {
+                _riskRows = resp.RiskScores ?? new();
+                _byCategory = resp.ByCategory ?? new();
+                _byDecision = resp.ByDecisionKind ?? new();
+                _warnings = resp.Warnings ?? new();
+                _persons = resp.Persons ?? new();
+                if (!string.IsNullOrWhiteSpace(resp.Today) && string.IsNullOrWhiteSpace(_wDate))
+                    _wDate = resp.Today;
+
+                _highRiskCount = _riskRows.Count(r => r.RiskLevel is "بحرانی" or "بالا");
+                _totalViolations = _byCategory.Sum(c => c.Count);
+                _avgRiskScore = _riskRows.Count > 0 ? _riskRows.Average(r => (double)r.RiskScore) : 0;
+
+                _catLabels = _byCategory.Select(c => c.Category).ToArray();
+                _catValues = _byCategory.Select(c => (double)c.Count).ToArray();
+                _decLabels = _byDecision.Select(d => d.Kind).ToArray();
+                _decValues = _byDecision.Select(d => (double)d.Count).ToArray();
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = "خطا در دریافت داده‌های تحلیل ریسک: " + ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenQuickWarning(int personId)
+    {
+        _wPersonId = personId;
+        _wTitle = "";
+        _wReason = "";
+        _wKind = "کتبی";
+        _wMonths = 6;
+        _quickWarnModal = true;
+    }
+
+    private async Task SubmitQuickWarningAsync()
+    {
+        if (_wPersonId <= 0 || string.IsNullOrWhiteSpace(_wTitle))
+        {
+            Toast.Error("پرسنل و عنوان اخطار الزامی است.");
+            return;
+        }
+        _saving = true;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrLabor/warnings", new
+            {
+                personId = _wPersonId,
+                kind = _wKind,
+                title = _wTitle,
+                reason = _wReason,
+                issueDate = _wDate,
+                effectiveMonths = _wMonths
+            });
+            if (res.IsSuccessStatusCode)
+            {
+                _quickWarnModal = false;
+                Toast.Success("اخطار انضباطی با موفقیت صادر شد.");
+                await LoadAsync();
+                if (OnDataChanged.HasDelegate) await OnDataChanged.InvokeAsync();
+            }
+            else
+            {
+                Toast.Error(await res.Content.ReadAsStringAsync());
+            }
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { _saving = false; }
+    }
+
+    private async Task PrintWarningAsync(int id)
+    {
+        try
+        {
+            var data = await Http.GetFromJsonAsync<object>($"/api/hrm/HrLabor/warnings/{id}/print");
+            if (data != null) await JS.InvokeVoidAsync("hrmPrint.printWarningNotice", data);
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("خطا در آماده‌سازی چاپ ابلاغیه: " + ex.Message);
+        }
+    }
+
+    private static string RiskTone(string level) => level switch
+    {
+        "بحرانی" => "red",
+        "بالا" => "amber",
+        "متوسط" => "blue",
+        _ => "green"
+    };
+
+    private static string RiskColor(string level) => level switch
+    {
+        "بحرانی" => "#dc2626",
+        "بالا" => "#f59e0b",
+        "متوسط" => "#2563eb",
+        _ => "#10b981"
+    };
+
+    private sealed class AnalyticsResp
+    {
+        public string Today { get; set; } = "";
+        public List<RiskRow>? RiskScores { get; set; }
+        public List<ChartItem>? ByCategory { get; set; }
+        public List<ChartItem>? ByDecisionKind { get; set; }
+        public List<WarnRow>? Warnings { get; set; }
+        public List<PersonItem>? Persons { get; set; }
+    }
+
+    private sealed class RiskRow
+    {
+        public int PersonId { get; set; }
+        public string PersonName { get; set; } = "";
+        public string PersonnelCode { get; set; } = "";
+        public int Violations { get; set; }
+        public int ActiveWarnings { get; set; }
+        public int SevereViolations { get; set; }
+        public int RiskScore { get; set; }
+        public string RiskLevel { get; set; } = "ایمن";
+    }
+
+    private sealed class ChartItem
+    {
+        public string Category { get; set; } = "";
+        public string Kind { get; set; } = "";
+        public int Count { get; set; }
+    }
+
+    private sealed class WarnRow
+    {
+        public int Id { get; set; }
+        public string Code { get; set; } = "";
+        public string PersonName { get; set; } = "";
+        public string PersonnelCode { get; set; } = "";
+        public string Kind { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string IssueDate { get; set; } = "";
+        public int EffectiveMonths { get; set; }
+        public string Status { get; set; } = "";
+    }
+
+    private sealed class PersonItem
+    {
+        public int Id { get; set; }
+        public string PersonnelCode { get; set; } = "";
+        public string FullName { get; set; } = "";
+    }
+}
