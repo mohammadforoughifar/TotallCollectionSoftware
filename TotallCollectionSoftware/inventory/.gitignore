@@ -73,3 +73,6 @@ issued-licenses.jsonl
 *.private.pem
 *.lic
 !tests/**/fixtures/**
+# خروجی publish محلی (بستهٔ سرور بیرون از مخزن توزیع می‌شود)
+publish/
+artifacts/

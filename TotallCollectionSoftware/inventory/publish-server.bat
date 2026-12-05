@@ -4,8 +4,8 @@ chcp 65001 >nul
 
 rem ================================================================
 rem Inventory - انتشار روی Windows Server
-rem آدرس اجرا: http://192.168.30.104:8181
-rem SQL Server: 192.168.30.104 / InventoryDb
+rem آدرس اجرا: http://192.168.30.108:8181
+rem SQL Server: 192.168.30.108,1433 / InventoryDb (کاربر sa)
 rem ================================================================
 
 rem ================================================================
@@ -40,7 +40,7 @@ set "API=%ROOT%src\Inventory.Api"
 set "CLIENT_PUBLISH=%ROOT%artifacts\client-publish"
 set "API_PUBLISH=%ROOT%artifacts\inventory-server"
 set "DEPLOY=%ROOT%deploy\inventory-server"
-set "DB_CONNECTION=Server=.;Database=InventoryDb;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=False"
+set "DB_CONNECTION=Server=192.168.30.108,1433;Database=InventoryDb;User Id=sa;Password=Mohammad@011700;Persist Security Info=True;TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True"
 set "VERIFY=%ROOT%tools\verify-licensing.ps1"
 
 where dotnet >nul 2>nul
@@ -128,15 +128,15 @@ if errorlevel 1 goto :failed
 rem تنظیمات اجرایی را جداگانه می‌سازیم تا اجرای سرور بدون ویرایش دستی انجام شود.
 >"%DEPLOY%\run-server.bat" echo @echo off
 >>"%DEPLOY%\run-server.bat" echo set "ASPNETCORE_ENVIRONMENT=Production"
->>"%DEPLOY%\run-server.bat" echo set "ASPNETCORE_URLS=http://192.168.30.104:8181"
+>>"%DEPLOY%\run-server.bat" echo set "ASPNETCORE_URLS=http://192.168.30.108:8181"
 >>"%DEPLOY%\run-server.bat" echo set "ConnectionStrings__Default=%DB_CONNECTION%"
 >>"%DEPLOY%\run-server.bat" echo cd /d "%%~dp0"
 >>"%DEPLOY%\run-server.bat" echo Inventory.Api.exe
 
->"%DEPLOY%\README-DEPLOY.txt" echo آدرس سامانه: http://192.168.30.104:8181
+>"%DEPLOY%\README-DEPLOY.txt" echo آدرس سامانه: http://192.168.30.108:8181
 >>"%DEPLOY%\README-DEPLOY.txt" echo اجرا: فایل run-server.bat را با دسترسی مناسب اجرا کنید.
 >>"%DEPLOY%\README-DEPLOY.txt" echo در Windows Firewall پورت TCP 8181 را باز کنید.
->>"%DEPLOY%\README-DEPLOY.txt" echo SQL Server: 192.168.30.104 / InventoryDb
+>>"%DEPLOY%\README-DEPLOY.txt" echo SQL Server: 192.168.30.108,1433 / InventoryDb (sa)
 
 popd
 echo.
