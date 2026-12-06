@@ -5,8 +5,9 @@ namespace Inventory.Client.Services;
 /// به‌طور کامل از «منابع انسانی اصلی» (HrNavigation)، «فروغ آریا» (ForoughAryaHrNavigation) و
 /// «بن‌سازه» (BonHrNav) تفکیک شده است.
 ///
-/// از نسخهٔ ۱۴۰۵/۰۹: هر بخش هر صفحه مسیر مستقل خود را دارد (مثلاً hrm/payroll/slips) و نوار تب
-/// داخلی صفحه در این حالت پنهان می‌شود؛ مسیر بدون بخش، همان نمای پیش‌فرض صفحه را با تب‌های داخلی نشان می‌دهد.
+/// از نسخهٔ ۱۴۰۵/۰۹: هر بخش هر صفحه مسیر مستقل خود را دارد (مثلاً hrm/payroll/slips) و ناوبری
+/// بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود؛ نوار تب داخلی صفحه‌ها حذف شده است.
+/// مسیر بدون بخش (ریشهٔ ماژول) بخش پیش‌فرض همان ماژول را نشان می‌دهد و مسیر نامعتبر به ریشه برمی‌گردد.
 /// </summary>
 public static class HrmNavigation
 {
@@ -27,6 +28,8 @@ public static class HrmNavigation
     {
         public Section? Find(string key) => Sections.FirstOrDefault(s => string.Equals(s.Id, key, StringComparison.OrdinalIgnoreCase));
         public Section First => Sections[0];
+        /// <summary>بخش پیش‌فرض گروه (مسیر ریشهٔ ماژول)؛ اگر کلید پیش‌فرض نامعتبر باشد، اولین بخش.</summary>
+        public Section Default => Find(DefaultSection) ?? Sections[0];
     }
 
     private static Entry E(string href, string title, string icon, int phase, string prefix, string sectionPerm)
@@ -64,6 +67,14 @@ public static class HrmNavigation
             S("org", "واحدهای سازمانی"),
             S("pos", "پست‌ها و رتبه‌ها"),
             S("cal", "تقویم و تعطیلات"),
+        ]),
+        new("personnel", "پرسنل و پرونده", "bi-person-vcard", "directory", [
+            S("directory", "بانک پرسنل و پرونده"),
+            S("decrees", "احکام کارگزینی و افزایش گروهی"),
+            S("contracts", "قراردادها و هشدار انقضا"),
+            S("certificates", "گواهی‌ها و کسر از حقوق"),
+            S("compliance", "تضامین (سفته) و طب کار"),
+            S("completeness", "تکمیل‌سنجی پرونده و نواقص"),
         ]),
         new("attendance", "حضور و کارکرد", "bi-fingerprint", "board", [
             S("board", "تابلوی امروز"),
@@ -141,7 +152,7 @@ public static class HrmNavigation
         ]),
         new("self-service", "میز کار پرسنلی من", "bi-person-badge", "punch", [
             S("punch", "ورود، خروج و مرخصی من"),
-            S("profile", "پرونده و اعلان‌های من @if ((ws.Kpis?.UnreadNotifications ?? 0) > 0) {"),
+            S("profile", "پرونده و اعلان‌های من"),
             S("payslips", "فیش حقوقی و مدارک من"),
             S("requests", "درخواست‌ها و ویرایش اطلاعات"),
             S("training", "آموزش‌های من"),
@@ -194,6 +205,17 @@ public static class HrmNavigation
             S("fc", "پیش‌بینی نیرو"),
             S("ins", "بینش‌ها"),
         ]),
+        new("dashboard-studio", "استودیوی داشبورد بصری", "bi-grid-1x2", "boards", [
+            S("boards", "تخته‌ها"),
+            S("cards", "کارت‌ها"),
+            S("charts", "نمودارها"),
+            S("series", "سری‌ها و نقطه‌ها"),
+            S("themes", "تم‌ها"),
+            S("filters", "فیلترها"),
+            S("notes", "یادداشت‌ها"),
+            S("publish", "انتشار"),
+            S("renders", "لاگ رندر"),
+        ]),
     ];
 
     static HrmNavigation()
@@ -241,7 +263,10 @@ public static class HrmNavigation
             .OrderByDescending(i => i.Href.Length).FirstOrDefault();
     }
 
-    /// <summary>گروه و بخش فعال بر اساس مسیر جاری (مثلاً hrm/payroll/slips).</summary>
+    /// <summary>
+    /// گروه و بخش فعال بر اساس مسیر جاری (مثلاً hrm/payroll/slips).
+    /// در ریشهٔ ماژول (بدون بخش) بخش پیش‌فرض همان ماژول برگردانده می‌شود تا زیرمنو آن را فعال نشان دهد.
+    /// </summary>
     public static (Group? Group, Section? Section) Locate(string path)
     {
         path = Path(path);
@@ -251,10 +276,39 @@ public static class HrmNavigation
             var rest = path.Length > ("hrm/" + g.Id).Length
                 ? path[("hrm/" + g.Id).Length..].Trim('/')
                 : "";
-            var sec = g.Sections.FirstOrDefault(s => string.Equals(s.Id, rest, StringComparison.OrdinalIgnoreCase));
-            return (g, sec);
+            if (rest.Length == 0) return (g, g.Default);
+            return (g, g.Find(rest));
         }
         return (null, null);
+    }
+
+    /// <summary>
+    /// کلید بخش معتبر را از پارامتر مسیر یا پرس‌وجوی قدیمی <c>?section=</c> برمی‌گرداند
+    /// (بدون حساسیت به حروف بزرگ/کوچک). خروجی null یعنی «بخشی درخواست نشده» یا «کلید نامعتبر است»؛
+    /// تصمیم fallback (بخش پیش‌فرض یا بازگشت به ریشهٔ ماژول) با صفحه است.
+    /// </summary>
+    public static string? ResolveSection(string? routeSection, string? relativeUri, IEnumerable<string> validKeys)
+    {
+        var key = routeSection;
+        if (string.IsNullOrWhiteSpace(key)) key = QueryValue(relativeUri, "section");
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        key = key.Trim();
+        return validKeys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>مقدار یک پارامتر از پرس‌وجوی آدرس نسبی (نام پارامتر بدون حساسیت به حروف بزرگ/کوچک).</summary>
+    public static string? QueryValue(string? relativeUri, string name)
+    {
+        if (string.IsNullOrEmpty(relativeUri)) return null;
+        var qi = relativeUri.IndexOf('?');
+        if (qi < 0) return null;
+        foreach (var part in relativeUri[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0].Equals(name, StringComparison.OrdinalIgnoreCase))
+                return Uri.UnescapeDataString(kv[1]);
+        }
+        return null;
     }
 
     public static bool IsSectionActive(string path, string module, string section)

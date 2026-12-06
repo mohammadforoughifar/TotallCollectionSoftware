@@ -13,6 +13,11 @@
             .replace(/'/g, '&#39;');
     }
 
+    // مقدار دارای متن واقعی؟ (null/undefined/فقط فاصله ← false) تا بلوک‌های چاپی خالی چاپ نشوند
+    function hasText(v) {
+        return v !== null && v !== undefined && String(v).trim() !== '';
+    }
+
     // تولید ماتریس ۲۱×۲۱ QR-style SVG قطعی و آفلاین بر مبنای شناسهٔ یکتا و کد استعلام گواهینامه
     function buildVerificationMatrixSvg(payload) {
         const size = 21;
@@ -92,6 +97,51 @@
             try { w.focus(); w.print(); } catch (e) { }
         }, 350);
         return true;
+    }
+
+    // ── قالب مشترک چاپ قرارداد کار (تکی و گروهی) ───────────────────────────
+    // چاپ تکی و گروهی از یک منبع رندر می‌شوند تا فیلدهای «تضمین» و «طب کار» همیشه هماهنگ بمانند.
+    const CONTRACT_PRINT_CSS = `@page{size:A4 portrait;margin:14mm;}
+body{font-family:Vazirmatn,Tahoma,sans-serif;font-size:11.8px;color:#0f172a;line-height:1.85;}
+.hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;page-break-after:avoid;break-after:avoid;}
+.hdr h1{margin:0;font-size:17px;}
+.art{margin-bottom:11px;text-align:justify;page-break-inside:avoid;break-inside:avoid;}
+.art b{color:#1e1b4b;}
+.tbl{width:100%;border-collapse:collapse;margin:10px 0;}
+.tbl td{border:1px solid #cbd5e1;padding:6px 10px;}
+.tbl tr{page-break-inside:avoid;break-inside:avoid;}
+.signs{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:34px;text-align:center;page-break-inside:avoid;break-inside:avoid;}
+.signs div{border-top:1px solid #334155;padding-top:8px;}`;
+
+    // بدنهٔ یک قرارداد (بدون <html>/<head>)؛ همهٔ مقادیر پویا escape می‌شوند
+    function contractSheet(data) {
+        const co = data.company || {};
+        const p = data.person || {};
+        const c = data.contract || {};
+        const fmt = function (n) { return Math.round(Number(n || 0)).toLocaleString('fa-IR'); };
+        const qr = buildVerificationMatrixSvg('CONTRACT|' + (c.contractNo || '') + '|' + (p.nationalId || ''));
+        const body = `<div class="hdr">
+  <div><h1>قرارداد کار (${esc(c.contractType)})</h1><div>مستند به ماده ۱۰ قانون کار جمهوری اسلامی ایران</div></div>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <div style="font-size:11px">شماره قرارداد: <b>${esc(c.contractNo)}</b><br/>تاریخ شروع: <b>${esc(c.startDate)}</b><br/>تاریخ پایان: <b>${esc(c.endDate || 'نامحدود')}</b></div>
+    ${qr}
+  </div>
+</div>
+<div class="art"><b>ماده ۱ — طرفین قرارداد:</b> این قرارداد فی‌مابین <b>${esc(co.name)}</b> (شناسه ملی ${esc(co.nationalId)} به نشانی ${esc(co.address)}) که از این پس «کارفرما» نامیده می‌شود و خانم/آقای <b>${esc(p.fullName)}</b> فرزند <b>${esc(p.fatherName)}</b> به شماره ملی <b>${esc(p.nationalId)}</b>، شماره شناسنامه <b>${esc(p.birthCertNo)}</b>، کد پرسنلی <b>${esc(p.code)}</b> و نشانی <b>${esc(p.address)}</b> (همراه: ${esc(p.mobile)}) که از این پس «کارگر / همکار» نامیده می‌شود، منعقد می‌گردد.</div>
+<div class="art"><b>ماده ۲ — نوع کار، سمت و محل خدمت:</b> همکار متعهد می‌گردد در سمت <b>${esc(p.positionTitle)}</b> در واحد <b>${esc(p.unitName)}</b> و محل خدمت <b>${esc(c.workLocation || 'دفتر مرکزی')}</b> انجام وظیفه نماید.</div>
+<div class="art"><b>ماده ۳ — مدت قرارداد و ساعت کار:</b> مدت این قرارداد از تاریخ <b>${esc(c.startDate)}</b> لغایت <b>${esc(c.endDate || 'نامحدود')}</b> بوده و ساعات کار قانونی <b>${esc(c.workHoursPerWeek || 44)} ساعت در هفته</b> مطابق تقویم کاری کارفرما تعیین می‌گردد.</div>
+<div class="art"><b>ماده ۴ — حق‌السعی و مزایا:</b> جمع حقوق و مزایای ناخالص ماهانه همکار بر اساس حکم کارگزینی پیوست مبلغ <b>${fmt(c.monthlyGross)} ریال</b> تعیین گردیده که پس از کسر کسورات قانونی (بیمه تأمین اجتماعی و مالیات) در پایان هر ماه به حساب بانکی همکار واریز می‌گردد.</div>
+<div class="art"><b>ماده ۵ — بیمه، مرخصی، محرمانگی و شروط اختصاصی:</b> کارفرما مکلف به بیمه نمودن همکار نزد سازمان تأمین اجتماعی بوده و همکار متعهد به حفظ اسرار تجاری، رعایت آیین‌نامه انضباطی و حسن امانت‌داری در اموال سازمانی است. ${esc(c.termsNote || '')}</div>
+${hasText(c.guaranteeTerms) ? `<div class="art"><b>ماده ۶ — تضامین و وثایق قراردادی:</b> ${esc(c.guaranteeTerms)}</div>` : ''}
+${hasText(c.occupationalHealthTerms) ? `<div class="art"><b>ماده ${hasText(c.guaranteeTerms) ? '۷' : '۶'} — الزامات بهداشت و طب کار:</b> ${esc(c.occupationalHealthTerms)}</div>` : ''}
+<table class="tbl">
+  <tr><td>وضعیت امضای کارمند: <b>${c.signedByEmployee ? 'امضاشده در تاریخ ' + esc(c.signedDate) : 'در انتظار امضاء'}</b></td><td>نسخه: ۲ نسخه متحدالمتن با اعتبار واحد</td></tr>
+</table>
+<div class="signs">
+  <div>مهر و امضای کارفرما<br/><b>${esc(co.name)}</b></div>
+  <div>امضاء و اثر انگشت همکار<br/><b>${esc(p.fullName)}</b> — کد ملی ${esc(p.nationalId)}</div>
+</div>`;
+        return { title: 'قرارداد کار ' + (c.contractNo || ''), body: body };
     }
 
     window.hrmPrint = {
@@ -760,49 +810,35 @@ th{background:#1e1b4b;color:#fff;font-size:11.5px;}
         // ── ۲. چاپ رسمی قرارداد کار (قانون کار ایران) ────────────────────────
         employmentContract: function (data) {
             if (!data || !data.contract) return false;
-            const co = data.company || {};
-            const p = data.person || {};
-            const c = data.contract || {};
-            const fmt = function (n) { return Math.round(Number(n || 0)).toLocaleString('fa-IR'); };
-            const qr = buildVerificationMatrixSvg('CONTRACT|' + (c.contractNo || '') + '|' + (p.nationalId || ''));
-
+            const sheet = contractSheet(data);
             const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"/>
-<title>قرارداد کار ${esc(c.contractNo)}</title>
+<title>${esc(sheet.title)}</title>
 <style>
-@page{size:A4 portrait;margin:14mm;}
-body{font-family:Vazirmatn,Tahoma,sans-serif;font-size:11.8px;color:#0f172a;line-height:1.85;}
-.hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;}
-.hdr h1{margin:0;font-size:17px;}
-.art{margin-bottom:11px;text-align:justify;}
-.art b{color:#1e1b4b;}
-.tbl{width:100%;border-collapse:collapse;margin:10px 0;}
-.tbl td{border:1px solid #cbd5e1;padding:6px 10px;}
-.signs{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:34px;text-align:center;}
-.signs div{border-top:1px solid #334155;padding-top:8px;}
+${CONTRACT_PRINT_CSS}
 </style></head><body>
-<div class="hdr">
-  <div><h1>قرارداد کار (${esc(c.contractType)})</h1><div>مستند به ماده ۱۰ قانون کار جمهوری اسلامی ایران</div></div>
-  <div style="display:flex;align-items:center;gap:10px;">
-    <div style="font-size:11px">شماره قرارداد: <b>${esc(c.contractNo)}</b><br/>تاریخ شروع: <b>${esc(c.startDate)}</b><br/>تاریخ پایان: <b>${esc(c.endDate || 'نامحدود')}</b></div>
-    ${qr}
-  </div>
-</div>
-<div class="art"><b>ماده ۱ — طرفین قرارداد:</b> این قرارداد فی‌مابین <b>${esc(co.name)}</b> (شناسه ملی ${esc(co.nationalId)} به نشانی ${esc(co.address)}) که از این پس «کارفرما» نامیده می‌شود و خانم/آقای <b>${esc(p.fullName)}</b> فرزند <b>${esc(p.fatherName)}</b> به شماره ملی <b>${esc(p.nationalId)}</b>، شماره شناسنامه <b>${esc(p.birthCertNo)}</b>، کد پرسنلی <b>${esc(p.code)}</b> و نشانی <b>${esc(p.address)}</b> (همراه: ${esc(p.mobile)}) که از این پس «کارگر / همکار» نامیده می‌شود، منعقد می‌گردد.</div>
-<div class="art"><b>ماده ۲ — نوع کار، سمت و محل خدمت:</b> همکار متعهد می‌گردد در سمت <b>${esc(p.positionTitle)}</b> در واحد <b>${esc(p.unitName)}</b> و محل خدمت <b>${esc(c.workLocation || 'دفتر مرکزی')}</b> انجام وظیفه نماید.</div>
-<div class="art"><b>ماده ۳ — مدت قرارداد و ساعت کار:</b> مدت این قرارداد از تاریخ <b>${esc(c.startDate)}</b> لغایت <b>${esc(c.endDate || 'نامحدود')}</b> بوده و ساعات کار قانونی <b>${esc(c.workHoursPerWeek || 44)} ساعت در هفته</b> مطابق تقویم کاری کارفرما تعیین می‌گردد.</div>
-<div class="art"><b>ماده ۴ — حق‌السعی و مزایا:</b> جمع حقوق و مزایای ناخالص ماهانه همکار بر اساس حکم کارگزینی پیوست مبلغ <b>${fmt(c.monthlyGross)} ریال</b> تعیین گردیده که پس از کسر کسورات قانونی (بیمه تأمین اجتماعی و مالیات) در پایان هر ماه به حساب بانکی همکار واریز می‌گردد.</div>
-<div class="art"><b>ماده ۵ — بیمه، مرخصی، محرمانگی و شروط اختصاصی:</b> کارفرما مکلف به بیمه نمودن همکار نزد سازمان تأمین اجتماعی بوده و همکار متعهد به حفظ اسرار تجاری، رعایت آیین‌نامه انضباطی و حسن امانت‌داری در اموال سازمانی است. ${esc(c.termsNote || '')}</div>
-${c.guaranteeTerms ? `<div class="art"><b>ماده ۶ — تضامین و وثایق قراردادی:</b> ${esc(c.guaranteeTerms)}</div>` : ''}
-${c.occupationalHealthTerms ? `<div class="art"><b>ماده ${c.guaranteeTerms ? '۷' : '۶'} — الزامات بهداشت و طب کار:</b> ${esc(c.occupationalHealthTerms)}</div>` : ''}
-<table class="tbl">
-  <tr><td>وضعیت امضای کارمند: <b>${c.signedByEmployee ? 'امضاشده در تاریخ ' + esc(c.signedDate) : 'در انتظار امضاء'}</b></td><td>نسخه: ۲ نسخه متحدالمتن با اعتبار واحد</td></tr>
-</table>
-<div class="signs">
-  <div>مهر و امضای کارفرما<br/><b>${esc(co.name)}</b></div>
-  <div>امضاء و اثر انگشت همکار<br/><b>${esc(p.fullName)}</b> — کد ملی ${esc(p.nationalId)}</div>
-</div>
+${sheet.body}
 </body></html>`;
-            return openPrintWindow(html, 'قرارداد کار ' + (c.contractNo || ''));
+            return openPrintWindow(html, sheet.title);
+        },
+
+        // ── ۲.۱ چاپ گروهی قراردادها: هر قرارداد از ابتدای صفحهٔ جدید ──────────
+        employmentContracts: function (list) {
+            if (!Array.isArray(list)) return false;
+            const sheets = list.filter(function (d) { return d && d.contract; }).map(contractSheet);
+            if (sheets.length === 0) return false;
+            const title = 'چاپ گروهی ' + sheets.length + ' قرارداد کار';
+            const body = sheets.map(function (s, i) {
+                return '<section class="sheet' + (i > 0 ? ' break-before' : '') + '">' + s.body + '</section>';
+            }).join('\n');
+            const html = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"/>
+<title>${esc(title)}</title>
+<style>
+${CONTRACT_PRINT_CSS}
+.sheet.break-before{page-break-before:always;break-before:page;}
+</style></head><body>
+${body}
+</body></html>`;
+            return openPrintWindow(html, title);
         },
 
         // ── ۳. چاپ رسمی گواهی اشتغال به کار / کسر از حقوق / معرفی‌نامه ────────

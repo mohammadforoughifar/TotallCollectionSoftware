@@ -657,7 +657,12 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         return Ok(new { id = c.Id, contractNo = c.ContractNo });
     }
 
-    public sealed record RenewInput(int Months, decimal? NewMonthlyGross, string? TermsNote);
+    /// <summary>
+    /// تمدید قرارداد. دو فیلد تضمین و طب کار عمداً اختیاری‌اند تا کلاینت‌های قدیمی همچنان کار کنند:
+    /// null = انتقال از قرارداد قبلی، رشتهٔ خالی = پاک‌شدن، مقدار جدید = جایگزینی.
+    /// </summary>
+    public sealed record RenewInput(int Months, decimal? NewMonthlyGross, string? TermsNote,
+        string? GuaranteeTerms = null, string? OccupationalHealthTerms = null);
 
     [HttpPost("contracts/{id:int}/renew")]
     public async Task<IActionResult> RenewContract(int id, [FromBody] RenewInput input, CancellationToken ct)
@@ -688,6 +693,9 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
             Status = "فعال",
             ParentContractId = old.Id,
             TermsNote = string.IsNullOrWhiteSpace(input.TermsNote) ? $"تمدید به مدت {months} ماه پیرو قرارداد شماره {old.ContractNo}" : Cl(input.TermsNote, 600),
+            // null = انتقال از قرارداد قبلی؛ رشتهٔ خالی = پاک‌شدن (Cl آن را null می‌کند)؛ مقدار جدید = جایگزینی
+            GuaranteeTerms = input.GuaranteeTerms is null ? old.GuaranteeTerms : Cl(input.GuaranteeTerms, 600),
+            OccupationalHealthTerms = input.OccupationalHealthTerms is null ? old.OccupationalHealthTerms : Cl(input.OccupationalHealthTerms, 600),
             SignedByEmployee = false,
             CreatedBy = ActorName
         };
@@ -737,6 +745,9 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
                 Status = "فعال",
                 ParentContractId = old.Id,
                 TermsNote = $"تمدید گروهی ({months} ماهه) پیرو قرارداد {old.ContractNo}",
+                // در تمدید گروهی شرایط تضمین و طب کار همان شرایط قرارداد قبلی است
+                GuaranteeTerms = old.GuaranteeTerms,
+                OccupationalHealthTerms = old.OccupationalHealthTerms,
                 SignedByEmployee = false,
                 CreatedBy = ActorName
             });

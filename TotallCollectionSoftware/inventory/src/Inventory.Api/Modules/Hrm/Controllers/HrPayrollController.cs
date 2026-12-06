@@ -255,6 +255,8 @@ public class HrPayrollController : HrmControllerBase
         if (i.HousingAllowance < 0 || i.FoodAllowance < 0 || i.MarriageAllowance < 0 || i.ChildAllowance < 0)
             return "مبالغ کمک‌هزینه‌ها نمی‌تواند منفی باشد.";
         if (i.SeniorityAnnualRate < 0) return "نرخ سالانهٔ سنوات نمی‌تواند منفی باشد.";
+        // سقف منطقی: نرخ سالانه نباید از ۱۰۰٬۰۰۰٬۰۰۰٬۰۰۰ ریال بیشتر باشد (جلوگیری از ورود اشتباه مثلاً به ریال به‌جای تومانِ چندباره)
+        if (i.SeniorityAnnualRate > 100_000_000_000m) return "نرخ سالانهٔ سنوات بیش از حد مجاز است (حداکثر ۱۰۰٬۰۰۰٬۰۰۰٬۰۰۰ ریال).";
         return null;
     }
 

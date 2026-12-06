@@ -168,18 +168,6 @@
         </div>
     </div>
 
-    @if (!_sectionLocked)
-    {
-        <ul class="nav att-tabs mb-3">
-        <li class="nav-item"><button class='@TabBtn("board")' @onclick="TabBoard"><i class="bi bi-grid-3x3-gap"></i> تابلوی امروز</button></li>
-        <li class="nav-item"><button class='@TabBtn("heat")' @onclick="TabHeat"><i class="bi bi-calendar3"></i> نقشهٔ حرارتی ماه</button></li>
-        <li class="nav-item"><button class='@TabBtn("monthly")' @onclick="TabMonthly"><i class="bi bi-bar-chart"></i> کارکرد ماهانه</button></li>
-        <li class="nav-item"><button class='@TabBtn("req")' @onclick="TabReq"><i class="bi bi-inbox"></i> مرخصی و اصلاح تردد</button></li>
-        <li class="nav-item"><button class='@TabBtn("shift")' @onclick="TabShift"><i class="bi bi-clock-history"></i> شیفت‌ها</button></li>
-        <li class="nav-item"><button class='@TabBtn("devices")' @onclick="TabDevices"><i class="bi bi-hdd-network"></i> دستگاه و ورود گروهی</button></li>
-        <li class="nav-item"><button class='@TabBtn("geo")' @onclick="TabGeo"><i class="bi bi-geo-alt-fill"></i> محدوده‌های مکانی و تردد موبایل</button></li>
-    </ul>
-    }
 
     @if (tab == "board")
     {
@@ -228,7 +216,7 @@
         </div>
     }
 
-    @if (tab == "heat" && matrix != null)
+    @if (tab == "heat")
     {
         <div class="att-panel">
             <div class="att-panel-head">
@@ -241,44 +229,66 @@
                     <span class="cell cell-off"></span> تعطیل
                 </div>
             </div>
-            <div class="att-heat-scroll">
-                <table class="att-heat">
-                    <thead>
-                        <tr>
-                            <th class="att-heat-name">پرسنل</th>
-                            @foreach (var d in matrix.Days)
-                            {
-                                <th class="@DayHeadClass(d.IsHoliday)" title="@d.WeekDay">@d.Day</th>
-                            }
-                            <th class="att-heat-sum">حاضر</th>
-                            <th class="att-heat-sum">تأخیر</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var p in matrix.Persons)
-                        {
+            @if (matrixError != null)
+            {
+                <div class="alert alert-danger d-flex align-items-center gap-2 mb-0">
+                    <span>نقشهٔ حرارتی بارگذاری نشد: @matrixError</span>
+                    <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="Load">تلاش مجدد</button>
+                </div>
+            }
+            else if (matrix == null)
+            {
+                <div class="alert alert-light border mb-0">در حال بارگذاری نقشهٔ حرارتی…</div>
+            }
+            else if (HeatDays.Count == 0)
+            {
+                <div class="alert alert-light border mb-0">برای این ماه هیچ روزی در تقویم پایه ثبت نشده است؛ از بخش «پایه و سازمان ← تقویم و تعطیلات» تقویم را بسازید.</div>
+            }
+            else if (HeatPersons.Count == 0)
+            {
+                <div class="alert alert-light border mb-0">برای این ماه هیچ کارکرد روزانه‌ای ثبت نشده است.</div>
+            }
+            else
+            {
+                <div class="att-heat-scroll">
+                    <table class="att-heat">
+                        <thead>
                             <tr>
-                                <td class="att-heat-name">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="att-avatar sm">@Initial(p.Name)</span>
-                                        <div class="min-w-0">
-                                            <div class="att-name sm text-truncate">@p.Name</div>
-                                            <div class="att-meta">@p.Unit</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                @foreach (var d in matrix.Days)
+                                <th class="att-heat-name">پرسنل</th>
+                                @foreach (var d in HeatDays)
                                 {
-                                    var cell = CellOf(p, d.Day);
-                                    <td class="@HeatCellClass(cell, d.IsHoliday)" title="@HeatTip(d.Day, cell)">@HeatGlyph(cell)</td>
+                                    <th class="@DayHeadClass(d.IsHoliday)" title="@WeekDayName(d.WeekDay)">@d.Day</th>
                                 }
-                                <td class="att-heat-sum">@p.Present</td>
-                                <td class="att-heat-sum">@p.LateMinutes</td>
+                                <th class="att-heat-sum">حاضر</th>
+                                <th class="att-heat-sum">تأخیر</th>
                             </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in HeatPersons)
+                            {
+                                <tr>
+                                    <td class="att-heat-name">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="att-avatar sm">@Initial(p.Name)</span>
+                                            <div class="min-w-0">
+                                                <div class="att-name sm text-truncate">@p.Name</div>
+                                                <div class="att-meta">@p.Unit</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    @foreach (var d in HeatDays)
+                                    {
+                                        var cell = CellOf(p, d.Day);
+                                        <td class="@HeatCellClass(cell, d.IsHoliday)" title="@HeatTip(d.Day, cell)">@HeatGlyph(cell)</td>
+                                    }
+                                    <td class="att-heat-sum">@p.Present</td>
+                                    <td class="att-heat-sum">@p.LateMinutes</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
         </div>
     }
 
@@ -1083,6 +1093,7 @@ else if (!loading)
     private SummaryDto? summary;
     private List<BoardRowDto> boardRows = new();
     private MatrixDto? matrix;
+    private string? matrixError;
     private List<MonthlyRowDto> monthly = new();
     private List<LeaveRowDto> leaveRequests = new();
     private List<ExceptionRowDto> exceptions = new();
@@ -1107,8 +1118,8 @@ else if (!loading)
     private List<BoardRowDto> BoardRows => boardRows;
 
     [Parameter] public string? Section { get; set; }
-    private bool _sectionLocked;
-    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "board", "heat", "monthly", "req", "shift", "devices", "geo" };
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.OrdinalIgnoreCase) { "board", "heat", "monthly", "req", "shift", "devices", "geo" };
+    private const string DefaultSection = "board";
 
     protected override async Task OnInitializedAsync()
     {
@@ -1128,7 +1139,9 @@ else if (!loading)
             summary = await Get<SummaryDto>("/api/hrm/HrAttendance/summary");
             var board = await Get<BoardDto>("/api/hrm/HrAttendance/board");
             boardRows = board?.Rows ?? new();
-            matrix = await Get<MatrixDto>($"/api/hrm/HrAttendance/matrix?year={year}&month={month}");
+            var mx = await TryGet<MatrixDto>($"/api/hrm/HrAttendance/matrix?year={year}&month={month}");
+            matrix = mx.Value;
+            matrixError = mx.Error;
             var m = await Get<MonthlyDto>($"/api/hrm/HrAttendance/monthly?year={year}&month={month}");
             monthly = m?.Rows ?? new();
             leaveRequests = await Get<List<LeaveRowDto>>("/api/hrm/HrAttendance/leave-requests") ?? new();
@@ -1154,6 +1167,16 @@ else if (!loading)
     {
         try { return await Http.GetFromJsonAsync<T>(url); }
         catch { return default; }
+    }
+
+    /// <summary>
+    /// خواندن JSON با گزارش خطای قابل‌نمایش. اگر شکل پاسخ سرور با قرارداد داده یکی نباشد
+    /// (مثلاً نوع فیلد تغییر کرده باشد) خطا به کاربر نشان داده می‌شود، نه اینکه بخش بی‌صدا خالی بماند.
+    /// </summary>
+    private async Task<(T? Value, string? Error)> TryGet<T>(string url)
+    {
+        try { return (await Http.GetFromJsonAsync<T>(url), null); }
+        catch (Exception ex) { return (default, ex.Message); }
     }
 
     private async Task Rebuild()
@@ -1543,11 +1566,6 @@ else if (!loading)
         }
     }
 
-    private void TabBoard() => tab = "board";
-    private void TabHeat() => tab = "heat";
-    private void TabMonthly() => tab = "monthly";
-    private void TabReq() => tab = "req";
-    private void TabShift() => tab = "shift";
     private string[] AttDistLabels => new[] { "روزهای حضور", "مرخصی", "مأموریت", "غیبت" };
     private double[] AttDistValues => new[]
     {
@@ -1561,8 +1579,6 @@ else if (!loading)
     private string[] AttOtLabels => AttTopOt.Select(m => $"{m.FirstName} {m.LastName}".Trim()).ToArray();
     private double[] AttOtValues => AttTopOt.Select(m => Math.Round(m.OvertimeHours, 1)).ToArray();
 
-    private void TabDevices() => tab = "devices";
-    private void TabGeo() => tab = "geo";
 
     private async Task OnMonthChanged(ChangeEventArgs e)
     {
@@ -1590,7 +1606,6 @@ else if (!loading)
         7 => "مهر", 8 => "آبان", 9 => "آذر", 10 => "دی", 11 => "بهمن", 12 => "اسفند", _ => m.ToString()
     };
 
-    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
 
     private static string MonthName(short y, byte m)
     {
@@ -1653,6 +1668,23 @@ else if (!loading)
     });
 
     private static string DayHeadClass(bool holiday) => holiday ? "th-holiday" : "";
+
+    // نام روز هفته از کد عددی تقویم پایه (۰=شنبه … ۶=جمعه) — سرور عدد می‌فرستد نه رشته
+    private static string WeekDayName(byte weekDay) => weekDay switch
+    {
+        0 => "شنبه",
+        1 => "یکشنبه",
+        2 => "دوشنبه",
+        3 => "سه‌شنبه",
+        4 => "چهارشنبه",
+        5 => "پنج‌شنبه",
+        6 => "جمعه",
+        _ => "—"
+    };
+
+    // لیست‌های غیرنول برای رندر جدول (جلوگیری از هشدار CS8602 و رندر ناقص)
+    private List<MatrixDayDto> HeatDays => matrix?.Days ?? new();
+    private List<PersonMatrixDto> HeatPersons => matrix?.Persons ?? new();
 
     private static CellDto? CellOf(PersonMatrixDto p, int day) =>
         p.Cells.FirstOrDefault(c => c.Day == day);
@@ -1736,13 +1768,8 @@ else if (!loading)
 
     public sealed record BoardDto(string? Date, int Count, List<BoardRowDto> Rows);
 
-    public sealed record CellDto(int Day, string? Status, int WorkedMinutes, int LateMinutes);
-    public sealed record PersonMatrixDto(int PersonId, string Code, string Name, string? Unit,
-        int Present, int Absent, int LateMinutes, int OvertimeMinutes, List<CellDto> Cells);
-    public sealed record MatrixDayDto(int Day, string? WeekDay, bool IsHoliday, string? Label);
-    public sealed record MatrixTotalsDto(int Present, int Absent, int LateMinutes, int OvertimeMinutes);
-    public sealed record MatrixDto(short Year, byte Month, List<MatrixDayDto> Days,
-        List<PersonMatrixDto> Persons, MatrixTotalsDto Totals);
+    // قرارداد دادهٔ نقشهٔ حرارتی (CellDto / PersonMatrixDto / MatrixDayDto / MatrixTotalsDto / MatrixDto)
+    // در فایل AttendanceContracts.cs تعریف شده است تا نوع فیلدها با پاسخ واقعی سرور یکی بماند.
 
     public sealed record MonthlyRowDto(int PersonId, string PersonnelCode, string FirstName, string LastName,
         string? UnitName, int WorkDays, int PresentDays, int AbsentDays, int LeaveDays, int MissionDays,
@@ -1851,31 +1878,21 @@ else if (!loading)
         public string? Note { get; set; }
     }
 
+    protected override void OnParametersSet() => ApplySection();
+
     /// <summary>
-    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/attendance/{Section} یا ?section=…
-    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/attendance/{Section} یا ?section=… (سازگاری با لینک‌های قدیمی).
+    /// مسیر نامعتبر به ریشهٔ ماژول برمی‌گردد تا صفحهٔ سفید یا خطا رخ ندهد. نوار تب داخلی حذف شده است و
+    /// ناوبری بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود.
     /// </summary>
     private void ApplySection()
     {
-        var key = Section;
-        if (string.IsNullOrWhiteSpace(key))
+        var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
+        if (Section is { Length: > 0 } && key == null)
         {
-            var rel = Nav.ToBaseRelativePath(Nav.Uri);
-            var qi = rel.IndexOf('?');
-            if (qi >= 0)
-            {
-                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var kv = part.Split('=', 2);
-                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
-                    { key = Uri.UnescapeDataString(kv[1]); break; }
-                }
-            }
+            Nav.NavigateTo("/hrm/attendance", replace: true);
+            return;
         }
-        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
-        {
-            tab = key;
-            _sectionLocked = true;
-        }
+        tab = key ?? DefaultSection;
     }
 }

@@ -10,6 +10,12 @@
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <button class="hrm-btn ghost" @onclick="LoadAsync" disabled="@_loading"><i class="bi bi-arrow-clockwise"></i> بازخوانی</button>
+        @if (_selectedIds.Count > 0)
+        {
+            <button class="hrm-btn soft" @onclick="PrintSelectedAsync" disabled="@_printing">
+                <i class="bi bi-printer"></i> چاپ گروهی (@_selectedIds.Count قرارداد)
+            </button>
+        }
         @if (CanWrite && _selectedIds.Count > 0)
         {
             <button class="hrm-btn warning" @onclick="() => _showBulkRenew = true">
@@ -223,6 +229,9 @@
                 </div>
                 <div class="hrm-field"><label>حقوق ناخالص جدید (ریال)</label><input type="number" @bind="_renewGross" /></div>
                 <div class="hrm-field"><label>توضیحات تمدید</label><input @bind="_renewNote" /></div>
+                <div class="hrm-field"><label>شرایط تضمین (سفته/چک/ضامن)</label><textarea rows="2" @bind="_renewGuarantee"></textarea></div>
+                <div class="hrm-field"><label>الزامات طب کار</label><textarea rows="2" @bind="_renewHealth"></textarea></div>
+                <div class="hrm-sub">دو مورد بالا از قرارداد فعلی پر شده‌اند و در قرارداد جدید درج می‌شوند؛ خالی‌کردن آن‌ها یعنی در قرارداد تمدیدشده درج نشوند.</div>
                 <div class="d-flex gap-2 justify-content-end">
                     <button class="hrm-btn ghost" @onclick="() => _renewTarget = null">انصراف</button>
                     <button class="hrm-btn primary" @onclick="ConfirmRenewSingleAsync" disabled="@_saving">ثبت تمدید قرارداد</button>
@@ -262,7 +271,7 @@
 @code {
     [Parameter] public bool CanWrite { get; set; }
 
-    private bool _loading, _saving, _showNew, _showBulkRenew;
+    private bool _loading, _saving, _printing, _showNew, _showBulkRenew;
     private string _filter = "", _search = "";
     private int _expiredCount, _expiringCount, _unsignedCount;
     private List<ContractItem> _items = new();
@@ -281,6 +290,7 @@
     private int _renewMonths = 6, _bulkMonths = 6;
     private decimal _renewGross;
     private string _renewNote = "";
+    private string _renewGuarantee = "", _renewHealth = "";
 
     private IEnumerable<ContractItem> FilteredItems => _items.Where(c =>
         (_filter == "" ||
@@ -317,7 +327,15 @@
     }
 
     private void ToggleSelect(int id, bool chk) { if (chk) _selectedIds.Add(id); else _selectedIds.Remove(id); }
-    private void OpenRenewSingle(ContractItem c) { _renewTarget = c; _renewGross = c.MonthlyGross; _renewNote = ""; }
+    private void OpenRenewSingle(ContractItem c)
+    {
+        _renewTarget = c;
+        _renewGross = c.MonthlyGross;
+        _renewNote = "";
+        // شرایط تضمین و طب کار قرارداد فعلی به‌صورت پیش‌فرض منتقل می‌شود تا کاربر آن‌ها را ببیند و در صورت نیاز تغییر دهد
+        _renewGuarantee = c.GuaranteeTerms ?? "";
+        _renewHealth = c.OccupationalHealthTerms ?? "";
+    }
 
     private async Task SaveNewAsync()
     {
@@ -348,7 +366,8 @@
         {
             var res = await Http.PostAsJsonAsync($"/api/hrm/personnel-enterprise/contracts/{_renewTarget.Id}/renew", new
             {
-                months = _renewMonths, newMonthlyGross = _renewGross, termsNote = _renewNote
+                months = _renewMonths, newMonthlyGross = _renewGross, termsNote = _renewNote,
+                guaranteeTerms = _renewGuarantee, occupationalHealthTerms = _renewHealth
             });
             if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
             Toast.Success("قرارداد با موفقیت تمدید شد.");
@@ -389,6 +408,27 @@
             await JS.InvokeVoidAsync("hrmPrint.employmentContract", data);
         }
         catch (Exception ex) { Toast.Error("خطا در چاپ قرارداد: " + ex.Message); }
+    }
+
+    /// <summary>چاپ گروهی قراردادهای انتخاب‌شده: دادهٔ چاپ هر قرارداد از سرور خوانده و در یک پنجرهٔ چاپ واحد (هر قرارداد از صفحهٔ جدید) باز می‌شود.</summary>
+    private async Task PrintSelectedAsync()
+    {
+        if (_selectedIds.Count == 0) return;
+        _printing = true;
+        try
+        {
+            var list = new List<object>();
+            foreach (var id in _selectedIds.OrderBy(x => x))
+            {
+                var data = await Http.GetFromJsonAsync<object>($"/api/hrm/personnel-enterprise/contracts/{id}/print-data");
+                if (data != null) list.Add(data);
+            }
+            if (list.Count == 0) { Toast.Warning("هیچ قراردادی برای چاپ آماده نشد."); return; }
+            var ok = await JS.InvokeAsync<bool>("hrmPrint.employmentContracts", list);
+            if (!ok) Toast.Warning("چاپ گروهی انجام نشد؛ دادهٔ قراردادهای انتخاب‌شده کامل نیست.");
+        }
+        catch (Exception ex) { Toast.Error("خطا در چاپ گروهی قراردادها: " + ex.Message); }
+        finally { _printing = false; }
     }
 
     private static string AlertTone(string a) => a switch

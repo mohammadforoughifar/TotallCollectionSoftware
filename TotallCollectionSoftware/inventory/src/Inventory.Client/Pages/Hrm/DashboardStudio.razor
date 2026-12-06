@@ -1,6 +1,8 @@
 @namespace Inventory.Client.Pages
 @page "/hrm/dashboard-studio"
+@page "/hrm/dashboard-studio/{Section}"
 @inject HttpClient Http
+@inject NavigationManager Nav
 @inject IAuthState Auth
 @inject IToastService Toast
 @inject IJSRuntime JS
@@ -958,6 +960,29 @@
     private bool loading = true;
     private string? error;
     private string tab = "boards";
+    [Parameter] public string? Section { get; set; }
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.OrdinalIgnoreCase) { "boards", "cards", "charts", "series", "themes", "filters", "notes", "publish", "renders" };
+    private const string DefaultSection = "boards";
+
+    protected override void OnParametersSet() => ApplySection();
+
+    /// <summary>
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/dashboard-studio/{Section} یا ?section=… (سازگاری با لینک‌های قدیمی).
+    /// مسیر نامعتبر به ریشهٔ ماژول برمی‌گردد تا صفحهٔ سفید یا خطا رخ ندهد. نوار تب داخلی حذف شده است و
+    /// ناوبری بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود.
+    /// </summary>
+    private void ApplySection()
+    {
+        var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
+        if (Section is { Length: > 0 } && key == null)
+        {
+            Nav.NavigateTo("/hrm/dashboard-studio", replace: true);
+            return;
+        }
+        tab = key ?? DefaultSection;
+    }
+
+    private void GoSection(string key) => Nav.NavigateTo($"/hrm/dashboard-studio/{key}");
 
     private SummaryDto? summary;
     private List<ThemeRowDto> themes = new();

@@ -33,6 +33,14 @@ public class HrAttendanceController : HrmControllerBase
         return t.Length <= max ? t : t[..max];
     }
 
+    /// <summary>شمارهٔ روز را از انتهای تاریخ «yyyy/MM/dd» می‌خواند؛ برای تاریخ نامعتبر ۰ برمی‌گرداند.</summary>
+    private static int DayOf(string? workDate)
+    {
+        if (string.IsNullOrWhiteSpace(workDate)) return 0;
+        var tail = workDate[(workDate.LastIndexOf('/') + 1)..];
+        return int.TryParse(tail, out var d) && d is >= 1 and <= 31 ? d : 0;
+    }
+
     private static string Req(string? v, string label)
         => string.IsNullOrWhiteSpace(v) ? throw new ArgumentException($"{label} الزامی است.") : v.Trim();
 
@@ -176,6 +184,9 @@ public class HrAttendanceController : HrmControllerBase
 
         if (unitId is > 0) dailies = dailies.Where(x => x.unitId == unitId).ToList();
 
+        // تاریخ بدفرمت (مثلاً روز بدون صفر ابتدایی) نباید کل نقشهٔ حرارتی را از کار بیندازد؛ چنین ردیف‌هایی نادیده گرفته می‌شوند.
+        dailies = dailies.Where(x => DayOf(x.WorkDate) > 0).ToList();
+
         var persons = dailies.GroupBy(x => new { x.PersonId, x.PersonnelCode, x.FirstName, x.LastName, x.unitName })
             .Select(g => new
             {
@@ -189,7 +200,7 @@ public class HrAttendanceController : HrmControllerBase
                 overtimeMinutes = g.Sum(x => x.OvertimeMinutes),
                 cells = g.OrderBy(x => x.WorkDate).Select(x => new
                 {
-                    day = int.Parse(x.WorkDate.Substring(8, 2)),
+                    day = DayOf(x.WorkDate),
                     x.Status,
                     x.WorkedMinutes,
                     x.LateMinutes

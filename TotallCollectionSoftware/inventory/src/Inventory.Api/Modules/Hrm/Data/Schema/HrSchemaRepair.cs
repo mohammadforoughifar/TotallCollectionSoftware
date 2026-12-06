@@ -201,6 +201,24 @@ public static class HrSchemaRepair
         var now = sqlite ? "CURRENT_TIMESTAMP" : "SYSUTCDATETIME()";
         var guid = sqlite ? "lower(hex(randomblob(16)))" : "NEWID()";
 
+        // روی SQLite نوع ستون برای decimal/DateTime/Guid همگی TEXT است و از روی نام نوع نمی‌توان نوع واقعی
+        // را فهمید؛ بنابراین وقتی نوع CLR در دسترس است (فقط مسیر SQLite) اولویت با آن است. وگرنه ستون
+        // decimal با پیش‌فرض '' اضافه می‌شد و خواندن ردیف‌های قدیمی با FormatException می‌شکست.
+        // مسیر SQL Server نوع CLR را پاس نمی‌دهد و مثل قبل بر اساس نام نوع ستون تصمیم می‌گیرد.
+        if (clrType != null)
+        {
+            var t = Nullable.GetUnderlyingType(clrType) ?? clrType;
+            if (t == typeof(string)) return emptyString;
+            if (t == typeof(bool)) return "0";
+            if (t == typeof(DateTime) || t == typeof(DateTimeOffset)) return now;
+            if (t == typeof(Guid)) return guid;
+            if (t == typeof(byte[])) return sqlite ? "X''" : "0x";
+            if (t.IsEnum || t == typeof(decimal) || t == typeof(double) || t == typeof(float)
+                || t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte)
+                || t == typeof(uint) || t == typeof(ulong) || t == typeof(ushort) || t == typeof(sbyte))
+                return "0";
+        }
+
         if (st.Contains("char") || st.Contains("text") || st.Contains("clob")) return emptyString;
         if (st is "bit" or "bool" or "boolean") return "0";
         if (st.Contains("date") || st.Contains("time")) return now;

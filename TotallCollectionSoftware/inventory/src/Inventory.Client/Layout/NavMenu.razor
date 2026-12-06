@@ -246,6 +246,7 @@
                                 @if (group != null)
                                 {
                                     <button type="button" class="hrm-sec-toggle" title="بخش‌های @item.Title"
+                                            aria-label="بخش‌های @item.Title" aria-expanded="@(opened ? "true" : "false")"
                                             @onclick="() => ToggleHrmGroup(group.Id)">
                                         <i class="bi bi-chevron-down"></i>
                                     </button>
@@ -1045,7 +1046,9 @@
         HrmGroups = HrmNavigation.VisibleGroups(Auth.Has, Auth.IsAdmin);
         HrmSelected = HrmNavigation.Find(HrmCurrentPath);
         var (g, _) = HrmNavigation.Locate(HrmCurrentPath);
-        if (g != null) { HrmOpenGroup = g.Id; gHrm = true; }
+        if (g != null) HrmOpenGroup = g.Id;
+        // باز شدن خودکار منوی HRM در ورود مستقیم/رفرش هر صفحهٔ HRM، حتی صفحه‌های بدون بخش (مثل «ورود، خروج و مرخصی من»)
+        if (HrmSelected != null) gHrm = true;
     }
 
     private void ToggleHrmGroup(string id)
@@ -1069,8 +1072,7 @@
         => _ = InvokeAsync(() =>
         {
             RefreshHrm();
-            RefreshHrm();
-        RefreshFaHr();
+            RefreshFaHr();
             _ = RefreshMindFlowAccessAsync();
             var path = NavManager.ToBaseRelativePath(NavManager.Uri).TrimEnd('/').ToLowerInvariant();
             // تغییر آدرس منوهای باز را دستکاری نمی‌کند تا رفتار کاربر حفظ شود

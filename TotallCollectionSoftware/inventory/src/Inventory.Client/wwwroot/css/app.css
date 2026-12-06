@@ -5691,8 +5691,9 @@ button.vmo-stat:hover { transform: translateY(-2px); box-shadow: 0 12px 24px -16
 
 /* ============================================================================
    منابع انسانی پیشرفته (HRM) — زیرمنوی بخش‌ها در منوی اصلی
-   هر بخش یک مسیر مستقل دارد (/hrm/<module>/<section>) و در آن حالت نوار تب
-   داخلی صفحه پنهان می‌شود؛ این استایل‌ها همان تجربهٔ ناوبری را یکدست می‌کنند.
+   هر بخش یک مسیر مستقل دارد (/hrm/<module>/<section>) و تنها راه جابه‌جایی بین
+   بخش‌ها همین زیرمنو است (نوار تب داخلی صفحه‌ها حذف شده)؛ این استایل‌ها تجربهٔ
+   ناوبری را در دسکتاپ و صفحهٔ باریک/موبایل یکدست می‌کنند.
    ========================================================================== */
 .nav-group-items.hrm-sections { display: flex; flex-direction: column; gap: 1px; }
 .hrm-sec-group { border-radius: 9px; }
@@ -5715,5 +5716,8 @@ button.vmo-stat:hover { transform: translateY(-2px); box-shadow: 0 12px 24px -16
     opacity: 1; font-weight: 600; background: rgba(99, 102, 241, .14);
 }
 .hrm-sec-items .hrm-sec-link .bi { font-size: .7rem; opacity: .5; }
-/* نوار تب داخلی صفحه‌های HRM در حالت مسیر مستقل کاملاً حذف می‌شود */
-.hrm-inline-tabs { display: none !important; }
+/* صفحهٔ لمسی: هدف لمسی بزرگ‌تر برای باز/بسته‌کردن گروه و فاصلهٔ بیشتر بین بخش‌ها */
+@media (pointer: coarse) {
+    .hrm-sec-toggle { width: 40px; height: 40px; opacity: .8; }
+    .hrm-sec-items .hrm-sec-link { padding-block: .45rem; font-size: .85rem; }
+}

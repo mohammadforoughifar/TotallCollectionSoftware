@@ -88,17 +88,6 @@
     </div>
 }
 
-    @if (!_sectionLocked)
-    {
-        <ul class="nav prf-tabs mb-3">
-        <li class="nav-item"><button class='@TabBtn("res")' @onclick="TabRes"><i class="bi bi-trophy"></i> نتایج دوره</button></li>
-        <li class="nav-item"><button class='@TabBtn("nine")' @onclick="TabNine"><i class="bi bi-grid-3x3"></i> ماتریس ۹ خانه‌ای</button></li>
-        <li class="nav-item"><button class='@TabBtn("comp")' @onclick="TabComp"><i class="bi bi-bullseye"></i> شایستگی‌ها</button></li>
-        <li class="nav-item"><button class='@TabBtn("plan")' @onclick="TabPlan"><i class="bi bi-clipboard-check"></i> برنامه‌های توسعه</button></li>
-        <li class="nav-item"><button class='@TabBtn("goal")' @onclick="TabGoal"><i class="bi bi-flag-fill"></i> اهداف دوره</button></li>
-        <li class="nav-item"><button class='@TabBtn("cyc")' @onclick="TabCyc"><i class="bi bi-sliders"></i> دوره‌ها و قالب‌ها</button></li>
-    </ul>
-    }
 @if (summary != null && summary.HasData)
 {
     <div class="row g-3 mb-3">
@@ -1177,8 +1166,8 @@ else if (!loading)
     private decimal BonusTotal => results.Sum(r => r.Bonus);
 
     [Parameter] public string? Section { get; set; }
-    private bool _sectionLocked;
-    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "res", "nine", "comp", "plan", "goal", "cyc" };
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.OrdinalIgnoreCase) { "res", "nine", "comp", "plan", "goal", "cyc" };
+    private const string DefaultSection = "res";
 
     protected override async Task OnInitializedAsync()
     {
@@ -1666,13 +1655,7 @@ else if (!loading)
     private Task DeleteCriterion(int id) => DeleteVia($"/api/hrm/HrPerformance/criteria/{id}", "این معیار");
     private Task ReopenCycle(int id) => PostAction($"/api/hrm/HrPerformance/cycles/{id}/reopen", "دوره باز شد و ردیف‌های نهایی پاک شدند.", "باز کردن دوره انجام نشد.");
 
-    private void TabGoal() => tab = "goal";
-    private void TabCyc() => tab = "cyc";
 
-    private void TabRes() => tab = "res";
-    private void TabNine() => tab = "nine";
-    private void TabComp() => tab = "comp";
-    private void TabPlan() => tab = "plan";
 
     private string[] PrfGradeLabels => (summary?.GradeDistribution ?? new()).Select(g => $"رتبه {g.Grade}").ToArray();
     private double[] PrfGradeValues => (summary?.GradeDistribution ?? new()).Select(g => (double)g.Count).ToArray();
@@ -1684,7 +1667,6 @@ else if (!loading)
     private string[] PrfUnitLabels => PrfUnitGroups.Select(x => x.Unit).ToArray();
     private double[] PrfUnitValues => PrfUnitGroups.Select(x => x.Avg).ToArray();
 
-    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
 
     private static string Or(string? v) => string.IsNullOrWhiteSpace(v) ? "—" : v!;
 
@@ -1930,31 +1912,21 @@ else if (!loading)
         List<EvalRowDto> Evaluations, List<GoalRowDto> Goals, List<CriterionScoreDto> CriterionScores,
         List<PersonCompDto> Competencies, List<ReviewDto> Reviews, List<PersonPlanDto> Plans);
 
+    protected override void OnParametersSet() => ApplySection();
+
     /// <summary>
-    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/performance/{Section} یا ?section=…
-    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/performance/{Section} یا ?section=… (سازگاری با لینک‌های قدیمی).
+    /// مسیر نامعتبر به ریشهٔ ماژول برمی‌گردد تا صفحهٔ سفید یا خطا رخ ندهد. نوار تب داخلی حذف شده است و
+    /// ناوبری بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود.
     /// </summary>
     private void ApplySection()
     {
-        var key = Section;
-        if (string.IsNullOrWhiteSpace(key))
+        var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
+        if (Section is { Length: > 0 } && key == null)
         {
-            var rel = Nav.ToBaseRelativePath(Nav.Uri);
-            var qi = rel.IndexOf('?');
-            if (qi >= 0)
-            {
-                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var kv = part.Split('=', 2);
-                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
-                    { key = Uri.UnescapeDataString(kv[1]); break; }
-                }
-            }
+            Nav.NavigateTo("/hrm/performance", replace: true);
+            return;
         }
-        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
-        {
-            tab = key;
-            _sectionLocked = true;
-        }
+        tab = key ?? DefaultSection;
     }
 }

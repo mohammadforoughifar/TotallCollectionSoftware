@@ -1190,3 +1190,358 @@
 }
 
 /* ============================================================================
+
+/* ============================================================================
+   تقویم بصری (پایه و سازمان ← تقویم و تعطیلات)
+   شبکهٔ ماهانه + نمای سالانهٔ ۱۲ ماه؛ رنگ‌ها از متغیرهای تم (indigo/emerald/obsidian)
+   ============================================================================ */
+.hrm-cal {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.hrm-cal-nav {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.hrm-cal-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 150px;
+    justify-content: center;
+}
+
+.hrm-cal-month {
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: var(--hb-ink-1);
+}
+
+.hrm-cal-year {
+    font-size: .95rem;
+    font-weight: 700;
+    color: var(--hb-ink-3);
+}
+
+.hrm-cal-arrow {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    border: 1px solid var(--hb-border-strong);
+    background: var(--hb-surface);
+    color: var(--hb-ink-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all .18s ease;
+}
+
+.hrm-cal-arrow:hover {
+    border-color: var(--hb-brand);
+    color: var(--hb-brand);
+    background: var(--hb-brand-soft);
+    transform: translateY(-1px);
+}
+
+.hrm-cal-stats {
+    margin-inline-start: auto;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.hrm-cal-stats .st {
+    font-size: .76rem;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--hb-border);
+    background: var(--hb-surface-2);
+    color: var(--hb-ink-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.hrm-cal-stats .st b { font-size: .9rem; color: var(--hb-ink-1); }
+.hrm-cal-stats .st.work b { color: var(--hb-ok); }
+.hrm-cal-stats .st.holiday b { color: var(--hb-bad); }
+.hrm-cal-stats .st.off b { color: var(--hb-ink-3); }
+
+.hrm-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.hrm-cal-wd {
+    text-align: center;
+    font-size: .74rem;
+    font-weight: 800;
+    color: var(--hb-ink-3);
+    padding: 6px 0;
+    border-radius: 10px;
+    background: var(--hb-surface-2);
+}
+
+.hrm-cal-wd.friday {
+    color: var(--hb-bad);
+    background: var(--hb-bad-soft);
+}
+
+.hrm-cal-cell {
+    position: relative;
+    min-height: 88px;
+    padding: 9px 10px 8px;
+    border-radius: 14px;
+    border: 1px solid var(--hb-border);
+    background: var(--hb-surface);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    overflow: hidden;
+    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+
+.hrm-cal-cell.empty {
+    background: transparent;
+    border: 1px dashed var(--hb-border);
+}
+
+.hrm-cal-cell[role="button"] { cursor: pointer; }
+
+.hrm-cal-cell[role="button"]:hover,
+.hrm-cal-cell[role="button"]:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--hb-brand);
+    box-shadow: var(--hb-shadow-md);
+    outline: none;
+}
+
+.hrm-cal-cell.work { border-inline-start: 3px solid var(--hb-ok); }
+
+.hrm-cal-cell.off {
+    background: var(--hb-surface-2);
+    border-color: var(--hb-border-strong);
+}
+
+.hrm-cal-cell.off .hrm-cal-day { color: var(--hb-ink-3); }
+
+.hrm-cal-cell.holiday {
+    background: var(--hb-bad-soft);
+    border-color: var(--hb-border-strong);
+}
+
+.hrm-cal-cell.holiday .hrm-cal-day { color: var(--hb-bad); }
+
+.hrm-cal-cell.today { box-shadow: 0 0 0 2px var(--hb-brand); }
+
+.hrm-cal-day {
+    font-size: 1.12rem;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--hb-ink-1);
+}
+
+.hrm-cal-label {
+    font-size: .68rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--hb-ink-2);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+.hrm-cal-cell.holiday .hrm-cal-label { color: var(--hb-bad); }
+
+.hrm-cal-today {
+    position: absolute;
+    inset-inline-end: 8px;
+    top: 8px;
+    font-size: .62rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--hb-brand);
+    color: #fff;
+}
+
+/* راهنما */
+.hrm-cal-legend {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--hb-border);
+    font-size: .74rem;
+    color: var(--hb-ink-2);
+}
+
+.hrm-cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.hrm-cal-legend .hint { color: var(--hb-ink-3); }
+
+.hrm-cal-legend .lg {
+    width: 14px;
+    height: 14px;
+    border-radius: 5px;
+    border: 1px solid var(--hb-border-strong);
+    display: inline-block;
+}
+
+.hrm-cal-legend .lg.work { border-inline-start: 3px solid var(--hb-ok); }
+.hrm-cal-legend .lg.off { background: var(--hb-surface-2); }
+.hrm-cal-legend .lg.holiday { background: var(--hb-bad-soft); border-color: var(--hb-bad); }
+.hrm-cal-legend .lg.today { box-shadow: 0 0 0 2px var(--hb-brand); }
+
+/* حالت خالی (سالی که روزهایش ثبت نشده) */
+.hrm-cal-empty {
+    text-align: center;
+    padding: 34px 16px;
+    border: 1px dashed var(--hb-border-strong);
+    border-radius: var(--hb-r-lg);
+    background: var(--hb-surface-2);
+    color: var(--hb-ink-2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.hrm-cal-empty i { font-size: 2rem; color: var(--hb-ink-3); }
+
+/* نمای سال: ۱۲ ماه کوچک */
+.hrm-cal-year {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px;
+}
+
+.hrm-cal-mini {
+    border: 1px solid var(--hb-border);
+    border-radius: var(--hb-r-lg);
+    background: var(--hb-surface);
+    padding: 12px 12px 10px;
+    cursor: pointer;
+    transition: all .18s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.hrm-cal-mini:hover,
+.hrm-cal-mini:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--hb-brand);
+    box-shadow: var(--hb-shadow-md);
+    outline: none;
+}
+
+.hrm-cal-mini.active {
+    border-color: var(--hb-brand);
+    box-shadow: 0 0 0 2px var(--hb-brand-soft);
+}
+
+.hrm-cal-mini-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.hrm-cal-mini-head .nm { font-size: .92rem; font-weight: 800; color: var(--hb-ink-1); }
+.hrm-cal-mini-head .ct { font-size: .68rem; font-weight: 700; color: var(--hb-ink-3); }
+
+.hrm-cal-mini-wd,
+.hrm-cal-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+}
+
+.hrm-cal-mini-wd span {
+    text-align: center;
+    font-size: .6rem;
+    font-weight: 700;
+    color: var(--hb-ink-3);
+}
+
+.hrm-cal-mini-wd span.friday { color: var(--hb-bad); }
+
+.hrm-cal-mini-grid .c {
+    aspect-ratio: 1;
+    border-radius: 6px;
+    font-size: .6rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--hb-surface-2);
+    color: var(--hb-ink-2);
+}
+
+.hrm-cal-mini-grid .c.empty { background: transparent; }
+.hrm-cal-mini-grid .c.work { background: var(--hb-ok-soft); color: var(--hb-ok); }
+.hrm-cal-mini-grid .c.off { background: var(--hb-surface-2); color: var(--hb-ink-3); }
+.hrm-cal-mini-grid .c.holiday { background: var(--hb-bad-soft); color: var(--hb-bad); }
+.hrm-cal-mini-grid .c.today { box-shadow: 0 0 0 2px var(--hb-brand); }
+
+.hrm-cal-mini-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--hb-bad-soft);
+    overflow: hidden;
+}
+
+.hrm-cal-mini-bar span {
+    display: block;
+    height: 100%;
+    background: var(--hb-ok);
+    border-radius: 999px;
+}
+
+/* صفحه‌های باریک */
+@media (max-width: 768px) {
+    .hrm-cal-grid { gap: 5px; }
+
+    .hrm-cal-cell,
+    .hrm-cal-cell.empty {
+        min-height: 62px;
+        padding: 6px;
+        border-radius: 11px;
+    }
+
+    .hrm-cal-day { font-size: .95rem; }
+    .hrm-cal-label { -webkit-line-clamp: 1; font-size: .6rem; }
+    .hrm-cal-wd { font-size: .62rem; padding: 4px 0; }
+    .hrm-cal-today { display: none; }
+    .hrm-cal-stats { width: 100%; margin-inline-start: 0; }
+    .hrm-cal-title { min-width: 0; }
+}
+
+@media (max-width: 480px) {
+    .hrm-cal-label { display: none; }
+    .hrm-cal-cell, .hrm-cal-cell.empty { min-height: 48px; }
+}
+
+.hrm-cal-formhint {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .76rem;
+    font-weight: 700;
+    color: var(--hb-brand);
+    background: var(--hb-brand-soft);
+    border-radius: 10px;
+    padding: 7px 12px;
+}

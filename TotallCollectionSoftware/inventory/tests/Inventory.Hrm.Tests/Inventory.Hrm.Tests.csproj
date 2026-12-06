@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Inventory.Hrm.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    این پروژه عمداً به پروژه‌های بزرگ Inventory.Api / Inventory.Client ارجاع پروژه‌ای ندارد:
+    فایل‌های منبعِ «خالص» تولیدی (بدون وابستگی به EF/Blazor) مستقیماً اینجا کامپایل می‌شوند تا
+    تست‌ها سبک و سریع اجرا شوند. اگر روزی یکی از این فایل‌ها به نوع دیگری از API وابسته شد،
+    خطای کامپایل این پروژه علامت آن است که باید به ProjectReference تغییر کند.
+  -->
+  <ItemGroup>
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrmPersianCalendar.cs" Link="HrmPersianCalendar.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrSeniorityCalculator.cs" Link="HrSeniorityCalculator.cs" />
+    <Compile Include="../../src/Inventory.Client/Services/HrmNavigation.cs" Link="HrmNavigation.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>

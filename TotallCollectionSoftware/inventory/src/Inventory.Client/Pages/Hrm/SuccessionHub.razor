@@ -102,18 +102,6 @@
         </div>
     </div>
 
-    @if (!_sectionLocked)
-    {
-        <ul class="nav nav-pills suc-tabs mb-3">
-        <li class="nav-item"><button class="nav-link @(tab == "overview" ? "active" : "")" @onclick='() => tab = "overview"'><i class="bi bi-grid-3x3-gap"></i> نمای کلی</button></li>
-        <li class="nav-item"><button class="nav-link @(tab == "tracks" ? "active" : "")" @onclick='() => tab = "tracks"'><i class="bi bi-signpost-split"></i> مسیرهای شغلی</button></li>
-        <li class="nav-item"><button class="nav-link @(tab == "pools" ? "active" : "")" @onclick='() => tab = "pools"'><i class="bi bi-people"></i> استخر استعداد</button></li>
-        <li class="nav-item"><button class="nav-link @(tab == "positions" ? "active" : "")" @onclick='() => tab = "positions"'><i class="bi bi-briefcase"></i> پست‌های کلیدی</button></li>
-        <li class="nav-item"><button class="nav-link @(tab == "assess" ? "active" : "")" @onclick='() => tab = "assess"'><i class="bi bi-clipboard-data"></i> ارزیابی شایستگی</button></li>
-        <li class="nav-item"><button class="nav-link @(tab == "plans" ? "active" : "")" @onclick='() => tab = "plans"'><i class="bi bi-list-check"></i> برنامهٔ توسعه</button></li>
-        <li class="nav-item"><button class="nav-link @(tab == "reviews" ? "active" : "")" @onclick='() => tab = "reviews"'><i class="bi bi-calendar-check"></i> کالیبراسیون</button></li>
-    </ul>
-    }
 
     @if (tab == "overview")
     {
@@ -977,8 +965,8 @@
     private ReviewForm rvForm = new();
 
     [Parameter] public string? Section { get; set; }
-    private bool _sectionLocked;
-    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "overview", "tracks", "pools", "positions", "assess", "plans", "reviews" };
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.OrdinalIgnoreCase) { "overview", "tracks", "pools", "positions", "assess", "plans", "reviews" };
+    private const string DefaultSection = "overview";
 
     protected override async Task OnInitializedAsync()
     {
@@ -1797,31 +1785,21 @@
         public string? Note { get; set; } = "";
     }
 
+    protected override void OnParametersSet() => ApplySection();
+
     /// <summary>
-    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/succession/{Section} یا ?section=…
-    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/succession/{Section} یا ?section=… (سازگاری با لینک‌های قدیمی).
+    /// مسیر نامعتبر به ریشهٔ ماژول برمی‌گردد تا صفحهٔ سفید یا خطا رخ ندهد. نوار تب داخلی حذف شده است و
+    /// ناوبری بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود.
     /// </summary>
     private void ApplySection()
     {
-        var key = Section;
-        if (string.IsNullOrWhiteSpace(key))
+        var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
+        if (Section is { Length: > 0 } && key == null)
         {
-            var rel = Nav.ToBaseRelativePath(Nav.Uri);
-            var qi = rel.IndexOf('?');
-            if (qi >= 0)
-            {
-                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var kv = part.Split('=', 2);
-                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
-                    { key = Uri.UnescapeDataString(kv[1]); break; }
-                }
-            }
+            Nav.NavigateTo("/hrm/succession", replace: true);
+            return;
         }
-        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
-        {
-            tab = key;
-            _sectionLocked = true;
-        }
+        tab = key ?? DefaultSection;
     }
 }

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>HrmDataTests</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    برخلاف پروژهٔ Inventory.Hrm.Tests (تست واحدِ سبک و بدون وابستگی)، این پروژه عمداً به
+    Inventory.Api ارجاع پروژه‌ای دارد: هدف، اجرای واقعی کد تولیدی روی دیتابیس SQLite موقت است
+    (ساخت و ترمیم اسکیما، ذخیرهٔ فیلدها، تمدید از مسیر کنترلر و موتور حقوق) — نه شبیه‌سازی منطق.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Inventory.Api/Inventory.Api.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <!--
+    قرارداد دادهٔ نقشهٔ حرارتی، عیناً از سورس کلاینت کامپایل می‌شود تا تست مطمئن شود JSON واقعی
+    سرور با همان DTOهایی خوانده می‌شود که صفحهٔ AttendanceHub استفاده می‌کند (نه یک کپیِ جداگانه).
+  -->
+  <ItemGroup>
+    <Compile Include="../../src/Inventory.Client/Pages/Hrm/AttendanceContracts.cs" Link="AttendanceContracts.cs" />
+  </ItemGroup>
+
+</Project>

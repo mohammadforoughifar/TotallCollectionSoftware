@@ -79,16 +79,6 @@ else if (summary != null)
         </div>
     </div>
 
-    @if (!_sectionLocked)
-    {
-        <ul class="nav nav-tabs mb-3">
-        <li class="nav-item"><button class='@TabClass("co")' @onclick="ShowCo">شرکت</button></li>
-        <li class="nav-item"><button class='@TabClass("br")' @onclick="ShowBr">شعب و دفاتر</button></li>
-        <li class="nav-item"><button class='@TabClass("org")' @onclick="ShowOrg">واحدهای سازمانی</button></li>
-        <li class="nav-item"><button class='@TabClass("pos")' @onclick="ShowPos">پست‌ها و رتبه‌ها</button></li>
-        <li class="nav-item"><button class='@TabClass("cal")' @onclick="ShowCal">تقویم و تعطیلات</button></li>
-    </ul>
-    }
 
     @* ---------------- شرکت ---------------- *@
     @if (tab == "co")
@@ -737,8 +727,8 @@ else if (summary != null)
     }
 
     [Parameter] public string? Section { get; set; }
-    private bool _sectionLocked;
-    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "co" };
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.OrdinalIgnoreCase) { "co", "br", "org", "pos", "cal" };
+    private const string DefaultSection = "co";
 
     protected override async Task OnInitializedAsync()
     {
@@ -1085,15 +1075,8 @@ else if (summary != null)
 
     private static string Width(double pct) => "width:" + pct.ToString("0.#") + "%";
 
-    private string TabClass(string key) => tab == key ? "nav-link active" : "nav-link";
 
-    private void ShowCo() => tab = "co";
-    private void ShowBr() => tab = "br";
-    private void ShowOrg() => tab = "org";
-    private void ShowPos() => tab = "pos";
-    private void ShowCal() => tab = "cal";
     // «فرهنگ داده‌ها» از رابط و منو حذف شد؛ مسیر/درخواست قدیمی به بخش شرکت برمی‌گردد تا صفحهٔ خالی دیده نشود.
-    private void ShowLook() => tab = "co";
 
     private void CancelForms()
     {
@@ -1220,32 +1203,21 @@ else if (summary != null)
 
     public sealed record MonthStat(string Name, int Work, int Total, double WorkPct);
 
+    protected override void OnParametersSet() => ApplySection();
+
     /// <summary>
-    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/base/{Section} یا ?section=…
-    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/base/{Section} یا ?section=… (سازگاری با لینک‌های قدیمی).
+    /// مسیر نامعتبر به ریشهٔ ماژول برمی‌گردد تا صفحهٔ سفید یا خطا رخ ندهد. نوار تب داخلی حذف شده است و
+    /// ناوبری بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود.
     /// </summary>
     private void ApplySection()
     {
-        var key = Section;
-        if (string.IsNullOrWhiteSpace(key))
+        var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
+        if (Section is { Length: > 0 } && key == null)
         {
-            var rel = Nav.ToBaseRelativePath(Nav.Uri);
-            var qi = rel.IndexOf('?');
-            if (qi >= 0)
-            {
-                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var kv = part.Split('=', 2);
-                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
-                    { key = Uri.UnescapeDataString(kv[1]); break; }
-                }
-            }
+            Nav.NavigateTo("/hrm/base", replace: true);
+            return;
         }
-        if (string.Equals(key, "look", StringComparison.OrdinalIgnoreCase)) key = "co";
-        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
-        {
-            tab = key;
-            _sectionLocked = true;
-        }
+        tab = key ?? DefaultSection;
     }
 }

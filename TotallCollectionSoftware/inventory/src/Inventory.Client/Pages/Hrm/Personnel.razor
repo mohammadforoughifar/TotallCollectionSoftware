@@ -1,6 +1,8 @@
 @namespace Inventory.Client.Pages
 @page "/hrm/personnel"
+@page "/hrm/personnel/{Section}"
 @inject HttpClient Http
+@inject NavigationManager Nav
 @inject IAuthState Auth
 @inject IToastService Toast
 @inject IJSRuntime JS
@@ -35,39 +37,6 @@
     </div>
 </div>
 
-<!-- نوار ۶ تب کپسولی کارگزینی سازمانی (Bento Pro) -->
-<ul class="nav nav-pills mb-4" role="tablist">
-    <li class="nav-item">
-        <button type="button" class='nav-link @(hubTab == "directory" ? "active" : "")' @onclick='() => hubTab = "directory"'>
-            <i class="bi bi-people-fill"></i> بانک پرسنل و پرونده
-        </button>
-    </li>
-    <li class="nav-item">
-        <button type="button" class='nav-link @(hubTab == "decrees" ? "active" : "")' @onclick='() => hubTab = "decrees"'>
-            <i class="bi bi-file-earmark-medical-fill"></i> احکام کارگزینی و افزایش گروهی
-        </button>
-    </li>
-    <li class="nav-item">
-        <button type="button" class='nav-link @(hubTab == "contracts" ? "active" : "")' @onclick='() => hubTab = "contracts"'>
-            <i class="bi bi-file-earmark-ruled-fill"></i> قراردادها و هشدار انقضا
-        </button>
-    </li>
-    <li class="nav-item">
-        <button type="button" class='nav-link @(hubTab == "certificates" ? "active" : "")' @onclick='() => hubTab = "certificates"'>
-            <i class="bi bi-envelope-paper-fill"></i> گواهی‌ها و کسر از حقوق
-        </button>
-    </li>
-    <li class="nav-item">
-        <button type="button" class='nav-link @(hubTab == "compliance" ? "active" : "")' @onclick='() => hubTab = "compliance"'>
-            <i class="bi bi-shield-lock-fill"></i> تضامین (سفته) و طب کار
-        </button>
-    </li>
-    <li class="nav-item">
-        <button type="button" class='nav-link @(hubTab == "completeness" ? "active" : "")' @onclick='() => hubTab = "completeness"'>
-            <i class="bi bi-clipboard2-check-fill"></i> تکمیل‌سنجی پرونده و نواقص
-        </button>
-    </li>
-</ul>
 
 @if (hubTab == "decrees")
 {
@@ -1115,6 +1084,29 @@ else
 
 @code {
     private string hubTab = "directory";
+    [Parameter] public string? Section { get; set; }
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.OrdinalIgnoreCase) { "directory", "decrees", "contracts", "certificates", "compliance", "completeness" };
+    private const string DefaultSection = "directory";
+
+    protected override void OnParametersSet() => ApplySection();
+
+    /// <summary>
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/personnel/{Section} یا ?section=… (سازگاری با لینک‌های قدیمی).
+    /// مسیر نامعتبر به ریشهٔ ماژول برمی‌گردد تا صفحهٔ سفید یا خطا رخ ندهد. نوار تب داخلی حذف شده است و
+    /// ناوبری بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود.
+    /// </summary>
+    private void ApplySection()
+    {
+        var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
+        if (Section is { Length: > 0 } && key == null)
+        {
+            Nav.NavigateTo("/hrm/personnel", replace: true);
+            return;
+        }
+        hubTab = key ?? DefaultSection;
+    }
+
+    private void GoSection(string key) => Nav.NavigateTo($"/hrm/personnel/{key}");
     private bool canRead;
 
     private async Task ReloadDossierAsync()

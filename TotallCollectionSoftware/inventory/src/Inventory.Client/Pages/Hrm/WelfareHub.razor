@@ -104,21 +104,6 @@
         </div>
     </div>
 
-    @if (!_sectionLocked)
-    {
-        <ul class="nav wel-tabs mb-3">
-        <li class="nav-item"><button class='@TabBtn("items")' @onclick="TabItems"><i class="bi bi-basket"></i> سبد و اقلام</button></li>
-        <li class="nav-item"><button class='@TabBtn("ent")' @onclick="TabEnt"><i class="bi bi-wallet2"></i> سهمیه‌ها</button></li>
-        <li class="nav-item"><button class='@TabBtn("req")' @onclick="TabReq"><i class="bi bi-inbox"></i> درخواست‌ها</button></li>
-        <li class="nav-item"><button class='@TabBtn("pay")' @onclick="TabPay"><i class="bi bi-cash-coin"></i> پرداخت‌ها</button></li>
-        <li class="nav-item"><button class='@TabBtn("trn")' @onclick="TabTrn"><i class="bi bi-bus-front"></i> ایاب‌وذهاب</button></li>
-        <li class="nav-item"><button class='@TabBtn("rul")' @onclick="TabRule"><i class="bi bi-sliders"></i> قواعد استحقاق</button></li>
-        <li class="nav-item"><button class='@TabBtn("fac")' @onclick="TabFac"><i class="bi bi-building"></i> امکانات</button></li>
-        <li class="nav-item"><button class='@TabBtn("loans")' @onclick="TabLoans"><i class="bi bi-bank"></i> وام و تسهیلات</button></li>
-        <li class="nav-item"><button class='@TabBtn("ins")' @onclick="TabIns"><i class="bi bi-shield-plus"></i> بیمه تکمیلی</button></li>
-        <li class="nav-item"><button class='@TabBtn("vb")' @onclick="TabVb"><i class="bi bi-gift"></i> بن کارت و رزرواسیون</button></li>
-    </ul>
-    }
 
     @if (tab == "items")
     {
@@ -1245,8 +1230,8 @@
             : items.Where(i => i.Category == summary.ByCategory[category - 1].Category).ToList();
 
     [Parameter] public string? Section { get; set; }
-    private bool _sectionLocked;
-    private static readonly HashSet<string> SectionKeys = new(StringComparer.Ordinal) { "items", "ent", "req", "pay", "trn", "rul", "fac", "loans", "ins", "vb" };
+    private static readonly HashSet<string> SectionKeys = new(StringComparer.OrdinalIgnoreCase) { "items", "ent", "req", "pay", "trn", "rul", "fac", "loans", "ins", "vb" };
+    private const string DefaultSection = "items";
 
     protected override async Task OnInitializedAsync()
     {
@@ -1340,18 +1325,7 @@
 
     private async Task<T?> Get<T>(string url) where T : class => await Http.GetFromJsonAsync<T>(url);
 
-    private string TabBtn(string key) => tab == key ? "nav-link active" : "nav-link";
     private string CatBtn(int index) => category == index ? "btn btn-sm wel-ghost-dark" : "btn btn-sm btn-light";
-    private void TabItems() => tab = "items";
-    private void TabEnt() => tab = "ent";
-    private void TabReq() => tab = "req";
-    private void TabPay() => tab = "pay";
-    private void TabTrn() => tab = "trn";
-    private void TabFac() => tab = "fac";
-    private void TabRule() => tab = "rul";
-    private void TabLoans() => tab = "loans";
-    private void TabIns() => tab = "ins";
-    private void TabVb() => tab = "vb";
 
     private static string Money(decimal v) => v.ToString("N0") + " ریال";
     private static string FillWidth(int pct) => $"width:{Math.Max(2, Math.Min(100, pct))}%";
@@ -1976,31 +1950,21 @@
         public string UsagePercent { get; set; } = "0";
     }
 
+    protected override void OnParametersSet() => ApplySection();
+
     /// <summary>
-    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/welfare/{Section} یا ?section=…
-    /// با تعیین مسیر مستقل، نوار تب داخلی صفحه پنهان می‌شود و زیرمنوی HRM در منوی اصلی ناوبری را انجام می‌دهد.
+    /// بخش فعال را از مسیر مستقل تعیین می‌کند: /hrm/welfare/{Section} یا ?section=… (سازگاری با لینک‌های قدیمی).
+    /// مسیر نامعتبر به ریشهٔ ماژول برمی‌گردد تا صفحهٔ سفید یا خطا رخ ندهد. نوار تب داخلی حذف شده است و
+    /// ناوبری بخش‌ها فقط از زیرمنوی اصلی HRM انجام می‌شود.
     /// </summary>
     private void ApplySection()
     {
-        var key = Section;
-        if (string.IsNullOrWhiteSpace(key))
+        var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
+        if (Section is { Length: > 0 } && key == null)
         {
-            var rel = Nav.ToBaseRelativePath(Nav.Uri);
-            var qi = rel.IndexOf('?');
-            if (qi >= 0)
-            {
-                foreach (var part in rel[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var kv = part.Split('=', 2);
-                    if (kv.Length == 2 && kv[0].Equals("section", StringComparison.OrdinalIgnoreCase))
-                    { key = Uri.UnescapeDataString(kv[1]); break; }
-                }
-            }
+            Nav.NavigateTo("/hrm/welfare", replace: true);
+            return;
         }
-        if (!string.IsNullOrWhiteSpace(key) && SectionKeys.Contains(key))
-        {
-            tab = key;
-            _sectionLocked = true;
-        }
+        tab = key ?? DefaultSection;
     }
 }
