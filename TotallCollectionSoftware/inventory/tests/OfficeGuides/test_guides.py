@@ -23,7 +23,9 @@ class OfficeGuideContracts(unittest.TestCase):
                 self.assertIn('Steps="QuickSteps"', text)
                 self.assertIn('Sections="GuideSections"', text)
                 steps = text.split("GuideStep[] QuickSteps", 1)[1].split("GuideLink[]", 1)[0]
-                self.assertEqual(3, len(re.findall(r'new\("', steps)))
+                self.assertEqual(3, len(re.findall(r'^        new\("', steps, re.M)))
+                self.assertEqual(3, steps.count("new(GuideSceneKind."))
+                self.assertIn("new GuideVisualField[]", steps)
 
     def test_toc_targets_are_complete_ordered_and_globally_unique(self):
         seen = set()
@@ -84,10 +86,46 @@ class OfficeGuideContracts(unittest.TestCase):
         self.assertIn('@if (!EnableViewModePicker || !visualMode)', template)
         self.assertIn('@ChildContent', template)
         self.assertIn('Steps.Count', template)
+        self.assertIn('OfficeGuideStepIllustration Scene="visualStep.Scene"', template)
         self.assertIn('Sections.Count', template)
         self.assertIn('OpenDetailedSection(visualTopic.Id)', template)
         self.assertIn('pendingSectionId', template)
         self.assertIn('await ScrollTo(sectionId)', template)
+
+    def test_visual_walkthroughs_show_examples_for_every_office_guide(self):
+        pages = [
+            GUIDES / "DabirkhaneGuide.razor",
+            GUIDES / "IncomingLetterGuide.razor",
+            GUIDES / "OrganizationalEmailGuide.razor",
+            GUIDES / "OutgoingLetterGuide.razor",
+            GUIDES / "PersonalEmailGuide.razor",
+            OFFICE / "Letters/InnerLetterGuide.razor",
+        ]
+        component = (GUIDES / "OfficeGuideStepIllustration.razor").read_text()
+        models = (GUIDES / "GuideModels.cs").read_text()
+        for page in pages:
+            with self.subTest(page=page.name):
+                steps = page.read_text().split("GuideStep[] QuickSteps", 1)[1].split("GuideLink[]", 1)[0]
+                self.assertEqual(3, steps.count("new(GuideSceneKind."))
+                self.assertIn("new GuideVisualField[]", steps)
+        inner = (OFFICE / "Letters/InnerLetterGuide.razor").read_text()
+        self.assertIn("GuideSceneKind.LetterDocument", inner)
+        self.assertIn("درخواست بررسی تجهیزات", inner)
+        self.assertIn("با سلام، به‌منظور برنامه‌ریزی خرید", inner)
+        personal = (GUIDES / "PersonalEmailGuide.razor").read_text()
+        organization = (GUIDES / "OrganizationalEmailGuide.razor").read_text()
+        for text in (personal, organization):
+            self.assertIn("example.invalid", text)
+        self.assertIn("••••••••", personal)
+        self.assertIn("تصویر آموزشی؛ داده‌ها ساختگی‌اند", component)
+        self.assertIn("اسکرین‌شات واقعی سامانه نیست", component)
+        self.assertIn("GuideSceneKind.LetterDocument", component)
+        self.assertIn("GuideSceneKind.Form", component)
+        self.assertIn("GuideSceneKind.Inbox", component)
+        self.assertIn("GuideSceneKind.Workflow", component)
+        self.assertIn("GuideSceneKind.Account", component)
+        self.assertIn("GuideSceneKind.RouteMap", component)
+        self.assertIn("GuideScene", models)
 
     def test_mode_preference_is_remembered_without_account_or_server_data(self):
         template = (GUIDES / "OfficeGuide.razor").read_text()
@@ -113,6 +151,7 @@ class OfficeGuideContracts(unittest.TestCase):
         css = (GUIDES / "OfficeGuide.razor.css").read_text()
         for rule in [
             "::deep .guide-reading-mode", "::deep .guide-visual-steps", "::deep .guide-visual-topic-grid",
+            "::deep .guide-step-illustration", "::deep .guide-scene-document-stage", "::deep .guide-scene-workflow",
             "::deep .guide-reading-option:focus-visible", "@media (max-width: 640px)", "@media print"
         ]:
             self.assertIn(rule, css)

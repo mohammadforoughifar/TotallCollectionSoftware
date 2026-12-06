@@ -1,0 +1,212 @@
+<figure class="guide-step-illustration" role="img" aria-label="@AccessibleDescription" dir="rtl">
+    <div class="guide-scene-window">
+        <div class="guide-scene-window-bar">
+            <span class="guide-scene-window-icon"><i class="bi @WindowIcon"></i></span>
+            <strong>@Scene.Heading</strong>
+            <span class="guide-scene-demo-badge">نمونه</span>
+        </div>
+
+        @switch (Scene.Kind)
+        {
+            case GuideSceneKind.LetterDocument:
+                <div class="guide-scene-document-stage">
+                    <article class="guide-scene-letter-paper">
+                        <header class="guide-scene-letter-head">
+                            <div><strong>سازمان نمونه</strong><small>مدیریت امور اداری</small></div>
+                            <span class="guide-scene-letter-seal">نمونه<br />آموزشی</span>
+                        </header>
+                        <div class="guide-scene-letter-rule"></div>
+                        <div class="guide-scene-letter-fields">
+                            @foreach (var field in Scene.Fields)
+                            {
+                                <div><span>@field.Label</span><strong>@field.Value</strong></div>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(Scene.Status))
+                        {
+                            <div class="guide-scene-letter-note"><i class="bi bi-info-circle"></i><span>@Scene.Status</span></div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(Scene.Body))
+                        {
+                            <p class="guide-scene-letter-body">@Scene.Body</p>
+                        }
+                        <footer class="guide-scene-letter-signature">
+                            <span>با احترام</span>
+                            <strong>کارشناس واحد نمونه</strong>
+                            <small>محل امضا در نسخه نهایی</small>
+                        </footer>
+                    </article>
+                </div>
+                break;
+
+            case GuideSceneKind.Form:
+                <div class="guide-scene-form-layout">
+                    <aside class="guide-scene-mini-rail" aria-hidden="true">
+                        <span class="mini-rail-logo"><i class="bi bi-grid-1x2-fill"></i></span>
+                        <i class="bi bi-inbox-fill"></i>
+                        <i class="bi bi-pencil-square active"></i>
+                        <i class="bi bi-folder2-open"></i>
+                    </aside>
+                    <div class="guide-scene-form-main">
+                        <div class="guide-scene-form-status"><span>@Scene.Status</span><i class="bi bi-shield-check"></i></div>
+                        <div class="guide-scene-form-fields">
+                            @foreach (var field in Scene.Fields)
+                            {
+                                <div class="guide-scene-field">
+                                    <small>@field.Label</small>
+                                    <strong>@field.Value</strong>
+                                </div>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(Scene.Body))
+                        {
+                            <div class="guide-scene-editor">
+                                <small>پیش‌نمایش متن</small>
+                                <p>@Scene.Body</p>
+                                <span class="editor-caret" aria-hidden="true"></span>
+                            </div>
+                        }
+                        <div class="guide-scene-form-actions">
+                            @if (!string.IsNullOrWhiteSpace(Scene.SecondaryAction))
+                            {
+                                <span class="secondary-action">@Scene.SecondaryAction</span>
+                            }
+                            <strong>@(string.IsNullOrWhiteSpace(Scene.PrimaryAction) ? "ادامه" : Scene.PrimaryAction)</strong>
+                        </div>
+                    </div>
+                </div>
+                break;
+
+            case GuideSceneKind.Workflow:
+                <div class="guide-scene-workflow">
+                    <div class="guide-scene-flow-track">
+                        @for (var i = 0; i < Scene.Fields.Count; i++)
+                        {
+                            var stage = Scene.Fields[i];
+                            var state = i < Scene.ActiveStage ? "complete" : i == Scene.ActiveStage ? "current" : "upcoming";
+                            <div class="guide-scene-flow-stage @state">
+                                <span class="flow-stage-mark">@(i < Scene.ActiveStage ? "✓" : (i + 1).FaDigits())</span>
+                                <strong>@stage.Label</strong>
+                                <small>@stage.Value</small>
+                            </div>
+                            @if (i < Scene.Fields.Count - 1)
+                            {
+                                <span class="guide-scene-flow-connector" aria-hidden="true"><i class="bi bi-chevron-left"></i></span>
+                            }
+                        }
+                    </div>
+                    <div class="guide-scene-flow-status"><i class="bi bi-info-circle-fill"></i><strong>@Scene.Status</strong></div>
+                    @if (!string.IsNullOrWhiteSpace(Scene.Body))
+                    {
+                        <p class="guide-scene-flow-note">@Scene.Body</p>
+                    }
+                </div>
+                break;
+
+            case GuideSceneKind.Inbox:
+                <div class="guide-scene-inbox">
+                    <aside class="guide-scene-inbox-rail">
+                        <strong><i class="bi bi-envelope-paper-fill"></i> صندوق نمونه</strong>
+                        <span class="active"><i class="bi bi-inbox-fill"></i> دریافتی</span>
+                        <span><i class="bi bi-send"></i> ارسالی</span>
+                        <span><i class="bi bi-archive"></i> بایگانی</span>
+                    </aside>
+                    <div class="guide-scene-inbox-main">
+                        <div class="guide-scene-inbox-toolbar"><i class="bi bi-search"></i><span>جستجو در نامه‌ها</span><small>@Scene.Status</small></div>
+                        <div class="guide-scene-message">
+                            <div class="message-avatar">ن</div>
+                            <div class="message-content">
+                                <div class="message-from"><strong>@FieldValue("فرستنده", "فرستنده نمونه")</strong><small>@FieldValue("تاریخ", "۱۴۰۵/۰۸/۲۵")</small></div>
+                                <strong class="message-subject">@FieldValue("موضوع", Scene.Heading)</strong>
+                                <p>@Scene.Body</p>
+                                @if (!string.IsNullOrWhiteSpace(FieldValue("پیوست", "")))
+                                {
+                                    <span class="message-attachment"><i class="bi bi-paperclip"></i> @FieldValue("پیوست", "")</span>
+                                }
+                            </div>
+                        </div>
+                        <div class="guide-scene-message ghost"><div class="message-avatar">م</div><div><strong>واحد نمونه</strong><small> پیام دیگر — نمونه</small></div></div>
+                    </div>
+                </div>
+                break;
+
+            case GuideSceneKind.Account:
+                <div class="guide-scene-account">
+                    <div class="guide-scene-account-header"><span class="account-avatar"><i class="bi bi-at"></i></span><div><small>حساب آزمایشی</small><strong>@FieldValue("آدرس", "user@example.invalid")</strong></div><span class="account-status">@Scene.Status</span></div>
+                    <div class="guide-scene-form-fields">
+                        @foreach (var field in Scene.Fields)
+                        {
+                            <div class="guide-scene-field">
+                                <small>@field.Label</small>
+                                <strong>@field.Value</strong>
+                            </div>
+                        }
+                    </div>
+                    <div class="guide-scene-account-checks">
+                        <span><i class="bi bi-arrow-down-circle-fill"></i> IMAP <b>نمونه</b></span>
+                        <span><i class="bi bi-send-check-fill"></i> SMTP <b>نمونه</b></span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(Scene.Body))
+                    {
+                        <p class="guide-scene-account-note">@Scene.Body</p>
+                    }
+                    <div class="guide-scene-form-actions">
+                        @if (!string.IsNullOrWhiteSpace(Scene.SecondaryAction))
+                        {
+                            <span class="secondary-action">@Scene.SecondaryAction</span>
+                        }
+                        <strong>@(string.IsNullOrWhiteSpace(Scene.PrimaryAction) ? "ذخیره نمونه" : Scene.PrimaryAction)</strong>
+                    </div>
+                </div>
+                break;
+
+            case GuideSceneKind.RouteMap:
+                <div class="guide-scene-routes">
+                    @for (var i = 0; i < Scene.Fields.Count; i++)
+                    {
+                        var route = Scene.Fields[i];
+                        <article class="guide-scene-route @(i == 0 ? "incoming" : "outgoing")">
+                            <span><i class="bi @(i == 0 ? "bi-inbox-fill" : "bi-send-fill")"></i></span>
+                            <small>مسیر نمونه</small>
+                            <strong>@route.Label</strong>
+                            <p>@route.Value</p>
+                        </article>
+                    }
+                </div>
+                @if (!string.IsNullOrWhiteSpace(Scene.Body))
+                {
+                    <p class="guide-scene-routes-note">@Scene.Body</p>
+                }
+                break;
+        }
+    </div>
+    <figcaption class="guide-scene-caption">
+        <strong>@Scene.Caption</strong>
+        <small>تصویر آموزشی؛ داده‌ها ساختگی‌اند و این اسکرین‌شات واقعی سامانه نیست.</small>
+    </figcaption>
+</figure>
+
+@code {
+    [Parameter, EditorRequired] public GuideScene Scene { get; set; } = new(
+        GuideSceneKind.Form,
+        "نمونه آموزشی",
+        "فرم نمونه",
+        Array.Empty<GuideVisualField>(),
+        "",
+        "تصویر نمونه");
+
+    private string AccessibleDescription => $"{Scene.Caption}. {Scene.Heading}. {string.Join("، ", Scene.Fields.Select(field => $"{field.Label}: {field.Value}"))}. {Scene.Body}. تصویر آموزشی با اطلاعات ساختگی؛ نه اسکرین‌شات واقعی سامانه.";
+
+    private string WindowIcon => Scene.Kind switch
+    {
+        GuideSceneKind.LetterDocument => "bi-file-earmark-text-fill",
+        GuideSceneKind.Workflow => "bi-diagram-3-fill",
+        GuideSceneKind.Inbox => "bi-inbox-fill",
+        GuideSceneKind.Account => "bi-person-vcard-fill",
+        GuideSceneKind.RouteMap => "bi-signpost-split-fill",
+        _ => "bi-pencil-square"
+    };
+
+    private string FieldValue(string label, string fallback) =>
+        Scene.Fields.FirstOrDefault(field => string.Equals(field.Label, label, StringComparison.Ordinal))?.Value ?? fallback;
+}

@@ -100,18 +100,18 @@
             <header class="guide-visual-heading">
                 <span class="guide-visual-badge"><i class="bi bi-signpost-split"></i> مسیر کار در یک نگاه</span>
                 <h2>@QuickStartTitle</h2>
-                <p>این نمای کوتاه، گام‌های اصلی را نشان می‌دهد. برای جزئیات، استثناها و پاسخ پرسش‌ها، موضوع دلخواه را انتخاب کنید.</p>
+                <p>هر گام یک تصویر آموزشی از نمونه نامه، فرم، صندوق یا گردش کار دارد. اطلاعات نمونه ساختگی‌اند و تصویرها اسکرین‌شات واقعی سامانه نیستند. برای جزئیات کامل، موضوع دلخواه را انتخاب کنید.</p>
             </header>
             <div class="guide-visual-steps">
                 @for (var i = 0; i < Steps.Count; i++)
                 {
                     var visualStep = Steps[i];
                     <article class="guide-visual-step">
-                        <div class="guide-visual-step-art">
+                        <div class="guide-visual-step-topline">
+                            <span class="guide-visual-step-label">گام @((i + 1).FaDigits())</span>
                             <span class="guide-visual-step-number">@((i + 1).FaDigits())</span>
-                            <span class="guide-visual-step-icon"><i class="bi @StepIcon(i)"></i></span>
                         </div>
-                        <span class="guide-visual-step-label">گام @((i + 1).FaDigits())</span>
+                        <OfficeGuideStepIllustration Scene="visualStep.Scene" />
                         <h3>@visualStep.Title</h3>
                         <p>@visualStep.Description</p>
                     </article>
@@ -215,13 +215,6 @@
         pendingSectionId = sectionId;
         await SetDisplayMode(false);
     }
-
-    private static string StepIcon(int index) => index switch
-    {
-        0 => "bi-folder2-open",
-        1 => "bi-arrow-left-right",
-        _ => "bi-check2-circle"
-    };
 
     private static string TopicIcon(string title)
     {
