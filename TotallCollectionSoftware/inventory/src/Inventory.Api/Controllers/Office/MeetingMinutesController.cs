@@ -140,6 +140,44 @@ public class MeetingMinutesController : RbacControllerBase
         return Ok(new { ok = true });
     }
 
+    // ================== بازگشایی برای اصلاح ==================
+
+    /// <summary>بازگشایی صورتجلسهٔ «اتمام نهایی» توسط ایجادکننده — برای اصلاح بندها.</summary>
+    [HttpPost("{id:int}/reopen")]
+    public async Task<IActionResult> Reopen(int id)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Update") is { } f) return f;
+        if (await GuardAsync(id) is { } notAccessible) return notAccessible;
+        if (await CreatorOnlyAsync(id) is { } ownerForbid) return ownerForbid;
+        try
+        {
+            await _svc.ReopenAsync(id, MyUserId);
+            return Ok(new { ok = true });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>اتمام نهایی دستی توسط ایجادکننده (وقتی بندی قابل انجام/رد نیست).</summary>
+    [HttpPost("{id:int}/close")]
+    public async Task<IActionResult> CloseManually(int id)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Update") is { } f) return f;
+        if (await GuardAsync(id) is { } notAccessible) return notAccessible;
+        if (await CreatorOnlyAsync(id) is { } ownerForbid) return ownerForbid;
+        try
+        {
+            await _svc.CloseManuallyAsync(id, MyUserId);
+            return Ok(new { ok = true });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     // ================== حذف ==================
 
     [HttpDelete("{id:int}")]
@@ -244,6 +282,26 @@ public class MeetingMinutesController : RbacControllerBase
         try
         {
             var item = await _svc.FollowUpDecisionAsync(itemId, dto.Decision, dto.Note, MyUserId);
+            return Ok(item);
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    /// <summary>لغو تصمیم پیگیری بند (رفع رد/تایید) توسط ایجادکننده — برای اصلاح دوباره</summary>
+    [HttpPost("items/{itemId:int}/reset-followup-decision")]
+    public async Task<IActionResult> ResetFollowUpDecision(int itemId)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Update") is { } f) return f;
+        var itemOwner = await MinutesIdOfItemAsync(itemId);
+        if (itemOwner is null) return NotFound(new { message = "بند پیدا نشد." });
+        if (await GuardAsync(itemOwner.Value) is { } notAccessible) return notAccessible;
+        if (await CreatorOnlyAsync(itemOwner.Value) is { } ownerForbid) return ownerForbid;
+        try
+        {
+            var item = await _svc.ResetFollowUpDecisionAsync(itemId, MyUserId);
             return Ok(item);
         }
         catch (Exception ex)

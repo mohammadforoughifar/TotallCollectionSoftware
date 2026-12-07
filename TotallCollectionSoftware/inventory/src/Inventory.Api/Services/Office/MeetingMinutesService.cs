@@ -32,6 +32,10 @@ public interface IMeetingMinutesService
     Task<bool> CanAccessAsync(int minutesId, int userId, int companyId);
     Task<int> SaveAsync(SaveMinutesDto dto, int userId, string userName, int companyId);
     Task SubmitAsync(int id, bool includeAbsentees, int userId, string userName);
+    /// <summary>بازگشایی صورتجلسهٔ «اتمام نهایی» توسط ایجادکننده برای اصلاح بندها.</summary>
+    Task ReopenAsync(int id, int userId);
+    /// <summary>اتمام نهایی دستی توسط ایجادکننده (برای مواردی که بندهای در جریان نباید مانع بسته‌شدن باشند).</summary>
+    Task CloseManuallyAsync(int id, int userId);
     Task DeleteAsync(int id, int userId);
     Task RemoveSignatureAsync(int minutesId, int participantUserId, int creatorUserId);
     Task<MinutesItemDto> AddItemAsync(int minutesId, SaveMinutesItemDto dto, int userId);
@@ -39,6 +43,8 @@ public interface IMeetingMinutesService
     Task DeleteItemAsync(int itemId, int userId);
     Task<MinutesItemDto> RespDecisionAsync(int itemId, bool approved, string? note, int userId);
     Task<MinutesItemDto> FollowUpDecisionAsync(int itemId, string decision, string? note, int userId);
+    /// <summary>لغو تصمیم مسئول پیگیری (رفع «رد» یا «تایید») توسط ایجادکننده برای بررسی مجدد.</summary>
+    Task<MinutesItemDto> ResetFollowUpDecisionAsync(int itemId, int userId);
     Task SignAsync(int minutesId, int userId, string signatureBase64);
     /// <summary>خلاصهٔ متنی صورتجلسه برای نامه داخلی/صادره/ایمیل (itemId=0: کل)</summary>
     Task<string> BuildSummaryTextAsync(int minutesId, int itemId = 0);
@@ -90,13 +96,24 @@ public class MeetingMinutesService : IMeetingMinutesService
     }
 
     /// <summary>
-    /// محاسبهٔ وضعیت کلی صورتجلسه — فقط وقتی همهٔ بندها «انجام شد» باشد
+    /// محاسبهٔ وضعیت کلی صورتجلسه — وقتی همهٔ بندها «انجام شد» یا «رد شده» باشند
     /// «اتمام نهایی» می‌شود (حداقل یک بند لازم است).
+    ///
+    /// اصلاح مهم: قبلاً بند «رد شده» مانع اتمام نهایی بود و صورتجلسه برای همیشه
+    /// «در حال بررسی» می‌ماند؛ اکنون بند رد‌شده نیز پایانیافته تلقی می‌شود چون
+    /// مسئول پیگیری با ثبت رد، تکلیف آن بند را روشن کرده است.
     /// </summary>
-    private bool RecalcMinutes(MeetingMinutes m, List<MeetingMinutesItem> items)
+    private async Task<bool> RecalcMinutesAsync(MeetingMinutes m)
     {
         var wasClosed = m.Status == MeetingMinutesStatus.Closed;
-        if (items.Count > 0 && items.All(i => i.ItemStatus == MinutesItemStatus.Done))
+        var statuses = await _db.MeetingMinutesItems
+            .Where(i => i.MinutesId == m.Id)
+            .Select(i => i.ItemStatus)
+            .ToListAsync();
+
+        var allResolved = statuses.Count > 0 &&
+                          statuses.All(s => s == MinutesItemStatus.Done || s == MinutesItemStatus.Rejected);
+        if (allResolved)
         {
             if (m.Status != MeetingMinutesStatus.Closed)
             {
@@ -412,9 +429,12 @@ public class MeetingMinutesService : IMeetingMinutesService
         for (var idx = 0; idx < ordered.Count; idx++)
             ordered[idx].RowNo = idx + 1;
 
-        var itemsNow = await _db.MeetingMinutesItems.Where(i => i.MinutesId == m.Id).ToListAsync();
-        var statusChanged = RecalcMinutes(m, itemsNow);
+        // ابتدا بندهای جدید/حذف‌شده ذخیره شوند تا محاسبهٔ وضعیت، لیست کامل بندها را ببیند
         await _db.SaveChangesAsync();
+        var statusChanged = await RecalcMinutesAsync(m);
+        await _db.SaveChangesAsync();
+        if (statusChanged && m.Status == MeetingMinutesStatus.Closed)
+            await NotifyClosedAsync(m);
 
         await _notify.BroadcastChangedAsync("meeting-minutes");
         return m.Id;
@@ -492,6 +512,46 @@ public class MeetingMinutesService : IMeetingMinutesService
         await _notify.BroadcastChangedAsync("meeting-minutes");
     }
 
+    // ------------------------------ بازگشایی برای اصلاح ------------------------------
+
+    /// <summary>
+    /// بازگشایی صورتجلسهٔ «اتمام نهایی» برای اصلاح (فقط ایجادکننده).
+    /// پس از بازگشایی، وضعیت به «در حال بررسی» برمی‌گردد و بندها قابل ویرایش‌اند؛
+    /// با ذخیرهٔ بعدی — در صورت انجام یا رد همهٔ بندها — دوباره «اتمام نهایی» می‌شود.
+    /// </summary>
+    public async Task ReopenAsync(int id, int userId)
+    {
+        var m = await MustGetAsync(id);
+        if (m.CreatedByUserId != userId)
+            throw new Exception("فقط ایجادکننده صورتجلسه می‌تواند آن را بازگشایی کند.");
+        if (m.Status != MeetingMinutesStatus.Closed)
+            throw new Exception("این صورتجلسه «اتمام نهایی» نشده و نیازی به بازگشایی ندارد.");
+        m.Status = MeetingMinutesStatus.InReview;
+        m.ClosedAt = null;
+        await _db.SaveChangesAsync();
+        await _notify.BroadcastChangedAsync("meeting-minutes");
+    }
+
+    /// <summary>
+    /// «اتمام نهایی» دستی — فقط ایجادکننده.
+    /// برای مواردی است که سایر بندها نمی‌توانند «انجام شد»/«رد» شوند (مثلاً بعد از حذف
+    /// همهٔ بندها یا بندهایی که دیگر در دستور کار نیستند) و بدون آن صورتجلسه برای
+    /// همیشه باز می‌ماند. بعداً با «بازگشایی» قابل اصلاح است.
+    /// </summary>
+    public async Task CloseManuallyAsync(int id, int userId)
+    {
+        var m = await MustGetAsync(id);
+        if (m.CreatedByUserId != userId)
+            throw new Exception("فقط ایجادکننده صورتجلسه می‌تواند آن را «اتمام نهایی» کند.");
+        if (m.Status == MeetingMinutesStatus.Closed)
+            throw new Exception("این صورتجلسه از قبل «اتمام نهایی» شده است.");
+        m.Status = MeetingMinutesStatus.Closed;
+        m.ClosedAt = DateTime.Now;
+        await _db.SaveChangesAsync();
+        await NotifyClosedAsync(m);
+        await _notify.BroadcastChangedAsync("meeting-minutes");
+    }
+
     // ------------------------------ حذف ------------------------------
 
     public async Task DeleteAsync(int id, int userId)
@@ -529,6 +589,11 @@ public class MeetingMinutesService : IMeetingMinutesService
             _db.MeetingMinutesItems.Add(item);
         }
 
+        // مقادیر قبلی باید قبل از انتساب گرفته شوند؛ وگرنه مقایسه‌ها همیشه false
+        // می‌شوند و تصمیم‌های قبلیِ مسئولِ عوض‌شده باطل نمی‌شدند.
+        var oldResponsible = item.ResponsibleUserId;
+        var oldFollowUp = item.FollowUpUserId;
+
         item.Description = dto.Description.Trim();
         item.DueDate = dto.DueDate;
         item.FollowUpDate = dto.FollowUpDate;
@@ -544,13 +609,13 @@ public class MeetingMinutesService : IMeetingMinutesService
         item.FollowUpName = dto.FollowUpUserId is > 0 ? names.GetValueOrDefault(dto.FollowUpUserId.Value) : null;
 
         // تغییر مسئول‌ها → باطل‌شدن تصمیمات قبلی
-        if (dto.ResponsibleUserId != item.ResponsibleUserId)
+        if (dto.ResponsibleUserId != oldResponsible)
         {
             item.RespApproved = false;
             item.RespApprovedAt = null;
             item.RespNote = null;
         }
-        if (dto.FollowUpUserId != item.FollowUpUserId)
+        if (dto.FollowUpUserId != oldFollowUp)
         {
             item.FollowUpDecision = null;
             item.FollowUpDecidedAt = null;
@@ -568,8 +633,7 @@ public class MeetingMinutesService : IMeetingMinutesService
             siblings[idx].RowNo = idx + 1;
         await _db.SaveChangesAsync();
 
-        var itemsNow = await _db.MeetingMinutesItems.Where(i => i.MinutesId == m.Id).ToListAsync();
-        var statusChanged = RecalcMinutes(m, itemsNow);
+        var statusChanged = await RecalcMinutesAsync(m);
         await _db.SaveChangesAsync();
 
         if (statusChanged && m.Status == MeetingMinutesStatus.Closed)
@@ -609,13 +673,15 @@ public class MeetingMinutesService : IMeetingMinutesService
         var item = await MustGetItemAsync(itemId, 0);
         var minutesId = item.MinutesId;
         _db.MeetingMinutesItems.Remove(item);
+        await _db.SaveChangesAsync(); // حذف باید اول ذخیره شود تا محاسبهٔ وضعیت واقعی باشد
         var m = await MustGetAsync(minutesId);
         var siblings = await _db.MeetingMinutesItems.Where(i => i.MinutesId == minutesId).OrderBy(i => i.Id).ToListAsync();
         for (var idx = 0; idx < siblings.Count; idx++)
             siblings[idx].RowNo = idx + 1;
-        var itemsNow = siblings;
-        RecalcMinutes(m, itemsNow);
+        var statusChanged = await RecalcMinutesAsync(m);
         await _db.SaveChangesAsync();
+        if (statusChanged && m.Status == MeetingMinutesStatus.Closed)
+            await NotifyClosedAsync(m);
         await _notify.BroadcastChangedAsync("meeting-minutes");
     }
 
@@ -636,9 +702,9 @@ public class MeetingMinutesService : IMeetingMinutesService
         item.RespApprovedAt = approved ? DateTime.Now : null;
         item.RespNote = approved ? Truncate(note) : null;
         RecalcItem(item);
+        await _db.SaveChangesAsync(); // اول وضعیت بند ذخیره شود تا محاسبهٔ کلی مقدار تازه را ببیند
 
-        var statusChanged = RecalcMinutes(item.Minutes,
-            await _db.MeetingMinutesItems.Where(i => i.MinutesId == item.MinutesId).ToListAsync());
+        var statusChanged = await RecalcMinutesAsync(item.Minutes);
         await _db.SaveChangesAsync();
 
         if (approved && item.FollowUpUserId is > 0 && item.FollowUpUserId != userId)
@@ -674,17 +740,19 @@ public class MeetingMinutesService : IMeetingMinutesService
             throw new Exception("صورتجلسه «اتمام نهایی» شده — تغییرات دیگر ممکن نیست.");
         if (item.FollowUpUserId != userId)
             throw new Exception("فقط مسئول پیگیری این بند می‌تواند تایید/رد کند.");
+        // تصمیم یک‌بار ثبت می‌شود؛ برای تغییر آن، ایجادکننده باید «لغو تصمیم» بزند
+        // تا هم سابقهٔ تصمیم حفظ شود و هم بند در بن‌بست نماند.
         if (!string.IsNullOrWhiteSpace(item.FollowUpDecision))
-            throw new Exception("برای این بند قبلاً تصمیم ثبت شده است و تایید/رد مجدد امکان‌پذیر نیست.");
+            throw new Exception("برای این بند قبلاً تصمیم ثبت شده است. برای تغییر تصمیم، ایجادکننده صورتجلسه باید «لغو تصمیم» را بزند.");
 
         item.FollowUpDecision = decision;
         item.FollowUpDecidedAt = DateTime.Now;
         item.FollowUpNote = Truncate(note);
         RecalcItem(item);
+        await _db.SaveChangesAsync(); // اول وضعیت بند ذخیره شود تا محاسبهٔ کلی مقدار تازه را ببیند
 
         var minutes = item.Minutes;
-        var statusChanged = RecalcMinutes(minutes,
-            await _db.MeetingMinutesItems.Where(i => i.MinutesId == minutes.Id).ToListAsync());
+        var statusChanged = await RecalcMinutesAsync(minutes);
         await _db.SaveChangesAsync();
 
         // اطلاع به ثبت‌کننده + مسئول اجرا
@@ -712,6 +780,51 @@ public class MeetingMinutesService : IMeetingMinutesService
                 await _notify.SendAsync(uid, "تصمیم بند صورتجلسه",
                     $"بند «{Shorten(item.Description)}» صورتجلسه «{minutes.Title}» تایید شد؛ در انتظار تایید مسئول اجرا.",
                     item.FollowUpName ?? "مسئول پیگیری", "صورتجلسه", $"misc/minutes/{minutes.Id}");
+        }
+
+        if (statusChanged && minutes.Status == MeetingMinutesStatus.Closed)
+            await NotifyClosedAsync(minutes);
+
+        await _notify.BroadcastChangedAsync("meeting-minutes");
+        return ItemDto(item);
+    }
+
+    /// <summary>
+    /// لغو تصمیم مسئول پیگیری روی یک بند — فقط ایجادکننده صورتجلسه.
+    /// برای رفع حالتی است که بند «رد» شده (یا تاییدش باید اصلاح شود)؛ پس از لغو،
+    /// بند به «در جریان» برمی‌گردد و مسئول پیگیری می‌تواند دوباره تایید/رد کند.
+    /// </summary>
+    public async Task<MinutesItemDto> ResetFollowUpDecisionAsync(int itemId, int userId)
+    {
+        var item = await _db.MeetingMinutesItems.Include(i => i.Minutes).FirstOrDefaultAsync(i => i.Id == itemId);
+        if (item?.Minutes is null || item.Minutes.IsDeleted)
+            throw new Exception("بند پیدا نشد.");
+        if (item.Minutes.CreatedByUserId != userId)
+            throw new Exception("فقط ایجادکننده صورتجلسه می‌تواند تصمیم پیگیری را لغو کند.");
+        if (item.Minutes.Status == MeetingMinutesStatus.Closed)
+            throw new Exception("صورتجلسه «اتمام نهایی» شده — ابتدا آن را بازگشایی کنید.");
+
+        item.FollowUpDecision = null;
+        item.FollowUpDecidedAt = null;
+        item.FollowUpNote = null;
+        RecalcItem(item);
+        await _db.SaveChangesAsync(); // اول وضعیت بند ذخیره شود تا محاسبهٔ کلی مقدار تازه را ببیند
+
+        var minutes = item.Minutes;
+        var statusChanged = await RecalcMinutesAsync(minutes);
+        await _db.SaveChangesAsync();
+
+        if (item.FollowUpUserId is > 0 && item.FollowUpUserId != userId)
+        {
+            await _notify.SendAsync(item.FollowUpUserId.Value, "بند صورتجلسه برای بررسی مجدد باز شد 🔔",
+                $"تصمیم قبلی بند «{Shorten(item.Description)}» صورتجلسه «{minutes.Title}» توسط ثبت‌کننده لغو شد — لطفاً دوباره بررسی و تایید/رد کنید.",
+                minutes.CreatedByName, "صورتجلسه", $"misc/minutes/{minutes.Id}");
+        }
+        if (item.ResponsibleUserId is > 0 && item.ResponsibleUserId != userId)
+        {
+            await _notify.SendAsync(item.ResponsibleUserId.Value, "بند صورتجلسه برای بررسی مجدد باز شد 🔔",
+                $"تصمیم پیگیری بند «{Shorten(item.Description)}» صورتجلسه «{minutes.Title}» لغو شد.",
+                minutes.CreatedByName, "صورتجلسه", $"misc/minutes/{minutes.Id}");
         }
 
         if (statusChanged && minutes.Status == MeetingMinutesStatus.Closed)

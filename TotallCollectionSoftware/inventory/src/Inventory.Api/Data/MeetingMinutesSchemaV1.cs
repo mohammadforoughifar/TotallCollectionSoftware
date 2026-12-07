@@ -16,6 +16,51 @@ public static class MeetingMinutesSchemaV1
     {
         if (db.Database.IsSqlite()) await EnsureSqliteAsync(db);
         else await EnsureSqlServerAsync(db);
+
+        // خودتعمیری وضعیت‌ها: صورتجلسه‌هایی که پیش از اصلاح منطق، با همهٔ بندهای
+        // «انجام شد»/«رد شده» باز مانده‌اند، هنگام بالا آمدن سامانه نهایی می‌شوند.
+        await RepairStuckStatusesAsync(db);
+    }
+
+    /// <summary>
+    /// ترمیم وضعیت صورتجلسه‌های گیرکرده:
+    /// هر صورتجلسهٔ حذف‌نشدهٔ «در حال بررسی» که حداقل یک بند دارد و همهٔ بندهای آن
+    /// «انجام شد» یا «رد شده» هستند، «اتمام نهایی» می‌شود. idempotent است.
+    /// </summary>
+    private static async Task RepairStuckStatusesAsync(AppDbContext db)
+    {
+        try
+        {
+            var open = await db.MeetingMinutes
+                .Where(m => !m.IsDeleted && m.Status == "InReview")
+                .Select(m => m.Id)
+                .ToListAsync();
+            if (open.Count == 0) return;
+
+            var items = await db.MeetingMinutesItems
+                .Where(i => open.Contains(i.MinutesId))
+                .Select(i => new { i.MinutesId, i.ItemStatus })
+                .ToListAsync();
+
+            var closable = items.GroupBy(i => i.MinutesId)
+                .Where(g => g.Any() && g.All(i => i.ItemStatus == "Done" || i.ItemStatus == "Rejected"))
+                .Select(g => g.Key)
+                .ToList();
+            if (closable.Count == 0) return;
+
+            var toClose = await db.MeetingMinutes.Where(m => closable.Contains(m.Id)).ToListAsync();
+            var now = DateTime.Now;
+            foreach (var m in toClose)
+            {
+                m.Status = "Closed";
+                m.ClosedAt = now;
+            }
+            await db.SaveChangesAsync();
+        }
+        catch
+        {
+            // ترمیم نباید هرگز جلوی بالا آمدن سامانه را بگیرد
+        }
     }
 
     // ==================== SQL Server ====================
