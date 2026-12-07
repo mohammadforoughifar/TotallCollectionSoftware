@@ -15,7 +15,7 @@
     return;
 }
 
-<div class="hrm-pro">
+<div class="hrm-pro att-root">
 
 <div class="att-hero mb-4">
     <div class="att-hero-glow"></div>
@@ -360,10 +360,10 @@
                                     <tr>
                                         <td>@l.FirstName @l.LastName</td>
                                         <td>
-                                            <span class="pill pill-soft">@l.LeaveTypeCode</span>
+                                            <span class="pill @LeaveTypePillClass(l.LeaveTypeCode)" title="@l.LeaveTypeCode">@LeaveTypeTitle(l.LeaveTypeCode)</span>
                                             @if (l.IsHourly)
                                             {
-                                                <span class="badge bg-info-subtle text-info-emphasis ms-1">ساعتی</span>
+                                                <span class="att-kind-tag ms-1" title="مرخصی ساعتی">ساعتی</span>
                                             }
                                         </td>
                                         <td dir="ltr" class="text-start small">
@@ -378,7 +378,7 @@
                                         </td>
                                         <td dir="ltr" class="text-start small">@(l.IsHourly ? "—" : l.ToDate)</td>
                                         <td>@(l.IsHourly ? $"{l.DurationMinutes} دقیقه" : $"{l.Days:0.##} روز")</td>
-                                        <td>@StatusPill(l.Status)</td>
+                                        <td><span class="@StatusPill(l.Status)">@Fa.Digits(StatusText(l.Status))</span></td>
                                         <td class="text-end" style="white-space:nowrap">
                                             @if (canWrite)
                                             {
@@ -417,18 +417,22 @@
                         @foreach (var x in exceptions)
                         {
                             <div class="att-req">
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="d-flex align-items-start gap-2">
                                     <span class="att-avatar sm">@Initial(x.FirstName)</span>
-                                    <div class="min-w-0">
+                                    <div class="min-w-0 flex-grow-1">
                                         <div class="att-name sm">@x.FirstName @x.LastName</div>
-                                        <div class="att-meta">@x.Kind · <span dir="ltr">@x.WorkDate</span></div>
-                                        <div class="att-meta" dir="ltr">@Or(x.RequestedIn) → @Or(x.RequestedOut)</div>
+                                        <div class="att-meta">@x.Kind</div>
+                                        <div class="att-req-times">
+                                            <span class="att-req-chip" title="تاریخ تردد"><i class="bi bi-calendar3"></i> @Fa.Digits(x.WorkDate)</span>
+                                            <span class="att-req-chip" title="ساعت ورود درخواستی"><i class="bi bi-box-arrow-in-left"></i> @Fa.Digits(Or(x.RequestedIn))</span>
+                                            <span class="att-req-chip" title="ساعت خروج درخواستی"><i class="bi bi-box-arrow-left"></i> @Fa.Digits(Or(x.RequestedOut))</span>
+                                        </div>
                                     </div>
-                                    <div class="ms-auto">@StatusPill(x.Status)</div>
+                                    <div class="flex-shrink-0"><span class="@StatusPill(x.Status)">@Fa.Digits(StatusText(x.Status))</span></div>
                                 </div>
                                 @if (canWrite)
                                 {
-                                    <div class="d-flex gap-1 mt-2">
+                                    <div class="att-req-actions">
                                         @if (x.Status != "تأیید")
                                         {
                                             <button class="btn btn-sm btn-outline-primary" @onclick="() => Approve(x.Id)" disabled="@busy">
@@ -964,120 +968,183 @@ else if (!loading)
 
 </div>
 <style>
-    .att-hero {
-        position: relative; overflow: hidden; border-radius: 20px; padding: 20px 22px;
+
+/* ---------- بازطراحی: خوانایی فونت، فاصله و تفکیک ---------- */
+.att-root { font-family: 'Vazirmatn', system-ui, 'Segoe UI', Tahoma, sans-serif; }
+/* وزن‌های ۶۰۰ و ۹۰۰ در app.css تعریف نشده‌اند؛ مرورگر آن‌ها را مصنوعی می‌سازد و
+   نتیجه‌اش فونتِ «کشیده/بدشکل» است. اینجا به وزن‌های موجود نگاشت می‌کنیم. */
+.att-root .fw-bold, .att-root .fw-semibold { font-weight: 700 !important; }
+.att-root .fw-bolder { font-weight: 800 !important; }
+.att-root .table { --bs-table-bg: transparent; }
+.att-root .att-panel-head { padding: 14px 16px; font-size: 13.5px; font-weight: 800; letter-spacing: -.1px; }
+.att-root .att-panel-head .fw-bold { font-size: 14px; }
+/* جدول: فاصلهٔ واقعی بین ستون‌ها و خط جداکنندهٔ واضح */
+.att-root .att-table thead th {
+    padding: 11px 14px; font-size: 12px; font-weight: 800; color: #5b6b78;
+    letter-spacing: .02em; white-space: nowrap; border-bottom: 1px solid #e3e9f4;
+}
+.att-root .att-table tbody td {
+    padding: 12px 14px; font-size: 13px; color: #2b3648;
+    border-bottom: 1px solid #f1f4fa;
+}
+.att-root .att-table tbody tr:hover { background: #f8fbff; }
+.att-root .att-table tbody tr:last-child td { border-bottom: 0; }
+/* برچسب‌ها: اندازهٔ خوانا، بدون فونت ریز */
+.att-root .pill { padding: 4px 11px; font-size: 11.5px; font-weight: 800; line-height: 1.7; white-space: nowrap; }
+.att-root .pill.pill-annual  { background: #eaf1ff; color: #1a56db; }
+.att-root .pill.pill-sick    { background: #fdecec; color: #b42318; }
+.att-root .pill.pill-mission { background: #e9f9f1; color: #0f7b4f; }
+.att-root .pill.pill-unpaid  { background: #fff4e5; color: #a3600a; }
+.att-root .pill.pill-hourly  { background: #f4f1ff; color: #6d28d9; }
+.att-root .att-kind-tag {
+    display: inline-block; font-size: 10.5px; font-weight: 800; border-radius: 7px;
+    padding: 2px 7px; background: #eef2f9; color: #5d6a80;
+}
+/* کارت درخواست اصلاح تردد: سلسله‌مراتب واضح */
+.att-root .att-req {
+    border: 1px solid #e8eef8; border-radius: 14px; padding: 12px 13px; margin-bottom: 10px;
+    background: #fff; transition: box-shadow .16s, border-color .16s;
+}
+.att-root .att-req:hover { border-color: #cfdcf3; box-shadow: 0 8px 20px -16px rgba(16,40,80,.7); }
+.att-root .att-req .att-name { font-size: 13px; font-weight: 800; color: #1b2740; }
+.att-root .att-req .att-avatar.sm { width: 32px; height: 32px; border-radius: 10px; font-size: 12px; }
+.att-root .att-meta { font-size: 11.5px; color: #7b8797; font-weight: 600; line-height: 1.9; }
+.att-root .att-meta b { color: #3c4a5f; font-weight: 800; }
+.att-root .att-req-times { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.att-root .att-req-chip {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 700;
+    background: #f4f7fc; border: 1px solid #e6ecf6; border-radius: 8px; padding: 3px 8px; color: #46536b;
+}
+.att-root .att-req-chip .bi { font-size: 11px; opacity: .7; }
+.att-root .att-req-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.att-root .att-req-actions .btn { font-size: 12px; font-weight: 700; padding: 5px 12px; border-radius: 9px; }
+/* همهٔ قواعد زیر .att-root محدود شده‌اند تا استایل این صفحه به صفحات دیگر سرریز نکند. */
+.att-root .att-hero { position: relative; overflow: hidden; border-radius: 20px; padding: 20px 22px;
         background: linear-gradient(120deg, #0b1a33 0%, #123062 55%, #1d4ed8 100%);
-        color: #fff; box-shadow: 0 18px 40px -22px rgba(17, 40, 90, .85);
-    }
-    .att-hero-glow { position: absolute; inset: auto -60px -90px auto; width: 280px; height: 280px;
+        color: #fff; box-shadow: 0 18px 40px -22px rgba(17, 40, 90, .85); }
+.att-root .att-hero-glow { position: absolute; inset: auto -60px -90px auto; width: 280px; height: 280px;
         background: radial-gradient(circle, rgba(96,165,250,.55), transparent 65%); }
-    .att-hero-title { font-size: 22px; font-weight: 800; letter-spacing: -.2px; }
-    .att-hero-sub { font-size: 12.5px; color: #b9cbe8; margin-top: 4px; }
-    .att-hero-sub code { background: rgba(255,255,255,.12); padding: 1px 6px; border-radius: 6px; direction: ltr; display: inline-block; }
-    .att-month-pick { display: inline-flex; align-items: center; gap: 7px; background: rgba(255,255,255,.12);
+.att-root .att-hero-title { font-size: 22px; font-weight: 800; letter-spacing: -.2px; }
+.att-root .att-hero-sub { font-size: 12.5px; color: #b9cbe8; margin-top: 4px; }
+.att-root .att-hero-sub code { background: rgba(255,255,255,.12); padding: 1px 6px; border-radius: 6px; direction: ltr; display: inline-block; }
+.att-root .att-month-pick { display: inline-flex; align-items: center; gap: 7px; background: rgba(255,255,255,.12);
         border: 1px solid rgba(255,255,255,.18); border-radius: 11px; padding: 8px 13px; font-size: 12.5px; }
-.att-period-sel { background: transparent; border: 0; color: #fff; font-weight: 700; font-size: .84rem; cursor: pointer; outline: none; }
-.att-period-sel option { color: #0f172a; background: #fff; }
-    .att-btn-ghost { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.22); color: #fff; border-radius: 11px; font-size: 12.5px; }
-    .att-btn-ghost:hover { background: rgba(255,255,255,.18); color: #fff; }
-    .att-btn-solid { background: #fff; color: #12306a; font-weight: 800; border-radius: 11px; font-size: 12.5px; border: 0; }
-    .att-kpi { border-radius: 16px; padding: 13px 15px; background: #fff; border: 1px solid #eef2f9;
+.att-root .att-period-sel { background: transparent; border: 0; color: #fff; font-weight: 700; font-size: .84rem; cursor: pointer; outline: none; }
+.att-root .att-period-sel option { color: #0f172a; background: #fff; }
+.att-root .att-btn-ghost { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.22); color: #fff; border-radius: 11px; font-size: 12.5px; }
+.att-root .att-btn-ghost:hover { background: rgba(255,255,255,.18); color: #fff; }
+.att-root .att-btn-solid { background: #fff; color: #12306a; font-weight: 800; border-radius: 11px; font-size: 12.5px; border: 0; }
+.att-root .att-kpi { border-radius: 16px; padding: 13px 15px; background: #fff; border: 1px solid #eef2f9;
         box-shadow: 0 10px 26px -24px rgba(16,40,80,.7); position: relative; overflow: hidden; height: 100%; }
-    .att-kpi::after { content: ''; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 4px; }
-    .att-kpi-blue::after { background: #1a56db; } .att-kpi-amber::after { background: #f59e0b; }
-    .att-kpi-red::after { background: #ef4444; } .att-kpi-green::after { background: #10b981; }
-    .att-kpi-slate::after { background: #64748b; } .att-kpi-grad::after { background: linear-gradient(#6366f1,#0ea5e9); }
-    .att-kpi-label { font-size: 11.5px; color: #7c8798; }
-    .att-kpi-value { font-size: 25px; font-weight: 800; line-height: 1.15; color: #101828; }
-    .att-kpi-of { font-size: 13px; font-weight: 700; color: #98a2b3; margin-inline-start: 2px; }
-    .att-kpi-foot { font-size: 11px; color: #98a2b3; }
-    .att-spark-card { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; padding: 12px 16px; }
-    .att-spark-title { font-size: 12.5px; font-weight: 700; color: #33415a; }
-    .att-spark { width: 100%; height: 88px; display: block; }
-    .att-spark-legend { font-size: 11px; color: #8b95a7; }
-    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
-    .dot-blue { background: #1a56db; } .dot-red { background: #ef4444; }
-    .att-tabs { gap: 6px; border-bottom: 1px solid #e8edf6; }
-    .att-tabs .nav-link { border: 0; border-bottom: 2px solid transparent; color: #5d6a80; font-size: 13px; padding: 10px 14px; background: none; }
-    .att-tabs .nav-link.active { color: #1a56db; border-bottom-color: #1a56db; font-weight: 800; }
-    .att-card { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; overflow: hidden;
+.att-root .att-kpi::after { content: ''; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 4px; }
+.att-root .att-kpi-blue::after { background: #1a56db; }
+.att-root .att-kpi-amber::after { background: #f59e0b; }
+.att-root .att-kpi-red::after { background: #ef4444; }
+.att-root .att-kpi-green::after { background: #10b981; }
+.att-root .att-kpi-slate::after { background: #64748b; }
+.att-root .att-kpi-grad::after { background: linear-gradient(#6366f1,#0ea5e9); }
+.att-root .att-kpi-label { font-size: 11.5px; color: #7c8798; }
+.att-root .att-kpi-value { font-size: 25px; font-weight: 800; line-height: 1.15; color: #101828; }
+.att-root .att-kpi-of { font-size: 13px; font-weight: 700; color: #98a2b3; margin-inline-start: 2px; }
+.att-root .att-kpi-foot { font-size: 11px; color: #98a2b3; }
+.att-root .att-spark-card { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; padding: 12px 16px; }
+.att-root .att-spark-title { font-size: 12.5px; font-weight: 700; color: #33415a; }
+.att-root .att-spark { width: 100%; height: 88px; display: block; }
+.att-root .att-spark-legend { font-size: 11px; color: #8b95a7; }
+.att-root .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.att-root .dot-blue { background: #1a56db; }
+.att-root .dot-red { background: #ef4444; }
+.att-root .att-tabs { gap: 6px; border-bottom: 1px solid #e8edf6; }
+.att-root .att-tabs .nav-link { border: 0; border-bottom: 2px solid transparent; color: #5d6a80; font-size: 13px; padding: 10px 14px; background: none; }
+.att-root .att-tabs .nav-link.active { color: #1a56db; border-bottom-color: #1a56db; font-weight: 800; }
+.att-root .att-card { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; overflow: hidden;
         transition: transform .18s, box-shadow .18s; height: 100%; display: flex; flex-direction: column; }
-    .att-card:hover { transform: translateY(-3px); box-shadow: 0 20px 36px -26px rgba(16,40,80,.8); }
-    .att-card-top { display: flex; align-items: center; gap: 10px; padding: 12px 13px 10px; }
-    .att-card-body { padding: 0 13px 10px; flex: 1; }
-    .att-card-link { border: 0; border-top: 1px solid #f1f4fa; background: #fbfcff; color: #1a56db;
+.att-root .att-card:hover { transform: translateY(-3px); box-shadow: 0 20px 36px -26px rgba(16,40,80,.8); }
+.att-root .att-card-top { display: flex; align-items: center; gap: 10px; padding: 12px 13px 10px; }
+.att-root .att-card-body { padding: 0 13px 10px; flex: 1; }
+.att-root .att-card-link { border: 0; border-top: 1px solid #f1f4fa; background: #fbfcff; color: #1a56db;
         font-size: 12px; font-weight: 700; padding: 9px; display: flex; align-items: center; justify-content: center; gap: 6px; }
-    .att-avatar { width: 34px; height: 34px; border-radius: 11px; background: #e8effe; color: #1a56db;
+.att-root .att-avatar { width: 34px; height: 34px; border-radius: 11px; background: #e8effe; color: #1a56db;
         display: inline-flex; align-items: center; justify-content: center; font-weight: 800; flex: none; }
-    .att-avatar.sm { width: 26px; height: 26px; border-radius: 9px; font-size: 11px; }
-    .att-name { font-size: 13.5px; font-weight: 700; color: #1b2740; }
-    .att-name.sm { font-size: 12.5px; }
-    .att-meta { font-size: 11px; color: #93a0b4; }
-    .att-times { display: flex; gap: 14px; margin: 6px 0 8px; }
-    .att-time-label { font-size: 10.5px; color: #98a2b3; display: block; }
-    .att-time { font-family: Consolas, monospace; font-size: 13px; font-weight: 700; color: #22304a; direction: ltr; }
-    .att-progress { height: 7px; background: #eef2f9; border-radius: 999px; overflow: hidden; }
-    .att-progress-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #1e40af); border-radius: 999px; }
-    .att-card-foot { display: flex; justify-content: space-between; font-size: 11.5px; color: #5d6a80; margin-top: 6px; }
-    .att-unit { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #98a2b3; }
-    .att-flag { font-size: 11px; border-radius: 9px; padding: 4px 8px; margin-top: 7px; }
-    .att-flag-amber { background: #fff7e6; color: #a3600a; }
-    .att-flag-green { background: #e9f9f1; color: #0f7b4f; }
-    .pill { border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
-    .pill-green { background: #e9f9f1; color: #0f7b4f; } .pill-red { background: #fdecec; color: #b42318; }
-    .pill-blue { background: #eaf1ff; color: #1a56db; } .pill-slate { background: #f1f4f9; color: #5a6675; }
-    .pill-soft { background: #f4f1ff; color: #6d28d9; }
-    .att-panel { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; overflow: hidden; }
-    .att-panel-head { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-bottom: 1px solid #f1f4fa; background: #fbfcff; font-size: 13px; }
-    .att-legend { font-size: 11px; color: #8b95a7; display: flex; align-items: center; gap: 5px; }
-    .cell { width: 13px; height: 13px; border-radius: 4px; display: inline-block; }
-    .cell-present { background: #c7ecd8; } .cell-late { background: #fde2b8; }
-    .cell-absent { background: #f9c7c7; } .cell-leave { background: #cfe0ff; } .cell-off { background: #eef1f5; }
-    .att-heat-scroll { overflow: auto; max-height: 620px; }
-    .att-heat { border-collapse: separate; border-spacing: 2px; font-size: 11.5px; width: 100%; }
-    .att-heat th { position: sticky; top: 0; background: #fbfcff; color: #7c8798; font-weight: 700; font-size: 10.5px;
+.att-root .att-avatar.sm { width: 26px; height: 26px; border-radius: 9px; font-size: 11px; }
+.att-root .att-name { font-size: 13.5px; font-weight: 700; color: #1b2740; }
+.att-root .att-name.sm { font-size: 12.5px; }
+.att-root .att-meta { font-size: 11px; color: #93a0b4; }
+.att-root .att-times { display: flex; gap: 14px; margin: 6px 0 8px; }
+.att-root .att-time-label { font-size: 10.5px; color: #98a2b3; display: block; }
+.att-root .att-time { font-family: Consolas, monospace; font-size: 13px; font-weight: 700; color: #22304a; direction: ltr; }
+.att-root .att-progress { height: 7px; background: #eef2f9; border-radius: 999px; overflow: hidden; }
+.att-root .att-progress-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #1e40af); border-radius: 999px; }
+.att-root .att-card-foot { display: flex; justify-content: space-between; font-size: 11.5px; color: #5d6a80; margin-top: 6px; }
+.att-root .att-unit { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #98a2b3; }
+.att-root .att-flag { font-size: 11px; border-radius: 9px; padding: 4px 8px; margin-top: 7px; }
+.att-root .att-flag-amber { background: #fff7e6; color: #a3600a; }
+.att-root .att-flag-green { background: #e9f9f1; color: #0f7b4f; }
+.att-root .pill { border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
+.att-root .pill-green { background: #e9f9f1; color: #0f7b4f; }
+.att-root .pill-red { background: #fdecec; color: #b42318; }
+.att-root .pill-blue { background: #eaf1ff; color: #1a56db; }
+.att-root .pill-slate { background: #f1f4f9; color: #5a6675; }
+.att-root .pill-soft { background: #f4f1ff; color: #6d28d9; }
+.att-root .att-panel { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; overflow: hidden; }
+.att-root .att-panel-head { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-bottom: 1px solid #f1f4fa; background: #fbfcff; font-size: 13px; }
+.att-root .att-legend { font-size: 11px; color: #8b95a7; display: flex; align-items: center; gap: 5px; }
+.att-root .cell { width: 13px; height: 13px; border-radius: 4px; display: inline-block; }
+.att-root .cell-present { background: #c7ecd8; }
+.att-root .cell-late { background: #fde2b8; }
+.att-root .cell-absent { background: #f9c7c7; }
+.att-root .cell-leave { background: #cfe0ff; }
+.att-root .cell-off { background: #eef1f5; }
+.att-root .att-heat-scroll { overflow: auto; max-height: 620px; }
+.att-root .att-heat { border-collapse: separate; border-spacing: 2px; font-size: 11.5px; width: 100%; }
+.att-root .att-heat th { position: sticky; top: 0; background: #fbfcff; color: #7c8798; font-weight: 700; font-size: 10.5px;
         z-index: 2; padding: 6px 2px; text-align: center; }
-    .att-heat-name { position: sticky; inset-inline-start: 0; background: #fff; z-index: 1; min-width: 190px; text-align: start; padding: 5px 8px; }
-    .att-heat td { text-align: center; height: 30px; border-radius: 7px; color: #33415a; font-weight: 700; }
-    .att-heat-sum { font-weight: 800; color: #33415a; min-width: 52px; }
-    .hc-present { background: #d9f2e4; color: #0f7b4f; } .hc-late { background: #fce7c4; color: #a3600a; }
-    .hc-absent { background: #fbd5d5; color: #b42318; } .hc-leave { background: #dbe7ff; color: #1a56db; }
-    .hc-mission { background: #d9f0fb; color: #0369a1; } .hc-off { background: #f4f6f9; color: #b6c0cf; }
-    .hc-empty { background: #fafbfd; color: #dfe5ee; }
-    .th-holiday { color: #d9534f !important; }
-    .att-table thead th { background: #fbfcff; color: #7c8798; font-size: 11.5px; font-weight: 700; border-bottom: 1px solid #eef2f9; }
-    .att-table tbody td { font-size: 12.5px; vertical-align: middle; border-bottom: 1px solid #f4f6fa; }
-    .att-mini-bar { width: 70px; height: 6px; background: #eef2f9; border-radius: 999px; overflow: hidden; }
-    .att-mini-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #1a56db); }
-    .att-req { border: 1px solid #f1f4fa; border-radius: 12px; padding: 10px 11px; margin-bottom: 8px; }
-    .att-shift { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; padding: 14px; height: 100%;
+.att-root .att-heat-name { position: sticky; inset-inline-start: 0; background: #fff; z-index: 1; min-width: 190px; text-align: start; padding: 5px 8px; }
+.att-root .att-heat td { text-align: center; height: 30px; border-radius: 7px; color: #33415a; font-weight: 700; }
+.att-root .att-heat-sum { font-weight: 800; color: #33415a; min-width: 52px; }
+.att-root .hc-present { background: #d9f2e4; color: #0f7b4f; }
+.att-root .hc-late { background: #fce7c4; color: #a3600a; }
+.att-root .hc-absent { background: #fbd5d5; color: #b42318; }
+.att-root .hc-leave { background: #dbe7ff; color: #1a56db; }
+.att-root .hc-mission { background: #d9f0fb; color: #0369a1; }
+.att-root .hc-off { background: #f4f6f9; color: #b6c0cf; }
+.att-root .hc-empty { background: #fafbfd; color: #dfe5ee; }
+.att-root .th-holiday { color: #d9534f !important; }
+.att-root .att-table thead th { background: #fbfcff; color: #7c8798; font-size: 11.5px; font-weight: 700; border-bottom: 1px solid #eef2f9; }
+.att-root .att-table tbody td { font-size: 12.5px; vertical-align: middle; border-bottom: 1px solid #f4f6fa; }
+.att-root .att-mini-bar { width: 70px; height: 6px; background: #eef2f9; border-radius: 999px; overflow: hidden; }
+.att-root .att-mini-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #1a56db); }
+.att-root .att-req { border: 1px solid #f1f4fa; border-radius: 12px; padding: 10px 11px; margin-bottom: 8px; }
+.att-root .att-shift { background: #fff; border: 1px solid #eef2f9; border-radius: 16px; padding: 14px; height: 100%;
         border-inline-start: 4px solid #1a56db; }
-    .att-shift-head { display: flex; align-items: flex-start; gap: 8px; }
-    .att-shift-title { font-size: 14.5px; font-weight: 800; }
-    .att-shift-kind { margin-inline-start: auto; font-size: 11px; background: #f4f6fb; border-radius: 999px; padding: 3px 9px; color: #5d6a80; }
-    .att-shift-times { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
-    .att-shift-arrow { color: #98a2b3; }
-    .att-shift-rows div { display: flex; justify-content: space-between; font-size: 12px; padding: 5px 0; border-bottom: 1px dashed #f0f3f9; color: #6b7789; }
-    .att-shift-rows b { color: #22304a; }
-    .att-empty { text-align: center; padding: 60px 20px; background: #fff; border-radius: 18px; border: 1px dashed #dbe3ef; }
-    .att-empty-icon { font-size: 34px; color: #c8d2e1; margin-bottom: 8px; }
-    .att-drawer-back { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1040; }
-    .att-drawer { position: fixed; top: 0; left: 0; bottom: 0; width: min(620px, 96vw); background: #fff;
+.att-root .att-shift-head { display: flex; align-items: flex-start; gap: 8px; }
+.att-root .att-shift-title { font-size: 14.5px; font-weight: 800; }
+.att-root .att-shift-kind { margin-inline-start: auto; font-size: 11px; background: #f4f6fb; border-radius: 999px; padding: 3px 9px; color: #5d6a80; }
+.att-root .att-shift-times { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.att-root .att-shift-arrow { color: #98a2b3; }
+.att-root .att-shift-rows div { display: flex; justify-content: space-between; font-size: 12px; padding: 5px 0; border-bottom: 1px dashed #f0f3f9; color: #6b7789; }
+.att-root .att-shift-rows b { color: #22304a; }
+.att-root .att-empty { text-align: center; padding: 60px 20px; background: #fff; border-radius: 18px; border: 1px dashed #dbe3ef; }
+.att-root .att-empty-icon { font-size: 34px; color: #c8d2e1; margin-bottom: 8px; }
+.att-root .att-drawer-back { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1040; }
+.att-root .att-drawer { position: fixed; top: 0; left: 0; bottom: 0; width: min(620px, 96vw); background: #fff;
         z-index: 1050; display: flex; flex-direction: column; box-shadow: 0 0 40px rgba(15,23,42,.28); }
-    .att-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #eef2f9; }
-    .att-drawer-body { padding: 14px 18px; overflow: auto; }
-    .att-mini { background: #fbfcff; border: 1px solid #f1f4fa; border-radius: 12px; padding: 9px 11px; }
-    .att-mini-l { font-size: 11px; color: #98a2b3; }
-    .att-mini-v { font-size: 13.5px; font-weight: 800; color: #22304a; }
-    .att-balance { border: 1px solid #f1f4fa; border-radius: 12px; padding: 9px 11px; margin-bottom: 8px; color: #33415a; }
-    .att-timeline { border-inline-start: 2px solid #eef2f9; padding-inline-start: 13px; }
-    .att-tl { position: relative; padding: 7px 0 12px; }
-    .att-tl::before { content: ''; position: absolute; inset-inline-start: -19px; top: 12px; width: 9px; height: 9px; border-radius: 50%; background: #cbd5e1; }
-    .att-tl-present::before { background: #10b981; } .att-tl-late::before { background: #f59e0b; }
-    .att-tl-absent::before { background: #ef4444; } .att-tl-leave::before { background: #3b82f6; }
-    .att-tl-date { font-size: 11px; color: #98a2b3; font-family: Consolas, monospace; }
-    .att-tl-main { font-size: 12.5px; }
-    .min-w-0 { min-width: 0; }
+.att-root .att-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #eef2f9; }
+.att-root .att-drawer-body { padding: 14px 18px; overflow: auto; }
+.att-root .att-mini { background: #fbfcff; border: 1px solid #f1f4fa; border-radius: 12px; padding: 9px 11px; }
+.att-root .att-mini-l { font-size: 11px; color: #98a2b3; }
+.att-root .att-mini-v { font-size: 13.5px; font-weight: 800; color: #22304a; }
+.att-root .att-balance { border: 1px solid #f1f4fa; border-radius: 12px; padding: 9px 11px; margin-bottom: 8px; color: #33415a; }
+.att-root .att-timeline { border-inline-start: 2px solid #eef2f9; padding-inline-start: 13px; }
+.att-root .att-tl { position: relative; padding: 7px 0 12px; }
+.att-root .att-tl::before { content: ''; position: absolute; inset-inline-start: -19px; top: 12px; width: 9px; height: 9px; border-radius: 50%; background: #cbd5e1; }
+.att-root .att-tl-present::before { background: #10b981; }
+.att-root .att-tl-late::before { background: #f59e0b; }
+.att-root .att-tl-absent::before { background: #ef4444; }
+.att-root .att-tl-leave::before { background: #3b82f6; }
+.att-root .att-tl-date { font-size: 11px; color: #98a2b3; font-family: Consolas, monospace; }
+.att-root .att-tl-main { font-size: 12.5px; }
+.att-root .min-w-0 { min-width: 0; }
 </style>
 
 @code {
@@ -1655,6 +1722,55 @@ else if (!loading)
         "رد" => "pill-red",
         _ => "pill-slate"
     });
+
+    /// <summary>
+    /// متنِ خوانا برای وضعیت درخواست. قبلاً در جدول، نامِ کلاس CSS («pill pill-green»)
+    /// به‌جای برچسب رندر می‌شد؛ این متد متن فارسی را برمی‌گرداند.
+    /// </summary>
+    private static string StatusText(string? status) => (status ?? "").Trim() switch
+    {
+        "" => "—",
+        "تأیید" or "تأییدشده" or "Approved" => "تأییدشده",
+        "در انتظار" or "Pending" => "در انتظار",
+        "رد" or "Rejected" => "رد شده",
+        "لغو" or "لغوشده" or "Canceled" or "Cancelled" => "لغوشده",
+        var other => other
+    };
+
+    /// <summary>
+    /// عنوان فارسی نوع مرخصی/مأموریت. کد خام (SICK/UNPAID/...) قبلاً در جدول دیده می‌شد؛
+    /// اول از کاتالوگ انواع مرخصی خوانده می‌شود و اگر نبود، ترجمهٔ ثابت به‌کار می‌رود.
+    /// </summary>
+    private string LeaveTypeTitle(string? code)
+    {
+        var c = (code ?? "").Trim();
+        if (c.Length == 0) return "—";
+        var hit = leaveTypes.FirstOrDefault(t => string.Equals(t.Code, c, StringComparison.OrdinalIgnoreCase));
+        if (hit is not null && !string.IsNullOrWhiteSpace(hit.Title)) return hit.Title;
+        return c.ToUpperInvariant() switch
+        {
+            "ANNUAL" => "استحقاقی",
+            "SICK" => "استعلاجی",
+            "MISSION" => "مأموریت",
+            "UNPAID" => "بدون حقوق",
+            "HOURLY" => "ساعتی",
+            "MARRIAGE" => "ازدواج",
+            "BEREAVEMENT" => "فوت بستگان",
+            "MATERNITY" => "زایمان",
+            _ => c
+        };
+    }
+
+    /// <summary>رنگ برچسب نوع مرخصی — هر نوع رنگ خودش را دارد تا در جدول سریع تشخیص داده شود.</summary>
+    private static string LeaveTypePillClass(string? code) => (code ?? "").Trim().ToUpperInvariant() switch
+    {
+        "ANNUAL" => "pill-annual",
+        "SICK" => "pill-sick",
+        "MISSION" => "pill-mission",
+        "UNPAID" => "pill-unpaid",
+        "HOURLY" => "pill-hourly",
+        _ => "pill-slate"
+    };
 
     private static string TlClass(string? status) => "att-tl " + (status switch
     {
