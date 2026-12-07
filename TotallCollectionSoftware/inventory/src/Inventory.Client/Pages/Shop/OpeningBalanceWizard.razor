@@ -804,7 +804,7 @@
                                     <label class="op-label">بهای تمام‌شده واحد (ریال)</label>
                                     <input type="text" inputmode="numeric" dir="ltr" class="form-control form-control-sm text-center fw-bold num op-input"
                                            title="بهای واحد به ریال صحیح و بدون اعشار" value="@stockUnitPriceText"
-                                           @oninput="@(e => stockUnitPriceText = PurchaseSalePriceInput.Format(e.Value?.ToString()))" />
+                                           @oninput="@(e => stockUnitPriceText = PurchaseSalePriceInput.Format(e.Value?.ToString(), stockUnitPriceText))" />
                                 </div>
                             </div>
 
@@ -1161,7 +1161,7 @@
                         <input type="text" inputmode="numeric" dir="ltr" class="form-control form-control-sm text-center fw-bold num op-input"
                                title="بهای واحد به ریال صحیح و بدون اعشار"
                                value="@editStockPriceText"
-                               @oninput="@(e => editStockPriceText = PurchaseSalePriceInput.Format(e.Value?.ToString()))" />
+                               @oninput="@(e => editStockPriceText = PurchaseSalePriceInput.Format(e.Value?.ToString(), editStockPriceText))" />
                     </div>
                     <div class="col-6 col-md-3">
                         <label class="op-label">تاریخ سند</label>

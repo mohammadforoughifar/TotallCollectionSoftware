@@ -88,7 +88,7 @@ class PriceAndDeclutterContracts(unittest.TestCase):
         table = FORM.split('<tr @key="l.Key" data-order-line="@l.Key">', 1)[1].split('</tr>', 1)[0]
         self.assertIn('Type == TransactionType.Purchase && canManagePricing', table)
         self.assertIn('value="@l.NewSalePriceText"', table)
-        self.assertIn('PurchaseSalePriceInput.Format(e.Value?.ToString())', table)
+        self.assertIn('PurchaseSalePriceInput.Format(e.Value?.ToString(), l.NewSalePriceText)', table)
         self.assertIn('قیمت اختیاری از تاریخ خرید اعمال می‌شود', table)
         self.assertIn('=> PurchaseSalePriceInput.TryParse(text, out value);', FORM)
         self.assertIn('!string.IsNullOrWhiteSpace(l.NewSalePriceText)', FORM)
@@ -100,6 +100,27 @@ class PriceAndDeclutterContracts(unittest.TestCase):
         self.assertIn('NumberStyles.AllowDecimalPoint', PRICE)
         self.assertIn('ShopInvoiceAmounts.IsWholePrice(result)', PRICE)
         self.assertIn('TryParseLegacy', PRICE)
+
+    def test_every_live_shop_price_and_quantity_input_reformats_from_its_previous_value(self):
+        quick_product = read('Shared/QuickProductModal.razor')
+        opening = read('Pages/Shop/OpeningBalanceWizard.razor')
+        products = read('Pages/Catalog/Products.razor')
+        quantity = read('Pages/Orders/ShopQuantityInput.cs')
+        edit = read('Pages/Orders/ShopInputEdit.cs')
+        for source, names in (
+            (FORM, ('l.PriceText', 'l.NewSalePriceText')),
+            (quick_product, ('purchaseText', 'saleText')),
+            (opening, ('stockUnitPriceText', 'editStockPriceText')),
+            (products, ('fPurchase', 'fSale')),
+        ):
+            for name in names:
+                self.assertIn(f'PurchaseSalePriceInput.Format(e.Value?.ToString(), {name})', source)
+            self.assertNotIn('PurchaseSalePriceInput.Format(e.Value?.ToString())', source)
+        self.assertIn('FormatQuantity(e.Value, l.QtyText)', FORM)
+        self.assertIn('ShopQuantityInput.Format(value?.ToString(), previous)', FORM)
+        self.assertIn('ShopInputEdit.IsSingleCharacterEdit(oldText, currentText)', PRICE)
+        self.assertIn('ShopInputEdit.IsSingleCharacterEdit(oldText, currentText)', quantity)
+        self.assertIn('IsSingleCharacterEdit(string? previous, string? current)', edit)
 
     def test_redundant_hints_removed_but_warnings_and_description_fields_remain(self):
         opening = read('Pages/Shop/OpeningBalanceWizard.razor')

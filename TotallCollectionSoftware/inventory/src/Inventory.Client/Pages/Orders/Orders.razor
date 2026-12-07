@@ -718,7 +718,8 @@
                 <div class="row g-2 align-items-end mb-3">
                     <div class="col-12 col-md-4">
                         <label class="form-label fs-8">@(isPurchase ? "مبلغ پرداخت نسیه (ریال)" : "مبلغ دریافت نسیه (ریال)")</label>
-                        <input class="form-control form-control-sm num text-start" inputmode="decimal" @bind="orderCreditAmountText" />
+                        <input class="form-control form-control-sm num text-start" type="text" inputmode="decimal" dir="ltr" autocomplete="off"
+                               @bind="orderCreditAmountText" @bind:event="oninput" @onblur="FormatOrderCreditAmount" />
                     </div>
                     <div class="col-12 col-md-4">
                         <label class="form-label fs-8">@(isPurchase ? "حساب پرداخت‌کننده" : "حساب دریافت‌کننده")</label>
@@ -1344,6 +1345,9 @@
     {
         if (!orderCreditSaving) { orderCreditOrder = null; orderCreditState = null; }
     }
+
+    private void FormatOrderCreditAmount()
+        => orderCreditAmountText = Fa.FormatTyping(orderCreditAmountText);
 
     private async Task SubmitOrderCreditAsync()
     {

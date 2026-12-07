@@ -611,11 +611,11 @@
                                 <td data-label="مقدار">
                                     <input class="form-control text-center num order-line-control" aria-label="مقدار" inputmode="@(QuantityAllowsFraction(l) == false ? "numeric" : "decimal")" dir="ltr" placeholder="1"
                                            title="@QuantityTitle(l)"
-                                           value="@l.QtyText" @oninput="@(e => { l.QtyText = FormatQuantity(e.Value); RecalcDiscount(l); })" />
+                                           value="@l.QtyText" @oninput="@(e => { l.QtyText = FormatQuantity(e.Value, l.QtyText); RecalcDiscount(l); })" />
                                 </td>
                                 <td data-label="قیمت واحد (ریال)">
                                     <input class="form-control num order-line-control" aria-label="قیمت واحد به ریال" inputmode="numeric" dir="ltr" title="قیمت به ریال صحیح و بدون اعشار"
-                                           value="@l.PriceText" @oninput="@(e => { l.PriceRequestVersion++; l.PriceIsAuto = false; l.PriceText = PurchaseSalePriceInput.Format(e.Value?.ToString()); l.PriceNotice = null; RecalcDiscount(l); })" />
+                                           value="@l.PriceText" @oninput="@(e => { l.PriceRequestVersion++; l.PriceIsAuto = false; l.PriceText = PurchaseSalePriceInput.Format(e.Value?.ToString(), l.PriceText); l.PriceNotice = null; RecalcDiscount(l); })" />
                                     @if (!string.IsNullOrEmpty(l.PriceNotice)) { <small class="dated-price-note">@l.PriceNotice</small> }
                                 </td>
                                 @if (Type == TransactionType.Purchase && canManagePricing)
@@ -623,7 +623,7 @@
                                     <td data-label="قیمت فروش جدید (اختیاری، ریال)">
                                         <input class="form-control num order-line-control" aria-label="قیمت فروش جدید، اختیاری" inputmode="numeric" dir="ltr"
                                                title="قیمت اختیاری از تاریخ خرید اعمال می‌شود؛ خالی یعنی بدون تغییر" placeholder="بدون تغییر"
-                                               value="@l.NewSalePriceText" @oninput="@(e => l.NewSalePriceText = PurchaseSalePriceInput.Format(e.Value?.ToString()))" />
+                                               value="@l.NewSalePriceText" @oninput="@(e => l.NewSalePriceText = PurchaseSalePriceInput.Format(e.Value?.ToString(), l.NewSalePriceText))" />
                                     </td>
                                 }
                                 <td data-label="مبلغ کل (ریال)" class="num fw-500"><span class="order-line-value">@l.Gross.MoneyExact()</span></td>
@@ -3073,6 +3073,10 @@
 
     /// <summary>قالب‌بندی مقدار کالا با حفظ ورودی نامعتبر برای اصلاح.</summary>
     private static string FormatQuantity(object? value) => ShopQuantityInput.Format(value?.ToString());
+
+    /// <summary>قالب‌بندی زندهٔ تعداد با توجه به متن قبلی، برای تشخیص جداکنندهٔ هزارگان هنگام حذف رقم.</summary>
+    private static string FormatQuantity(object? value, string? previous)
+        => ShopQuantityInput.Format(value?.ToString(), previous);
 
     /// <summary>قالب‌بندی زنده ورودی عددی با جداکننده سه‌رقمی (با حفظ اعشار و پشتیبانی از ارقام فارسی).</summary>
     private static string FormatNum(object? value)
