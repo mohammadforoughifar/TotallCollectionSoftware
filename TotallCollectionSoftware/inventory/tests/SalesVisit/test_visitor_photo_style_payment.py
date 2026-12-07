@@ -125,6 +125,8 @@ class DatePickerPositioning(unittest.TestCase):
         cls.dp = read(DATE_PICKER)
 
     def test_anchor_is_input_group_not_viewport_corner(self):
+        self.assertIn('<div class="input-group input-group-sm" @ref="_inputGroup">', self.dp)
+        self.assertIn('await JS.InvokeVoidAsync("dpPlace", _inputGroup, _pop);', self.dp)
         self.assertIn("var left = r.right - pw;", self.dp)
         self.assertIn("pop.style.left = Math.round(left) + 'px';", self.dp)
         self.assertIn("pop.style.right = 'auto';", self.dp)
@@ -133,11 +135,15 @@ class DatePickerPositioning(unittest.TestCase):
         self.assertNotIn("var right = vw - r.right;", self.dp)
         self.assertNotIn("if (right + pw > vw - m) right = m + 4;", self.dp)
 
-    def test_stays_inside_visible_viewport(self):
+    def test_stays_below_anchor_and_inside_visible_viewport(self):
         self.assertIn("var vp = window.visualViewport;", self.dp)
+        self.assertIn("var top = r.bottom + 6;", self.dp)
+        self.assertIn("anchor.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });", self.dp)
+        self.assertNotIn("r.top - ph - 6", self.dp)
+        self.assertIn("var availableBelow = Math.max(0, vb - m - top);", self.dp)
+        self.assertIn("pop.style.maxHeight = availableBelow + 'px';", self.dp)
         self.assertIn("if (left < vl + m) left = Math.max(vl + m, Math.min(r.left, vr - pw - m));", self.dp)
         self.assertIn("if (left + pw > vr - m) left = Math.max(vl + m, vr - pw - m);", self.dp)
-        self.assertIn("pop.style.maxHeight = Math.max(0, vh - m * 2) + 'px';", self.dp)
 
 
 class MixedPaymentWithoutCheque(unittest.TestCase):

@@ -306,14 +306,26 @@
                 var vw = vp ? vp.width : window.innerWidth, vh = vp ? vp.height : window.innerHeight;
                 var vr = vl + vw, vb = vt + vh;
                 pop.style.width = ''; // پس از چرخش/بزرگ‌شدن صفحه عرض محدود قبلی باقی نماند
-                pop.style.maxHeight = Math.max(0, vh - m * 2) + 'px';
+                pop.style.maxHeight = '';
                 pop.style.overflowY = 'auto';
                 var pw = pop.offsetWidth || 292;
                 if (pw > vw - m * 2) { pw = Math.max(0, vw - m * 2); pop.style.width = pw + 'px'; }
-                var ph = pop.offsetHeight || 400;
+
+                // تقویم همیشه زیر همان فیلد می‌ماند؛ در صفحهٔ کوتاه/گوشی، خود فیلد را
+                // به ابتدای فضای دید می‌آوریم تا تقویم مجبور نشود بالای فیلد باز شود.
+                var naturalHeight = pop.scrollHeight || pop.offsetHeight || 400;
                 var top = r.bottom + 6;
-                if (top + ph > vb - m) top = Math.max(vt + m, r.top - ph - 6);
-                top = Math.min(Math.max(top, vt + m), Math.max(vt + m, vb - m - ph));
+                var minCalendarHeight = Math.min(naturalHeight, Math.max(180, Math.min(320, vh - m * 2)));
+                var spaceBelow = vb - m - top;
+                if (spaceBelow < minCalendarHeight && typeof anchor.scrollIntoView === 'function') {
+                    try { anchor.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' }); } catch (e) { }
+                    r = anchor.getBoundingClientRect();
+                    top = r.bottom + 6;
+                }
+                top = Math.max(vt + m, top);
+                var availableBelow = Math.max(0, vb - m - top);
+                pop.style.maxHeight = availableBelow + 'px';
+                pop.style.overflowY = 'auto';
                 // راست‌چین با همان فیلد و محدود به فضای قابل دید، نه اندازهٔ صفحهٔ پشت صفحه‌کلید.
                 var left = r.right - pw;
                 if (left < vl + m) left = Math.max(vl + m, Math.min(r.left, vr - pw - m));
