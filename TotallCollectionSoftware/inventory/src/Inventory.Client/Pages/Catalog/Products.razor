@@ -346,12 +346,12 @@
                 {
                     <div class="pf-field">
                         <label class="form-label">قیمت خرید <span class="pf-unit-tag">ریال</span></label>
-                        <input class="form-control num" value="@fPurchase" @oninput="@(e => fPurchase = PurchaseSalePriceInput.Format(e.Value?.ToString()))" inputmode="numeric" dir="ltr" placeholder="۰" />
+                        <input class="form-control num" value="@fPurchase" @oninput="@(e => fPurchase = PurchaseSalePriceInput.Format(e.Value?.ToString(), fPurchase))" inputmode="numeric" dir="ltr" placeholder="۰" />
                     </div>
                 }
                 <div class="pf-field">
                     <label class="form-label">@(form.IsService ? "قیمت خدمت" : "قیمت فروش") <span class="pf-unit-tag">ریال</span> <span class="text-danger">@(form.IsService ? "*" : "")</span></label>
-                    <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString()))" inputmode="numeric" dir="ltr" placeholder="۰" />
+                    <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString(), fSale))" inputmode="numeric" dir="ltr" placeholder="۰" />
                 </div>
                 <div class="pf-field">
                     <label class="form-label">ارزش افزوده <span class="pf-unit-tag">٪</span></label>

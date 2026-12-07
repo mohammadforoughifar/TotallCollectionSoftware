@@ -41,9 +41,51 @@ internal static class PurchaseSalePriceInput
         return true;
     }
 
-    public static string Format(string? value)
+    public static string Format(string? value) => Format(value, previous: null);
+
+    /// <summary>
+    /// Regroups after a single key edit when the previous value was already grouped.
+    /// This keeps a shortened final group (for example "19,00" after editing
+    /// "19,000") from becoming a misplaced separator or a decimal value.
+    /// </summary>
+    public static string Format(string? value, string? previous)
+    {
+        if (TryFormatEditedGroupedPrice(value, previous, out var edited)) return edited;
+        return FormatCore(value);
+    }
+
+    private static string FormatCore(string? value)
     {
         if (!TryParts(value, out var typed, out var whole, out var fraction, out var dot, formatting: true)) return typed;
+        return FormatParts(whole, fraction, dot);
+    }
+
+    private static bool TryFormatEditedGroupedPrice(string? value, string? previous, out string formatted)
+    {
+        formatted = "";
+        var oldText = NormalizeCharacters(previous);
+        var currentText = NormalizeCharacters(value);
+        if (oldText.IndexOf(',') < 0 || currentText.IndexOf(',') < 0 || currentText.Length == 0 ||
+            currentText.Count(c => c == ',') > oldText.Count(c => c == ',') ||
+            !ShopInputEdit.IsSingleCharacterEdit(oldText, currentText) ||
+            !TryParts(oldText, out _, out _, out _, out _, formatting: false))
+            return false;
+
+        var dot = currentText.IndexOf('.');
+        if (dot != currentText.LastIndexOf('.')) return false;
+        var wholeText = dot >= 0 ? currentText[..dot] : currentText;
+        var fraction = dot >= 0 ? currentText[(dot + 1)..] : "";
+        if (!DigitsOnly(fraction)) return false;
+        foreach (var c in wholeText) if ((c < '0' || c > '9') && c != ',') return false;
+
+        var whole = new string(wholeText.Where(c => c >= '0' && c <= '9').ToArray());
+        if (whole.Length == 0) return false;
+        formatted = FormatParts(whole, fraction, dot >= 0);
+        return true;
+    }
+
+    private static string FormatParts(string whole, string fraction, bool hasDot)
+    {
         var first = 0;
         while (first < whole.Length - 1 && whole[first] == '0') first++;
         whole = whole[first..];
@@ -53,7 +95,7 @@ internal static class PurchaseSalePriceInput
             if (i > 0 && (whole.Length - i) % 3 == 0) grouped.Append(',');
             grouped.Append(whole[i]);
         }
-        if (dot) grouped.Append('.').Append(fraction);
+        if (hasDot) grouped.Append('.').Append(fraction);
         return grouped.ToString();
     }
 
