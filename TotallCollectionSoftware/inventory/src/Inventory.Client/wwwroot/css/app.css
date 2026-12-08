@@ -91,6 +91,16 @@
 
 /* ---------- پایه ---------- */
 * { -webkit-tap-highlight-color: transparent; }
+
+/* ---------- جهت متن دوزبانه (فارسی + لاتین) ---------- */
+/* فیلدهایی که dir="auto" دارند با اولین حرف قویِ متن جهت می‌گیرند؛ اگر فیلد خالی باشد
+   و متن راهنما (placeholder) فارسی باشد، مرورگر آن را چپ‌چین نشان می‌دهد.
+   این قاعده متن راهنما را همیشه راست‌چین/RTL نگه می‌دارد تا ظاهر فیلدِ خالی تغییر نکند. */
+input[dir="auto"]::placeholder,
+textarea[dir="auto"]::placeholder {
+    direction: rtl;
+    text-align: right;
+}
 html { font-size: 14px; }
 body {
     font-family: 'Vazirmatn', system-ui, 'Segoe UI', Tahoma, sans-serif;

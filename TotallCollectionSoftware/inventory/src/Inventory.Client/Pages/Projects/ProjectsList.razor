@@ -481,7 +481,7 @@
                                     }
                                 </td>
                                 <td class="fw-500">
-                                    @p.ProjectName
+                                    <span dir="auto">@p.ProjectName</span>
                                     @if (p.ReturnProjectId > 0) { <span class="re-badge ms-1">برگشتی</span> }
                                 </td>
                                 <td class="num">@p.SerialNumber.FaDigits()</td>
@@ -557,7 +557,7 @@
                                     <i class="bi bi-three-dots-vertical"></i>
                                 </button>
                             </div>
-                            <div class="pc-name" title="@p.ProjectName">@p.ProjectName</div>
+                            <div class="pc-name" title="@p.ProjectName"><span dir="auto">@p.ProjectName</span></div>
                             <div class="pc-rows">
                                 <div><span class="lbl">سریال:</span><b>@p.SerialNumber.FaDigits()</b><span class="lbl me-3">کارفرما:</span>@p.KarFarmaName</div>
                                 <div><span class="lbl">ورود:</span>@(p.EntryDate?.ToFaDate() ?? "—")<span class="lbl me-3">خروج:</span>@(p.ExitDate?.ToFaDate() ?? "—")</div>
@@ -814,7 +814,7 @@
         }
         <div class="col-md-4">
             <label class="form-label"><i class="bi bi-folder-fill text-warning ms-1"></i>نام پروژه <span class="text-danger">*</span></label>
-            <input class="form-control" @bind="form.ProjectName" />
+            <input class="form-control" dir="auto" @bind="form.ProjectName" />
         </div>
         <div class="col-md-4">
             <label class="form-label"><i class="bi bi-briefcase-fill text-muted ms-1"></i>کارفرما <span class="text-danger">*</span></label>
@@ -822,7 +822,7 @@
         </div>
         <div class="col-md-4">
             <label class="form-label"><i class="bi bi-person-lines-fill text-muted ms-1"></i>تحویل گیرنده <span class="text-muted fs-8">(اختیاری)</span></label>
-            <input class="form-control" @bind="form.ProjectReceiver" />
+            <input class="form-control" dir="auto" @bind="form.ProjectReceiver" />
         </div>
         <div class="col-md-4 d-flex align-items-end gap-2">
             <span class="by-user-chip" title="ثبت با کاربر جاری شما انجام می‌شود">
@@ -846,15 +846,15 @@
         <div class="col-12 section-pill"><i class="bi bi-file-text-fill"></i> جزئیات فنی</div>
         <div class="col-md-4">
             <label class="form-label">قبض خروج</label>
-            <input class="form-control" @bind="form.GhabzExit" />
+            <input class="form-control" dir="auto" @bind="form.GhabzExit" />
         </div>
         <div class="col-md-4">
             <label class="form-label">کارشناسی اولیه</label>
-            <input class="form-control" @bind="form.KarshenasiAvalie" />
+            <input class="form-control" dir="auto" @bind="form.KarshenasiAvalie" />
         </div>
         <div class="col-12">
             <label class="form-label">شرح</label>
-            <textarea class="form-control" rows="2" @bind="form.Description"></textarea>
+            <textarea class="form-control" rows="2" dir="auto" @bind="form.Description"></textarea>
         </div>
 
         @if (!editing)
@@ -947,7 +947,7 @@
             <div class="factor-head">
                 <div class="fi"><i class="bi bi-receipt"></i></div>
                 <div class="flex-grow-1">
-                    <div class="fw-800">@factorProject.ProjectName</div>
+                    <div class="fw-800"><span dir="auto">@factorProject.ProjectName</span></div>
                     <div class="fs-8 text-muted">
                         کد پروژه: <b dir="@(factorProject.ReturnProjectId > 0 ? "ltr" : "rtl")">@ShowDetailCode(factorProject)</b>
                         — سریال: @factorProject.SerialNumber.FaDigits()
@@ -990,7 +990,7 @@
             <div class="dates-head">
                 <div class="di"><i class="bi bi-calendar2-check"></i></div>
                 <div class="flex-grow-1">
-                    <div class="fw-800">@datesProject.ProjectName</div>
+                    <div class="fw-800"><span dir="auto">@datesProject.ProjectName</span></div>
                     <div class="fs-8 text-muted">
                         کد پروژه: <b dir="@(datesProject.ReturnProjectId > 0 ? "ltr" : "rtl")">@ShowDetailCode(datesProject)</b>
                         — سریال: @datesProject.SerialNumber.FaDigits()
@@ -1322,7 +1322,7 @@
         {
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 p-3 rounded-3" style="background:#f8fafc;border:1px solid #e2e8f0;">
                 <div>
-                    <span class="fw-800 fs-6 text-dark">@reportsProject.ProjectName</span>
+                    <span class="fw-800 fs-6 text-dark" dir="auto">@reportsProject.ProjectName</span>
                     <span class="ms-2 fs-8 text-muted">کد پروژه: <b dir="ltr">@ShowDetailCode(reportsProject)</b> — سریال: @reportsProject.SerialNumber.FaDigits()</span>
                 </div>
                 <div class="d-flex align-items-center gap-2">
