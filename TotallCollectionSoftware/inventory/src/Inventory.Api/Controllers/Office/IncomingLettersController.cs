@@ -478,10 +478,22 @@ public partial class IncomingLettersController : RbacControllerBase
             FilePath = relPath,
             Data = Array.Empty<byte>(),
             UploaderName = await MyDisplayNameAsync(),
-            UploaderUserId = MyUserId
+            UploaderUserId = MyUserId,
+            // ستون Size در برخی نصب‌ها NOT NULL است؛ همیشه مقدار بده تا INSERT شکست نخورد
+            Size = _store.Size(relPath)
         };
         Db.AppAttachments.Add(att);
-        await Db.SaveChangesAsync();
+        try
+        {
+            await Db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            // رکورد ثبت نشد → فایل بی‌صاحب روی دیسک نماند (مثل قبل از اصلاح ستون Size)
+            _store.Delete(relPath);
+            var inner = ex.GetBaseException().Message;
+            return StatusCode(500, new { message = $"ثبت رکورد پیوست در دیتابیس ناموفق بود: {inner}" });
+        }
 
         // ---------- اعلان «پیوست جدید» ----------
         // قاعدهٔ کارفرما: افرادی که نامه در گردششان است و آن را رویت کرده‌اند + مسئول دبیرخانه.

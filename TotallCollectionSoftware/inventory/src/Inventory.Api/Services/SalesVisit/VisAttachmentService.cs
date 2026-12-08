@@ -133,7 +133,8 @@ public class VisAttachmentService : IVisAttachmentService
             UploaderName = userName ?? "",
             UploaderUserId = userId,
             Category = cleanCategory,
-            FinancialStatus = VisAttachmentFinancialStatus.Pending
+            FinancialStatus = VisAttachmentFinancialStatus.Pending,
+            Size = _store.Size(relPath)
         };
         _db.AppAttachments.Add(att);
         try

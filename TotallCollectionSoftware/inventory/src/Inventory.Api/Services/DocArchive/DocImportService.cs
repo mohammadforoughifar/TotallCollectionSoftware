@@ -495,7 +495,8 @@ public class DocImportService(
                 FilePath = relPath,
                 Data = Array.Empty<byte>(),
                 UploaderName = userName,
-                UploaderUserId = userId
+                UploaderUserId = userId,
+                Size = fileStore.Size(relPath)
             });
 
             db.DocumentLogs.Add(new DocumentLog
