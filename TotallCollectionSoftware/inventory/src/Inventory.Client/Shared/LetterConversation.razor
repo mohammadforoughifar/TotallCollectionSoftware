@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject IApiClient Api
 @inject IAuthState Auth
+@inject IJSRuntime JS
 @inject RealtimeService Rt
 
 <section class="letter-conversation" dir="rtl" aria-label="پاسخ‌ها و گفت‌وگوی نامه" data-letter-conversation="@Kind" data-letter-id="@SourceId">
@@ -28,7 +29,7 @@
     <div class="lc-messages" aria-live="polite" aria-relevant="additions">
         @foreach (var item in items)
         {
-            <article class="lc-message @(!item.ShowForAll ? "lc-private" : "")" @key="item.Id" data-reply-id="@item.Id">
+            <article id="lc-reply-@item.Id" class="lc-message @(!item.ShowForAll ? "lc-private" : "") @(focusedReplyId == item.Id ? "lc-focus" : "")" @key="item.Id" data-reply-id="@item.Id">
                 <div class="lc-message-head">
                     <UserAvatar LoginUserId="item.AuthorUserId" Size="32" />
                     <div class="lc-person"><strong>@Name(item.AuthorName) @if (item.AuthorUserId == Auth.UserId) { <small>شما</small> }</strong><span>خطاب به @Name(item.AddresseeName)</span></div>
@@ -92,6 +93,12 @@
 @code {
     [Parameter] public string Kind { get; set; } = "inner";
     [Parameter] public int SourceId { get; set; }
+    /// <summary>
+    /// شناسهٔ پاسخی که باید «مقصد ناوبری» باشد — از لینک اعلان (…?open=ID&amp;reply=RID).
+    /// پس از بارگذاری، همان پیام اسکرول و چند لحظه هایلایت می‌شود تا کاربر بداند
+    /// اعلان به کدام گفتگو و کدام پاسخ اشاره داشت.
+    /// </summary>
+    [Parameter] public long? FocusReplyId { get; set; }
     private readonly string inputId = "letter-reply-" + Guid.NewGuid().ToString("N");
     private readonly LetterReplyRequest request = new();
     private List<LetterReplyDto> items = new();
@@ -102,6 +109,10 @@
     private bool canReply, hasOlder, hasUpdates, loading, sending, disposed, retryOlder;
     private long? beforeId;
     private long contextVersion, loadVersion;
+    /// <summary>آخرین FocusReplyId که اسکرول/هایلایت برایش اجرا شده — تا هر بار رندر دوباره اجرا نشود.</summary>
+    private long? focusedReplyId;
+    /// <summary>پاسخِ هدف در فهرستِ بارگذاری‌شده پیدا شد (برای هایلایت).</summary>
+    private bool focusFound;
     private (string Kind, int SourceId, int UserId, string? Session)? context;
     private CancellationTokenSource? loadCancellation;
     private string text = "", loadError = "", sendError = "", status = "";
@@ -114,10 +125,42 @@
     {
         if (disposed) return;
         var current = (Kind, SourceId, Auth.UserId, Auth.Token);
-        if (context == current) return;
+        if (context == current)
+        {
+            // ناوبری درون‌صفحه‌ای به «همین» نامه اما «پاسخِ دیگر» (کلیک روی اعلان دوم):
+            // گفتگو نباید دوباره بار شود، فقط مقصد اسکرول عوض می‌شود.
+            await ApplyFocusAsync();
+            return;
+        }
         context = current;
         ResetContext();
-        if (SourceId > 0 && Auth.UserId > 0) await RefreshAsync();
+        if (SourceId > 0 && Auth.UserId > 0)
+        {
+            await RefreshAsync();
+            // لینک اعلان ممکن است «همین نامه» را در ورود اول باز کند؛ مقصد باید همین‌جا هم اعمال شود.
+            await ApplyFocusAsync();
+        }
+    }
+
+    /// <summary>
+    /// اسکرول به پاسخِ مقصدِ لینک اعلان. اگر آن پاسخ در صفحهٔ جاری نباشد، صفحه‌های
+    /// قدیمی‌تر تا پیدا شدنش (یا پایان) بارگذاری می‌شوند — روی سرور با cursor و
+    /// فیلترِ دید انجام می‌شود، پس پاسخِ خصوصی دیگران هرگز برای ما آشکار نمی‌شود.
+    /// </summary>
+    private async Task ApplyFocusAsync()
+    {
+        if (disposed || FocusReplyId is not > 0 || focusedReplyId == FocusReplyId) return;
+        var target = FocusReplyId.Value;
+        // حداکثر تا پایانِ گفتگو پیمایش می‌شود؛ سقف ۱۲ صفحه برای جلوگیری از حلقهٔ بی‌پایان.
+        for (var guard = 0; guard < 12 && !focusFound && hasOlder && !loading && !disposed; guard++)
+            await LoadOlderAsync();
+        if (disposed || FocusReplyId != target) return;
+        focusedReplyId = target;
+        if (!focusFound) return;
+        await InvokeAsync(StateHasChanged);
+        try { await JS.InvokeVoidAsync("scrollIntoViewReplyById", "lc-reply-" + target); }
+        catch (JSException) { /* prerender/بدون DOM */ }
+        catch (InvalidOperationException) { /* prerender */ }
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -148,6 +191,7 @@
         text = loadError = sendError = status = "";
         canReply = hasOlder = hasUpdates = loading = sending = retryOlder = false;
         privateReply = true; focusComposer = false; request.Reset();
+        focusedReplyId = null; focusFound = false;
     }
     public Task RefreshAsync() => LoadAsync(false);
     private Task LoadOlderAsync() => hasOlder && !loading ? LoadAsync(true) : Task.CompletedTask;
@@ -169,6 +213,10 @@
             beforeId = page.BeforeId; hasOlder = page.HasOlder; canReply = page.CanReply; answerErjaId = page.AnswerErjaId;
             hasUpdates = false;
             if (!canReply) { parent = null; text = ""; request.Reset(); }
+            // مقصد لینک اعلان: پس از هر بارگذاری (تازه یا قدیمی‌تر) بررسی می‌شود که پاسخِ
+            // هدف الان در فهرست هست یا نه؛ تا وقتی هایلایت اعمال نشده این بررسی ادامه دارد.
+            if (FocusReplyId is > 0 && focusedReplyId != FocusReplyId)
+                focusFound = items.Any(x => x.Id == FocusReplyId.Value);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception)

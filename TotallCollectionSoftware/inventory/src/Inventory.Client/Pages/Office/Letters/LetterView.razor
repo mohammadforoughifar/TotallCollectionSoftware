@@ -10,6 +10,20 @@
 @code {
     [Parameter] public int LetterId { get; set; }
 
-    protected override void OnInitialized() =>
-        Nav.NavigateTo($"letters?open={LetterId}", replace: true);
+    /// <summary>
+    /// <c>OnParametersSet</c> (نه <c>OnInitialized</c>) تا وقتی کاربر از قبل روی همین
+    /// مسیر است و فقط شناسهٔ نامه عوض می‌شود — مثلاً کلیک پشت‌سرهم روی دو اعلانِ
+    /// گفتگوی دو نامهٔ مختلف — کامپوننت دوباره استفاده شود ولی هدایت انجام شود.
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        // پارامتر گفتگو (?reply=RID) هم باید به کارتابل منتقل شود؛ وگرنه کلیک روی اعلانِ
+        // «پاسخ» فقط نامه را باز می‌کرد و پیام مقصد در گفتگو هایلایت نمی‌شد.
+        var q = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        var reply = q["reply"];
+        var target = string.IsNullOrWhiteSpace(reply)
+            ? $"letters?open={LetterId}"
+            : $"letters?open={LetterId}&reply={Uri.EscapeDataString(reply)}";
+        Nav.NavigateTo(target, replace: true);
+    }
 }

@@ -224,7 +224,7 @@
                     </div>
                 }
             </div>
-            <LetterConversation @key="letter.LetterId" Kind="outgoing" SourceId="letter.LetterId" />
+            <LetterConversation @key="letter.LetterId" Kind="outgoing" SourceId="letter.LetterId" FocusReplyId="focusReplyId" />
         </div>
     }
 </div>
@@ -259,6 +259,8 @@
     private readonly SanitizedLetterBody safeBody = new(deferImages: true);
     private readonly LetterDetailLoad detailLoad;
     private int? parameterLetterId;
+    /// <summary>مقصد گفتگو از لینک اعلان (…?reply=RID).</summary>
+    private long? focusReplyId;
     private string? detailError;
     private bool loading => detailLoad.IsLoading;
     public OutgoingLetterView() => detailLoad = new LetterDetailLoad(() => InvokeAsync(StateHasChanged));
@@ -305,7 +307,12 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (parameterLetterId == LetterId || detailLoad.IsDisposed) return;
+        if (detailLoad.IsDisposed) return;
+        // ?reply=RID — همان پاسخ در گفتگو اسکرول و هایلایت می‌شود. حتی وقتی نامه عوض
+        // نشده باشد (کلیک پشت‌سرهم روی دو اعلانِ گفتگوی همین نامه) مقدار تازه اعمال می‌شود.
+        var q = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        focusReplyId = long.TryParse(q["reply"], out var rid) && rid > 0 ? rid : null;
+        if (parameterLetterId == LetterId) return;
         parameterLetterId = LetterId;
         await LoadAsync();
     }
