@@ -3210,6 +3210,8 @@ tr.mi-rt-8 { background: #fef6f8; }
 /* =========================================================================
    پیام‌رسان — کادر نوشتن، بنر پاسخ/ویرایش، افکت کپی/ارسال، مودال فوروارد
    ========================================================================= */
+.chat-erp-pending{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:8px 10px;border:1px solid #cfe0f5;border-radius:10px;background:#f3f8ff;font-size:.8rem;min-width:0}
+.chat-erp-pending .text-truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:16rem}
 .chat-textarea { transition: border-color .15s, box-shadow .2s, background-color .15s; }
 .chat-textarea:focus { border-color: #38bdf8; box-shadow: 0 0 0 4px rgba(14, 165, 233, .14); }
 .chat-textarea[readonly] { background: #f8fafc; color: #64748b; }

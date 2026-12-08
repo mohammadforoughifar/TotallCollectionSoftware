@@ -1703,7 +1703,10 @@ public class HrCoreService : IHrCoreService
             if (e?.SystemUserId is not > 0) continue;
             var titles = string.Join("، ", g.Select(x => x.Title).Distinct().Take(3));
             var msg = $"مدارک زیر نزدیک به انقضاست: {titles}. لطفاً برای تمدید اقدام کنید.";
-            try { await _notify.SendAsync(e.SystemUserId.Value, "یادآور انقضای مدارک", msg, "منابع انسانی", "HrCore", "hr-core/profile"); n++; }
+            // «hr-core/profile» مسیری در کلاینت نداشت و کلیک اعلان به صفحهٔ «یافت نشد» می‌رفت.
+            // مقصد درست، پروندهٔ همان پرسنل است که خودِ کاربر می‌تواند مدارکش را تمدید کند.
+            var profileLink = $"hr-core/employees/{e.Id}";
+            try { await _notify.SendAsync(e.SystemUserId.Value, "یادآور انقضای مدارک", msg, "منابع انسانی", "HrCore", profileLink); n++; }
             catch { }
         }
         try { await _notify.BroadcastChangedAsync("hr-core"); } catch { }

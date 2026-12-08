@@ -5,6 +5,7 @@
 @inject LayoutState Layout
 @inject IJSRuntime JS
 @inject ICompanyProfileService ProfileSvc
+@inject NavigationManager Nav
 
 <PageTitle>فاکتورها</PageTitle>
 
@@ -265,6 +266,12 @@
     protected override async Task OnInitializedAsync()
     {
         Layout.SetTitle("فاکتورها");
+        // لینک از جای دیگر (مثلاً کارت ارجاع در پیام‌رسان) می‌تواند با ?search= یا ?kind=
+        // بیاید؛ پیش‌تر این پارامترها نادیده گرفته می‌شد و کاربر فهرست کامل را می‌دید.
+        var qs = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        var qSearch = qs["search"] ?? qs["q"];
+        if (!string.IsNullOrWhiteSpace(qSearch)) search = qSearch.Trim();
+        if (int.TryParse(qs["kind"], out var k) && Enum.IsDefined(typeof(InvoiceKind), (k))) fKind = (InvoiceKind)k;
         try { warehouses = await WarehouseSvc.GetLookupsAsync(); }
         catch { warehouses = new(); }
         await Load();

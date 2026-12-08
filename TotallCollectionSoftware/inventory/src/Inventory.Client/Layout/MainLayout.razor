@@ -1696,7 +1696,7 @@ else
 
         foreach (var (prefix, perm, title) in RouteGuards)
         {
-            if (!p.StartsWith(prefix)) continue;
+            if (!MatchesGuardPrefix(p, prefix)) continue;
             bool allowed;
             if (perm == "Parties.Customers.Suppliers.")
             {
@@ -1715,6 +1715,30 @@ else
             return true;
         }
         return true; // مسیرهای بدون نگاشت (مثل تغییر رمز) آزادند
+    }
+
+    /// <summary>
+    /// تطبیق مسیر با پیشوندِ گارد. مرزِ «سگمنتِ مسیر» رعایت می‌شود تا مسیرهای
+    /// هم‌خانواده و تازه (مثل <c>cctv-cameras</c> در برابر <c>cctv</c>) گاردِ
+    /// اشتباه نگیرند؛ ولی استثناها دقیقاً همان رفتار نسخهٔ قبلی است، چون
+    /// چند گارد در RBAC چنین شکل‌هایی دارند:
+    /// <list type="bullet">
+    /// <item>«system-» → باز: system-users، system-company، system-department، …</item>
+    /// <item>«sales/» → باز: sales/visits، sales/visits/new، … (گاردهای دقیق‌تر بالاتر بررسی شده‌اند)</item>
+    /// <item>«cctv» → cctv-nvrs و cctv-cameras</item>
+    /// <item>«hr-main» / «hrm» → مسیرهای هم‌خانواده</item>
+    /// <item>«settings» → settings/…</item>
+    /// </list>
+    /// </summary>
+    private static bool MatchesGuardPrefix(string path, string prefix)
+    {
+        if (path == prefix || path.StartsWith(prefix + "/")) return true;
+        return prefix switch
+        {
+            "system-" => path.StartsWith(prefix, StringComparison.Ordinal),
+            "sales/" or "cctv" or "hr-main" or "hrm" or "settings" => path.StartsWith(prefix, StringComparison.Ordinal),
+            _ => false
+        };
     }
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)

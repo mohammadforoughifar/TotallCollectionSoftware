@@ -3231,13 +3231,33 @@ else
             if (!resp.IsSuccessStatusCode) { Toast.Error("خطا در بازکردن گفتگو"); return; }
             var conv = await resp.Content.ReadFromJsonAsync<ChatConvRes>();
             if (conv == null || conv.Id <= 0) { Toast.Error("خطا در بازکردن گفتگو"); return; }
-            Nav.NavigateTo($"/chat/{conv.Id}");
+            // پیش‌تر فقط گفتگوی خالی باز می‌شد و کاربر نمی‌دانست دربارهٔ کدام دستورکار
+            // صحبت کند. حالا کارت ارجاعِ همین دستور همراه لینک فرستاده می‌شود و در
+            // نوار ارسال پیام‌رسان می‌نشیند (کاربر می‌تواند توضیح هم اضافه کند).
+            var q = BuildWorkOrderChatQuery(detail);
+            Nav.NavigateTo($"/chat/{conv.Id}{q}");
         }
         catch { Toast.Error("خطا در بازکردن گفتگو"); }
         finally { chatBusy = false; chatMenuOpen = false; }
     }
 
     private class ChatConvRes { public int Id { get; set; } }
+
+    /// <summary>پارامترهای کارت ارجاع دستور کار برای پیام‌رسان (/?erpModule=WorkOrders&amp;…).</summary>
+    private static string BuildWorkOrderChatQuery(WoItem? wo)
+    {
+        if (wo == null) return string.Empty;
+        var summary = new System.Text.StringBuilder();
+        if (!string.IsNullOrWhiteSpace(wo.Number)) summary.Append($"شماره {wo.Number}");
+        if (wo.Priority > 1) summary.Append(summary.Length > 0 ? " — " : "").Append("فوری");
+        if (wo.DueAt != default)
+            summary.Append(summary.Length > 0 ? " — " : "").Append($"مهلت {wo.DueAt.ToFaDate()}");
+        var title = string.IsNullOrWhiteSpace(wo.Title) ? "دستور کار" : wo.Title;
+        return "?erpModule=" + Uri.EscapeDataString("WorkOrders")
+             + "&erpId=" + wo.Id
+             + "&erpTitle=" + Uri.EscapeDataString(title)
+             + (summary.Length > 0 ? "&erpSummary=" + Uri.EscapeDataString(summary.ToString()) : "");
+    }
 
     // ---- اولویت ----
     private static readonly (int Val, string Fa)[] PriorityOpts = { (0, "کم"), (1, "عادی"), (2, "بالا"), (3, "فوری") };

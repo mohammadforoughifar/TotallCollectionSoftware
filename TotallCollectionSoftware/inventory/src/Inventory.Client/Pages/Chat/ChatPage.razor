@@ -699,6 +699,21 @@
                             <button type="button" class="btn-emoji" @onclick='() => AppendEmoji("👏")'>👏</button>
                         </div>
 
+                        @* کارت ارجاع آمادهٔ ارسال (از لینک «گفتگو دربارهٔ این دستور/سند») *@
+                        @if (pendingErpModule is { Length: > 0 } && !erpShareConsumed)
+                        {
+                            <div class="chat-erp-pending" dir="rtl" data-testid="chat-erp-pending">
+                                <span class="badge bg-primary text-white">@pendingErpModule</span>
+                                <span class="fw-bold">@(string.IsNullOrWhiteSpace(pendingErpTitle) ? "ارجاع" : pendingErpTitle)</span>
+                                @if (!string.IsNullOrWhiteSpace(pendingErpSummary))
+                                {
+                                    <span class="text-muted small text-truncate">@pendingErpSummary</span>
+                                }
+                                <button type="button" class="btn-close ms-auto" title="حذف کارت" aria-label="حذف کارت"
+                                        @onclick="ClearPendingErpShare"></button>
+                            </div>
+                        }
+
                         @* کادر متنی پیام *@
                         <textarea class="form-control chat-textarea"
                                   placeholder="@(editingMsg != null ? "متن جدید پیام…" : "پیام خود را بنویسید...")"
@@ -716,7 +731,8 @@
                             </button>
                         }
 
-                        @if (string.IsNullOrWhiteSpace(messageInput) && uploadingFile == null && editingMsg == null && !isUploading)
+                        @if (string.IsNullOrWhiteSpace(messageInput) && uploadingFile == null && editingMsg == null && !isUploading
+                             && !(pendingErpModule is { Length: > 0 } && !erpShareConsumed))
                         {
                             @* کادر خالی است ← دکمهٔ ضبط پیام صوتی (مثل تلگرام) *@
                             <button type="button" class="btn btn-primary btn-send" title="پیام صوتی (ضبط و ارسال)"
@@ -727,7 +743,7 @@
                         else
                         {
                             @* دکمه ارسال *@
-                            <button class="btn btn-primary btn-send" @onclick="SendCurrentMessage" disabled="@(isSending || isUploading || (string.IsNullOrWhiteSpace(messageInput) && uploadingFile == null))">
+                            <button class="btn btn-primary btn-send" @onclick="SendCurrentMessage" disabled="@(isSending || isUploading || (string.IsNullOrWhiteSpace(messageInput) && uploadingFile == null && !(pendingErpModule is { Length: > 0 } && !erpShareConsumed)))">
                                 @if (isSending)
                                 {
                                     <span class="spinner-border spinner-border-sm"></span>
@@ -1072,6 +1088,36 @@
     private string currentTab = "all";
     private int totalUnread = 0;
     private string messageInput = "";
+    /// <summary>
+    /// «کارت ارجاع ERP» که از صفحهٔ دیگری (مثلاً دستور کار) با خود همراه شده است —
+    /// /chat/{id}?erpModule=WorkOrders&amp;erpId=12&amp;erpTitle=…&amp;erpSummary=…
+    /// با اولین «ارسال» به‌صورت کارت پیوست می‌شود و کاربر می‌تواند متن هم بنویسد.
+    /// </summary>
+    private string? pendingErpModule, pendingErpId, pendingErpTitle, pendingErpSummary;
+    /// <summary>کارت ارجاعِ همین نشانی قبلاً ارسال شده — تا با هر رندر دوباره نفرستد.</summary>
+    private bool erpShareConsumed;
+    /// <summary>هویتِ («ماژول:شناسه») آخرین کارتِ ارسال‌شده — برای تشخیص کارت تکراری.</summary>
+    private string? lastSentErpKey;
+
+    /// <summary>حذف دستی کارت ارجاع از نوار ارسال (کاربر منصرف شد).</summary>
+    private void ClearPendingErpShare()
+    {
+        erpShareConsumed = true;
+        pendingErpModule = pendingErpId = pendingErpTitle = pendingErpSummary = null;
+        StripErpShareQuery();
+        StateHasChanged();
+    }
+
+    /// <summary>پاک‌کردن پارامترهای کارت از نشانی — بدون بارگذاری دوبارهٔ صفحه.</summary>
+    private void StripErpShareQuery()
+    {
+        if (!Nav.Uri.Contains("erpModule=", StringComparison.OrdinalIgnoreCase)) return;
+        var qs = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        foreach (var key in new[] { "erpModule", "erpId", "erpTitle", "erpSummary" }) qs.Remove(key);
+        var rest = qs.ToString();
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0];
+        Nav.NavigateTo(string.IsNullOrEmpty(rest) ? path : $"{path}?{rest}", replace: true);
+    }
 
     // ریپلای و ادیت
     private ChatMessageDto? replyingTo;
@@ -1249,6 +1295,8 @@
     /// </summary>
     protected override async Task OnParametersSetAsync()
     {
+        // کارت ارجاع همراه با لینک (حتی وقتی گفتگو عوض نمی‌شود) باید برداشته شود.
+        ReadErpShareFromQuery();
         if (!initialized || ConversationId == lastRouteConversationId) return;
         lastRouteConversationId = ConversationId;
 
@@ -1260,6 +1308,34 @@
         {
             await CloseActiveConversationAsync();
         }
+    }
+
+    /// <summary>
+    /// خواندن کارت ارجاع از نشانی. اگر گفتگو در همان نشانی باشد، به‌جای ارسال خودکار
+    /// متن، کارت به‌صورت «آمادهٔ ارسال» در نوار ارسال نگه داشته می‌شود تا کاربر
+    /// بتواند توضیح هم بنویسد — بعد از ارسال، پارامترها از نشانی پاک می‌شوند.
+    /// </summary>
+    private void ReadErpShareFromQuery()
+    {
+        var qs = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        var module = qs["erpModule"];
+        if (string.IsNullOrWhiteSpace(module))
+        {
+            // نشانی بدون کارت: وضعیت هم پاک می‌شود تا کارتِ گفتگوی قبلی به این یکی سرایت نکند.
+            if (pendingErpModule != null) { pendingErpId = pendingErpTitle = pendingErpSummary = null; pendingErpModule = null; }
+            return;
+        }
+        // همین کارت قبلاً ارسال/حذف شده و پارامترش هنوز از نشانی پاک نشده است
+        // (فاصلهٔ کوتاه بین NavigateTo و اعمال رویداد مسیر) — نباید دوباره زنده شود.
+        // مقایسه با «هویت کامل» (ماژول + شناسه) است تا ارجاع به رکوردِ دیگری در همان
+        // ماژول (مثلاً دستور کار دیگر) به‌درستی کارت تازه بسازد.
+        var incomingKey = module.Trim() + ":" + (qs["erpId"] ?? "");
+        if (erpShareConsumed && string.Equals(lastSentErpKey, incomingKey, StringComparison.Ordinal)) return;
+        pendingErpModule = module.Trim();
+        pendingErpId = qs["erpId"];
+        pendingErpTitle = qs["erpTitle"];
+        pendingErpSummary = qs["erpSummary"];
+        erpShareConsumed = false;
     }
 
     private async Task OpenConversationByIdAsync(int id)
@@ -1464,7 +1540,10 @@
         if (activeConv == null || isSending || isUploading) return;
         var conversationId = activeConv.Id;
         var text = messageInput.Trim();
-        if (string.IsNullOrWhiteSpace(text) && uploadingFile == null) return;
+        // در حالت «ویرایش پیام» کارت ارجاع فرستاده نمی‌شود (ویرایش فقط متن را عوض می‌کند)؛
+        // کارت برای ارسال بعدی دست‌نخورده می‌ماند.
+        var erp = pendingErpModule is { Length: > 0 } && !erpShareConsumed && editingMsg == null;
+        if (string.IsNullOrWhiteSpace(text) && uploadingFile == null && !erp) return;
         isSending = true;
         try
         {
@@ -1477,7 +1556,12 @@
                     ConversationId = conversationId, Text = text, ReplyToMessageId = replyingTo?.Id,
                     FileUrl = uploadingFile?.FileUrl, FileName = uploadingFile?.FileName,
                     FileSizeBytes = uploadingFile?.FileSizeBytes, FileContentType = uploadingFile?.FileContentType,
-                    MessageType = uploadingFile?.MessageType ?? ChatMessageTypeDto.Text
+                    MessageType = uploadingFile?.MessageType ?? ChatMessageTypeDto.Text,
+                    // کارت ارجاع (دستور کار/سند/پروژه) — یک‌بار به پیام پیوست می‌شود.
+                    ErpModule = erp ? pendingErpModule : null,
+                    ErpEntityId = erp ? pendingErpId : null,
+                    ErpEntityTitle = erp ? pendingErpTitle : null,
+                    ErpEntitySummary = erp ? pendingErpSummary : null
                 });
             if (disposed || activeConv?.Id != conversationId) return;
             // پاسخ موفق HTTP هم بلافاصله نمایش داده می‌شود؛ حتی اگر SignalR قطع باشد.
@@ -1488,6 +1572,14 @@
             replyingTo = null;
             RemovePendingAttachment();
             messageInput = "";
+            if (erp)
+            {
+                // کارت ارسال شد: از نشانی و وضعیت پاک می‌شود تا ارسال بعدی دوباره نفرستد.
+                lastSentErpKey = pendingErpModule + ":" + (pendingErpId ?? "");
+                erpShareConsumed = true;
+                pendingErpModule = pendingErpId = pendingErpTitle = pendingErpSummary = null;
+                StripErpShareQuery();
+            }
             if (chatJs != null)
             {
                 try { await chatJs.InvokeVoidAsync("resetComposer", interopId); } catch { }
@@ -2309,12 +2401,18 @@
     private void NavigateToErp(string module, string? entityId)
     {
         if (string.IsNullOrWhiteSpace(entityId)) return;
+        // مقصدها با مسیرهای واقعیِ کلاینت تطبیق داده شده‌اند؛ پیش‌تر «/projects/view/…» و
+        // «/invoices» هیچ صفحه‌ای نداشتند و دکمهٔ «مشاهده در سیستم» به «یافت نشد» می‌رفت.
         switch (module.ToLowerInvariant())
         {
             case "docarchive": Nav.NavigateTo($"/doc-archive/documents/{entityId}"); break;
-            case "projects": Nav.NavigateTo($"/projects/view/{entityId}"); break;
-            case "invoicing": Nav.NavigateTo($"/invoices"); break;
-            case "itassets": Nav.NavigateTo($"/it-requests"); break;
+            case "workorders": Nav.NavigateTo($"/work-orders?open={entityId}"); break;
+            case "projects": // صفحهٔ جزئیات پروژه در کلاینت وجود ندارد؛ فهرست پروژه‌ها مقصد درست است
+                Nav.NavigateTo("/projects"); break;
+            case "invoicing": // فیلتر جست‌وجوی فهرست فاکتورها با شناسه — صفحهٔ جزئیات جدا ندارد
+                Nav.NavigateTo($"/fac/invoices?search={Uri.EscapeDataString(entityId)}"); break;
+            case "itassets": Nav.NavigateTo($"/it-requests?open={entityId}"); break;
+            default: return; // ماژول ناشناخته: بی‌صدا رد شو، به صفحهٔ اشتباه نرو
         }
     }
 
