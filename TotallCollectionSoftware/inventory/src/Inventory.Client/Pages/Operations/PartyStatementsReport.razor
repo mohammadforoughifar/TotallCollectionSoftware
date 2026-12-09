@@ -30,7 +30,7 @@
             <div class="d-flex gap-2 align-items-center flex-wrap">
                 @if (selectedPartyDetail != null)
                 {
-                    <button class="btn btn-outline-secondary fin-btn-pill" @onclick="() => selectedPartyDetail = null">
+                    <button class="btn btn-outline-secondary fin-btn-pill" @onclick="BackToList">
                         <i class="bi bi-arrow-right me-1"></i> بازگشت به فهرست اشخاص
                     </button>
                     <button class="btn btn-primary fin-btn-pill" @onclick="PrintStatement">
@@ -395,7 +395,7 @@ else
                         <i class="bi bi-card-checklist"></i>
                     </div>
                     <div>
-                        <h3 class="fin-table-title">گردش خط‌به‌خط اسناد و تسویه‌ها</h3>
+                        <h3 class="fin-table-title">گردش اسناد و تسویه‌ها</h3>
                         <p class="fin-table-sub">ریز رویدادهای مالی به ترتیب تقدم زمانی و محاسبه لحظه‌ای مانده</p>
                     </div>
                 </div>
@@ -403,11 +403,32 @@ else
                     <button class="btn btn-sm btn-outline-secondary fin-btn-pill" @onclick="PrintStatement">
                         <i class="bi bi-printer me-1"></i> چاپ صورت‌حساب
                     </button>
-                    <button class="btn btn-sm btn-secondary fin-btn-pill" @onclick="() => selectedPartyDetail = null">
+                    <button class="btn btn-sm btn-secondary fin-btn-pill" @onclick="BackToList">
                         <i class="bi bi-arrow-right me-1"></i> بازگشت
                     </button>
                 </div>
             </div>
+
+            <div class="fin-detail-filter no-print" aria-label="فیلتر تاریخ صورت‌حساب">
+                <fieldset class="fin-detail-dates" disabled="@detailLoading">
+                    <div class="fin-detail-date">
+                        <label class="fin-label" for="statement-detail-from">از تاریخ</label>
+                        <DatePicker id="statement-detail-from" @bind-Value="detailFrom" AllowClear="true" Placeholder="از تاریخ" />
+                    </div>
+                    <div class="fin-detail-date">
+                        <label class="fin-label" for="statement-detail-to">تا تاریخ</label>
+                        <DatePicker id="statement-detail-to" @bind-Value="detailTo" AllowClear="true" Placeholder="تا تاریخ" />
+                    </div>
+                    <div class="fin-detail-actions">
+                        <button type="button" class="btn btn-primary btn-sm fin-btn-pill" @onclick="ApplyDetailFilter" disabled="@detailLoading"><i class="bi bi-funnel"></i> اعمال فیلتر</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm fin-btn-pill" @onclick="ClearDetailFilter" disabled="@detailLoading">پاک کردن</button>
+                    </div>
+                </fieldset>
+            </div>
+            @if (appliedDetailFrom.HasValue || appliedDetailTo.HasValue)
+            {
+                <div class="fin-detail-print-range">از تاریخ: @(appliedDetailFrom?.ToFa() ?? "—") · تا تاریخ: @(appliedDetailTo?.ToFa() ?? "—")</div>
+            }
 
             <div class="table-responsive">
                 <table class="table fin-table align-middle">
@@ -605,6 +626,26 @@ else
     box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
 }
 
+/* فیلتر فشردهٔ ریز صورت‌حساب */
+.fin-detail-filter {
+    padding: 1rem 1.4rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #fff;
+}
+.fin-detail-dates { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; padding: 0; margin: 0; border: 0; min-width: 0; }
+.fin-detail-print-range { display: none; }
+@@media print { .fin-detail-print-range { display: block; padding: .5rem 1rem; } }
+.fin-detail-date { flex: 0 1 220px; min-width: 0; }
+.fin-detail-date .fin-label { margin-bottom: .35rem; }
+.fin-detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.fin-detail-actions .btn { min-height: 32px; white-space: nowrap; }
+@@media (max-width: 575.98px) {
+    .fin-detail-filter { padding: .85rem 1rem; }
+    .fin-detail-date { flex: 1 1 140px; }
+    .fin-detail-actions { width: 100%; }
+    .fin-detail-actions .btn { flex: 1 1 auto; }
+}
+
 /* جدول داده‌ها */
 .fin-table-card {
     background: #ffffff;
@@ -793,6 +834,10 @@ else
     private string balanceFilter = "all";
     private DateTime? fromDate;
     private DateTime? toDate;
+    private DateTime? detailFrom, detailTo;
+    private DateTime? appliedDetailFrom, appliedDetailTo;
+    private bool detailLoading;
+    private int detailVersion;
 
     protected override async Task OnInitializedAsync()
     {
@@ -844,19 +889,71 @@ else
 
     private async Task ViewPartyDetail(int partyId)
     {
+        if (DateRangeFilter.IsInvalid(fromDate, toDate)) { Toast.Error(DateRangeFilter.InvalidMessage); return; }
+        var version = ++detailVersion;
+        var from = fromDate;
+        var to = toDate;
         loading = true;
         try
         {
-            selectedPartyDetail = await PartySvc.GetPartyStatementDetailAsync(partyId, fromDate, toDate);
+            var detail = await PartySvc.GetPartyStatementDetailAsync(partyId, from, to);
+            if (version != detailVersion) return;
+            selectedPartyDetail = detail;
+            detailFrom = appliedDetailFrom = from;
+            detailTo = appliedDetailTo = to;
         }
         catch (Exception ex)
         {
-            Toast.Error("خطا در بارگذاری صورت‌حساب: " + ex.Message);
+            if (version == detailVersion) Toast.Error("خطا در بارگذاری صورت‌حساب: " + ex.Message);
         }
         finally
         {
-            loading = false;
+            if (version == detailVersion) loading = false;
         }
+    }
+
+    private void BackToList()
+    {
+        detailVersion++;
+        selectedPartyDetail = null;
+        detailLoading = false;
+        loading = false;
+    }
+
+    private async Task ApplyDetailFilter()
+    {
+        if (detailLoading || selectedPartyDetail is null) return;
+        if (DateRangeFilter.IsInvalid(detailFrom, detailTo)) { Toast.Error(DateRangeFilter.InvalidMessage); return; }
+        var partyId = selectedPartyDetail.PartyId;
+        var from = detailFrom;
+        var to = detailTo;
+        var version = ++detailVersion;
+        detailLoading = true;
+        try
+        {
+            var detail = await PartySvc.GetPartyStatementDetailAsync(partyId, from, to);
+            if (version != detailVersion || selectedPartyDetail?.PartyId != partyId) return;
+            selectedPartyDetail = detail;
+            appliedDetailFrom = from;
+            appliedDetailTo = to;
+        }
+        catch (Exception ex)
+        {
+            if (version == detailVersion)
+            {
+                detailFrom = appliedDetailFrom;
+                detailTo = appliedDetailTo;
+                Toast.Error("خطا در بارگذاری صورت‌حساب: " + ex.Message);
+            }
+        }
+        finally { if (version == detailVersion) detailLoading = false; }
+    }
+
+    private async Task ClearDetailFilter()
+    {
+        if (detailLoading) return;
+        detailFrom = detailTo = null;
+        await ApplyDetailFilter();
     }
 
     private async Task PrintStatement()

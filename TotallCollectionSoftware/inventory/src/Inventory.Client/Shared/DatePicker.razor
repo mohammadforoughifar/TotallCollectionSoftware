@@ -3,6 +3,7 @@
 <div class="date-picker" @ref="_root" @ondpclose="ClosePop">
     <div class="input-group input-group-sm" @ref="_inputGroup">
         <input type="text"
+               @attributes="AdditionalAttributes"
                class="form-control @CssClass"
                value="@Text"
                placeholder="@(string.IsNullOrWhiteSpace(Placeholder) ? "1403/05/12" : Placeholder)"
