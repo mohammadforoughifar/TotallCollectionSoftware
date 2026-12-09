@@ -15,9 +15,9 @@ class SalesFollowupTests(unittest.TestCase):
         self.assertIn("if (event.key === 'F8')", JS)
         self.assertIn("event.key === 'F7' && !modal", JS)  # list copy remains unchanged
 
-    def test_both_purchase_numbers_open_real_purchase_form_without_navigation(self):
-        self.assertIn('OpenPurchaseForm(basis.PurchaseId.Value)', FORM)
-        self.assertIn('OpenPurchaseForm(lastPurchase.Id)', FORM)
+    def test_latest_purchase_number_opens_real_purchase_form_without_navigation(self):
+        self.assertIn('@onclick="() => OpenPurchaseForm(doc.Id)"', FORM)
+        self.assertIn('private async Task OpenPurchaseForm(int purchaseId)', FORM)
         self.assertIn('Type="TransactionType.Purchase" EditOrder="purchaseFormOrder"', FORM)
         method = FORM.split('private async Task OpenPurchaseForm(int purchaseId)',1)[1].split('private void ClosePurchaseForm',1)[0]
         self.assertIn('await OrderSvc.GetAsync(purchaseId)', method)

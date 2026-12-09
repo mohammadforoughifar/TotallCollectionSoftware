@@ -46,11 +46,21 @@ class StatementContract(unittest.TestCase):
         self.assertIn('selectedPartyDetail.SaleGoodsTotal.MoneyExact()', s)
         self.assertIn('selectedPartyDetail.SaleChequeIncomeTotal.MoneyExact()', s)
 
+    def test_statement_history_validation_is_batched_not_per_sale(self):
+        inventory = (ROOT / 'Inventory.Api/Services/Catalog/InventoryService.cs').read_text(encoding='utf8')
+        loader = inventory.split('private async Task<Dictionary<int, ChequeStatementHistory>> LoadChequeStatementHistoryAsync', 1)[1]
+        loader = loader.split('private static string DescribeChequeIncome', 1)[0]
+        self.assertIn('await SaleChequeSettlementLedger.EnsureStatementConsistencyAsync(_db, charges);', loader)
+        self.assertNotIn('EnsureSettledAmountConsistentAsync(_db, sale', loader)
+        ledger = (ROOT / 'Inventory.Api/Services/Invoicing/SaleChequeSettlementLedger.cs').read_text(encoding='utf8')
+        self.assertIn('public static async Task EnsureStatementConsistencyAsync', ledger)
+        self.assertIn('SaleChequeShopLedgerIntegrity.EnsureManyAsync(db, charges', ledger)
+
     def test_report_uses_the_shared_shop_calendar_size(self):
         report = (ROOT / 'Inventory.Client/Pages/Operations/PartyStatementsReport.razor').read_text(encoding='utf8')
         shop_page = (ROOT / 'Inventory.Client/Pages/Shop/Commissions.razor').read_text(encoding='utf8')
         css = (ROOT / 'Inventory.Client/wwwroot/css/app.css').read_text(encoding='utf8')
-        self.assertEqual(report.count('<DatePicker Value='), 2)
+        self.assertEqual(report.count('<DatePicker Value='), 4)
         self.assertIn('<DatePicker @bind-Value="from" />', shop_page)
         popover = css[css.index('.dp-popover {'):css.index('.dp-head {')]
         self.assertIn('width: 292px;', popover)
@@ -60,7 +70,12 @@ class StatementContract(unittest.TestCase):
         self.assertIn('Value="fromDate" ValueChanged="OnFromDateChanged" AllowClear="true"', s)
         self.assertIn('Value="toDate" ValueChanged="OnToDateChanged" AllowClear="true"', s)
         self.assertIn('GetPartyStatementsSummaryAsync(t, fromDate, toDate, searchTerm)', s)
-        self.assertIn('GetPartyStatementDetailAsync(partyId, fromDate, toDate)', s)
+        self.assertIn('GetPartyStatementDetailAsync(partyId, from, to)', s)
+        self.assertIn('Value="detailFromDate" ValueChanged="OnDetailFromDateChanged" AllowClear="true"', s)
+        self.assertIn('Value="detailToDate" ValueChanged="OnDetailToDateChanged" AllowClear="true"', s)
+        self.assertIn('data-detail-date-range-filter', s)
+        self.assertIn('ApplyDetailDateRangeAsync', s)
+        self.assertIn('ResetDetailDateRangeAsync', s)
         self.assertIn('await LoadReportAsync();', s[s.index('private async Task OnFromDateChanged'):s.index('private void ApplyBalanceFilter')])
         self.assertIn('ResetDateRangeAsync', s)
         filter_row = s.split('<!-- نوار فیلترهای ارگونومیک و مدرن -->', 1)[1].split('<!-- جدول خلاصه مانده‌های کلی اشخاص -->', 1)[0]

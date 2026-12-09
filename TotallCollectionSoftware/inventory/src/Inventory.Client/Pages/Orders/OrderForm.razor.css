@@ -98,6 +98,10 @@
 .purchase-items tbody .order-line-value { justify-content: flex-start; line-height: 1.45; }
 .purchase-items tbody .order-line-actions { justify-content: flex-end; gap: .2rem; flex-wrap: nowrap; }
 .purchase-items tbody .order-line-actions .btn { flex: 0 0 auto; padding-inline: .2rem; font-size: .68rem; }
+.purchase-items tbody .order-line-actions > .order-line-last-purchase { gap: .3rem; width: max-content; min-width: 0; padding-inline: .4rem; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.purchase-items tbody .order-line-last-purchase > span,
+.purchase-items tbody .order-line-last-purchase > kbd { white-space: nowrap; overflow-wrap: normal; }
+.purchase-items tbody .order-line-last-purchase > kbd { padding: .08rem .25rem; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; color: #334155; font-size: .65rem; line-height: 1.3; }
 /* Sale may have two extra columns and two action buttons; keep fields usable at laptop widths. */
 @media (min-width: 992px) {
     .sale-items table thead th, .sale-items tbody td { padding-inline: .3rem; }

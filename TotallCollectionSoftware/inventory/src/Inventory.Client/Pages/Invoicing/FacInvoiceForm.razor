@@ -205,7 +205,8 @@ else
                                     </div>
                                 </td>
                                 <td><input type="number" step="0.01" class="form-control form-control-sm num text-center"
-                                           value="@line.Quantity" @onchange="e => OnQty(idx, e)" disabled="@(!Editable)" /></td>
+                                           value="@QuantityText(idx, line)" @onfocus="() => OnQtyFocus(idx)" @onblur="() => OnQtyBlur(idx)"
+                                           @onchange="e => OnQty(idx, e)" disabled="@(!Editable)" /></td>
                                 <td><input type="number" step="any" class="form-control form-control-sm num text-center"
                                            value="@line.UnitPrice" @onchange="e => OnPrice(idx, e)" disabled="@(!Editable)" /></td>
                                 @* صفر با فوکوس پاک می‌شود تا مستقیم تایپ شود؛ خروج بدون تایپ آن را دوباره «0» می‌کند. *@
@@ -264,7 +265,8 @@ else
                             <div class="m-card-row">
                                 <span>مقدار</span>
                                 <input type="number" step="0.01" class="form-control form-control-sm num"
-                                       value="@line.Quantity" @onchange="e => OnQty(idx, e)" disabled="@(!Editable)" />
+                                       value="@QuantityText(idx, line)" @onfocus="() => OnQtyFocus(idx)" @onblur="() => OnQtyBlur(idx)"
+                                       @onchange="e => OnQty(idx, e)" disabled="@(!Editable)" />
                             </div>
                             <div class="m-card-row">
                                 <span>فی</span>
@@ -354,6 +356,7 @@ else
     private List<LookupItem> parties = new();
     private List<LookupItem> warehouses = new();
     private Dictionary<int, decimal> originalLineQuantities = new();
+    private readonly HashSet<int> focusedReturnQuantityFields = new();
 
     private bool loading = true, saving;
     private int pickProductId;
@@ -376,6 +379,19 @@ else
 
     private bool Editable => doc.Status == InvoiceStatus.Draft;
     private bool IsBuying => doc.Kind is InvoiceKind.Purchase or InvoiceKind.PurchaseReturn;
+    private bool IsReturn => doc.Kind is InvoiceKind.PurchaseReturn or InvoiceKind.SaleReturn;
+
+    private string QuantityText(int index, FacInvoiceLine line)
+        => IsReturn && focusedReturnQuantityFields.Contains(index) && line.Quantity == 0m
+            ? ""
+            : line.Quantity.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private void OnQtyFocus(int index)
+    {
+        if (IsReturn) focusedReturnQuantityFields.Add(index);
+    }
+
+    private void OnQtyBlur(int index) => focusedReturnQuantityFields.Remove(index);
 
     // ---------- محاسبات زنده‌ی سمت کلاینت (سرور دوباره محاسبه می‌کند) ----------
     private decimal Gross => doc.Lines.Sum(l => l.Gross);
@@ -393,6 +409,7 @@ else
     private async Task Load()
     {
         loading = true;
+        focusedReturnQuantityFields.Clear();
         try
         {
             warehouses = await WarehouseSvc.GetLookupsAsync();

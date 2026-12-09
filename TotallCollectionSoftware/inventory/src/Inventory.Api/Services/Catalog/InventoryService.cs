@@ -5327,11 +5327,11 @@ public class InventoryService : IInventoryService
         var outbound = settlements.ToLookup(s => s.SaleTransactionId);
         var inbound = settlements.Where(s => s.Kind == SaleChequeCreditSettlementKind.ApplyToSale && s.TargetSaleTransactionId.HasValue)
             .ToLookup(s => s.TargetSaleTransactionId!.Value);
+        await SaleChequeSettlementLedger.EnsureStatementConsistencyAsync(_db, charges);
         var result = new Dictionary<int, ChequeStatementHistory>();
         foreach (var charge in charges)
         {
             var sale = charge.Transaction;
-            await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(_db, sale, allowUnpostedLegacy: true);
             var history = events[charge.Id];
             var saleReceipts = receipts[sale.Id];
             var saleInstReceipts = instReceipts[sale.Id];
@@ -5385,7 +5385,8 @@ public class InventoryService : IInventoryService
         await ShopOrderCashLedger.EnsureMatchedVouchersValidAsync(_db, entries);
         var trackedOrders = await _db.Transactions.AsNoTracking().Where(t => t.ShopCashLedgerEnabled && t.CashAmount > 0 &&
             t.PartyId.HasValue && partyIds.Contains(t.PartyId.Value)).ToListAsync();
-        if (trackedOrders.Any(t => entries.Count(e => e.TransactionId == t.Id && !e.ReversalDate.HasValue &&
+        var activeEntriesByOrder = entries.Where(e => !e.ReversalDate.HasValue).ToLookup(e => e.TransactionId);
+        if (trackedOrders.Any(t => activeEntriesByOrder[t.Id].Count(e =>
                 e.CompanyId == t.CompanyId && e.PartyId == t.PartyId && e.Amount == t.CashAmount &&
                 e.TrsAccountId == t.TrsAccountId && e.OrderType == t.Type) != 1 || t.CashAmount > t.SettledAmount))
             throw new InvalidOperationException("گردش نقدی فعال فاکتور در صورت‌حساب یافت نشد یا با فاکتور مطابقت ندارد.");
@@ -5549,11 +5550,12 @@ public class InventoryService : IInventoryService
             .AsNoTracking().Include(u => u.TradeIn).Include(u => u.TargetSale).Include(u => u.TrsAccount)
             .Include(u => u.TrsVoucher).ThenInclude(v => v!.Lines)
             .Where(u => sourceIds.Contains(u.TradeInId)).ToListAsync();
+        var usesByTradeIn = uses.ToLookup(u => u.TradeInId);
         var events = new List<TradeInStatementEvent>();
         var allocations = new Dictionary<int, decimal>();
         foreach (var source in sources)
         {
-            var own = uses.Where(u => u.TradeInId == source.Id).ToList();
+            var own = usesByTradeIn[source.Id].ToList();
             if (source.CompanyId != source.Party.CompanyId || source.OperationId == Guid.Empty || source.Value <= 0 ||
                 source.ReceivedAt == default || (source.FinalizedAt.HasValue && source.FinalizedAt.Value.Date < source.ReceivedAt.Date) ||
                 (!source.FinalizedAt.HasValue && own.Count != 0) || own.Sum(u => u.Amount) > source.Value)
