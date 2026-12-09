@@ -414,6 +414,29 @@ else
                 </div>
             </div>
 
+            <div class="border-bottom px-3 py-3 bg-light-subtle" data-detail-date-range-filter>
+                <div class="row g-2 align-items-end">
+                    <div class="col-12 col-sm-6 col-xl-3">
+                        <label class="fin-label">از تاریخ گردش خط‌به‌خط</label>
+                        <DatePicker Value="detailFromDate" ValueChanged="OnDetailFromDateChanged" AllowClear="true" Placeholder="از تاریخ" />
+                    </div>
+                    <div class="col-12 col-sm-6 col-xl-3">
+                        <label class="fin-label">تا تاریخ گردش خط‌به‌خط</label>
+                        <DatePicker Value="detailToDate" ValueChanged="OnDetailToDateChanged" AllowClear="true" Placeholder="تا تاریخ" />
+                    </div>
+                    <div class="col-12 col-xl-auto d-flex gap-2">
+                        <button class="btn btn-sm btn-primary fin-btn-pill" @onclick="ApplyDetailDateRangeAsync" disabled="@loading">
+                            <i class="bi bi-funnel me-1"></i> اعمال بازه
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary fin-btn-pill" @onclick="ResetDetailDateRangeAsync"
+                                disabled="@(loading || (detailFromDate is null && detailToDate is null))">
+                            <i class="bi bi-x-circle me-1"></i> پاک‌کردن بازه
+                        </button>
+                    </div>
+                    <div class="col-12 small text-muted">@DetailPeriodDescription</div>
+                </div>
+            </div>
+
             <div class="table-responsive">
                 <table class="table fin-table align-middle">
                     <thead>
@@ -800,6 +823,10 @@ else
     private DateTime? toDate;
     private DateTime? appliedFromDate;
     private DateTime? appliedToDate;
+    private DateTime? detailFromDate;
+    private DateTime? detailToDate;
+    private DateTime? appliedDetailFromDate;
+    private DateTime? appliedDetailToDate;
 
     private string SummaryPeriodDescription
     {
@@ -811,6 +838,18 @@ else
             var start = appliedFromDate?.ToFa() ?? "ابتدای سوابق";
             var end = appliedToDate?.ToFa() ?? "پایان سوابق";
             return $"گردش از {start} تا {end}؛ ماندهٔ پیش از شروع بازه جداگانه محاسبه می‌شود.";
+        }
+    }
+
+    private string DetailPeriodDescription
+    {
+        get
+        {
+            if (!appliedDetailFromDate.HasValue && !appliedDetailToDate.HasValue)
+                return "نمایش همهٔ گردش‌های خط‌به‌خط؛ ماندهٔ پیش از بازه جداگانه محاسبه می‌شود.";
+            var start = appliedDetailFromDate?.ToFa() ?? "ابتدای سوابق";
+            var end = appliedDetailToDate?.ToFa() ?? "پایان سوابق";
+            return $"گردش خط‌به‌خط از {start} تا {end}؛ ماندهٔ پیش از شروع بازه جداگانه محاسبه می‌شود.";
         }
     }
 
@@ -885,10 +924,55 @@ else
 
     private async Task ViewPartyDetail(int partyId)
     {
+        detailFromDate = fromDate;
+        detailToDate = toDate;
+        await LoadPartyDetailAsync(partyId, detailFromDate, detailToDate);
+    }
+
+    private Task OnDetailFromDateChanged(DateTime? value)
+    {
+        detailFromDate = value;
+        return Task.CompletedTask;
+    }
+
+    private Task OnDetailToDateChanged(DateTime? value)
+    {
+        detailToDate = value;
+        return Task.CompletedTask;
+    }
+
+    private async Task ApplyDetailDateRangeAsync()
+    {
+        if (selectedPartyDetail is null) return;
+        if (DateRangeFilter.IsInvalid(detailFromDate, detailToDate))
+        {
+            Toast.Error(DateRangeFilter.InvalidMessage);
+            return;
+        }
+        await LoadPartyDetailAsync(selectedPartyDetail.PartyId, detailFromDate, detailToDate);
+    }
+
+    private async Task ResetDetailDateRangeAsync()
+    {
+        detailFromDate = null;
+        detailToDate = null;
+        if (selectedPartyDetail is not null)
+            await LoadPartyDetailAsync(selectedPartyDetail.PartyId, null, null);
+    }
+
+    private async Task LoadPartyDetailAsync(int partyId, DateTime? from, DateTime? to)
+    {
+        if (DateRangeFilter.IsInvalid(from, to))
+        {
+            Toast.Error(DateRangeFilter.InvalidMessage);
+            return;
+        }
         loading = true;
         try
         {
-            selectedPartyDetail = await PartySvc.GetPartyStatementDetailAsync(partyId, fromDate, toDate);
+            selectedPartyDetail = await PartySvc.GetPartyStatementDetailAsync(partyId, from, to);
+            appliedDetailFromDate = from;
+            appliedDetailToDate = to;
         }
         catch (Exception ex)
         {

@@ -4685,12 +4685,22 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 
 /* ---------- چیپ گروه‌ها ---------- */
 .catord-chips {
-    display: flex; gap: .4rem; overflow-x: auto; padding: .65rem .1rem .35rem;
-    scrollbar-width: none;
+    display: flex; flex-wrap: nowrap; gap: .4rem;
+    max-width: 100%; overflow-x: auto; overflow-y: hidden;
+    padding: .65rem .1rem .65rem;
+    overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin; scrollbar-color: #d8deea transparent;
 }
-.catord-chips::-webkit-scrollbar { display: none; }
+.catord-chips:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 10px; }
+.catord-chips::-webkit-scrollbar { height: 2px; }
+.catord-chips::-webkit-scrollbar-track { background: transparent; }
+.catord-chips::-webkit-scrollbar-thumb {
+    background: #d8deea; border-radius: 999px; transition: background .18s ease;
+}
+.catord-chips::-webkit-scrollbar-thumb:hover,
+.catord-chips:focus-visible::-webkit-scrollbar-thumb { background: #a5b4fc; }
 .catord-chip {
-    flex: 0 0 auto;
+    flex: 0 0 auto; white-space: nowrap;
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--text-muted);
@@ -5016,10 +5026,11 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-style-btn:hover { color: var(--primary); }
 .catord-style-btn.is-on { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,.28); }
 
-/* سربرگ مشترک ثبت سفارش ویزیتوری — نسخهٔ گرادیانی مدرن؛ هم‌عرضِ قاب صفحه
-   (حذف max-width مستقل قبلی که هدر را باریک‌تر از محتوای هر دو سبک نشان میداد). */
+/* سربرگ مشترک ثبت سفارش ویزیتوری: عرض یکسان در فرم سطری و کاتالوگ عکسی.
+   قاب ریشهٔ دو صفحه متفاوت است؛ سقف عرض مشترک، محل شکست متن و ارتفاع هدر را یکسان نگه می‌دارد. */
 .visit-order-header.fin-header {
     position: relative; overflow: hidden; width: 100%;
+    max-width: 1440px; margin-inline: auto;
     background: linear-gradient(125deg, #1e1b4b 0%, #312e81 22%, #4338ca 52%, #6d28d9 88%, #7c3aed 100%);
     border: 1px solid rgba(255,255,255,.22); border-radius: 20px;
     box-shadow: 0 26px 45px -18px rgba(49,46,129,.55), inset 0 1px 0 rgba(255,255,255,.25);

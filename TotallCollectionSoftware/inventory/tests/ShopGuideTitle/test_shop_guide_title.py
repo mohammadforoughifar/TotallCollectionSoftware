@@ -14,9 +14,9 @@ class ShopGuideTitleTests(unittest.TestCase):
 
     def test_new_and_previously_saved_tabs_are_named(self):
         self.assertIn('("shop-guide",                  "راهنمای سامانه"', TABS)
-        self.assertIn('key.Split(\'?\')[0] == "shop-guide"', TABS)
-        self.assertIn('title == "صفحه" || title == "(صفحه)"', TABS)
-        self.assertIn('IsStaleShopGuideTitle(key, savedTitle)', TABS)
-        self.assertIn('IsStaleShopGuideTitle(key, t.Title)', TABS)
+        self.assertIn("private static bool IsFallbackTitle(string? title)", TABS)
+        self.assertIn("var staleFallback = IsFallbackTitle(savedTitle);", TABS)
+        self.assertIn("|| staleFallback", TABS)
+        self.assertIn("|| IsFallbackTitle(t.Title)", TABS)
 
 if __name__ == '__main__': unittest.main()

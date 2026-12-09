@@ -89,10 +89,11 @@ public class ProductService : IProductService
     private readonly IApiClient _api;
     public ProductService(IApiClient api) => _api = api;
 
-    public Task<PagedResult<Product>> GetProductsAsync(string? search = null, bool belowOnly = false, int page = 1, int pageSize = 20, int? warehouseId = null)
+    public Task<PagedResult<Product>> GetProductsAsync(string? search = null, bool belowOnly = false, int page = 1, int pageSize = 20, int? warehouseId = null, int? categoryId = null)
     {
         var q = $"api/products?search={Uri.EscapeDataString(search ?? "")}&below={belowOnly}&page={page}&pageSize={pageSize}";
         if (warehouseId is > 0) q += $"&warehouseId={warehouseId}";
+        if (categoryId is > 0) q += $"&categoryId={categoryId.Value}";
         return _api.GetAsync<PagedResult<Product>>(q);
     }
 

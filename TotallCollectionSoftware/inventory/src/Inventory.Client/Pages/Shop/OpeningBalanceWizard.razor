@@ -2427,11 +2427,11 @@ select.op-input,
                 }))
                 .ToList();
 
-            // دریافت یا ساخت خدمت افتتاح حساب (چون خدمات موجودی انبار نمی‌خواهد و خطا نمی‌دهد)
-            await EnsureOpeningProductsAsync();
-
             warehouseLookup = await WarehouseSvc.GetLookupsAsync(activeOnly: true);
             if (warehouseLookup.Count > 0) stockWarehouseId = warehouseLookup[0].Id;
+
+            // خدمات افتتاح حساب انبار نمی‌خواهد؛ کالای سیستمی بستانکاری به انبار اول فعال اختصاص می‌یابد.
+            await EnsureOpeningProductsAsync();
 
             var prods = await ProductSvc.GetProductsAsync(pageSize: 1000);
             stockProducts = prods.Items.Where(p => p.IsActive && !p.IsService).ToList();
@@ -2559,7 +2559,7 @@ select.op-input,
                 openingServiceProduct = await ProductSvc.SaveAsync(newProd);
             }
 
-            // ۲) کالای عمومی افتتاحیه برای خرید (بدهی ما به تأمین‌کننده)
+            // ۲) کالای سیستمی افتتاحیه برای خرید (بدهی ما به تأمین‌کننده)، با انبار مشخص
             var resGoods = await ProductSvc.GetProductsAsync(search: "مانده بستانکاری افتتاحیه", pageSize: 10);
             openingGoodsProduct = resGoods.Items.FirstOrDefault(p => !p.IsService && p.Name.Contains("افتتاح"));
             if (openingGoodsProduct == null)
@@ -2570,17 +2570,19 @@ select.op-input,
                     Name = "مانده بستانکاری افتتاحیه (کالا)",
                     IsService = false,
                     IsActive = true,
-                    WarehouseId = null, // بدون انبار اختصاصی (قابل استفاده در همه انبارها)
+                    WarehouseId = warehouseLookup.FirstOrDefault()?.Id,
                     PurchasePrice = 0,
                     SalePrice = 0,
                     Description = "آیتم سیستمی برای ثبت مانده‌های افتتاحیه بدهی به تأمین‌کنندگان"
                 };
                 openingGoodsProduct = await ProductSvc.SaveAsync(newGoods);
             }
-            else if (openingGoodsProduct.WarehouseId.HasValue)
+            else if (warehouseLookup.FirstOrDefault() is { Id: > 0 } firstWarehouse &&
+                     (openingGoodsProduct.WarehouseId is not > 0 ||
+                      !warehouseLookup.Any(w => w.Id == openingGoodsProduct.WarehouseId)))
             {
-                // اگر قبلاً با انبار اختصاصی ذخیره شده بود، انبار اختصاصی آن را برمی‌داریم تا عمومی شود
-                openingGoodsProduct.WarehouseId = null;
+                // کالای ساختگی افتتاح حساب هم مانند سایر کالاهای غیرخدماتی باید انبار داشته باشد.
+                openingGoodsProduct.WarehouseId = firstWarehouse.Id;
                 await ProductSvc.SaveAsync(openingGoodsProduct);
             }
         }

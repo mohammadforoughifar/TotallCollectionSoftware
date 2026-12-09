@@ -130,6 +130,66 @@ class TabHistoryServiceTests(unittest.TestCase):
         self.assertIn("var tab = _tabs.FirstOrDefault(x => x.Key == key);", at)
 
 
+class TabTitleResolutionTests(unittest.TestCase):
+    """هر تب باید عنوانِ صفحهٔ خودش داشته باشد، نه جایگزین عمومیِ «صفحه»."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.svc = read(CLIENT / "Services/TabService.cs")
+
+    def test_routes_without_page_titles_have_explicit_persian_names(self):
+        for route, title in (
+            ("ai-assistant", "دستیار هوشمند فروغ آریا"),
+            ("ai-audit", "حسابرسی دستیار فروغ آریا"),
+            ("ai-feedback", "بازبینی بازخوردهای فروغ آریا"),
+            ("hrm/base/cal", "تقویم کاری و تعطیلات"),
+            ("hrm/calendar", "تقویم کاری و تعطیلات"),
+            ("system/organizations", "تعریف واحدهای سازمانی"),
+            ("system-users", "کاربران سیستم"),
+            ("letters/view", "نمایش نامه داخلی"),
+            ("outgoing-letters/view", "نمایش نامه صادره"),
+            ("moadian/basic-info/company", "مودیان تیسا — اطلاعات شرکت و سال مالی"),
+            ("moadian/basic-info/connection", "مودیان تیسا — اطلاعات اتصال"),
+            ("moadian/basic-info/units", "مودیان تیسا — واحدهای سنجش"),
+            ("moadian/basic-info/goods", "مودیان تیسا — کالاها و خدمات"),
+            ("moadian/basic-info/customers", "مودیان تیسا — اطلاعات مشتریان"),
+            ("moadian/connection", "مودیان تیسا — اطلاعات اتصال"),
+            ("moadian/units", "مودیان تیسا — واحدهای سنجش"),
+            ("moadian/goods", "مودیان تیسا — کالاها و خدمات"),
+            ("moadian/customers", "مودیان تیسا — اطلاعات مشتریان"),
+        ):
+            with self.subTest(route=route):
+                pattern = re.escape(f'("{route}",') + r'\s*' + re.escape(f'"{title}"')
+                self.assertRegex(self.svc, pattern)
+
+    def test_unknown_route_fallback_keeps_a_route_specific_label(self):
+        humanize = self.svc[self.svc.index("private static string Humanize("):]
+        humanize = humanize[:humanize.index("\n    }\n")]
+        self.assertNotIn('return "صفحه"', humanize)
+        self.assertIn('return string.IsNullOrWhiteSpace(label) ? "بخش ناشناخته" : $"بخش {label}";', humanize)
+        self.assertIn('if (Guid.TryParse(slug, out _)) return $"مورد {slug[..8]}";', humanize)
+
+    def test_stored_generic_titles_are_repaired_from_the_tab_route(self):
+        loaded = self.svc.split("public async Task EnsureLoadedAsync()", 1)[1].split("private async Task SaveAsync()", 1)[0]
+        sync = self.svc.split("public void Sync(string relativeUrl, RouteData routeData)", 1)[1].split(
+            "private async Task RaiseActivatedAsync", 1)[0]
+        self.assertIn("var staleFallback = IsFallbackTitle(savedTitle);", loaded)
+        self.assertIn("|| staleFallback", loaded)
+        self.assertIn("IsFallbackTitle(t.Title)", sync)
+
+    def test_global_titles_cannot_replace_a_tab_with_app_or_other_page_title(self):
+        self.assertIn('DefaultDocumentTitle = "نرم افزار یکپارچه فروغ آریا"', self.svc)
+        document_sync = self.svc.split("public async ValueTask SyncFromDocumentTitleAsync()", 1)[1].split(
+            "private void OnLayoutTitleChanged()", 1)[0]
+        layout_sync = self.svc.split("private void OnLayoutTitleChanged()", 1)[1].split(
+            "// ==================== عملیات روی تب‌ها", 1)[0]
+        for sync in (document_sync, layout_sync):
+            with self.subTest(sync=sync[:40]):
+                self.assertIn("IsFallbackTitle(title)", sync)
+                self.assertIn("IsLessSpecificKnownTitle(_active.Key, title)", sync)
+                self.assertIn("IsTitleUsedByAnotherTab(title)", sync)
+
+
 class NavButtonStyleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -59,12 +59,21 @@ public class ExportController : RbacControllerBase
         query ??= new ExportQuery();
         if (query.MaxRows is <= 0 or > 50000) query.MaxRows = 5000;
 
-        ExportSpec spec;
+        var isExcel = format.Equals("xlsx", StringComparison.OrdinalIgnoreCase)
+                   || format.Equals("excel", StringComparison.OrdinalIgnoreCase);
+        IReadOnlyList<ExportSpec>? importSheets = null;
+        ExportSpec? spec = null;
         try
         {
+            if (isExcel && report.Key.Equals("inv-products", StringComparison.OrdinalIgnoreCase))
+            {
+                // اکسلِ فهرست کالا باید از همان ردیف و سربرگ‌های قالب ورود شروع شود؛
+                // کالا و خدمت هرکدام در برگهٔ جداگانه قرار می‌گیرند.
+                importSheets = await _svc.BuildProductImportSheetsAsync(query);
+            }
             // گزارش‌های آرشیو اسناد بر اساس دسترسی کاربرِ درخواست‌کننده فیلتر
             // می‌شوند؛ هویت از توکن گرفته می‌شود نه از query string.
-            if (report.RbacModule == "DocArchive")
+            else if (report.RbacModule == "DocArchive")
             {
                 var isManager = await HasAsync("DocArchive", "Manage");
                 spec = await _docSvc.BuildAsync(key, query, MyUserId, isManager);
@@ -85,11 +94,12 @@ public class ExportController : RbacControllerBase
             return BadRequest(new { message = ex.Message });
         }
 
-        var isExcel = format.Equals("xlsx", StringComparison.OrdinalIgnoreCase)
-                   || format.Equals("excel", StringComparison.OrdinalIgnoreCase);
-
-        var bytes = isExcel ? ExcelWriter.Build(spec) : PdfWriter.Build(spec);
-        var name = spec.FileName(isExcel ? "xlsx" : "pdf");
+        var bytes = importSheets is not null
+            ? ExcelWriter.BuildImportCompatible(importSheets)
+            : isExcel ? ExcelWriter.Build(spec!) : PdfWriter.Build(spec!);
+        var name = importSheets is not null
+            ? importSheets[0].FileName("xlsx")
+            : spec!.FileName(isExcel ? "xlsx" : "pdf");
 
         return File(bytes, isExcel ? XlsxMime : PdfMime, name);
     }
