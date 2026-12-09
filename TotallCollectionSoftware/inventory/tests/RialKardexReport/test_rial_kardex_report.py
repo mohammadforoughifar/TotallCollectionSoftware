@@ -125,6 +125,17 @@ class PageLoadsReliably(unittest.TestCase):
         self.assertIn('ShopAccess.CanSee(Auth, "Kardex")', PAGE)
 
 
+class UserFacingDescriptions(unittest.TestCase):
+    """نشانه‌های داخلی سند افتتاحیه در شرحِ قابل‌مشاهدهٔ کاردکس چاپ نشوند."""
+
+    def test_opening_and_excel_markers_are_hidden_from_the_rial_kardex_row(self):
+        self.assertIn("var displayDescription = UserFacingDescription(r.Description);", PAGE)
+        self.assertNotIn("@r.Description</div>", PAGE)
+        self.assertIn("display.StartsWith(OpeningBalanceEdit.StockPrefix, StringComparison.Ordinal)", PAGE)
+        self.assertIn('const string excelMarker = "[EXCEL:";', PAGE)
+        self.assertIn("display = (display[..markerStart] + display[(markerEnd + 1)..]).Trim();", PAGE)
+
+
 class RenderedStylesExist(unittest.TestCase):
     """کلاس‌هایی که صفحه استفاده می‌کند باید واقعاً تعریف شده باشند."""
 

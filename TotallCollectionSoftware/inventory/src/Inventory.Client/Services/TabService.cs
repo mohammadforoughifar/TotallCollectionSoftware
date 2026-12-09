@@ -52,6 +52,7 @@ public sealed class TabService
 
     private const string StoreKey = "app.openTabs.v1";
     private const int MaxTabs = 25;
+    private const string DefaultDocumentTitle = "نرم افزار یکپارچه فروغ آریا";
 
     private readonly List<TabItem> _tabs = new();
     private bool _loaded;
@@ -158,8 +159,27 @@ public sealed class TabService
     /// <summary>نگاشتِ مسیر به (عنوان، آیکون) — برگرفته از آیتم‌های منوی برنامه</summary>
     private static readonly (string Prefix, string Title, string Icon)[] Known =
     {
-        // مودیان تیسا — ترتیب مهم است: خاص قبل از عمومی
-        ("moadian/basic-info",          "مودیان تیسا — اطلاعات پایه", "bi-archive"),
+        // مسیرهای بدون عنوان صفحه/لایه — نام مشخص باید از اولین لحظه روی تب باشد.
+        ("ai-assistant",                "دستیار هوشمند فروغ آریا",        "bi-robot"),
+        ("ai-audit",                    "حسابرسی دستیار فروغ آریا",       "bi-clipboard-data"),
+        ("ai-feedback",                 "بازبینی بازخوردهای فروغ آریا",   "bi-hand-thumbs-up"),
+        ("hrm/base/cal",                "تقویم کاری و تعطیلات",            "bi-calendar3"),
+        ("hrm/calendar",                "تقویم کاری و تعطیلات",            "bi-calendar3"),
+        ("system/organizations",        "تعریف واحدهای سازمانی",           "bi-diagram-3"),
+        ("letters/view",                "نمایش نامه داخلی",               "bi-envelope-open"),
+        ("outgoing-letters/view",       "نمایش نامه صادره",               "bi-envelope-open"),
+
+        // مودیان تیسا — ترتیب مهم است: مسیرهای زبانه‌ای پیش از مسیر عمومی
+        ("moadian/basic-info/company",     "مودیان تیسا — اطلاعات شرکت و سال مالی", "bi-building"),
+        ("moadian/basic-info/connection",  "مودیان تیسا — اطلاعات اتصال",          "bi-plug"),
+        ("moadian/basic-info/units",       "مودیان تیسا — واحدهای سنجش",            "bi-rulers"),
+        ("moadian/basic-info/goods",       "مودیان تیسا — کالاها و خدمات",          "bi-box"),
+        ("moadian/basic-info/customers",   "مودیان تیسا — اطلاعات مشتریان",         "bi-people"),
+        ("moadian/connection",             "مودیان تیسا — اطلاعات اتصال",          "bi-plug"),
+        ("moadian/customers",              "مودیان تیسا — اطلاعات مشتریان",         "bi-people"),
+        ("moadian/goods",                  "مودیان تیسا — کالاها و خدمات",          "bi-box"),
+        ("moadian/units",                  "مودیان تیسا — واحدهای سنجش",            "bi-rulers"),
+        ("moadian/basic-info",             "مودیان تیسا — اطلاعات پایه",            "bi-archive"),
         ("moadian/invoices/new",        "مودیان تیسا — صورتحساب جدید", "bi-journal-plus"),
         ("moadian/invoices",            "مودیان تیسا — صورتحساب‌ها",   "bi-journal-text"),
         ("moadian/guide",               "مودیان تیسا — راهنما",        "bi-journal-check"),
@@ -290,8 +310,8 @@ public sealed class TabService
             if (!string.IsNullOrWhiteSpace(hr)) return (hr, "bi-people");
         }
 
-        // آخرین چاره: مسیرِ خام لاتین نباید در تب مرورگر دیده شود.
-        // آخرین بخش مسیر را به یک عنوانِ خوانا تبدیل می‌کنیم و اگر ناشناخته بود، «صفحه» می‌گذاریم.
+        // آخرین چاره: حتی مسیر جدید هم عنوان اختصاصی از روی بخش پایانی مسیر می‌گیرد؛
+        // هرگز عنوان مبهمِ «صفحه» را به نوار تب نمی‌فرستیم.
         return (Humanize(key), "bi-circle");
     }
 
@@ -310,32 +330,60 @@ public sealed class TabService
     }
 
     /// <summary>
-    /// تبدیلِ مسیرِ ناشناخته به عنوانِ فارسیِ خوانا.
-    /// چون عنوانِ واقعیِ صفحه با PageTitle بعد از رندر مشخص می‌شود و TabService آن را نمی‌بیند،
-    /// اینجا فقط از دیده‌شدنِ اسلاگ/خط‌تیره در تب جلوگیری می‌کنیم.
+    /// آخرین عنوانِ جایگزین برای مسیرهای تازه‌ای که هنوز نگاشت فارسی ندارند.
+    /// نامِ بخشِ مسیر را نگه می‌دارد تا هیچ تبِ غیرخانه‌ای فقط «صفحه» نامیده نشود.
     /// </summary>
     private static string Humanize(string key)
     {
         var slug = key.Split('?')[0].Trim('/').Split('/').LastOrDefault() ?? "";
-        if (slug.Length == 0) return "صفحه";
-        // اگر مسیر کاملاً عددی یا GUID بود، شماره‌اش را نگه دار: «صفحه ۱۲»
-        if (slug.All(char.IsDigit)) return $"صفحه {slug}";
-        if (Guid.TryParse(slug, out _)) return "صفحه";
-        // عنوان فارسیِ ذخیره‌شده در Layout (SetTitle) بعداً روی این مقدار بازنویسی می‌شود؛
-        // این فقط یک حداقلِ قابل‌قبول است.
-        return "صفحه";
+        if (slug.Length == 0) return "خانه";
+        if (slug.All(char.IsDigit)) return $"سند {slug}";
+        if (Guid.TryParse(slug, out _)) return $"مورد {slug[..8]}";
+
+        var label = slug.Replace('-', ' ').Replace('_', ' ').Trim();
+        return string.IsNullOrWhiteSpace(label) ? "بخش ناشناخته" : $"بخش {label}";
     }
 
-    /// <summary>
-    /// عنوانِ جایگزینِ عمومیِ تب («صفحه») عنوانِ واقعی نیست و باید از نگاشت مسیر
-    /// دوباره ساخته شود؛ پیش‌تر این تازه‌سازی فقط برای «shop-guide» انجام می‌شد و
-    /// تبِ گزارش گارانتی عنوانِ «صفحه» را برای همیشه نگه می‌داشت.
-    /// </summary>
+    /// <summary>عنوان‌های عمومیِ قدیمی باید از نگاشتِ مسیرِ همان تب دوباره ساخته شوند.</summary>
     private static bool IsPlaceholderTitle(string? title)
     {
         var t = (title ?? "").Trim();
         return t is "صفحه" or "(صفحه)" || t.StartsWith("صفحه ", StringComparison.Ordinal);
     }
+
+    private static bool IsFallbackTitle(string? title)
+    {
+        var t = (title ?? "").Trim();
+        return IsPlaceholderTitle(t)
+               || t is "داشبورد" or "صفحه اصلی"
+               || string.Equals(t, DefaultDocumentTitle, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// عنوان عمومیِ یک مسیر والد نباید عنوان دقیق‌ترِ مسیر فرزند را بازنویسی کند؛
+    /// مثلاً PageTitle مشترک مودیان نباید تب «مشتریان» را به «اطلاعات پایه» برگرداند.
+    /// </summary>
+    private static bool IsLessSpecificKnownTitle(string key, string candidateTitle)
+    {
+        var matches = Known
+            .Where(k => key.Equals(k.Prefix, StringComparison.OrdinalIgnoreCase)
+                        || key.StartsWith(k.Prefix + "/", StringComparison.OrdinalIgnoreCase)
+                        || key.StartsWith(k.Prefix + "?", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(k => k.Prefix.Length)
+            .ToArray();
+        if (matches.Length < 2) return false;
+
+        var specific = matches[0];
+        return !string.Equals(specific.Title, candidateTitle, StringComparison.Ordinal)
+               && matches.Skip(1).Any(k => k.Prefix.Length < specific.Prefix.Length
+                                           && string.Equals(k.Title, candidateTitle, StringComparison.Ordinal));
+    }
+
+    /// <summary>عنوانِ یک تبِ دیگر نباید از DOM/رویدادِ سراسری به تب فعال نشت کند.</summary>
+    private bool IsTitleUsedByAnotherTab(string title) =>
+        _tabs.Any(t => !ReferenceEquals(t, _active)
+                       && !IsFallbackTitle(t.Title)
+                       && string.Equals(t.Title, title, StringComparison.Ordinal));
 
     // ==================== بارگیری / ذخیره ====================
 
@@ -378,15 +426,16 @@ public sealed class TabService
                 var savedTitle = s.Title ?? "";
                 var staleHr = !HrNavigation.IsWorkspace(key)
                     && (savedTitle == "منابع انسانی" || savedTitle == "خانه منابع انسانی");
-                // تب‌های ذخیره‌شدهٔ نسخه‌های قبل ممکن است عنوانِ لاتین (اسلاگ مسیر) داشته باشند.
-                // عنوانِ کاملِ فارسی همیشه برنده است تا تب‌ها فارسی بمانند.
+                // تب‌های قدیمی ممکن است اسلاگ، «صفحه» یا عنوان عمومیِ برنامه را ذخیره کرده باشند؛
+                // عنوانِ مسیرِ همین تب همیشه بر چنین مقدارهایی برنده است.
                 var staleSlug = IsSlugLike(savedTitle);
+                var staleFallback = IsFallbackTitle(savedTitle);
                 _tabs.Add(new TabItem
                 {
                     Key = key,
                     Url = s.Url,
                     // تبِ خانه (کلید "") عنوانش را از مسیرِ ریشه می‌گیرد، نه از نسخهٔ ذخیره‌شده
-                    Title = string.IsNullOrWhiteSpace(savedTitle) || staleHr || staleSlug || IsPlaceholderTitle(savedTitle) || key.Length == 0 ? title : savedTitle,
+                    Title = string.IsNullOrWhiteSpace(savedTitle) || staleHr || staleSlug || staleFallback || key.Length == 0 ? title : savedTitle,
                     Icon = string.IsNullOrWhiteSpace(s.Icon) || staleHr ? icon : s.Icon,
                     // تبِ خانه همیشه سنجاق است
                     Pinned = s.Pinned || key.Length == 0
@@ -444,7 +493,7 @@ public sealed class TabService
             t.Url = relativeUrl;
             if ((!HrNavigation.IsWorkspace(key)
                     && (t.Title == "منابع انسانی" || t.Title == "خانه منابع انسانی"))
-                || IsSlugLike(t.Title) || IsPlaceholderTitle(t.Title))
+                || IsSlugLike(t.Title) || IsFallbackTitle(t.Title))
             {
                 var (title, icon) = Resolve(key);
                 t.Title = title;
@@ -507,9 +556,9 @@ public sealed class TabService
     /// <summary>
     /// عنوانی که صفحه با &lt;PageTitle&gt; اعلام کرده را از &lt;head&gt; بخوان و روی تب فعال بنشان.
     /// <para>
-    /// چرا از DOM؟ <c>&lt;PageTitle&gt;</c> فقط <c>document.title</c> را عوض می‌کند و
-    /// TabService هیچ راهی برای دیدنش ندارد. بسیاری از صفحه‌ها (مثل نگار ذهنی) عنوانِ
-    /// فارسی‌شان را فقط با PageTitle می‌دهند، پس تبشان اسلاگ/عنوانِ عمومی می‌ماند.
+    /// چون تب‌ها در DOM می‌مانند، عنوانِ سراسریِ مرورگر ممکن است متعلق به تبِ دیگری باشد.
+    /// عنوانِ اسلاگی، عنوان‌های جایگزین، عنوانِ والد یا عنوانی که برای تبِ دیگری ثبت شده
+    /// باشد، روی تب فعال اعمال نمی‌شود.
     /// </para>
     /// </summary>
     public async ValueTask SyncFromDocumentTitleAsync()
@@ -520,7 +569,9 @@ public sealed class TabService
         catch { return; }
 
         var title = (raw ?? "").Trim();
-        if (title.Length == 0 || IsSlugLike(title)) return;
+        if (title.Length == 0 || IsSlugLike(title) || IsFallbackTitle(title)
+            || IsLessSpecificKnownTitle(_active.Key, title)
+            || IsTitleUsedByAnotherTab(title)) return;
         if (string.Equals(title, _active.Title, StringComparison.Ordinal)) return;
 
         _active.Title = title.Length > 46 ? title[..46] + "…" : title;
@@ -533,7 +584,9 @@ public sealed class TabService
     {
         if (_active is null) return;
         var title = (_layout.Title ?? "").Trim();
-        if (title.Length == 0 || title == _active.Title) return;
+        if (title.Length == 0 || IsSlugLike(title) || IsFallbackTitle(title) || title == _active.Title
+            || IsLessSpecificKnownTitle(_active.Key, title)
+            || IsTitleUsedByAnotherTab(title)) return;
         _active.Title = title.Length > 46 ? title[..46] + "…" : title;
         Changed?.Invoke();
         _ = SaveAsync();
