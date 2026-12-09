@@ -1127,3 +1127,165 @@
     .ltx .secretariat-archive-letter > .secretariat-archive-info { flex:1 1 calc(100% - 34px); }
     .ltx .secretariat-archive-letter > .tst { margin-inline-start:34px; }
 }
+
+/* ============================================================
+   کارت‌های آمار دبیرخانه یکپارچه — نئون + کلیک‌پذیر
+   محدود به .ltx تا با استایل عمومی برنامه تداخل نکند
+   ============================================================ */
+
+.ltx .dab-neon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+/* کارت پایه */
+.ltx .dab-neon {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 15px 14px;
+    border-radius: 16px;
+    cursor: pointer;
+    border: 1px solid color-mix(in srgb, var(--nc) 42%, transparent);
+    background:
+        radial-gradient(120% 100% at 50% 0%, color-mix(in srgb, var(--nc) 15%, transparent) 0%, transparent 72%),
+        linear-gradient(160deg, #ffffff 0%, #f7f8fc 100%);
+    box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--nc) 14%, transparent) inset,
+        0 2px 10px rgba(15, 23, 42, .07),
+        0 0 14px color-mix(in srgb, var(--nc) 20%, transparent);
+    transition: transform .18s ease, box-shadow .22s ease, border-color .22s ease, background .22s ease;
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* هالهٔ نئون داخل کارت */
+.ltx .dab-neon-halo {
+    position: absolute;
+    inset: -55% -25% auto -25%;
+    height: 150%;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 42%,
+                color-mix(in srgb, var(--nc) 40%, transparent) 0%,
+                color-mix(in srgb, var(--nc) 16%, transparent) 38%,
+                transparent 68%);
+    opacity: .55;
+    filter: blur(9px);
+    transition: opacity .24s ease, transform .3s ease;
+}
+
+.ltx .dab-neon-num {
+    font-size: 27px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--nc);
+    text-shadow: 0 0 9px color-mix(in srgb, var(--nc) 45%, transparent);
+    transition: text-shadow .22s ease;
+}
+
+.ltx .dab-neon-lbl {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #475569;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+}
+.ltx .dab-neon-lbl i { color: var(--nc); opacity: .85; }
+
+/* رگهٔ نور لبهٔ بالای کارت */
+.ltx .dab-neon::after {
+    content: "";
+    position: absolute;
+    inset-inline: 14%;
+    top: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--nc), transparent);
+    opacity: .65;
+    transition: opacity .22s ease;
+}
+
+/* hover / focus */
+.ltx .dab-neon:hover,
+.ltx .dab-neon:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--nc);
+    box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--nc) 30%, transparent) inset,
+        0 6px 20px rgba(15, 23, 42, .12),
+        0 0 22px color-mix(in srgb, var(--nc) 46%, transparent),
+        0 0 40px color-mix(in srgb, var(--nc) 22%, transparent);
+    outline: none;
+}
+.ltx .dab-neon:hover .dab-neon-halo,
+.ltx .dab-neon:focus-visible .dab-neon-halo { opacity: .8; transform: scale(1.06); }
+.ltx .dab-neon:hover .dab-neon-num,
+.ltx .dab-neon:focus-visible .dab-neon-num { text-shadow: 0 0 14px color-mix(in srgb, var(--nc) 70%, transparent); }
+.ltx .dab-neon:hover::after,
+.ltx .dab-neon:focus-visible::after { opacity: 1; }
+
+/* کارت فعال (بخشی که الان انتخاب شده) */
+.ltx .dab-neon.is-active {
+    border-color: var(--nc);
+    background:
+        radial-gradient(120% 100% at 50% 0%, color-mix(in srgb, var(--nc) 20%, transparent) 0%, transparent 70%),
+        linear-gradient(160deg, #ffffff 0%, color-mix(in srgb, var(--nc) 7%, #f7f8fc) 100%);
+    box-shadow:
+        0 0 0 2px color-mix(in srgb, var(--nc) 45%, transparent) inset,
+        0 0 0 3px color-mix(in srgb, var(--nc) 16%, transparent),
+        0 0 26px color-mix(in srgb, var(--nc) 42%, transparent),
+        0 0 52px color-mix(in srgb, var(--nc) 18%, transparent);
+}
+.ltx .dab-neon.is-active .dab-neon-halo { opacity: 1; }
+.ltx .dab-neon.is-active .dab-neon-num { text-shadow: 0 0 16px color-mix(in srgb, var(--nc) 78%, transparent); }
+.ltx .dab-neon.is-active .dab-neon-lbl { color: #1e293b; }
+.ltx .dab-neon.is-active::after { opacity: 1; }
+
+/* فشار دادن */
+.ltx .dab-neon:active { transform: translateY(0) scale(.988); }
+
+/* رنگ‌های نئون — هم‌راستا با رنگ قبلی هر کارت */
+.ltx .dab-neon.neon-amber  { --nc: #d97706; }
+.ltx .dab-neon.neon-green  { --nc: #16a34a; }
+.ltx .dab-neon.neon-violet { --nc: #7c3aed; }
+.ltx .dab-neon.neon-cyan   { --nc: #2563eb; }
+
+/* احترام به تنظیم کاهش حرکت */
+@media (prefers-reduced-motion: reduce) {
+    .ltx .dab-neon,
+    .ltx .dab-neon-halo,
+    .ltx .dab-neon-num,
+    .ltx .dab-neon::after { transition: none; }
+    .ltx .dab-neon:hover,
+    .ltx .dab-neon:focus-visible { transform: none; }
+}
+
+/* موبایل: نام کارت کوچک‌تر شود ولی خوانا بماند */
+@media (max-width: 600px) {
+    .ltx .dab-neon-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .ltx .dab-neon { padding: 12px 10px; border-radius: 14px; }
+    .ltx .dab-neon-num { font-size: 23px; }
+    .ltx .dab-neon-lbl { font-size: 11.5px; gap: 4px; }
+}
+
+/* حالت تیرهٔ احتمالی — کارت روشن نماند */
+@media (prefers-color-scheme: dark) {
+    .ltx .dab-neon {
+        background:
+            radial-gradient(120% 100% at 50% 0%, color-mix(in srgb, var(--nc) 26%, transparent) 0%, transparent 72%),
+            linear-gradient(160deg, #1e2233 0%, #171a28 100%);
+        border-color: color-mix(in srgb, var(--nc) 55%, transparent);
+    }
+    .ltx .dab-neon-lbl { color: #cbd5e1; }
+    .ltx .dab-neon.is-active .dab-neon-lbl { color: #f8fafc; }
+}
