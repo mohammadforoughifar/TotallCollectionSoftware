@@ -16,6 +16,8 @@ namespace Inventory.Api.Services;
 /// </summary>
 public class InventoryService : IInventoryService
 {
+    private const string ProductInitialStockDescriptionPrefix = "موجودی اولیه هنگام تعریف کالا —";
+
     private readonly Db.AppDbContext _db;
     private readonly ILogger<InventoryService> _log;
 
@@ -1733,6 +1735,38 @@ public class InventoryService : IInventoryService
         var whNames = await _db.Warehouses.ToDictionaryAsync(w => w.Id, w => w.Name);
         var dto = ToProductDto(p, stocks, whNames);
         dto.AllowsFractionalQuantity = UnitRule(p, await ResolveUnitRulesAsync(new[] { p }));
+        if (!p.IsService)
+        {
+            var initialTransactions = await _db.Transactions.AsNoTracking()
+                .Include(t => t.Lines)
+                .Where(t => t.Type == TransactionType.Initial && t.Lines.Any(l => l.ProductId == id))
+                .OrderBy(t => t.Date).ThenBy(t => t.Id)
+                .Take(2).ToListAsync();
+            var initialLines = initialTransactions
+                .SelectMany(t => t.Lines.Where(l => l.ProductId == id).Select(l => (Transaction: t, Line: l)))
+                .ToList();
+            if (initialLines.Count == 1 && initialTransactions.Count == 1 &&
+                IsEditableProductInitialStockTransaction(initialTransactions[0]))
+            {
+                var transaction = initialTransactions[0];
+                var hasLinkedHistory = await _db.Cheques.AsNoTracking().AnyAsync(c => c.TransactionId == transaction.Id)
+                    || await _db.Installments.AsNoTracking().AnyAsync(i => i.TransactionId == transaction.Id)
+                    || await _db.ShopOrderCashEntries.IgnoreQueryFilters().AsNoTracking()
+                        .AnyAsync(e => e.TransactionId == transaction.Id);
+                dto.InitialQuantity = hasLinkedHistory ? null : initialLines[0].Line.Quantity;
+            }
+            else if (initialLines.Count > 0)
+                dto.InitialQuantity = null; // ambiguous or not owned by this product form
+            else
+            {
+                var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                    || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                    || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == id)
+                    || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                    || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == id);
+                dto.InitialQuantity = hasStockHistory ? null : 0m;
+            }
+        }
         var prices = await ShopPricingService.ResolveAsync(_db, new[] { id }, DateTime.Today);
         if (prices.TryGetValue(id, out var price)) dto.SalePrice = price.Price;
         return dto;
@@ -1880,8 +1914,10 @@ public class InventoryService : IInventoryService
                 (!currentPrices.ContainsKey(entity.Id) && ShopInvoiceAmounts.IsWholePrice(dto.SalePrice)))
                 ShopPricingService.RecordCatalogPrice(_db, entity, previousSalePrice, _db.CurrentUserName);
             await _db.SaveChangesAsync();
-            // «تعداد اولیه» فقط هنگام تعریف کالای تازه اعمال می‌شود؛ ویرایش کالا موجودی را تغییر نمی‌دهد.
-            if (dto.Id == 0) await ApplyInitialQuantityAsync(entity, dto);
+            if (dto.Id == 0)
+                await ApplyInitialQuantityAsync(entity, dto);
+            else if (dto.InitialQuantity.HasValue)
+                await ApplyEditedInitialQuantityAsync(entity, dto);
             var result = idOnly ? new Product { Id = entity.Id }
                 : await GetProductAsync(entity.Id) ?? throw new InvalidOperationException();
             await transaction.CommitAsync();
@@ -1908,19 +1944,83 @@ public class InventoryService : IInventoryService
         return code;
     }
 
-    /// <summary>
-    /// ثبت «تعداد اولیه» کالای تازه به‌صورت سند «موجودی اول دوره» (نوع Initial) روی
-    /// همان تراکنشِ ذخیرهٔ کالا؛ بنابراین کاردکس، موجودی فاکتور و ماندهٔ قدیمی همگی
-    /// از یک مسیر به‌روز می‌شوند. فقط با شناسهٔ کالای تازه (id = 0 در ورودی) اجرا می‌شود.
-    /// </summary>
-    private async Task ApplyInitialQuantityAsync(Db.Product entity, Product dto)
+    /// <summary>فقط سند تک‌سطر و بدون گردش جانبیِ ساخته‌شده از فرم کالا را در همان فرم ویرایش می‌کنیم.</summary>
+    private static bool IsEditableProductInitialStockTransaction(Db.Transaction transaction)
+        => transaction.Type == TransactionType.Initial
+            && transaction.Description?.StartsWith(ProductInitialStockDescriptionPrefix, StringComparison.Ordinal) == true
+            && !transaction.ShopCashLedgerEnabled
+            && transaction.PartyId is null
+            && transaction.Amount == 0m
+            && transaction.CashAmount == 0m
+            && transaction.SettledAmount == 0m
+            && transaction.Lines.Count == 1;
+
+    /// <summary>فقط سند اولیهٔ تک‌قلمیِ ساخته‌شده از فرم کالا را ویرایش و مانده را در همان تراکنش بازسازی می‌کند.</summary>
+    private async Task ApplyEditedInitialQuantityAsync(Db.Product entity, Product dto)
     {
-        if (dto.InitialQuantity is not > 0) return;
+        if (!dto.InitialQuantity.HasValue) return;
         var quantity = dto.InitialQuantity.Value;
+        if (quantity < 0)
+            throw new InvalidOperationException("موجودی اول دوره نمی‌تواند منفی باشد.");
         if (entity.IsService)
-            throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «تعداد اولیه» فقط برای کالا معنا دارد.");
+        {
+            if (quantity > 0)
+                throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «موجودی اول دوره» فقط برای کالا معنا دارد.");
+            return;
+        }
+        await ValidateInitialQuantityAsync(entity, quantity);
+
+        var initialTransactions = await _db.Transactions.Include(t => t.Lines)
+            .Where(t => t.Type == TransactionType.Initial && t.Lines.Any(l => l.ProductId == entity.Id))
+            .OrderBy(t => t.Date).ThenBy(t => t.Id)
+            .Take(2).ToListAsync();
+        var initialLines = initialTransactions
+            .SelectMany(t => t.Lines.Where(l => l.ProductId == entity.Id).Select(l => (Transaction: t, Line: l)))
+            .ToList();
+        if (initialLines.Count > 1)
+            throw new InvalidOperationException(
+                "برای این کالا بیش از یک سند موجودی اول دوره وجود دارد؛ مقدار آن را از سوابق انبار ویرایش کنید.");
+
+        if (initialLines.Count == 0)
+        {
+            if (quantity == 0) return;
+            var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == entity.Id)
+                || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == entity.Id)
+                || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == entity.Id)
+                || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == entity.Id)
+                || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == entity.Id);
+            if (hasStockHistory)
+                throw new InvalidOperationException(
+                    "برای این کالا گردش یا موجودی قبلی ثبت شده و سند موجودی اول دوره از این فرم وجود ندارد؛ موجودی را از سوابق انبار ویرایش کنید.");
+
+            // اجازه می‌دهد برای کالای تازه‌ای که هنوز هیچ گردش موجودی ندارد، سند اولیه ثبت شود.
+            await ApplyInitialQuantityAsync(entity, dto);
+            return;
+        }
+
+        var (transaction, line) = initialLines[0];
+        var hasLinkedHistory = await _db.Cheques.AnyAsync(c => c.TransactionId == transaction.Id)
+            || await _db.Installments.AnyAsync(i => i.TransactionId == transaction.Id)
+            || await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == transaction.Id);
+        if (!IsEditableProductInitialStockTransaction(transaction) || hasLinkedHistory)
+            throw new InvalidOperationException(
+                "این سند موجودی اول دوره سوابق یا سطرهای دیگری دارد؛ آن را از سوابق انبار ویرایش کنید.");
+        if (line.Quantity == quantity) return;
+        line.Quantity = quantity;
+        await _db.SaveChangesAsync();
+        await RecalcStockAsync(transaction.WarehouseId, entity.Id);
+        await _db.SaveChangesAsync();
+        await EnsureNoNegativeStockAsync(new[] { (transaction.WarehouseId, entity.Id) });
+    }
+
+    private async Task ValidateInitialQuantityAsync(Db.Product entity, decimal quantity)
+    {
+        if (entity.IsService)
+            throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «موجودی اول دوره» فقط برای کالا معنا دارد.");
+        if (quantity < 0)
+            throw new InvalidOperationException("موجودی اول دوره نمی‌تواند منفی باشد.");
         if (quantity != decimal.Round(quantity, 3))
-            throw new InvalidOperationException("تعداد اولیه حداکثر تا سه رقم اعشار قابل ثبت است.");
+            throw new InvalidOperationException("موجودی اول دوره حداکثر تا سه رقم اعشار قابل ثبت است.");
 
         var unitRuleRows = await _db.MeasureUnits.AsNoTracking()
             .Where(u => u.CompanyId == entity.CompanyId && u.Name == entity.Unit)
@@ -1929,7 +2029,27 @@ public class InventoryService : IInventoryService
             ? unitRuleRows[0] : ShopQuantityRules.DefaultAllowsFraction(entity.Unit);
         if (allowsFraction == false && !ShopQuantityRules.IsWhole(quantity))
             throw new InvalidOperationException(
-                $"واحد «{entity.Unit}» فقط مقدار صحیح می‌پذیرد؛ تعداد اولیه نمی‌تواند اعشاری باشد.");
+                $"واحد «{entity.Unit}» فقط مقدار صحیح می‌پذیرد؛ موجودی اول دوره نمی‌تواند اعشاری باشد.");
+    }
+
+    /// <summary>
+    /// موجودی اولیهٔ مثبت کالای تازه را به‌صورت سند Initial روی همان تراکنشِ ذخیرهٔ کالا ثبت می‌کند؛
+    /// کاردکس، موجودی فاکتور و ماندهٔ تجمیعی از یک مسیر به‌روز می‌شوند.
+    /// </summary>
+    private async Task ApplyInitialQuantityAsync(Db.Product entity, Product dto)
+    {
+        if (!dto.InitialQuantity.HasValue) return;
+        var quantity = dto.InitialQuantity.Value;
+        if (quantity < 0)
+            throw new InvalidOperationException("موجودی اول دوره نمی‌تواند منفی باشد.");
+        if (entity.IsService)
+        {
+            if (quantity > 0)
+                throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «موجودی اول دوره» فقط برای کالا معنا دارد.");
+            return;
+        }
+        if (quantity == 0) return;
+        await ValidateInitialQuantityAsync(entity, quantity);
 
         var warehouseId = entity.WarehouseId
             ?? (await _db.Warehouses.AsNoTracking().Where(w => w.IsDefault).OrderBy(w => w.Id)
@@ -1946,7 +2066,7 @@ public class InventoryService : IInventoryService
             Type = TransactionType.Initial,
             Number = await GenerateNumberAsync(TransactionType.Initial),
             Date = DateTime.Now,
-            Description = $"موجودی اولیه هنگام تعریف کالا — {entity.Code} {entity.Name}".Trim(),
+            Description = $"{ProductInitialStockDescriptionPrefix} {entity.Code} {entity.Name}".Trim(),
             WarehouseId = warehouseId,
             CreatedAt = DateTime.Now
         };
