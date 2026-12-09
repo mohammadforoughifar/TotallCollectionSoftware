@@ -219,12 +219,48 @@
                 <div class="fw-bold">ماتریس ۹ خانه‌ای — تحقق اهداف (عمودی) × امتیاز شایستگی (افقی)</div>
                 <div class="ms-auto small text-muted">هر دایره یک پرسنل؛ اندازه = امتیاز نهایی</div>
             </div>
+            <div class="prf-nine-help">
+                <div class="prf-nine-help-col">
+                    <b>چطور خوانده می‌شود؟</b>
+                    <span>محور افقی = امتیاز شایستگی/رفتاری · محور عمودی = درصد تحقق اهداف. هر خانه یک گروه از پرسنل است.</span>
+                </div>
+                <div class="prf-nine-help-col">
+                    <b>سه نوار رنگی</b>
+                    <span><i class="prf-swatch sw-high"></i>سبز = ستاره و آمادهٔ ارتقا &nbsp;
+                          <i class="prf-swatch sw-mid"></i>آبی = هستهٔ پایدار &nbsp;
+                          <i class="prf-swatch sw-low"></i>صورتی = نیازمند توسعه</span>
+                </div>
+            </div>
+
+            @if (results.Count == 0)
+            {
+                <div class="prf-nine-empty">
+                    <i class="bi bi-inbox"></i>
+                    <div class="fw-bold">هنوز نتیجهٔ ارزیابی نهایی برای این دوره وجود ندارد</div>
+                    <div class="small">
+                        ماتریس ۹ خانه از «نتیجهٔ نهایی» ساخته می‌شود. ارزیابی‌های مدیر، خود و همتا
+                        باید ثبت شوند و سپس دکمهٔ <b>«نهایی‌سازی و توزیع کارانه»</b> زده شود.
+                    </div>
+                    @if (canWrite)
+                    {
+                        <button class="btn btn-sm btn-primary mt-2" @onclick="Finalize" disabled="@busy">
+                            <i class="bi bi-stars"></i> نهایی‌سازی همین حالا
+                        </button>
+                    }
+                </div>
+            }
+
             <div class="prf-nine-wrap">
                 <div class="prf-nine">
                     @foreach (var cell in NineCells)
                     {
                         <div class="@NineCellClass(cell.Row, cell.Col)">
                             <div class="prf-nine-cap">@NineTitle(cell.Row, cell.Col)</div>
+                            <div class="prf-nine-count">@Fa.Digits(cell.People.Count)</div>
+                            @if (cell.People.Count == 0)
+                            {
+                                <span class="prf-nine-nil">—</span>
+                            }
                             @foreach (var p in cell.People)
                             {
                                 <button class="prf-dot-name" @onclick="() => OpenPerson(p.PersonId)">
@@ -1096,6 +1132,21 @@ else if (!loading)
     .prf-nine-axis-y { position: absolute; inset-inline-start: 2px; top: 50%; transform: rotate(180deg);
         writing-mode: vertical-rl; font-size: 11px; color: #93a0b4; }
     .prf-nine-axis-x { position: absolute; bottom: 8px; inset-inline-end: 20px; font-size: 11px; color: #93a0b4; }
+    /* --- راهنما و حالت خالی ماتریس ۹ خانه --- */
+    .prf-nine-help { display: flex; flex-wrap: wrap; gap: 18px; padding: 12px 16px; margin: 0 0 4px;
+        background: #f6faf8; border-bottom: 1px solid #e6f0ec; font-size: 12px; color: #4b5a6b; }
+    .prf-nine-help-col { display: flex; flex-direction: column; gap: 3px; }
+    .prf-nine-help-col b { color: #0f766e; font-size: 12px; }
+    .prf-nine-help-col span { color: #64748b; line-height: 1.7; }
+    .prf-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-inline-end: 4px; vertical-align: middle; }
+    .sw-high { background: #34d399; } .sw-mid { background: #60a5fa; } .sw-low { background: #fb7185; }
+    .prf-nine-empty { text-align: center; padding: 26px 20px; margin: 14px 20px 0; border-radius: 14px;
+        background: #fffdf5; border: 1px dashed #ecdcae; color: #8a6d1f; }
+    .prf-nine-empty i { font-size: 26px; display: block; margin-bottom: 6px; opacity: .7; }
+    .prf-nine-empty .small { color: #a07f2a; max-width: 520px; margin: 6px auto 0; line-height: 1.8; }
+    .prf-nine-count { display: inline-block; min-width: 20px; text-align: center; font-size: 11px; font-weight: 800;
+        color: #0f766e; background: #e8f7f0; border-radius: 999px; padding: 1px 7px; margin-bottom: 6px; }
+    .prf-nine-nil { color: #cbd5e1; font-size: 15px; }
     .prf-empty { text-align: center; padding: 60px 20px; background: #fff; border-radius: 18px; border: 1px dashed #cfe9df; }
     .prf-empty-icon { font-size: 34px; color: #b7ddd0; margin-bottom: 8px; }
     .prf-drawer-back { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 1040; }
@@ -1710,11 +1761,35 @@ else if (!loading)
     }
 
     // ---------------- ماتریس ۹ خانه‌ای
+    /// <summary>
+    /// استخراج «امتیاز شایستگی» از امتیاز نهایی.
+    /// <para>
+    /// نهایی = تحقق اهداف × GoalWeight + شایستگی × CompetencyWeight ⇒
+    /// شایستگی = (نهایی − تحقق × GoalWeight) ÷ CompetencyWeight
+    /// </para>
+    /// <para>
+    /// رفع باگ: قبلاً اگر دوره داده نداشت یا اهداف تحقق نداشتند، مقدار منفی/صفر بیرون می‌آمد و
+    /// همهٔ پرسنل در ستون اول (چپ) انباشته می‌شدند. حالا در نبود دادهٔ معتبر، امتیاز نهایی
+    /// خودش به‌عنوان شایستگی استفاده می‌شود.
+    /// </para>
+    /// </summary>
     private int NineCol(ResultRowDto r)
     {
-        var competency = summary == null || summary.Cycle == null || summary.Cycle.CompetencyWeight <= 0
-            ? r.TotalScore
-            : (r.TotalScore - summary.Cycle.GoalWeight * r.Achievement) / summary.Cycle.CompetencyWeight;
+        double competency;
+        var compWeight = summary?.Cycle?.CompetencyWeight ?? 0m;
+        var goalWeight = summary?.Cycle?.GoalWeight ?? 0m;
+
+        if (compWeight <= 0 || (goalWeight + compWeight) <= 0)
+        {
+            competency = (double)r.TotalScore;
+        }
+        else
+        {
+            competency = (double)((r.TotalScore - goalWeight * r.Achievement) / compWeight);
+        }
+
+        if (competency <= 0 || double.IsNaN(competency)) competency = (double)r.TotalScore;
+
         return competency >= 80 ? 2 : (competency >= 65 ? 1 : 0);
     }
 

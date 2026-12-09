@@ -297,7 +297,33 @@
         <div class="att-panel">
             <div class="att-panel-head">
                 <div class="fw-bold">کارکرد ماهانه — خروجی مستقیم به فاز ۴ (حقوق)</div>
-                <div class="ms-auto small text-muted">@monthly.Count ردیف محاسبه‌شده</div>
+                <div class="ms-auto d-flex align-items-center gap-2 flex-wrap">
+                    <span class="small text-muted">@monthly.Count ردیف محاسبه‌شده</span>
+                    <span class="att-exp">
+                        <i class="bi bi-download"></i>
+                        <select class="att-exp-sel" @bind="exportFormat" title="قالب خروجی">
+                            @foreach (var f in exportFormats)
+                            {
+                                <option value="@f.Code" title="@f.Description">@f.Title</option>
+                            }
+                        </select>
+                        <button class="att-exp-btn xlsx" @onclick="() => ExportMonthly(false)"
+                                disabled="@(exporting || monthly.Count == 0)" title="فایل اکسل راست‌به‌چپ">
+                            <i class="bi bi-file-earmark-excel"></i> Excel
+                        </button>
+                        <button class="att-exp-btn csv" @onclick="() => ExportMonthly(true)"
+                                disabled="@(exporting || monthly.Count == 0)" title="فایل CSV با UTF-8 BOM">
+                            <i class="bi bi-filetype-csv"></i> CSV
+                        </button>
+                        <button class="att-exp-btn pdf" @onclick="PrintMonthly"
+                                disabled="@(monthly.Count == 0)" title="چاپ رسمی A4">
+                            <i class="bi bi-printer"></i> چاپ
+                        </button>
+                    </span>
+                </div>
+            </div>
+            <div class="att-exp-hint">
+                @(exportFormats.FirstOrDefault(f => f.Code == exportFormat)?.Description ?? "")
             </div>
             <div class="table-responsive">
                 <table class="table att-table mb-0">
@@ -1145,6 +1171,24 @@ else if (!loading)
 .att-root .att-tl-date { font-size: 11px; color: #98a2b3; font-family: Consolas, monospace; }
 .att-root .att-tl-main { font-size: 12.5px; }
 .att-root .min-w-0 { min-width: 0; }
+  /* ---- نوار خروجی کارکرد ---- */
+  .att-exp { display:inline-flex; align-items:center; gap:6px; background:#f1f7f4;
+             border:1px solid #d9ece5; border-radius:12px; padding:4px 6px; }
+  .att-exp > i { color:#0f766e; font-size:14px; }
+  .att-exp-sel { border:0; background:transparent; font-family:inherit; font-size:12px; font-weight:700;
+                 color:#0f5132; padding:2px 4px; cursor:pointer; max-width:190px; }
+  .att-exp-sel:focus { outline:none; }
+  .att-exp-btn { display:inline-flex; align-items:center; gap:4px; border:1px solid transparent; cursor:pointer;
+                 border-radius:9px; padding:4px 10px; font-family:inherit; font-size:12px; font-weight:700;
+                 transition:all .15s; }
+  .att-exp-btn:disabled { opacity:.45; cursor:not-allowed; }
+  .att-exp-btn.xlsx { background:#e7f7ee; color:#0b7a55; border-color:#c9e9da; }
+  .att-exp-btn.xlsx:hover:not(:disabled) { background:#0b7a55; color:#fff; }
+  .att-exp-btn.csv  { background:#eef2ff; color:#4338ca; border-color:#d6dcfb; }
+  .att-exp-btn.csv:hover:not(:disabled)  { background:#4338ca; color:#fff; }
+  .att-exp-btn.pdf  { background:#fef2f2; color:#b91c1c; border-color:#f7d7d7; }
+  .att-exp-btn.pdf:hover:not(:disabled)  { background:#b91c1c; color:#fff; }
+  .att-exp-hint { padding:6px 16px 0; font-size:11.5px; color:#8b98a8; }
 </style>
 
 @code {
@@ -1162,6 +1206,17 @@ else if (!loading)
     private MatrixDto? matrix;
     private string? matrixError;
     private List<MonthlyRowDto> monthly = new();
+    private string exportFormat = "full";
+    private bool exporting = false;
+    private List<ExportFormatDto> exportFormats = new()
+    {
+        new("full",    "کارکرد کامل (بایگانی)",  "همهٔ ستون‌ها برای بایگانی و بازبینی"),
+        new("payroll", "کارکرد حقوق (فاز ۴)",    "ستون‌های مؤثر بر پرداخت"),
+        new("bonus",   "کارانهٔ ارزیابی",         "ورودی محاسبهٔ کارانه"),
+        new("summary", "خلاصهٔ مدیریتی واحدها",  "تجمیع در سطح واحد سازمانی"),
+        new("bank",    "فایل بانک (پرداخت)",     "کد پرسنلی، نام و مبلغ قابل پرداخت"),
+    };
+    public sealed record ExportFormatDto(string Code, string Title, string Description);
     private List<LeaveRowDto> leaveRequests = new();
     private List<ExceptionRowDto> exceptions = new();
     private List<ShiftDto> shifts = new();
@@ -1195,6 +1250,64 @@ else if (!loading)
         canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Update") || Auth.Has("Hrm.Attendance");
         if (!canRead) { loading = false; return; }
         await Load();
+        await LoadExportFormats();
+    }
+
+    // ============================================================ خروجی کارکرد ماهانه
+
+    /// <summary>قالب‌های خروجی را یک‌بار از سرور می‌گیرد تا فهرست همیشه با بک‌اند یکی باشد.</summary>
+    private async Task LoadExportFormats()
+    {
+        try
+        {
+            var list = await Http.GetFromJsonAsync<List<ExportFormatDto>>(
+                "/api/hrm/HrAttendance/monthly/export-formats");
+            if (list is { Count: > 0 }) exportFormats = list;
+        }
+        catch { /* فهرست پیش‌فرض محلی استفاده می‌شود */ }
+    }
+
+    /// <summary>دریافت فایل خروجی کارکرد در قالب انتخاب‌شده.</summary>
+    private async Task ExportMonthly(bool asCsv)
+    {
+        if (monthly.Count == 0) return;
+        exporting = true;
+        try
+        {
+            var url = $"/api/hrm/HrAttendance/monthly/export?year={year}&month={month}" +
+                      $"&format={exportFormat}&asCsv={asCsv.ToString().ToLowerInvariant()}";
+            var res = await Http.GetAsync(url);
+            if (!res.IsSuccessStatusCode)
+            {
+                Toast.Error("خطا در تولید فایل خروجی.");
+                return;
+            }
+            var bytes = await res.Content.ReadAsByteArrayAsync();
+            var b64 = Convert.ToBase64String(bytes);
+            var ext = asCsv ? "csv" : "xlsx";
+            var mime = asCsv
+                ? "text/csv; charset=utf-8"
+                : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            await JS.InvokeVoidAsync("hrmPrint.downloadBase64",
+                $"کارکرد-{exportFormat}-{year}-{month:00}.{ext}", mime, b64);
+            Toast.Success($"فایل {ext.ToUpperInvariant()} کارکرد دانلود شد.");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"خطا: {ex.Message}");
+        }
+        finally { exporting = false; }
+    }
+
+    /// <summary>چاپ رسمی A4 همان جدول کارکرد.</summary>
+    private async Task PrintMonthly()
+    {
+        if (monthly.Count == 0) return;
+        try
+        {
+            await JS.InvokeVoidAsync("window.print");
+        }
+        catch { Toast.Error("مرورگر از چاپ پشتیبانی نکرد."); }
     }
 
     private async Task Load()
