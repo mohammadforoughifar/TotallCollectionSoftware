@@ -607,15 +607,8 @@ public class OrdersController : ApiControllerBase
     public async Task<ActionResult<List<TrsAccount>>> ActiveTreasuryAccounts([FromQuery] TreasuryAccountKind? kind = null)
         => Ok(await _service.GetActiveCompanyTreasuryAccountsAsync(kind));
 
-    /// <summary>حذف سند و برگرداندن موجودی.</summary>
+    /// <summary>حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی کایر مجاز نیست.</summary>
     [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id)
-    {
-        var existing = await _service.GetOrderAsync(id);
-        if (existing is null) return NotFound(new { message = "سند یافت نشد." });
-        if (existing.Date.Date < DateTime.Today && !await CanManagePricingAsync())
-            return StatusCode(403, new { message = "حذف فاکتور تاریخ‌گذشته به مجوز مدیریت قیمت‌گذاری نیاز دارد." });
-        await _service.DeleteOrderAsync(id, CurrentActor);
-        return Ok(new { ok = true });
-    }
+    public Task<IActionResult> Delete(int id)
+        => Task.FromResult<IActionResult>(BadRequest(new { message = "حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی مجاز نیست." }));
 }
