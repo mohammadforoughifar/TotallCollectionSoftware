@@ -75,6 +75,10 @@ public static class HrmNavigation
             S("certificates", "گواهی‌ها و کسر از حقوق"),
             S("compliance", "تضامین (سفته) و طب کار"),
             S("completeness", "تکمیل‌سنجی پرونده و نواقص"),
+            S("import", "ورود گروهی از اکسل"),
+            S("retirement", "بازنشستگی و نظام وظیفه"),
+            S("search", "جست‌وجوی پیشرفتهٔ پرونده"),
+            S("insurance", "سابقهٔ بیمهٔ ماه‌به‌ماه"),
         ]),
         new("attendance", "حضور و کارکرد", "bi-fingerprint", "board", [
             S("board", "تابلوی امروز"),

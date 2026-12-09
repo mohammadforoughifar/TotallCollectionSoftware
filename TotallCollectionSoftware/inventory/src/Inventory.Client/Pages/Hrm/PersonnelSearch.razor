@@ -1,0 +1,725 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/personnel/search"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IJSRuntime JS
+@inject IToastService Toast
+
+<PageTitle>جست‌وجوی پیشرفتهٔ پرونده</PageTitle>
+
+<div class="srch-root" dir="rtl">
+
+    <div class="srch-hero">
+        <div>
+            <h1><i class="bi bi-funnel-fill"></i> جست‌وجوی پیشرفتهٔ پرونده</h1>
+            <p>هر ترکیبی از شرایط را بگذارید و نتیجه را ببینید — بدون نیاز به اکسل و فیلتر دستی.</p>
+        </div>
+        <div class="srch-herostats">
+            <div><b>@Fa.Digits(result?.Total ?? 0)</b><span>نتیجه</span></div>
+            @if ((result?.AppliedFilters.Count ?? 0) > 0)
+            {
+                <div><b>@Fa.Digits(result!.AppliedFilters.Count)</b><span>فیلتر فعال</span></div>
+            }
+        </div>
+    </div>
+
+    @if (error != null)
+    {
+        <div class="srch-alert"><i class="bi bi-exclamation-triangle-fill"></i> @error</div>
+    }
+
+    <div class="srch-layout">
+        @* ==================== پنل فیلتر ==================== *@
+        <aside class="srch-filters @(showFilters ? "open" : "")">
+            <div class="srch-fhead">
+                <span><i class="bi bi-sliders"></i> فیلترها</span>
+                @if (activeCount > 0)
+                {
+                    <span class="srch-fcount">@Fa.Digits(activeCount)</span>
+                }
+                <button class="srch-fclear" @onclick="ClearAll" disabled="@(activeCount == 0)">پاک‌کردن</button>
+            </div>
+
+            <div class="srch-fbody">
+                @* ---- جست‌وجوی متنی ---- *@
+                <div class="srch-fgroup">
+                    <div class="srch-flabel">جست‌وجوی متنی</div>
+                    <input class="srch-input" placeholder="کد پرسنلی، نام، کد ملی، ایمیل…"
+                           @bind="f.Search" @bind:event="oninput" @onkeydown="OnKey" />
+                </div>
+
+                @* ---- سازمانی ---- *@
+                <div class="srch-fgroup">
+                    <div class="srch-ftitle"><i class="bi bi-diagram-3"></i> سازمانی</div>
+
+                    <label class="srch-flabel">واحد سازمانی</label>
+                    <select class="srch-input" @bind="f.UnitId">
+                        <option value="0">همهٔ واحدها</option>
+                        @foreach (var u in opts.Units) { <option value="@u.Id">@u.Name</option> }
+                    </select>
+
+                    <label class="srch-flabel">پست سازمانی</label>
+                    <select class="srch-input" @bind="f.PositionId">
+                        <option value="0">همهٔ پست‌ها</option>
+                        @foreach (var p in opts.Positions) { <option value="@p.Id">@p.Title</option> }
+                    </select>
+
+                    <label class="srch-flabel">رتبه</label>
+                    <select class="srch-input" @bind="f.GradeId">
+                        <option value="0">همهٔ رتبه‌ها</option>
+                        @foreach (var g in opts.Grades) { <option value="@g.Id">@g.Title</option> }
+                    </select>
+
+                    <label class="srch-flabel">وضعیت</label>
+                    <select class="srch-input" @bind="f.Status">
+                        <option value="">همه</option>
+                        @foreach (var s in opts.Statuses) { <option value="@s">@s</option> }
+                    </select>
+
+                    <label class="srch-flabel">نوع استخدام</label>
+                    <select class="srch-input" @bind="f.EmploymentType">
+                        <option value="">همه</option>
+                        @foreach (var s in opts.EmploymentTypes) { <option value="@s">@s</option> }
+                    </select>
+                </div>
+
+                @* ---- هویتی ---- *@
+                <div class="srch-fgroup">
+                    <div class="srch-ftitle"><i class="bi bi-person"></i> هویتی</div>
+
+                    <label class="srch-flabel">جنسیت</label>
+                    <select class="srch-input" @bind="f.Gender">
+                        <option value="0">همه</option>
+                        <option value="1">مرد</option>
+                        <option value="2">زن</option>
+                    </select>
+
+                    <label class="srch-flabel">وضعیت تأهل</label>
+                    <select class="srch-input" @bind="f.MaritalStatus">
+                        <option value="0">همه</option>
+                        <option value="1">متأهل</option>
+                        <option value="2">مجرد</option>
+                    </select>
+
+                    <label class="srch-flabel">مدرک تحصیلی</label>
+                    <select class="srch-input" @bind="f.EducationLevel">
+                        <option value="">همه</option>
+                        @foreach (var s in opts.Educations) { <option value="@s">@s</option> }
+                    </select>
+
+                    <div class="srch-frange">
+                        <div><label class="srch-flabel">سن از</label>
+                            <input class="srch-input" type="number" placeholder="—" @bind="f.AgeFrom" /></div>
+                        <div><label class="srch-flabel">تا</label>
+                            <input class="srch-input" type="number" placeholder="—" @bind="f.AgeTo" /></div>
+                    </div>
+                </div>
+
+                @* ---- مالی و سابقه ---- *@
+                <div class="srch-fgroup">
+                    <div class="srch-ftitle"><i class="bi bi-cash-coin"></i> مالی و سابقه</div>
+
+                    <div class="srch-frange">
+                        <div><label class="srch-flabel">حقوق از (ریال)</label>
+                            <input class="srch-input" type="number" placeholder="—" @bind="f.SalaryFrom" /></div>
+                        <div><label class="srch-flabel">تا</label>
+                            <input class="srch-input" type="number" placeholder="—" @bind="f.SalaryTo" /></div>
+                    </div>
+
+                    <div class="srch-frange">
+                        <div><label class="srch-flabel">سابقه از (ماه)</label>
+                            <input class="srch-input" type="number" placeholder="—" @bind="f.TenureFrom" /></div>
+                        <div><label class="srch-flabel">تا</label>
+                            <input class="srch-input" type="number" placeholder="—" @bind="f.TenureTo" /></div>
+                    </div>
+
+                    <div class="srch-frange">
+                        <div><label class="srch-flabel">استخدام از</label>
+                            <input class="srch-input" dir="ltr" placeholder="۱۴۰۰/۰۱/۰۱" @bind="f.HireFrom" /></div>
+                        <div><label class="srch-flabel">تا</label>
+                            <input class="srch-input" dir="ltr" placeholder="۱۴۰۵/۱۲/۲۹" @bind="f.HireTo" /></div>
+                    </div>
+                </div>
+
+                @* ---- کیفیت پرونده ---- *@
+                <div class="srch-fgroup">
+                    <div class="srch-ftitle"><i class="bi bi-clipboard-check"></i> کیفیت پرونده</div>
+
+                    <label class="srch-check">
+                        <input type="checkbox" @bind="f.ActiveOnly" /> فقط پرسنل فعال
+                    </label>
+                    <label class="srch-check">
+                        <input type="checkbox" @bind="f.IncompleteDossier" /> فقط پروندهٔ ناقص
+                    </label>
+                    <label class="srch-check">
+                        <input type="checkbox" @bind="f.MissingPhoto" /> بدون عکس پرسنلی
+                    </label>
+                    <label class="srch-check">
+                        <input type="checkbox" @bind="f.MissingSheba" /> بدون شماره شبا
+                    </label>
+                    <label class="srch-check">
+                        <input type="checkbox" @bind="f.MissingInsurance" /> بدون شمارهٔ بیمه
+                    </label>
+                    <label class="srch-check">
+                        <input type="checkbox" @bind="f.HasExpiringDocs" /> مدارک منقضی / نزدیک انقضا
+                    </label>
+
+                    <label class="srch-flabel">نظام وظیفه</label>
+                    <select class="srch-input" @bind="f.MilitaryStatus">
+                        <option value="">همه</option>
+                        @foreach (var s in opts.MilitaryStatuses) { <option value="@s">@s</option> }
+                    </select>
+                </div>
+            </div>
+        </aside>
+
+        @* ==================== نتایج ==================== *@
+        <main class="srch-main">
+            <div class="srch-toolbar">
+                <button class="srch-tbtn mobile-only" @onclick="() => showFilters = !showFilters">
+                    <i class="bi bi-sliders"></i> فیلترها @(activeCount > 0 ? $"({activeCount})" : "")
+                </button>
+
+                <div class="srch-sort">
+                    <span>مرتب‌سازی:</span>
+                    <select class="srch-input sm" @bind="f.SortBy" @bind:after="Search">
+                        @foreach (var s in opts.SortOptions) { <option value="@s.Key">@s.Title</option> }
+                    </select>
+                    <button class="srch-sortdir" @onclick="ToggleSortDir" title="جهت مرتب‌سازی">
+                        <i class="bi @(f.SortDesc ? "bi-sort-down" : "bi-sort-up")"></i>
+                    </button>
+                </div>
+
+                <div class="ms-auto d-flex gap-2">
+                    <button class="srch-tbtn" @onclick="ExportExcel" disabled="@(busy || (result?.Total ?? 0) == 0)">
+                        <i class="bi bi-file-earmark-excel"></i> Excel
+                    </button>
+                    <button class="srch-tbtn" @onclick="ExportCsv" disabled="@(busy || (result?.Total ?? 0) == 0)">
+                        <i class="bi bi-filetype-csv"></i> CSV
+                    </button>
+                </div>
+            </div>
+
+            @* فیلترهای فعال *@
+            @if ((result?.AppliedFilters.Count ?? 0) > 0)
+            {
+                <div class="srch-chips">
+                    @foreach (var a in result!.AppliedFilters)
+                    {
+                        <span class="srch-chip">@a</span>
+                    }
+                </div>
+            }
+
+            @* Facets *@
+            @if (result?.Facets.Count > 0)
+            {
+                <div class="srch-facets">
+                    @foreach (var kv in result.Facets)
+                    {
+                        <span class="srch-facet">
+                            @kv.Key <b>@Fa.Digits(kv.Value)</b>
+                        </span>
+                    }
+                </div>
+            }
+
+            @if (busy)
+            {
+                <div class="srch-loading"><span class="srch-spin"></span> در حال جست‌وجو…</div>
+            }
+            else if (result == null || result.Rows.Count == 0)
+            {
+                <div class="srch-empty">
+                    <i class="bi bi-search"></i>
+                    <div class="fw-bold">نتیجه‌ای پیدا نشد</div>
+                    <div class="small">فیلترها را ساده‌تر کنید یا «پاک‌کردن» را بزنید.</div>
+                </div>
+            }
+            else
+            {
+                <div class="srch-tablewrap">
+                    <table class="srch-table">
+                        <thead>
+                            <tr>
+                                <th>کد</th><th>نام و نام خانوادگی</th><th>واحد</th><th>پست</th>
+                                <th class="c">استخدام</th><th class="c">سابقه</th><th class="c">سن</th>
+                                <th class="c">حقوق پایه</th><th class="c">پرونده</th><th class="c">وضعیت</th><th class="c">PDF</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in result.Rows)
+                            {
+                                <tr @onclick="() => OpenPerson(r.Id)" class="clickable">
+                                    <td dir="ltr" class="c mono">@r.PersonnelCode</td>
+                                    <td>
+                                        @r.FirstName @r.LastName
+                                        @if (r.ExpiredDocs > 0)
+                                        {
+                                            <span class="srch-flag bad" title="@r.ExpiredDocs مدرک منقضی">
+                                                <i class="bi bi-exclamation-triangle-fill"></i>
+                                            </span>
+                                        }
+                                        else if (r.ExpiringDocs > 0)
+                                        {
+                                            <span class="srch-flag warn" title="@r.ExpiringDocs مدرک نزدیک انقضا">
+                                                <i class="bi bi-clock-fill"></i>
+                                            </span>
+                                        }
+                                    </td>
+                                    <td class="muted">@Or(r.UnitName)</td>
+                                    <td class="muted">@Or(r.PositionTitle)</td>
+                                    <td class="c small">@Or(r.HireDate)</td>
+                                    <td class="c">@Fa.Digits(r.TenureMonths) ماه</td>
+                                    <td class="c">@(r.AgeYears?.ToString() ?? "—")</td>
+                                    <td class="c mono">@(r.BaseSalary is > 0 ? r.BaseSalary.Value.ToString("N0") : "—")</td>
+                                    <td class="c" @onclick:stopPropagation="true">
+                                        <button class="btn btn-sm btn-outline-danger py-0 px-2" title="کارنامهٔ PDF"
+                                                @onclick="() => DownloadDossierPdf(r.Id, r.PersonnelCode)">
+                                            <i class="bi bi-file-earmark-pdf"></i>
+                                        </button>
+                                    </td>
+                                    <td class="c">
+                                        <div class="srch-prog" title="@r.CompletenessPercent٪">
+                                            <div class="srch-progfill @ProgClass(r.CompletenessPercent)"
+                                                 style="width:@(r.CompletenessPercent)%"></div>
+                                        </div>
+                                        <span class="srch-pct">@Fa.Digits(r.CompletenessPercent)٪</span>
+                                    </td>
+                                    <td class="c"><span class="srch-pill @StatusClass(r.Status)">@Or(r.Status)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @* صفحه‌بندی *@
+                @if (result.Pages > 1)
+                {
+                    <div class="srch-pager">
+                        <button class="srch-pbtn" @onclick="Prev" disabled="@(result.Page <= 1)">
+                            <i class="bi bi-chevron-right"></i> قبلی
+                        </button>
+                        <span class="srch-pinfo">
+                            صفحهٔ @Fa.Digits(result.Page) از @Fa.Digits(result.Pages)
+                            · @Fa.Digits(result.Total) نتیجه
+                        </span>
+                        <button class="srch-pbtn" @onclick="Next" disabled="@(result.Page >= result.Pages)">
+                            بعدی <i class="bi bi-chevron-left"></i>
+                        </button>
+                    </div>
+                }
+            }
+        </main>
+    </div>
+</div>
+
+<style>
+    .srch-root { --ink:#0b3b34; --te:#0f766e; --te2:#0b5e57; }
+    .srch-hero { background:linear-gradient(135deg,#0f766e,#0b5e57 60%,#134e4a); color:#fff;
+        border-radius:18px; padding:20px 24px; margin-bottom:16px; display:flex;
+        align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+        box-shadow:0 10px 26px -14px rgba(15,118,110,.7); }
+    .srch-hero h1 { font-size:1.22rem; font-weight:800; margin:0 0 5px; display:flex; align-items:center; gap:8px; }
+    .srch-hero p { margin:0; font-size:.84rem; opacity:.9; }
+    .srch-herostats { display:flex; gap:18px; }
+    .srch-herostats div { text-align:center; }
+    .srch-herostats b { display:block; font-size:1.5rem; font-weight:800; line-height:1.1; }
+    .srch-herostats span { font-size:.72rem; opacity:.85; }
+
+    .srch-alert { background:#ffe4e6; border:1px solid #fecdd3; color:#9f1239; border-radius:13px;
+        padding:12px 16px; font-size:.85rem; margin-bottom:14px; display:flex; gap:9px; align-items:center; }
+
+    .srch-layout { display:grid; grid-template-columns:290px 1fr; gap:16px; align-items:start; }
+    @@media (max-width:1000px){ .srch-layout { grid-template-columns:1fr; } }
+
+    .srch-filters { background:#fff; border:1px solid #e3efe9; border-radius:16px; overflow:hidden;
+        position:sticky; top:12px; max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
+    @@media (max-width:1000px){
+        .srch-filters { position:static; max-height:none; display:none; }
+        .srch-filters.open { display:flex; }
+    }
+    .srch-fhead { display:flex; align-items:center; gap:8px; padding:12px 15px;
+        background:#f7fcfa; border-bottom:1px solid #eaf4ef; font-weight:800; font-size:.86rem; color:var(--ink); }
+    .srch-fhead i { color:var(--te); }
+    .srch-fcount { background:var(--te); color:#fff; font-size:.68rem; font-weight:800;
+        border-radius:999px; padding:1px 7px; }
+    .srch-fclear { margin-inline-start:auto; background:none; border:0; color:#be123c;
+        font-family:inherit; font-size:.74rem; font-weight:700; cursor:pointer; }
+    .srch-fclear:disabled { opacity:.35; cursor:not-allowed; }
+    .srch-fbody { padding:14px; overflow:auto; }
+    .srch-fgroup { margin-bottom:16px; padding-bottom:14px; border-bottom:1px dashed #eaf4ef; }
+    .srch-fgroup:last-child { border-bottom:0; margin-bottom:0; padding-bottom:0; }
+    .srch-ftitle { font-size:.79rem; font-weight:800; color:var(--te); margin-bottom:9px;
+        display:flex; align-items:center; gap:6px; }
+    .srch-flabel { display:block; font-size:.72rem; font-weight:700; color:#64748b; margin:8px 0 4px; }
+    .srch-input { width:100%; border:1px solid #dbe9e3; border-radius:9px; padding:7px 10px;
+        font-family:inherit; font-size:.79rem; color:#334155; background:#fbfefd; }
+    .srch-input:focus { outline:none; border-color:var(--te); background:#fff; }
+    .srch-input.sm { width:auto; min-width:130px; padding:5px 8px; font-size:.76rem; }
+    .srch-frange { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .srch-check { display:flex; align-items:center; gap:7px; font-size:.78rem; color:#475569;
+        padding:5px 0; cursor:pointer; font-weight:600; }
+    .srch-check input { accent-color:var(--te); width:15px; height:15px; cursor:pointer; }
+
+    .srch-main { min-width:0; }
+    .srch-toolbar { display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap; }
+    .srch-tbtn { display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #dbe9e3;
+        border-radius:10px; padding:7px 14px; font-family:inherit; font-size:.79rem; font-weight:700;
+        color:#0b5e57; cursor:pointer; }
+    .srch-tbtn:hover:not(:disabled) { background:#f2f9f6; }
+    .srch-tbtn:disabled { opacity:.45; cursor:not-allowed; }
+    .srch-tbtn.mobile-only { display:none; }
+    @@media (max-width:1000px){ .srch-tbtn.mobile-only { display:inline-flex; } }
+    .srch-sort { display:flex; align-items:center; gap:7px; font-size:.78rem; color:#64748b; font-weight:700; }
+    .srch-sortdir { background:#fff; border:1px solid #dbe9e3; border-radius:8px; padding:5px 9px;
+        cursor:pointer; color:var(--te); }
+
+    .srch-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+    .srch-chip { background:#e8f7f0; color:#0b5e57; border:1px solid #c9e9da; border-radius:999px;
+        padding:3px 11px; font-size:.73rem; font-weight:700; }
+    .srch-facets { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px; }
+    .srch-facet { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;
+        padding:4px 10px; font-size:.73rem; color:#475569; }
+    .srch-facet b { color:var(--te); margin-inline-start:4px; }
+
+    .srch-loading { text-align:center; padding:50px; color:#64748b; font-size:.88rem; }
+    .srch-spin { display:inline-block; width:17px; height:17px; border:2px solid #d8ece5;
+        border-top-color:var(--te); border-radius:50%; animation:sspin .8s linear infinite;
+        vertical-align:middle; margin-inline-end:8px; }
+    @@keyframes sspin { to { transform:rotate(360deg); } }
+    .srch-empty { text-align:center; padding:60px 20px; background:#fff; border:1px dashed #cfe9df;
+        border-radius:16px; color:#7b8a94; }
+    .srch-empty i { font-size:2.4rem; display:block; margin-bottom:10px; opacity:.4; }
+
+    .srch-tablewrap { background:#fff; border:1px solid #e3efe9; border-radius:16px; overflow:auto; max-height:640px; }
+    .srch-table { width:100%; border-collapse:collapse; font-size:.78rem; }
+    .srch-table thead th { position:sticky; top:0; background:#f2f9f6; color:var(--ink);
+        font-weight:800; padding:9px 10px; text-align:right; border-bottom:1px solid #dcece5;
+        white-space:nowrap; font-size:.74rem; }
+    .srch-table th.c, .srch-table td.c { text-align:center; }
+    .srch-table td { padding:7px 10px; border-bottom:1px solid #f1f7f4; color:#33474f; }
+    .srch-table tr.clickable { cursor:pointer; }
+    .srch-table tbody tr:hover td { background:#fafffd; }
+    .srch-table td.mono { font-family:monospace; font-size:.75rem; }
+    .srch-table td.muted { color:#94a3b8; }
+
+    .srch-flag { font-size:.72rem; margin-inline-start:5px; }
+    .srch-flag.bad { color:#be123c; } .srch-flag.warn { color:#b45309; }
+
+    .srch-prog { width:52px; height:5px; background:#eef5f2; border-radius:999px; overflow:hidden;
+        display:inline-block; vertical-align:middle; margin-inline-end:5px; }
+    .srch-progfill { height:100%; border-radius:999px; }
+    .srch-progfill.g { background:#15803d; } .srch-progfill.y { background:#b45309; }
+    .srch-progfill.r { background:#be123c; }
+    .srch-pct { font-size:.7rem; color:#64748b; }
+
+    .srch-pill { display:inline-block; font-size:.7rem; font-weight:800; border-radius:999px;
+        padding:2px 9px; white-space:nowrap; }
+    .srch-pill.ok { background:#e8f7ee; color:#15803d; }
+    .srch-pill.warn { background:#fef3c7; color:#b45309; }
+    .srch-pill.bad { background:#ffe4e6; color:#be123c; }
+    .srch-pill.none { background:#f1f5f9; color:#64748b; }
+
+    .srch-pager { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:14px; }
+    .srch-pbtn { background:#fff; border:1px solid #dbe9e3; border-radius:9px; padding:6px 14px;
+        font-family:inherit; font-size:.79rem; font-weight:700; color:#0b5e57; cursor:pointer;
+        display:inline-flex; align-items:center; gap:5px; }
+    .srch-pbtn:disabled { opacity:.4; cursor:not-allowed; }
+    .srch-pinfo { font-size:.79rem; color:#64748b; }
+</style>
+
+@code {
+    private bool busy = false;
+    private bool showFilters = false;
+    private string? error;
+
+    private Filter f = new();
+    private SearchResult? result;
+    private Options opts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var o = await Http.GetFromJsonAsync<Options>("/api/hrm/HrPersonnel/search-options");
+            if (o != null) opts = o;
+        }
+        catch { /* گزینه‌ها اختیاری‌اند */ }
+        await Search();
+    }
+
+    private int activeCount => f.ActiveCount;
+
+    private async Task Search()
+    {
+        busy = true; error = null;
+        try
+        {
+            var url = "/api/hrm/HrPersonnel/advanced-search?" + f.ToQuery(1);
+            result = await Http.GetFromJsonAsync<SearchResult>(url);
+        }
+        catch (Exception ex) { error = $"خطا در جست‌وجو: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Search();
+    }
+
+    private async Task Prev()
+    {
+        if (result == null || result.Page <= 1) return;
+        busy = true;
+        try
+        {
+            result = await Http.GetFromJsonAsync<SearchResult>(
+                "/api/hrm/HrPersonnel/advanced-search?" + f.ToQuery(result.Page - 1));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Next()
+    {
+        if (result == null || result.Page >= result.Pages) return;
+        busy = true;
+        try
+        {
+            result = await Http.GetFromJsonAsync<SearchResult>(
+                "/api/hrm/HrPersonnel/advanced-search?" + f.ToQuery(result.Page + 1));
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ToggleSortDir()
+    {
+        f.SortDesc = !f.SortDesc;
+        await Search();
+    }
+
+    private async Task ClearAll()
+    {
+        f = new Filter();
+        await Search();
+    }
+
+    private async Task DownloadDossierPdf(int id, string? code)
+    {
+        try
+        {
+            var bytes = await Http.GetByteArrayAsync($"/api/hrm/HrPersonnel/{id}/dossier-pdf");
+            var name = string.IsNullOrWhiteSpace(code) ? "person" : code;
+            await JS.InvokeVoidAsync("hrmPrint.downloadBase64",
+                $"کارنامه-{name}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+            Toast.Success("کارنامهٔ PDF دانلود شد.");
+        }
+        catch (Exception ex) { error = "خطا در ساخت PDF: " + ex.Message; }
+    }
+
+    private void OpenPerson(int id)
+        => Nav.NavigateTo($"/hrm/personnel/directory?open={id}");
+
+    // ---------------- خروجی
+    private async Task ExportExcel() => await Export(false);
+    private async Task ExportCsv() => await Export(true);
+
+    private async Task Export(bool asCsv)
+    {
+        try
+        {
+            var url = "/api/hrm/HrPersonnel/advanced-search/export?" + f.ToQuery(1, export: true)
+                      + $"&asCsv={asCsv.ToString().ToLowerInvariant()}";
+            var bytes = await Http.GetByteArrayAsync(url);
+            var ext = asCsv ? "csv" : "xlsx";
+            await JS.InvokeVoidAsync("hrmPrint.downloadBase64",
+                $"پرسنل-جست-وجو.{ext}",
+                asCsv ? "text/csv; charset=utf-8"
+                      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+            Toast.Success($"فایل {ext.ToUpperInvariant()} دانلود شد.");
+        }
+        catch (Exception ex) { error = $"خطا در خروجی: {ex.Message}"; }
+    }
+
+    // ---------------- کمکی
+    private static string Or(string? s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
+
+    private static string ProgClass(int p) => p >= 85 ? "g" : p >= 55 ? "y" : "r";
+
+    private static string StatusClass(string? s) => s switch
+    {
+        "فعال" => "ok",
+        "آزمایشی" => "warn",
+        "پایان همکاری" or "اخراج" or "استعفا" => "bad",
+        _ => "none"
+    };
+
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    // ================= مدل فیلتر =================
+    public class Filter
+    {
+        public string? Search { get; set; }
+        public int UnitId { get; set; }
+        public int PositionId { get; set; }
+        public int GradeId { get; set; }
+        public string? Status { get; set; }
+        public string? EmploymentType { get; set; }
+        public string? ContractType { get; set; }
+        public int Gender { get; set; }
+        public int MaritalStatus { get; set; }
+        public string? EducationLevel { get; set; }
+        public int? AgeFrom { get; set; }
+        public int? AgeTo { get; set; }
+        public decimal? SalaryFrom { get; set; }
+        public decimal? SalaryTo { get; set; }
+        public int? TenureFrom { get; set; }
+        public int? TenureTo { get; set; }
+        public string? HireFrom { get; set; }
+        public string? HireTo { get; set; }
+        public bool ActiveOnly { get; set; }
+        public bool IncompleteDossier { get; set; }
+        public bool MissingPhoto { get; set; }
+        public bool MissingSheba { get; set; }
+        public bool MissingInsurance { get; set; }
+        public bool HasExpiringDocs { get; set; }
+        public string? MilitaryStatus { get; set; }
+        public string SortBy { get; set; } = "code";
+        public bool SortDesc { get; set; }
+
+        public int ActiveCount
+        {
+            get
+            {
+                var n = 0;
+                if (!string.IsNullOrWhiteSpace(Search)) n++;
+                if (UnitId > 0) n++;
+                if (PositionId > 0) n++;
+                if (GradeId > 0) n++;
+                if (!string.IsNullOrWhiteSpace(Status)) n++;
+                if (!string.IsNullOrWhiteSpace(EmploymentType)) n++;
+                if (!string.IsNullOrWhiteSpace(ContractType)) n++;
+                if (Gender > 0) n++;
+                if (MaritalStatus > 0) n++;
+                if (!string.IsNullOrWhiteSpace(EducationLevel)) n++;
+                if (AgeFrom != null || AgeTo != null) n++;
+                if (SalaryFrom != null || SalaryTo != null) n++;
+                if (TenureFrom != null || TenureTo != null) n++;
+                if (!string.IsNullOrWhiteSpace(HireFrom) || !string.IsNullOrWhiteSpace(HireTo)) n++;
+                if (ActiveOnly) n++;
+                if (IncompleteDossier) n++;
+                if (MissingPhoto) n++;
+                if (MissingSheba) n++;
+                if (MissingInsurance) n++;
+                if (HasExpiringDocs) n++;
+                if (!string.IsNullOrWhiteSpace(MilitaryStatus)) n++;
+                return n;
+            }
+        }
+
+        public string ToQuery(int page, bool export = false)
+        {
+            var parts = new List<string>();
+            void Add(string k, object? v)
+            {
+                if (v == null) return;
+                var s = v.ToString();
+                if (string.IsNullOrWhiteSpace(s) || s == "0" || s == "False") return;
+                parts.Add($"{k}={Uri.EscapeDataString(s)}");
+            }
+            Add("search", Search);
+            Add("unitId", UnitId);
+            Add("positionId", PositionId);
+            Add("gradeId", GradeId);
+            Add("status", Status);
+            Add("employmentType", EmploymentType);
+            Add("contractType", ContractType);
+            Add("gender", Gender);
+            Add("maritalStatus", MaritalStatus);
+            Add("educationLevel", EducationLevel);
+            Add("ageFrom", AgeFrom);
+            Add("ageTo", AgeTo);
+            Add("salaryFrom", SalaryFrom);
+            Add("salaryTo", SalaryTo);
+            Add("tenureFrom", TenureFrom);
+            Add("tenureTo", TenureTo);
+            Add("hireFrom", HireFrom);
+            Add("hireTo", HireTo);
+            if (ActiveOnly) parts.Add("activeOnly=true");
+            if (IncompleteDossier) parts.Add("incompleteDossier=true");
+            if (MissingPhoto) parts.Add("missingPhoto=true");
+            if (MissingSheba) parts.Add("missingSheba=true");
+            if (MissingInsurance) parts.Add("missingInsurance=true");
+            if (HasExpiringDocs) parts.Add("hasExpiringDocs=true");
+            Add("militaryStatus", MilitaryStatus);
+            Add("sortBy", SortBy);
+            if (SortDesc) parts.Add("sortDesc=true");
+            if (!export)
+            {
+                parts.Add($"page={page}");
+                parts.Add("pageSize=25");
+            }
+            return string.Join("&", parts);
+        }
+    }
+
+    // ================= DTO =================
+    public class RowDto
+    {
+        public int Id { get; set; }
+        public string PersonnelCode { get; set; } = "";
+        public string FirstName { get; set; } = "";
+        public string LastName { get; set; } = "";
+        public string NationalId { get; set; } = "";
+        public byte Gender { get; set; }
+        public byte MaritalStatus { get; set; }
+        public string? EducationLevel { get; set; }
+        public bool IsActive { get; set; }
+        public string? UnitName { get; set; }
+        public string? PositionTitle { get; set; }
+        public string? GradeTitle { get; set; }
+        public string? EmploymentType { get; set; }
+        public string? ContractType { get; set; }
+        public string? HireDate { get; set; }
+        public string? Status { get; set; }
+        public int TenureMonths { get; set; }
+        public decimal? BaseSalary { get; set; }
+        public int? AgeYears { get; set; }
+        public bool HasPhoto { get; set; }
+        public bool HasSheba { get; set; }
+        public bool HasInsurance { get; set; }
+        public int CompletenessPercent { get; set; }
+        public string? MilitaryStatus { get; set; }
+        public int ExpiringDocs { get; set; }
+        public int ExpiredDocs { get; set; }
+    }
+
+    public class SearchResult
+    {
+        public int Total { get; set; }
+        public int Page { get; set; }
+        public int PageSize { get; set; }
+        public int Pages { get; set; }
+        public List<RowDto> Rows { get; set; } = new();
+        public Dictionary<string, int> Facets { get; set; } = new();
+        public List<string> AppliedFilters { get; set; } = new();
+    }
+
+    public class Options
+    {
+        public List<IdName> Units { get; set; } = new();
+        public List<IdTitle> Positions { get; set; } = new();
+        public List<IdTitle> Grades { get; set; } = new();
+        public List<string> Statuses { get; set; } = new();
+        public List<string> EmploymentTypes { get; set; } = new();
+        public List<string> ContractTypes { get; set; } = new();
+        public List<string> Educations { get; set; } = new();
+        public List<string> MilitaryStatuses { get; set; } = new();
+        public List<SortOption> SortOptions { get; set; } = new();
+    }
+
+    public class IdName { public int Id { get; set; } public string Name { get; set; } = ""; }
+    public class IdTitle { public int Id { get; set; } public string Title { get; set; } = ""; }
+    public class SortOption { public string Key { get; set; } = ""; public string Title { get; set; } = ""; }
+}
