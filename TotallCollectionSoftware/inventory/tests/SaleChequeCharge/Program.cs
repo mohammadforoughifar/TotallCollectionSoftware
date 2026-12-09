@@ -758,14 +758,24 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     Check((await creationService.GetOrderCreditStateAsync(creditPurchase.Id)).AvailableCredit == 80,
         "failed purchase payment does not change payable");
     var purchaseCreditOp = new Inventory.Shared.Dtos.ShopOrderCreditReceiptCommand
-    { OperationId = Guid.NewGuid(), TrsAccountId = treasuryBank.Id, Amount = 30, Date = new DateTime(2026, 6, 20) };
+    { OperationId = Guid.NewGuid(), TrsAccountId = treasuryBank.Id, Amount = 30.5m, Date = new DateTime(2026, 6, 20) };
+    try { await creationService.ReceiveOrderCreditAsync(creditPurchase.Id, purchaseCreditOp, "tester"); throw new Exception("fractional supplier credit posted"); }
+    catch (InvalidOperationException e) when (e.Message.Contains("ریال صحیح")) { }
+    var unchangedCredit = await creationService.GetOrderCreditStateAsync(creditPurchase.Id);
+    Check(unchangedCredit.AvailableCredit == 80 && unchangedCredit.Receipts.Count == 0 &&
+          (await cashBank.GetAccountAsync(treasuryBank.Id))!.Balance == creditBankBefore,
+        "fractional supplier payment changes neither payable nor bank");
+    purchaseCreditOp.Amount = 30;
+    await creationService.ReceiveOrderCreditAsync(creditPurchase.Id, purchaseCreditOp, "tester");
     await creationService.ReceiveOrderCreditAsync(creditPurchase.Id, purchaseCreditOp, "tester");
     var paidCreditPurchase = await creationService.GetOrderCreditStateAsync(creditPurchase.Id);
     Check(paidCreditPurchase.AvailableCredit == 50 && (await cashBank.GetAccountAsync(treasuryBank.Id))!.Balance == creditBankBefore - 30 &&
           (await creationService.GetPartyStatementDetailAsync(creditSupplier.Id, to: purchaseCreditOp.Date)).ClosingBalance == -50,
         "purchase credit payment is an outflow and reduces supplier payable on its date");
-    await creationService.ReverseOrderCreditAsync(creditPurchase.Id, paidCreditPurchase.Receipts.Single().Id,
-        new Inventory.Shared.Dtos.ShopOrderCreditReversalCommand { OperationId = Guid.NewGuid(), Date = new DateTime(2026, 6, 21) }, "tester");
+    var purchaseReversal = new Inventory.Shared.Dtos.ShopOrderCreditReversalCommand { OperationId = Guid.NewGuid(), Date = new DateTime(2026, 6, 21) };
+    var purchaseReceiptId = paidCreditPurchase.Receipts.Single().Id;
+    await creationService.ReverseOrderCreditAsync(creditPurchase.Id, purchaseReceiptId, purchaseReversal, "tester");
+    await creationService.ReverseOrderCreditAsync(creditPurchase.Id, purchaseReceiptId, purchaseReversal, "tester");
     Check((await cashBank.GetAccountAsync(treasuryBank.Id))!.Balance == creditBankBefore &&
           (await cashBank.GetFlowAsync(treasuryBank.Id, null, null)).ClosingBalance == creditBankBefore &&
           (await creationService.GetPartyStatementDetailAsync(creditSupplier.Id, to: new DateTime(2026, 6, 21))).ClosingBalance == -80,

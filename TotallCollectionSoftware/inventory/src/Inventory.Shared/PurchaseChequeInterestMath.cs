@@ -38,6 +38,8 @@ public static class PurchaseChequeInterestMath
         if (input is null) return 0m;
         if (goodsAmount <= 0)
             throw new InvalidOperationException("ثبت سود چک برای فاکتور بدون کالا مجاز نیست.");
+        if (!ShopInvoiceAmounts.IsWholePrice(goodsAmount) || !ShopInvoiceAmounts.IsWholePrice(input.CalculatorBaseAmount))
+            throw new InvalidOperationException("مبلغ کالا و مبنای محاسبهٔ سود چک خرید باید به ریال صحیح باشد.");
         decimal interest;
         try
         {

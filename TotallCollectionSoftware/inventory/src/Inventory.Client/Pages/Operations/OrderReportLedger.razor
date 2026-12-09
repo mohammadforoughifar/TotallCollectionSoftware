@@ -20,7 +20,7 @@
                 <td class="qty-cell">@row.LineCount.Num() ردیف<small>@((row.IsReturn ? -row.Quantity : row.Quantity).Qty()) واحد
                     @if (!row.IsReturn && returnedQty.TryGetValue(row.Id, out var qty)) { <span> · @qty.Qty() برگشتی در بازه</span> }</small></td>
                 @if (!compact) { <td><span class="status-pill @(row.IsReturn ? "returned" : "")"><i></i>@row.Status</span></td> }
-                <td class="amount-col @(row.IsReturn ? "amount-negative" : "amount-positive")">@row.Amount.MoneyExact() <small>ریال</small></td>
+                <td class="amount-col @(row.IsReturn ? "amount-negative" : "amount-positive")">@row.Amount.InvoiceMoney(Purchase) <small>ریال</small></td>
                 <td>@if (row.IsReturn) { <i class="bi bi-clock-history" title="سوابق برگشت"></i> }</td>
             </tr>
         }

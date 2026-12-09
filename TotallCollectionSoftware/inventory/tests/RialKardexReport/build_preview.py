@@ -154,13 +154,13 @@ body {{ background: #f6f8fb; padding: 18px; }}
       <div class="fin-kpi-card border-slate">
         <div class="d-flex justify-content-between align-items-start">
           <div>
-            <span class="fin-kpi-title text-slate">مانده ابتدای دوره</span>
+            <span class="fin-kpi-title text-slate">مانده قبل از شروع بازهٔ گزارش</span>
             <div class="fin-kpi-value text-dark num mt-1">۱۰ <small class="fs-9 text-secondary">عدد</small></div>
             <div class="fin-kpi-unit">ارزش: ۴۲۰,۰۰۰,۰۰۰ ریال</div>
           </div>
           <div class="fin-kpi-icon-box bg-slate-subtle text-slate"><i class="bi bi-hourglass-top"></i></div>
         </div>
-        <div class="fin-kpi-footer mt-3 pt-2"><span class="text-secondary fs-9">موجودی افتتاحیه بازه</span></div>
+        <div class="fin-kpi-footer mt-3 pt-2"><span class="text-secondary fs-9">فقط گردش‌های قبل از روز شروع محاسبه می‌شوند. اگر «از تاریخ» خالی باشد، این مانده صفر است.</span></div>
       </div>
     </div>
     <div class="col-12 col-sm-6 col-xl-3">
@@ -240,7 +240,10 @@ body {{ background: #f6f8fb; padding: 18px; }}
           <tbody>
             <tr class="bg-light fw-700">
               <td class="text-center num text-secondary">—</td>
-              <td colspan="3" class="text-dark">مانده ابتدای دوره (افتتاحیه)</td>
+              <td colspan="3" class="text-dark">
+                  مانده قبل از شروع بازهٔ گزارش
+                  <div class="text-secondary fs-9 fw-normal">این ردیف ماندهٔ محاسبه‌شده است، نه سند ورود کالا.</div>
+              </td>
               <td colspan="6" class="border-start border-end"></td>
               <td class="text-center num fw-800 text-indigo">۱۰</td>
               <td class="text-center num text-secondary">۴۲,۰۰۰,۰۰۰</td>

@@ -297,13 +297,14 @@ public class OrderService : IOrderService
         => _api.GetAsync<List<Party>>($"api/orders/invoice-parties?type={(int)type}");
 
     public Task<PagedResult<InvoiceStockItem>> GetWarehouseStockAsync(int warehouseId, int page = 1,
-        int pageSize = 10000, DateTime? asOf = null)
+        int pageSize = 10000, DateTime? asOf = null, int? editingSaleId = null)
     {
         // تاریخ سند همیشه با تقویم میلادی و ارقام لاتین فرستاده می‌شود؛ قالب‌بندی
         // وابسته به فرهنگ مرورگر ممکن بود تاریخ شمسی بفرستد و فیلتر موجودی را
         // بی‌اثر کند. نبودِ تاریخ یعنی امروز (نه موجودی تجمیعی بی‌تاریخ).
         var day = (asOf ?? DateTime.Today).Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var q = $"api/orders/warehouse-stock?warehouseId={warehouseId}&page={page}&pageSize={pageSize}&asOf={day}";
+        if (editingSaleId is > 0) q += $"&editingSaleId={editingSaleId.Value}";
         return _api.GetAsync<PagedResult<InvoiceStockItem>>(q);
     }
 

@@ -118,6 +118,9 @@ var kardex = await svc.GetKardexAsync(goods.Id, wh.Id, null, null);
 Check(kardex.Last().Type == TransactionType.PurchaseReturn && kardex.Last().OutQty == 10.125m && kardex.Last().Balance == 0m &&
       (await db.Stocks.AsNoTracking().SingleAsync(s => s.ProductId == goods.Id)).Quantity == 0m &&
       !(await svc.GetKardexAsync(labor.Id, wh.Id, req.Date, null)).Any(), "stock and kardex agree; a returned service has no warehouse movement");
+var purchaseDay = (await svc.GetInvoiceStockPageAsync(day, wh.Id, 1, 20)).Items.Single(i => i.ProductId == goods.Id);
+Check(purchaseDay.Quantity == 10.125m && purchaseDay.SellableQuantity == 0m,
+    "later purchase return consumes the stock available to a backdated sale, not its documented day balance");
 Check(!await db.TrsVouchers.AnyAsync() && !await db.Cheques.AnyAsync(), "a goods return does not invent a treasury receipt, payment or cheque");
 Check((await svc.GetOrderCreditStateAsync(purchase.Id)).Outstanding == 30m &&
       (await svc.GetPartiesAsync(PartyType.Supplier)).Single(p => p.Id == supplier.Id).Balance == -30m,
@@ -164,13 +167,29 @@ await Reject(() => svc.PreviewOrderReturnAsync(custom.Id, Request(10, (unknown.I
 await Reject(() => svc.PreviewOrderReturnAsync(custom.Id, Request(10, (fractional.Id, .0001m))), "configured fractional quantity rejects excess precision");
 var firstUnits = Request(10, (countLine.Id, 2m), (fractional.Id, .001m), (unknown.Id, 2.125m));
 var unitPreview = await svc.PreviewOrderReturnAsync(custom.Id, firstUnits);
-Check(unitPreview.TotalCredit == 330.08m, "whole partial, thousandth and exact unknown-unit quantity can post together");
+Check(unitPreview.TotalCredit == 330m && unitPreview.BalanceAfter == 180m && unitPreview.Items.Single(l => l.OriginalLineId == fractional.Id).Quantity == .001m,
+    "a thousandth-unit purchase return preserves exact quantities and whole-rial credit");
 await svc.PostOrderReturnAsync(custom.Id, Confirm(firstUnits, unitPreview.TotalCredit), "unit-test");
 var lastUnits = Request(11, (countLine.Id, .125m), (fractional.Id, 2.124m));
 var finalUnits = await svc.PreviewOrderReturnAsync(custom.Id, lastUnits);
 await svc.PostOrderReturnAsync(custom.Id, Confirm(lastUnits, finalUnits.TotalCredit), "unit-test");
 Check(finalUnits.BalanceAfter == 0m && (await svc.GetOrderAsync(custom.Id))!.IsFullyReturned,
     "exact historical count-unit residual exhausts with no quantity or money drift");
+
+// A whole-rial invoice might already have a fractional return from before the change.
+// The last return must exhaust the remaining 66.67, not over-credit by rounding it to 67.
+var oldSplit = new Db.Transaction { Number = "B-OLD-SPLIT", Type = TransactionType.Purchase, Date = day,
+    PartyId = supplier.Id, WarehouseId = wh.Id, Amount = 100m, PaymentMethod = PaymentMethod.Credit,
+    Lines = new() { new() { ProductId = countProduct.Id, Quantity = 3m, Price = 34m, GrossAmount = 102m, DiscountAmount = 2m } } };
+db.Add(oldSplit); await db.SaveChangesAsync();
+var splitId = oldSplit.Lines.Single().Id;
+db.Add(new Db.Transaction { Number = "PRR-OLD-SPLIT", Type = TransactionType.PurchaseReturn, Date = day.AddDays(1),
+    ReturnOfOrderId = oldSplit.Id, PartyId = supplier.Id, WarehouseId = wh.Id, Amount = 33.33m, PaymentMethod = PaymentMethod.Credit,
+    Lines = new() { new() { ProductId = countProduct.Id, ReturnOfLineId = splitId, Quantity = 1m, Price = 34m, GrossAmount = 33.33m } } });
+await db.SaveChangesAsync();
+var lastSplit = Request(2, (splitId, 2m));
+var priorSplit = await svc.PreviewOrderReturnAsync(oldSplit.Id, lastSplit);
+Check(priorSplit.TotalCredit == 66.67m && priorSplit.BalanceAfter == 0m, "legacy fractional return remains exactly reversible");
 
 // Exercise both the API's side-specific authorizer and the DbContext filters. A valid ID is not authorization.
 db.SystemCompanies.AddRange(new Db.SystemCompany { Id = 41, Name = "A" }, new Db.SystemCompany { Id = 42, Name = "B" });

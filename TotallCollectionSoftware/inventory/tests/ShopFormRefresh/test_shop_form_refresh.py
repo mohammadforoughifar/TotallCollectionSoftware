@@ -29,7 +29,7 @@ class ChequeProvenanceContracts(unittest.TestCase):
         self.assertIn('calculatedChequeSchedule = null;', apply.split('if (calcInterestOnly)', 1)[1])
         self.assertIn('cheques = newCheques; chequeAmounts = newAmounts; chequeDates = newDates;', apply)
         self.assertIn('new CalculatedChequeSchedule(calculation, goodsTotal, CashPart, InstSum()', apply)
-        load = section('if (IsEdit)\n            {\n                // پر کردن فرم', 'else\n            {\n                date = DateTime.Now;')
+        load = section('if (IsEdit)\n            {\n                // پر کردن فرم', 'else\n            {\n                var def = bankAccounts')
         self.assertNotIn('calculatedChequeSchedule =', load)
         self.assertIn('@if (showForm)\n{\n    <OrderForm', ORDERS)
         self.assertNotIn('DbContext', SCHEDULE)

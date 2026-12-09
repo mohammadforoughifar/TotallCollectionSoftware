@@ -125,7 +125,7 @@ class InvoiceEnhancements(unittest.TestCase):
     def test_credit_settlement_amounts_are_grouped_during_input(self):
         orders = read('Inventory.Client/Pages/Orders/Orders.razor')
         self.assertIn('value="@orderCreditAmountText" @oninput="OnOrderCreditAmountInput"', orders)
-        self.assertIn('orderCreditAmountText = Fa.FormatTyping(e.Value?.ToString())', orders)
+        self.assertIn('? PurchaseSalePriceInput.Format(e.Value?.ToString(), orderCreditAmountText) : Fa.FormatTyping(e.Value?.ToString())', orders)
         self.assertIn('value="@creditAmountText" @oninput="OnCreditAmountInput"', orders)
         self.assertIn('creditAmountText = Fa.FormatTyping(e.Value?.ToString())', orders)
 

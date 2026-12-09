@@ -141,12 +141,17 @@ public partial class InventoryService
             var original = source.Lines.SingleOrDefault(l => l.Id == req.OriginalLineId);
             if (original is null || !products.TryGetValue(original.ProductId, out var product) || product.CompanyId != source.CompanyId)
                 throw new InvalidOperationException("ردیف برگشت متعلق به این فاکتور نیست یا کالای آن یافت نشد.");
-            var previousQty = returned[original.Id].Sum(l => l.Quantity);
+            var history = returned[original.Id];
+            var previousQty = history.Sum(l => l.Quantity);
             if (!ShopQuantityRules.CanReturnPartial(UnitRule(product, unitRules), req.Quantity, original.Quantity - previousQty))
                 throw new InvalidOperationException($"مقدار برگشت جزئی «{product.Name}» با واحد «{product.Unit}» سازگار نیست؛ نوع مقدار واحد را بررسی کنید.");
             var goods = LineNetGoods(original);
+            // Apportion a whole-rial purchase in whole rials. If a historical line or an
+            // earlier return carried fractions, keep its original precision to reverse it exactly.
+            bool wholeRials = purchase && ShopInvoiceAmounts.IsWholePrice(goods) && ShopInvoiceAmounts.IsWholePrice(original.VatAmount)
+                && history.All(l => ShopInvoiceAmounts.IsWholePrice(LineNetGoods(l)) && ShopInvoiceAmounts.IsWholePrice(l.VatAmount));
             SaleChequeReturnPlanner.Line amounts;
-            try { amounts = SaleChequeReturnPlanner.PlanLine(original.Quantity, previousQty, req.Quantity, goods, original.VatAmount); }
+            try { amounts = SaleChequeReturnPlanner.PlanLine(original.Quantity, previousQty, req.Quantity, goods, original.VatAmount, wholeRials); }
             catch (ArgumentOutOfRangeException ex) { throw new InvalidOperationException(ex.Message, ex); }
             // Do not put a guessed cost back in the warehouse for an unpriced historical sale.
             decimal? unitCost = original.UnitCostSnapshot;

@@ -20,7 +20,7 @@ class ReportContract(unittest.TestCase):
         self.assertIn('warehouseId, SelectedChequeIncome', ui)
         self.assertIn('detail.GoodsAmount + detail.ReturnedGoodsAmount', ui)
         self.assertIn('detail.IssuedChequeIncomeAmount.MoneyExact()', ui)
-        self.assertIn('summary.TotalAmount.MoneyExact()', ui)
+        self.assertIn('summary.TotalAmount.InvoiceMoney(isPurchase)', ui)
 
     def test_statistics_use_goods_without_income(self):
         s = read('Inventory.Api/Services/Reports/OperationsReportsService.cs')

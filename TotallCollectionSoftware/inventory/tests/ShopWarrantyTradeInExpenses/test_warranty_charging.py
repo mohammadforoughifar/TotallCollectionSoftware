@@ -145,11 +145,12 @@ class ChargingInvariants(unittest.TestCase):
     def test_warranty_sale_aggregates_repeated_parts_and_blocks_future_stock(self):
         catalog = read('src/Inventory.Api/Services/Catalog/InventoryService.cs')
         create = catalog[catalog.index('public async Task<Order> CreateOrderAsync'):catalog.index('public async Task<Order?> GetOrderAsync')]
-        self.assertIn('if (cmd.IsWarrantyInvoice)', create)
+        self.assertIn('if (cmd.IsWarrantyInvoice && !settings.AllowNegativeStock)', create)
         self.assertIn('t.Date > date', create)
-        self.assertIn('GroupBy(l => l.ProductId)', create)
-        self.assertIn('group.Sum(l => l.Quantity)', create)
-        self.assertIn('if (cmd.Type == TransactionType.Sale && !settings.AllowNegativeStock)', create)
+        guard = catalog.split('private async Task EnsureSaleStockAsync(', 1)[1].split('public async Task<PagedResult<StockItem>>', 1)[0]
+        self.assertIn('GroupBy(l => l.ProductId)', guard)
+        self.assertIn('g.Sum(l => l.Quantity)', guard)
+        self.assertIn('await EnsureSaleStockAsync(cmd, date, products);', create)
 
     def test_draft_retry_checks_content_and_locks_customer_identity(self):
         warranty = read('src/Inventory.Api/Services/Repairs/ShopWarrantyService.cs')

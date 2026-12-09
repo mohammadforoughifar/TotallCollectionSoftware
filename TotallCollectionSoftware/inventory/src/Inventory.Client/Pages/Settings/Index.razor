@@ -87,7 +87,7 @@
                        @onchange="@(() => model.AllowNegativeStock = false)" />
                 <label class="form-check-label" for="negNo">
                     <span class="fw-500">موجودی منفی غیرمجاز (پیشنهادی)</span>
-                    <div class="fs-8 text-muted">فروش بیش از موجودی و حذف/ویرایش سند خریدی که موجودی را منفی کند، رد می‌شود</div>
+                    <div class="fs-8 text-muted">حذف یا ویرایش سند خریدی که ماندهٔ انبار را منفی کند رد می‌شود.</div>
                 </label>
             </div>
             <div class="form-check">
@@ -96,7 +96,7 @@
                        @onchange="@(() => model.AllowNegativeStock = true)" />
                 <label class="form-check-label" for="negYes">
                     <span class="fw-500">موجودی منفی مجاز</span>
-                    <div class="fs-8 text-muted">هیچ محدودیتی روی منفی شدن موجودی اعمال نمی‌شود</div>
+                    <div class="fs-8 text-muted">این گزینه فروش بدون موجودی را مجاز نمی‌کند. برای فاکتور فروش، موجودی همان انبار در تاریخ فاکتور همیشه کنترل می‌شود.</div>
                 </label>
             </div>
         }

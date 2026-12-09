@@ -32,6 +32,9 @@ public static class PersianExtensions
     /// <summary>مبلغ ثبت‌شده با حفظ اعشار مالی.</summary>
     public static string MoneyExact(this decimal v) => Fa.MoneyExact(v);
 
+    /// <summary>خرید همیشه به ریال صحیح نمایش داده می‌شود؛ دقت سوابق فروش تغییر نمی‌کند.</summary>
+    public static string InvoiceMoney(this decimal value, bool purchase) => purchase ? Fa.Money(value) : Fa.MoneyExact(value);
+
     /// <summary>عدد صحیح با ارقام فارسی</summary>
     public static string Num(this decimal v) => Fa.Number(v);
 

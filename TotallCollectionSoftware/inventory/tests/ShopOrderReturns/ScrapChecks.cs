@@ -30,6 +30,9 @@ internal static class ScrapChecks
         var stock = await service.GetStockQuantitiesAsOfAsync(today, warehouse.Id, new[] { product.Id });
         check(stock[(warehouse.Id, product.Id)] == 5 && (await db.Stocks.SingleAsync()).Quantity == 5 && doc.Quantity == 2,
             "scrap posts a distinct document and reduces physical and displayed stock");
+        var onPurchaseDay = (await service.GetInvoiceStockPageAsync(today.AddDays(-2), warehouse.Id, 1, 20)).Items.Single();
+        check(onPurchaseDay.Quantity == 10m && onPurchaseDay.SellableQuantity == 5m,
+            "backdated sales reserve both later sale and later scrap in the invoice picker");
         var kardex = await service.GetKardexAsync(product.Id, warehouse.Id, null, null);
         check(kardex.Last().Type == TransactionType.Scrap && kardex.Last().OutQty == 2 && kardex.Last().Balance == 5,
             "scrap appears as an outgoing movement in quantity kardex");

@@ -20,6 +20,7 @@ public static class Tests
         var checks = await DialogChecks();
         checks += await InvoiceChecks(TransactionType.Purchase);
         checks += await InvoiceChecks(TransactionType.Sale);
+        checks += await PurchaseRialFormChecks();
         checks += await RepairChecks();
         checks += await PermissionChecks();
         checks += await TransportTests.Run();
@@ -168,6 +169,39 @@ public static class Tests
         return h.Checks;
     }
 
+    private static async Task<int> PurchaseRialFormChecks()
+    {
+        await using var h = new Harness();
+        h.Fixture.Products[0].Unit = "کیلوگرم";
+        h.Fixture.Products[0].AllowsFractionalQuantity = true;
+        var old = new Order { Id = 42, Type = TransactionType.Purchase, WarehouseId = 7, PartyId = 20,
+            Date = DateTime.Today, PaymentMethod = PaymentMethod.Cash, TotalAmount = 1652.2m, CashAmount = 1652.2m,
+            Lines = new() { new() { Id = 11, ProductId = 1, Quantity = 1.5m, Unit = "کیلوگرم", Price = 1001m,
+                GrossAmount = 1502m, VatValue = 10m, VatAmount = 150.2m } } };
+        foreach (var copy in new[] { false, true })
+        {
+            var args = new Dictionary<string, object?> { ["Type"] = old.Type };
+            if (copy) args["CopyTemplate"] = InvoiceCopyTemplate.From(old); else args["EditOrder"] = old;
+            var root = await h.Render<OrderForm>(args);
+            var page = h.Capture.Last<OrderForm>();
+            var line = Probe.Get<IList>(page, "lines").Cast<object>().Single();
+            var html = await h.Html(root);
+            h.Check(Probe.Get<decimal>(line, "Qty") == 1.5m && Probe.Get<decimal>(line, "VatAmount") == 150m &&
+                Probe.Get<decimal>(page, "goodsTotal") == 1652m && html.Contains(Fa.Money(1652m)) && !html.Contains(Fa.MoneyExact(1652.2m)),
+                $"purchase {(copy ? "copy" : "edit")} shows whole rials without reusing the historical VAT snapshot");
+            await h.Act(page, "OnVatInput", line, "۱۱۰٫۵");
+            await h.Act(page, "GoToPayment");
+            h.Check(Probe.Get<int>(page, "invoiceStep") == 1 && !string.IsNullOrWhiteSpace(Probe.Get<string?>(page, "formError")),
+                "fractional fixed purchase VAT is not submitted");
+            await h.Act(page, "OnVatInput", line, "۱۰");
+            await h.Act(page, "GoToPayment");
+            h.Check(Probe.Get<int>(page, "invoiceStep") == 2 && Probe.Get<decimal>(page, "CashPart") == 1652m &&
+                old.TotalAmount == 1652.2m && old.Lines.Single().VatAmount == 150.2m,
+                "payment uses the rounded purchase total without modifying the source invoice");
+        }
+        return h.Checks;
+    }
+
     private static async Task<int> InvoiceChecks(TransactionType type)
     {
         await using var h = new Harness();
@@ -218,7 +252,7 @@ public static class Tests
         var stock = Probe.Get<InvoiceWarehouseStock>(page, "warehouseStock");
         h.Check(!stock.Quantities.ContainsKey(saved.Id) && stock.Quantities[1] == 10, type + ": quick entry does not fabricate inventory or change existing stock");
         if (type == TransactionType.Sale)
-            h.Check(Probe.Get<bool?>(page, "allowNegativeStock") == false && (await h.Html(root)).Contains("ناموجود"), "sale: existing zero-stock warning and negative-stock setting remain active");
+            h.Check(stock.IsLoaded && stock.SellableFor(saved.Id) == 0 && (await h.Html(root)).Contains("ناموجود"), "sale: a newly defined item with no opening has zero sellable quantity and a stock warning");
         if (type == TransactionType.Sale)
         {
             await h.Act(page, "OpenQuickProduct", target);

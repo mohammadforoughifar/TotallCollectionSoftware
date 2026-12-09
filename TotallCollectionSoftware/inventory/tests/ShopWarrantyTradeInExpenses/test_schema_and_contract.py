@@ -123,7 +123,7 @@ class SchemaTests(unittest.TestCase):
 class SourceContractTests(unittest.TestCase):
     def test_signed_chart_and_print_table(self):
         s = source('src/Inventory.Client/Pages/Operations/OrderReportTrend.razor')
-        for term in ('trend-zero-grid', 'Y(p.Amount)', 'p.Amount < 0', 'class="trend-data"', 'MoneyExact()'):
+        for term in ('trend-zero-grid', 'Y(p.Amount)', 'p.Amount < 0', 'class="trend-data"', 'p.Amount.InvoiceMoney(Purchase)'):
             self.assertIn(term, s)
         printer = source('src/Inventory.Client/wwwroot/js/shop-print-preview.js')
         self.assertIn("mode === 'order-report'", printer)

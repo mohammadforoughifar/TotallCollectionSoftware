@@ -29,7 +29,7 @@ class VatContract(unittest.TestCase):
         self.assertIn('original.VatAmount', line_math)
         self.assertGreaterEqual(service.count('VatAmount = amounts.VatAmount'), 3)
         self.assertGreaterEqual(service.count('ShopInvoiceLineMath.Total(cmd.Lines'), 3)
-        self.assertIn('ShopInvoiceLineMath.Calculate(l, true, oldLine)', service)
+        self.assertIn('ShopInvoiceLineMath.Calculate(l, linePolicy, oldLine)', service)
         self.assertIn('line.VatValue ??= existingLineVat.TryGetValue', service)
         self.assertIn('oldVat.ProductId == line.ProductId', service)
         self.assertIn('l.Profit = decimal.Round(l.AfterDiscount', service)

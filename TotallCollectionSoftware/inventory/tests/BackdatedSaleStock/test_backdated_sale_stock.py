@@ -28,6 +28,7 @@ ORDERS_CTRL = (API / 'Controllers/Sales/OrdersController.cs').read_text(encoding
 DTOS = (SHARED / 'Dtos/OperationDtos.cs').read_text(encoding='utf-8')
 SNAPSHOT = (CLIENT / 'Pages/Orders/InvoiceWarehouseStock.cs').read_text(encoding='utf-8')
 FORM = (CLIENT / 'Pages/Orders/OrderForm.razor').read_text(encoding='utf-8')
+RULES = (SHARED / 'ShopQuantityRules.cs').read_text(encoding='utf-8')
 
 
 def section(text, start, end):
@@ -41,54 +42,50 @@ def section(text, start, end):
 class ServerContract(unittest.TestCase):
     """سرور مقدار «قابل ثبت» را حساب و در ثبت/ویرایش اعمال می‌کند."""
 
-    def test_service_exposes_forward_safe_availability(self):
-        self.assertIn('Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetSellableQuantitiesAsync(', IFACE)
-        self.assertIn('public async Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetSellableQuantitiesAsync(', SERVICE)
+    def test_service_exposes_both_dated_and_forward_safe_availability(self):
+        signature = 'Task<PagedResult<InvoiceStockItem>> GetInvoiceStockPageAsync('
+        self.assertIn(signature, IFACE)
+        body = section(SERVICE, signature, 'private async Task EnsureSaleStockAsync(')
+        self.assertIn('ReadStockAvailabilityAsync(_db, asOf, warehouseId, productIds,', body)
+        self.assertIn('Quantity = p.Value, SellableQuantity = p.Value', body)
+        self.assertIn('moves.RemoveAll(m => m.Date < end)', body)
+        self.assertIn('db.InvLedger.AsNoTracking().Where(e => e.Date >= end)', body)
+        self.assertIn('where !l.NonStockReturn', body)
+        self.assertIn('TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => balance - Quantity', body)
+        self.assertIn('_ => warehouseBalance + Quantity', body)
+        self.assertIn('item.SellableQuantity = Math.Min(item.SellableQuantity, next);', body)
 
-    def test_forward_replay_keeps_the_lowest_balance(self):
-        body = section(SERVICE, 'public async Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetSellableQuantitiesAsync(',
-                       '/// پیام خطای موجودی با تفکیک')
-        # نقطهٔ شروع: ماندهٔ تاریخ سند، نه تجمیع فعلی
-        self.assertIn('var lowest = await GetStockQuantitiesAsOfAsync(asOfDay, warehouseId, productIds, excludeTransactionId);', body)
-        # گردش اسناد پس از تاریخ سند
-        self.assertIn('Where(t => t.Date >= end)', body)
-        # گردش ماژول انبارداری پس از تاریخ سند
-        self.assertIn('_db.InvLedger.AsNoTracking().Where(e => e.Date >= end)', body)
-        # تنظیم موجودی (Initial/Adjustment) «reset» است نه افزایش
-        self.assertIn('var isReset = t.Type is not (TransactionType.Purchase or TransactionType.SaleReturn', body)
-        self.assertIn('var next = m.Reset ? m.Delta : running + m.Delta;', body)
-        # کمینهٔ مسیر، جدا از ماندهٔ جاری
-        self.assertIn('var balance = new Dictionary<(int WarehouseId, int ProductId), decimal>(lowest);', body)
-        self.assertIn('if (!lowest.TryGetValue(m.Key, out var floor) || next < floor) lowest[m.Key] = next;', body)
-        # سند در حال ویرایش نباید دوبار حساب شود
-        self.assertIn('excludeTransactionId', body)
+    def test_goods_are_checked_for_the_selected_warehouse_and_summed_before_comparison(self):
+        guard = section(SERVICE, 'private async Task EnsureSaleStockAsync(', 'public async Task<PagedResult<StockItem>>')
+        self.assertIn('!products[l.ProductId].IsService', guard)
+        self.assertIn('.GroupBy(l => l.ProductId)', guard)
+        self.assertIn('g => g.Sum(l => l.Quantity)', guard)
+        self.assertIn('ReadStockAvailabilityAsync(_db, date, cmd.WarehouseId, requested.Keys, excludeTransactionId, includeFuture: true)', guard)
+        self.assertIn('item?.Quantity ?? 0m, item?.SellableQuantity ?? 0m', guard)
+        self.assertNotIn('AllowNegativeStock', guard)
+        self.assertIn('requested <= atDate && requested <= sellable', RULES)
 
-    def test_sale_create_uses_sellable_not_dated_stock(self):
-        body = section(SERVICE, 'if (cmd.Type == TransactionType.Sale && !settings.AllowNegativeStock)',
-                       '// معرف سند فروش')
-        self.assertIn('var asOfStock = await GetStockQuantitiesAsOfAsync(date, cmd.WarehouseId, productIds);', body)
-        self.assertIn('var sellableStock = await GetSellableQuantitiesAsync(date, cmd.WarehouseId, productIds);', body)
-        self.assertIn('if (sellable < quantity)', body)
-        self.assertIn('SellableStockMessage(name, atDate, sellable)', body)
-        # سطرهای تکراری یک کالا با هم جمع می‌شوند، نه سطر‌به‌سطر
-        self.assertIn('.GroupBy(l => l.ProductId)', body)
-        self.assertIn('var quantity = group.Sum(l => l.Quantity);', body)
+    def test_sale_create_is_mandatory_and_transactional(self):
+        create = section(SERVICE, 'public async Task<Order> CreateOrderAsync(', 'public async Task<Order?> GetOrderAsync(')
+        self.assertIn('BeginTransactionAsync(IsolationLevel.Serializable)', create)
+        self.assertNotIn('TransactionType.Sale && !settings.AllowNegativeStock', create)
+        self.assertLess(create.index('await EnsureSaleStockAsync(cmd, date, products);'), create.index('_db.Transactions.Add(txn)'))
 
-    def test_sale_update_paths_also_check_later_consumption(self):
-        self.assertIn('var updateSellable = await GetSellableQuantitiesAsync(updateAsOf, cmd.WarehouseId, updateIds, txn.Id);', SERVICE)
-        self.assertIn('var sellableStock = await GetSellableQuantitiesAsync(editDate, cmd.WarehouseId, productIds, saleId);', SERVICE)
-        self.assertEqual(SERVICE.count('SellableStockMessage(name, atDate, sellable)'), 3)
+    def test_updates_use_replacement_date_and_do_not_credit_a_return_twice(self):
+        self.assertIn('await EnsureSaleStockAsync(cmd, cmd.Date == default ? txn.Date : cmd.Date, products, txn.Id);', SERVICE)
+        charged = section(SERVICE, 'public async Task<Order> EditSaleChequeOrderAsync(', 'public async Task<List<TrsAccount>>')
+        self.assertLess(charged.index('VoidInTransactionAsync'), charged.index('await EnsureSaleStockAsync(cmd, editDate, products);'))
+        self.assertNotIn('AllowNegativeStock', charged)
 
-    def test_message_separates_dated_stock_from_later_sales(self):
-        helper = section(SERVICE, 'private static string SellableStockMessage(',
-                         'public async Task<PagedResult<StockItem>> GetStockAsync(')
-        self.assertIn('var later = atDate - sellable;', helper)
-        self.assertIn('بعد از این تاریخ', helper)
-        self.assertIn('عدد قابل ثبت است', helper)
+    def test_error_identifies_day_and_counts(self):
+        self.assertIn('PersianDate.ToShortFa(day)', RULES)
+        self.assertIn('Qty(requested)', RULES)
+        self.assertIn('Qty(atDate)', RULES)
+        self.assertIn('بعد از این تاریخ', RULES)
 
-    def test_stock_endpoint_reports_sellable_quantity(self):
-        self.assertIn('var sellableQuantities = await _service.GetSellableQuantitiesAsync(asOfDate, warehouseId);', ORDERS_CTRL)
-        self.assertIn('SellableQuantity = sellableQuantities.TryGetValue((s.WarehouseId, s.ProductId), out var sellable)', ORDERS_CTRL)
+    def test_stock_endpoint_reports_the_same_availability(self):
+        self.assertIn('GetInvoiceStockPageAsync(asOfDate, warehouseId,', ORDERS_CTRL)
+        self.assertIn('stock.GetValueOrDefault((warehouseId, id))', SERVICE)
         dto = section(DTOS, 'public class InvoiceStockItem', '/// <summary>موجودی فعلی یک کالا در یک انبار</summary>')
         self.assertIn('public decimal Quantity { get; set; }', dto)
         self.assertIn('public decimal SellableQuantity { get; set; }', dto)
@@ -106,30 +103,31 @@ class ClientContract(unittest.TestCase):
 
     def test_form_blocks_over_sellable_quantity(self):
         validator = section(FORM, 'private bool ValidateSellableStock(', 'private async Task SaveProforma()')
-        self.assertIn('if (Type != TransactionType.Sale || IsProforma || warehouseId <= 0) return true;', validator)
-        self.assertIn('if (!warehouseStock.IsLoaded || allowNegativeStock == true) return true;', validator)
-        self.assertIn('var sellable = warehouseStock.SellableFor(group.Key) + own;', validator)
-        self.assertIn('if (requested <= sellable) continue;', validator)
-        self.assertIn('ShowFormError(later > 0', validator)
+        self.assertIn('if (Type != TransactionType.Sale || IsProforma) return true;', validator)
+        self.assertIn('if (goods.Count == 0) return true;', validator)
+        self.assertIn('!warehouseStock.IsLoaded || warehouseStock.WarehouseId != warehouseId || warehouseStock.AsOf != date?.Date', validator)
+        self.assertIn('ShopQuantityRules.SaleStockError(ProductLabel(group.Key), StockAsOf, group.Sum(l => l.Qty)', validator)
+        self.assertIn('ShowFormError(error); return false;', validator)
         self.assertIn('if (!ValidateSellableStock(validLines)) return false;', FORM)
 
-    def test_editing_does_not_double_count_its_own_lines(self):
-        helper = section(FORM, 'private decimal OwnInvoiceQuantity(', 'private string ProductLabel(')
-        self.assertIn('IsEdit && EditOrder is not null', helper)
-        self.assertIn('EditOrder.Lines.Where(l => l.ProductId == productId).Sum(l => l.Quantity)', helper)
-        validator = section(FORM, 'private bool ValidateSellableStock(', 'private async Task SaveProforma()')
-        self.assertIn('var own = OwnInvoiceQuantity(group.Key);', validator)
+    def test_editing_uses_server_snapshot_not_a_blind_quantity_addback(self):
+        self.assertIn('IsEdit && Type == TransactionType.Sale ? EditOrder!.Id : null', FORM)
+        self.assertNotIn('OwnInvoiceQuantity(', FORM)
+        self.assertIn('DateTime.SpecifyKind(date!.Value, DateTimeKind.Unspecified)', FORM)
+        self.assertIn('Date = InvoiceDocumentDate,', FORM)
+        self.assertIn('t.Id == editingSaleId && t.Type == TransactionType.Sale && t.WarehouseId == warehouseId', SERVICE)
+        self.assertIn('_db.Transactions.Any(r => r.ReturnOfOrderId == t.Id)', SERVICE)
+        self.assertIn('excludeTransactionId: sale is { Charged: false, Returned: false }', SERVICE)
+        self.assertIn('previewReturnForSaleId: sale is { Charged: true, Returned: false }', SERVICE)
+        self.assertIn('Date = ReplacementReturnDay(m.Date, day)', SERVICE)
 
-    def test_negative_stock_setting_is_respected(self):
-        self.assertIn('@inject ISettingsService SettingsSvc', FORM)
-        self.assertIn('private bool? allowNegativeStock;', FORM)
-        self.assertIn('allowNegativeStock = (await SettingsSvc.GetAsync())?.AllowNegativeStock ?? false;', FORM)
-        # نامشخص بودن تنظیمات نباید فروش سالم را ببندد
-        self.assertIn('catch { allowNegativeStock = null; }', FORM)
+    def test_no_negative_stock_setting_bypass(self):
+        self.assertNotIn('allowNegativeStock', FORM)
+        self.assertNotIn('AllowNegativeStock', FORM)
 
     def test_row_and_picker_show_the_sellable_limit(self):
         self.assertIn('data-sellable-stock="@l.ProductId"', FORM)
-        self.assertIn('قابل ثبت با احتساب فروش بعد از', FORM)
+        self.assertIn('قابل فروش برای این فاکتور:', FORM)
         self.assertIn('data-sellable-short="@option.Id"', FORM)
 
 
@@ -162,15 +160,25 @@ class AvailabilityMirror(unittest.TestCase):
         # فروش ۱ بعد از تاریخ (۳) و سپس خرید ۱۰: کمینه همان ۳ می‌ماند.
         self.assertEqual(self.sellable(4, [(-1, False), (10, False)]), 3)
 
+    def test_future_first_receipt_and_opening_cannot_fund_the_prior_day(self):
+        for is_reset in (True, False):
+            with self.subTest(is_reset=is_reset):
+                self.assertEqual(self.sellable(0, [(8, is_reset)]), 0)
+
     def test_reset_is_not_an_increase(self):
         # تنظیم موجودی = «reset»؛ نباید مثل افزایش جمع شود.
         self.assertEqual(self.sellable(4, [(-4, False), (20, True)]), 0)
 
-    def test_own_invoice_is_added_back_while_editing(self):
-        # در ویرایش، مقدار خود سند از موجودی کنار گذاشته می‌شود (سرور: excludeTransactionId).
-        stock_at_date, own, later_sale = 4, 4, 1
-        sellable_with_own = (stock_at_date - own - later_sale) + own
-        self.assertEqual(sellable_with_own, stock_at_date - later_sale)
+    def test_charge_return_and_in_place_edit_have_different_timelines(self):
+        # Two bought, two sold, then a count of one. On the later replacement day,
+        # ignoring the sale leaves one; posting the full return gives three.
+        def end_balance(moves):
+            running = 0
+            for quantity, reset in moves:
+                running = quantity if reset else running + quantity
+            return running
+        self.assertEqual(end_balance([(2, False), (1, True)]), 1)
+        self.assertEqual(end_balance([(2, False), (-2, False), (1, True), (2, False)]), 3)
 
 
 if __name__ == '__main__':

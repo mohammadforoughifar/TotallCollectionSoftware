@@ -48,13 +48,13 @@ else
         else
         {
             <div class="report-kpis">
-                <article class="report-kpi kpi-net"><div class="kpi-label">@Side خالص <i class="bi bi-wallet2"></i></div><div class="kpi-value">@summary.TotalAmount.MoneyExact() <small>ریال</small></div></article>
-                <article class="report-kpi kpi-gross"><div class="kpi-label">@Side ناخالص <i class="bi bi-receipt"></i></div><div class="kpi-value">@summary.GrossAmount.MoneyExact() <small>ریال</small></div><div class="kpi-foot">پیش از کسر برگشتی‌ها</div></article>
-                <article class="report-kpi kpi-return"><div class="kpi-label">برگشت از @Side <i class="bi bi-arrow-return-left"></i></div><div class="kpi-value">@((-summary.ReturnAmount).MoneyExact()) <small>ریال</small></div><div class="kpi-foot return-count">@summary.ReturnCount.Num() برگشت</div></article>
+                <article class="report-kpi kpi-net"><div class="kpi-label">@Side خالص <i class="bi bi-wallet2"></i></div><div class="kpi-value">@summary.TotalAmount.InvoiceMoney(isPurchase) <small>ریال</small></div></article>
+                <article class="report-kpi kpi-gross"><div class="kpi-label">@Side ناخالص <i class="bi bi-receipt"></i></div><div class="kpi-value">@summary.GrossAmount.InvoiceMoney(isPurchase) <small>ریال</small></div><div class="kpi-foot">پیش از کسر برگشتی‌ها</div></article>
+                <article class="report-kpi kpi-return"><div class="kpi-label">برگشت از @Side <i class="bi bi-arrow-return-left"></i></div><div class="kpi-value">@((-summary.ReturnAmount).InvoiceMoney(isPurchase)) <small>ریال</small></div><div class="kpi-foot return-count">@summary.ReturnCount.Num() برگشت</div></article>
             </div>
-            <div class="report-context"><span><i class="bi bi-file-earmark-text"></i><b>@summary.DocumentCount.Num()</b> فاکتور</span><span><i class="bi bi-list-ul"></i><b>@summary.LineCount.Num()</b> ردیف کالا</span><span><i class="bi bi-box-seam"></i><b>@summary.TotalQuantity.Qty()</b> واحد خالص</span><span><i class="bi bi-calculator"></i> میانگین هر سند <b>@summary.AverageDocumentAmount.MoneyExact()</b> ریال</span>
+            <div class="report-context"><span><i class="bi bi-file-earmark-text"></i><b>@summary.DocumentCount.Num()</b> فاکتور</span><span><i class="bi bi-list-ul"></i><b>@summary.LineCount.Num()</b> ردیف کالا</span><span><i class="bi bi-box-seam"></i><b>@summary.TotalQuantity.Qty()</b> واحد خالص</span><span><i class="bi bi-calculator"></i> میانگین هر سند <b>@summary.AverageDocumentAmount.InvoiceMoney(isPurchase)</b> ریال</span>
                 @if (isPurchase)
-                { <span class="composition-note" data-purchase-cheque-interest-kpi>سود چک <b>@summary.PurchaseChequeInterestAmount.MoneyExact()</b> · تعهد پس از برگشت <b>@((summary.TotalAmount + summary.PurchaseChequeInterestAmount).MoneyExact())</b> ریال</span> }
+                { <span class="composition-note" data-purchase-cheque-interest-kpi>سود چک <b>@summary.PurchaseChequeInterestAmount.Money()</b> · تعهد پس از برگشت <b>@((summary.TotalAmount + summary.PurchaseChequeInterestAmount).Money())</b> ریال</span> }
                 else if (CanSeeProfit)
                 { <span class="composition-note">ترکیب ناخالص: کالا و خدمات <b>@((summary.GrossAmount - summary.ChequeIncomeAmount).MoneyExact())</b> + درآمد چک هنگام صدور <b>@summary.ChequeIncomeAmount.MoneyExact()</b> ریال</span> }
             </div>
@@ -66,7 +66,7 @@ else
                     @for (var i = 0; i < (allParties || printRequested ? summary.TopParties.Count : Math.Min(3,summary.TopParties.Count)); i++)
                     {
                         var p = summary.TopParties[i];
-                        <button class="party-rank" @onclick="() => SelectParty(p.PartyId)" title="فیلتر گزارش: @p.PartyName"><span class="rank-num">@((i+1).Num())</span><span class="party-avatar @(i%3 == 1 ? "avatar-blue" : i%3 == 2 ? "avatar-purple" : "")">@p.PartyName.FirstOrDefault()</span><span class="party-name">@p.PartyName<small>@p.DocumentCount.Num() فاکتور · @p.LineCount.Num() ردیف · @p.TotalQuantity.Qty() واحد خالص · @p.ReturnCount.Num() برگشت</small></span><b>@p.TotalAmount.MoneyExact() ریال</b></button>
+                        <button class="party-rank" @onclick="() => SelectParty(p.PartyId)" title="فیلتر گزارش: @p.PartyName"><span class="rank-num">@((i+1).Num())</span><span class="party-avatar @(i%3 == 1 ? "avatar-blue" : i%3 == 2 ? "avatar-purple" : "")">@p.PartyName.FirstOrDefault()</span><span class="party-name">@p.PartyName<small>@p.DocumentCount.Num() فاکتور · @p.LineCount.Num() ردیف · @p.TotalQuantity.Qty() واحد خالص · @p.ReturnCount.Num() برگشت</small></span><b>@p.TotalAmount.InvoiceMoney(isPurchase) ریال</b></button>
                     }
                     @if (summary.TopParties.Count == 0) { <p class="text-muted small mt-3">طرف‌حسابی در این بازه ثبت نشده است.</p> }
                     </div>
@@ -99,9 +99,9 @@ else
                 @if (isPurchase)
                 {
                     <div class="order-detail-metrics">
-                        <article><small>مبلغ کالا و ارزش افزوده (ریال)</small><strong>@((detail.TotalAmount + detail.ReturnedGoodsAmount).MoneyExact()) <em>ریال</em></strong></article>
-                        <article><small>سود چک (ریال)</small><strong>@detail.PurchaseChequeInterestAmount.MoneyExact() <em>ریال</em></strong></article>
-                        <article class="metric-emphasis"><small>جمع تعهد خرید (ریال) · پس از برگشت</small><strong>@((detail.TotalAmount + detail.PurchaseChequeInterestAmount).MoneyExact()) <em>ریال</em></strong></article>
+                        <article><small>مبلغ کالا و ارزش افزوده (ریال)</small><strong>@((detail.TotalAmount + detail.ReturnedGoodsAmount).Money()) <em>ریال</em></strong></article>
+                        <article><small>سود چک (ریال)</small><strong>@detail.PurchaseChequeInterestAmount.Money() <em>ریال</em></strong></article>
+                        <article class="metric-emphasis"><small>جمع تعهد خرید (ریال) · پس از برگشت</small><strong>@((detail.TotalAmount + detail.PurchaseChequeInterestAmount).Money()) <em>ریال</em></strong></article>
                     </div>
                 }
                 else if (CanSeeProfit)
@@ -142,25 +142,25 @@ else
                                             }
                                         </td>
                                         <td class="num">@line.Quantity.Qty() @line.Unit</td>
-                                        <td class="num text-end">@line.Price.MoneyExact()</td>
-                                        <td class="num text-end">@line.Gross.MoneyExact()</td>
-                                        <td class="num text-end">@line.DiscountAmount.MoneyExact()</td>
-                                        <td class="num text-end">@line.VatAmount.MoneyExact()</td>
-                                        <td class="num text-end fw-bold">@line.Total.MoneyExact()</td>
+                                        <td class="num text-end">@line.Price.InvoiceMoney(isPurchase)</td>
+                                        <td class="num text-end">@line.Gross.InvoiceMoney(isPurchase)</td>
+                                        <td class="num text-end">@line.DiscountAmount.InvoiceMoney(isPurchase)</td>
+                                        <td class="num text-end">@line.VatAmount.InvoiceMoney(isPurchase)</td>
+                                        <td class="num text-end fw-bold">@line.Total.InvoiceMoney(isPurchase)</td>
                                     </tr>
                                 }
                             </tbody>
                             <tfoot>
                                 <tr>
                                     <th colspan="6" class="text-end">جمع اقلام طبق ردیف‌های فاکتور</th>
-                                    <th class="num text-end">@detail.Lines.Sum(l => l.Total).MoneyExact() ریال</th>
+                                    <th class="num text-end">@detail.Lines.Sum(l => l.Total).InvoiceMoney(isPurchase) ریال</th>
                                 </tr>
                             </tfoot>
                         </table>
                     </div>
                     @if (detail.ChequeReturns.Count > 0 || detail.TotalAmount != detail.IssuedAmount)
                     {
-                        <div class="order-detail-return-note"><i class="bi bi-arrow-return-left"></i> جمع برگشت‌های ثبت‌شده: <b class="num">@detail.ChequeReturns.Sum(r => r.TotalCredit).MoneyExact() ریال</b> · مبلغ فعلی فاکتور پس از برگشت و تعدیلات چک: @detail.TotalAmount.MoneyExact() ریال.</div>
+                        <div class="order-detail-return-note"><i class="bi bi-arrow-return-left"></i> جمع برگشت‌های ثبت‌شده: <b class="num">@detail.ChequeReturns.Sum(r => r.TotalCredit).InvoiceMoney(isPurchase) ریال</b> · مبلغ فعلی فاکتور پس از برگشت و تعدیلات چک: @detail.TotalAmount.InvoiceMoney(isPurchase) ریال.</div>
                     }
                 </section>
 

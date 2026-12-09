@@ -174,8 +174,9 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     await db.Database.EnsureCreatedAsync();
     var wh = new Inventory.Api.Data.Warehouse { Name = "test warehouse" };
     var party = new Inventory.Api.Data.Party { Name = "test party" };
-    var product = new Inventory.Api.Data.Product { Name = "test product", Code = "VAT-1", Unit = "عدد", PurchasePrice = 1000, IsVatIncluded = true, VatRate = 10 };
-    db.AddRange(wh, party, product);
+    var product = new Inventory.Api.Data.Product { Name = "test product", Code = "VAT-1", Unit = "کیلوگرم", PurchasePrice = 1000, IsVatIncluded = true, VatRate = 10 };
+    var account = new Inventory.Api.Data.TrsAccount { Name = "test cash", Code = "VAT-CASH", Kind = TreasuryAccountKind.Cash, OpeningBalance = 100_000m };
+    db.AddRange(wh, party, product, account);
     await db.SaveChangesAsync();
     var service = new InventoryService(db, NullLogger<InventoryService>.Instance);
     var productDto = await service.GetProductAsync(product.Id) ?? throw new Exception("missing product");
@@ -184,7 +185,7 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     await service.SaveProductAsync(productDto);
     Check(product.VatRate == 10 && product.InvoiceVatValue == 5000, "fixed invoice VAT does not modify other VAT modules");
 
-    var purchase = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, Type = TransactionType.Purchase,
+    var purchase = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, TrsAccountId = account.Id, Type = TransactionType.Purchase,
         Date = DateTime.Today, PaymentMethod = PaymentMethod.Cash,
         Lines = new() { new() { ProductId = product.Id, Quantity = 2, Price = 1000, DiscountPercent = 10, VatValue = 100 } } };
     var created = await service.CreateOrderAsync(purchase);
@@ -204,7 +205,7 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     var oldClientUpdate = await service.UpdateOrderAsync(created.Id, purchase);
     Check(oldClientUpdate.TotalAmount == 3050 && oldClientUpdate.Lines.Single().VatValue == 1250, "old clients preserve stored VAT on edit");
 
-    var sale = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, Type = TransactionType.Sale,
+    var sale = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, TrsAccountId = account.Id, Type = TransactionType.Sale,
         Date = DateTime.Today, PaymentMethod = PaymentMethod.Cheque, CashAmount = 200,
         Cheques = new() { new() { Number = "123", Amount = 790, DueDate = DateTime.Today.AddDays(1) } },
         Lines = new() { new() { ProductId = product.Id, Quantity = 1, Price = 1000, DiscountPercent = 10, VatValue = 10 } } };
@@ -291,21 +292,21 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
         "failed permission read happens before saving, avoiding an ambiguous committed invoice");
     permissions.ThrowOnRead = false;
 
-    var fractional = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, Type = TransactionType.Purchase,
+    var fractional = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, TrsAccountId = account.Id, Type = TransactionType.Purchase,
         Date = DateTime.Today, PaymentMethod = PaymentMethod.Cash,
-        Lines = new() { new() { ProductId = product.Id, Quantity = 1.25m, Price = 1.25m, VatValue = 100 } } };
+        Lines = new() { new() { ProductId = product.Id, Quantity = 1.25m, Price = 1001m, VatValue = 9.5m } } };
     var fractionalOrder = await service.CreateOrderAsync(fractional);
-    Check(fractionalOrder.Lines.Single().Gross == 1.56m && fractionalOrder.TotalAmount == 3.12m &&
-        fractionalOrder.Lines.Single().Total == 3.12m && fractionalOrder.CashAmount == 3.12m,
-        "fractional quantities keep line, invoice and payment precision consistent");
-    fractional.Lines[0].Price = 1.234m;
-    try { await service.CreateOrderAsync(fractional); throw new Exception("taxed price precision was accepted"); }
-    catch (InvalidOperationException) { Console.WriteLine("PASS: taxed price beyond storage precision rejected"); }
+    Check(fractionalOrder.Lines.Single() is { Quantity: 1.25m, Gross: 1251m, VatAmount: 119m, Total: 1370m } &&
+        fractionalOrder.TotalAmount == 1370m && fractionalOrder.CashAmount == 1370m,
+        "weighted purchase keeps fractional quantity and rate but whole line, invoice and payment");
+    fractional.Lines[0].Price = 1.25m;
+    try { await service.CreateOrderAsync(fractional); throw new Exception("fractional purchase price was accepted"); }
+    catch (InvalidOperationException e) when (e.Message.Contains("ریال صحیح")) { Console.WriteLine("PASS: fractional purchase price rejected"); }
 
     // Bug 9 runtime: a purchase dated in the future raises the *current* stock,
     // but an invoice dated today must still see only today's movements.
     var tomorrowPurchase = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id,
-        Type = TransactionType.Purchase, Date = DateTime.Today.AddDays(3), PaymentMethod = PaymentMethod.Cash,
+        Type = TransactionType.Purchase, TrsAccountId = account.Id, Date = DateTime.Today.AddDays(3), PaymentMethod = PaymentMethod.Cash,
         CashAmount = 10000, Lines = new() { new() { ProductId = product.Id, Quantity = 10, Price = 1000 } } };
     await service.CreateOrderAsync(tomorrowPurchase);
     // بدون asOf هم مبنای موجودی «امروز» است، نه تجمیع بی‌تاریخ Stocks.
@@ -331,7 +332,7 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
         "a persian-formatted asOf is converted instead of silencing the date filter");
     Check((await controller.WarehouseStock(wh.Id, 1, 1, "not-a-date")).Result is BadRequestObjectResult,
         "an unparseable asOf is rejected instead of silently showing current stock");
-    var historicalSale = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, Type = TransactionType.Sale,
+    var historicalSale = new OrderCommand { WarehouseId = wh.Id, PartyId = party.Id, TrsAccountId = account.Id, Type = TransactionType.Sale,
         Date = DateTime.Today, PaymentMethod = PaymentMethod.Cash, CashAmount = 4950,
         Lines = new() { new() { ProductId = product.Id, Quantity = 5, Price = 1000, DiscountPercent = 10, VatValue = 10 } } };
     var beforeRejectedSale = await db.Transactions.CountAsync();

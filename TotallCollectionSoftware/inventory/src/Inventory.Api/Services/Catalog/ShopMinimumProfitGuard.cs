@@ -60,7 +60,7 @@ public static class ShopMinimumProfitGuard
             var line = command.Lines[i];
             if (line.Id <= 0 || !originals.TryGetValue(line.Id, out var old)) continue;
             if (old.ProductId == line.ProductId && old.Quantity == line.Quantity && old.Price == line.Price &&
-                old.DiscountAmount == ShopInvoiceLineMath.Calculate(line, true, old).DiscountAmount)
+                old.DiscountAmount == ShopInvoiceLineMath.Calculate(line, InvoiceLinePolicy.ShopSale, old).DiscountAmount)
                 result.Add(i);
         }
         return result;

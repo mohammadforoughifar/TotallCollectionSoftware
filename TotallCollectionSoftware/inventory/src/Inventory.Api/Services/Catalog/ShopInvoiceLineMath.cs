@@ -4,6 +4,10 @@ using Db = Inventory.Api.Data;
 
 namespace Inventory.Api.Services;
 
+// Integrated sales can keep their legacy pricing. Purchases always use whole
+// rials, including opening-stock imports that do not post a shop cash movement.
+internal enum InvoiceLinePolicy { Legacy, ShopSale, Purchase }
+
 /// <summary>One invoice-line calculation shared by payment validation and persisted snapshots.</summary>
 internal static class ShopInvoiceLineMath
 {
@@ -17,12 +21,12 @@ internal static class ShopInvoiceLineMath
         original is not null && original.ProductId == input.ProductId &&
         original.Quantity == input.Quantity && original.Price == input.Price;
 
-    internal static Amounts Calculate(OrderLineInput input, bool wholeRials, Db.TransactionLine? original = null)
+    internal static Amounts Calculate(OrderLineInput input, InvoiceLinePolicy policy, Db.TransactionLine? original = null)
     {
         try
         {
-            var amounts = CalculateCore(input, wholeRials, original);
-            if (wholeRials && (amounts.Gross > OrderLineAmounts.MaxVatValue ||
+            var amounts = CalculateCore(input, policy, original);
+            if (policy != InvoiceLinePolicy.Legacy && (amounts.Gross > OrderLineAmounts.MaxVatValue ||
                 amounts.VatAmount > OrderLineAmounts.MaxVatValue || amounts.Total > OrderLineAmounts.MaxVatValue))
                 throw new InvalidOperationException("مبلغ سطر یا ارزش افزوده خارج از محدوده قابل ثبت است.");
             return amounts;
@@ -33,12 +37,24 @@ internal static class ShopInvoiceLineMath
         }
     }
 
-    private static Amounts CalculateCore(OrderLineInput input, bool wholeRials, Db.TransactionLine? original)
+    private static Amounts CalculateCore(OrderLineInput input, InvoiceLinePolicy policy, Db.TransactionLine? original)
     {
-        var sameBasis = SameBasis(input, original);
-        // A historical row keeps its saved gross even when the new policy differs.
+        var purchase = policy == InvoiceLinePolicy.Purchase;
+        if (purchase)
+        {
+            if (!ShopInvoiceAmounts.IsWholePrice(input.Price))
+                throw new InvalidOperationException("قیمت واحد خرید باید به ریال صحیح باشد.");
+            if (input.DiscountIsAmount && !ShopInvoiceAmounts.IsWholePrice(input.DiscountAmount))
+                throw new InvalidOperationException("مبلغ تخفیف خرید باید به ریال صحیح باشد.");
+            if (!input.DiscountIsAmount && (input.DiscountPercent is < 0m or > 100m ||
+                decimal.Round(input.DiscountPercent, 2) != input.DiscountPercent))
+                throw new InvalidOperationException("درصد تخفیف خرید باید بین صفر و ۱۰۰ و حداکثر با دو رقم اعشار باشد.");
+        }
+        // Reading a document never changes it. On a purchase write calculate from
+        // the entered terms, not a possibly fractional historical snapshot.
+        var sameBasis = !purchase && SameBasis(input, original);
         var gross = sameBasis ? original!.GrossAmount ?? OrderLineAmounts.Gross(original.Quantity, original.Price)
-            : wholeRials ? ShopInvoiceAmounts.Gross(input.Quantity, input.Price)
+            : policy != InvoiceLinePolicy.Legacy ? ShopInvoiceAmounts.Gross(input.Quantity, input.Price)
             : OrderLineAmounts.Gross(input.Quantity, input.Price);
         var sameDiscount = sameBasis && original!.DiscountIsAmount == input.DiscountIsAmount &&
             (input.DiscountIsAmount ? original.DiscountAmount == input.DiscountAmount
@@ -51,22 +67,22 @@ internal static class ShopInvoiceLineMath
         }
         else if (input.DiscountIsAmount)
         {
-            discount = Math.Clamp(decimal.Round(input.DiscountAmount, 0), 0, Math.Max(0, gross));
+            discount = ShopInvoiceAmounts.Discount(gross, 0m, input.DiscountAmount, true);
             percent = gross > 0 ? decimal.Round(discount * 100m / gross, 2) : 0m;
         }
         else
         {
             percent = input.DiscountPercent > 0 ? Math.Clamp(input.DiscountPercent, 0, 100) : 0m;
-            discount = percent > 0 ? decimal.Round(gross * percent / 100m, 0) : 0m;
+            discount = ShopInvoiceAmounts.Discount(gross, percent, 0m, false);
         }
         var vatValue = input.VatValue ?? 0m;
-        var vat = sameDiscount && original!.VatValue == vatValue
-            ? original.VatAmount
+        var vat = purchase ? ShopInvoiceAmounts.PurchaseVat(gross - discount, vatValue)
+            : sameDiscount && original!.VatValue == vatValue ? original.VatAmount
             : OrderLineAmounts.Vat(Math.Max(0m, gross - discount), vatValue);
         return new Amounts(gross, percent, discount, input.DiscountIsAmount, vatValue, vat);
     }
 
-    internal static decimal Total(IEnumerable<OrderLineInput> lines, bool wholeRials,
+    internal static decimal Total(IEnumerable<OrderLineInput> lines, InvoiceLinePolicy policy,
         IReadOnlyDictionary<int, Db.TransactionLine>? originals = null)
     {
         try
@@ -75,8 +91,8 @@ internal static class ShopInvoiceLineMath
             foreach (var line in lines)
             {
                 var old = originals is not null && originals.TryGetValue(line.Id, out var saved) ? saved : null;
-                total += Calculate(line, wholeRials, old).Total;
-                if (wholeRials && total > OrderLineAmounts.MaxVatValue)
+                total += Calculate(line, policy, old).Total;
+                if (policy != InvoiceLinePolicy.Legacy && total > OrderLineAmounts.MaxVatValue)
                     throw new InvalidOperationException("جمع فاکتور خارج از محدوده قابل ثبت است.");
             }
             return total;

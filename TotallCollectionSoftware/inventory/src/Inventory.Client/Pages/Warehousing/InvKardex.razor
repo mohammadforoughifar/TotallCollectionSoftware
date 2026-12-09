@@ -133,7 +133,7 @@ else
                 <div class="fin-kpi-card border-slate">
                     <div class="d-flex justify-content-between align-items-start">
                         <div>
-                            <span class="fin-kpi-title text-slate">مانده ابتدای دوره</span>
+                            <span class="fin-kpi-title text-slate">@OpeningBalanceLabel</span>
                             <div class="fin-kpi-value text-dark num mt-1">@QuantityText(result.OpeningQty) <small class="fs-9 text-secondary">@result.Unit</small></div>
                             <div class="fin-kpi-unit">ارزش: @result.OpeningValue.Money() ریال</div>
                         </div>
@@ -142,7 +142,7 @@ else
                         </div>
                     </div>
                     <div class="fin-kpi-footer mt-3 pt-2">
-                        <span class="text-secondary fs-9">موجودی افتتاحیه بازه</span>
+                        <span class="text-secondary fs-9">فقط گردش‌های قبل از روز شروع محاسبه می‌شوند. اگر «از تاریخ» خالی باشد، این مانده صفر است.</span>
                     </div>
                 </div>
             </div>
@@ -253,7 +253,10 @@ else
                             <tbody>
                                 <tr class="bg-light fw-700">
                                     <td class="text-center num text-secondary">—</td>
-                                    <td colspan="3" class="text-dark">مانده ابتدای دوره (افتتاحیه)</td>
+                                    <td colspan="3" class="text-dark">
+                                        @OpeningBalanceLabel
+                                        <div class="text-secondary fs-9 fw-normal">این ردیف ماندهٔ محاسبه‌شده است، نه سند ورود کالا.</div>
+                                    </td>
                                     <td colspan="6" class="border-start border-end"></td>
                                     <td class="text-center num fw-800 text-indigo">@QuantityText(result.OpeningQty)</td>
                                     <td class="text-center num text-secondary">@(result.OpeningQty != 0 ? (result.OpeningValue / result.OpeningQty).Money() : "—")</td>
@@ -659,6 +662,7 @@ else
 
 
 @code {
+    private const string OpeningBalanceLabel = "مانده قبل از شروع بازهٔ گزارش";
     private ElementReference printRoot;
 
     [SupplyParameterFromQuery(Name = "productId")] public int? QueryProductId { get; set; }

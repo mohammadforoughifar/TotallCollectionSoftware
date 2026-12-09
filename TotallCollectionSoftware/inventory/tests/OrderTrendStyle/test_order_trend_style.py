@@ -31,7 +31,7 @@ class OrderTrendStyleTests(unittest.TestCase):
 
     def test_exact_readout_keyboard_touch_and_print(self):
         for term in ('tabindex="0"', '@onpointerenter', '@onfocus', '@onclick', '@onkeydown',
-                     'p.Amount.MoneyExact()', 'aria-live="polite"', 'class="trend-data"', 'width="@F(slotWidth)"'):
+                     'p.Amount.InvoiceMoney(Purchase)', 'aria-live="polite"', 'class="trend-data"', 'width="@F(slotWidth)"'):
             self.assertIn(term, CHART)
         self.assertIn('.trend-hit-group:focus-visible .trend-slot', CSS)
         self.assertIn('.trend-column-chart{overflow-x:auto', CSS)

@@ -12,7 +12,7 @@
                 {
                     var value = scale * i / 2; var y = Y(value);
                     <g><line x1="110" x2="880" y1="@F(y)" y2="@F(y)" class="ops-line-grid @(i == 0 ? "trend-zero-grid" : "")" />
-                        <text x="100" y="@F(y + 4)" text-anchor="end" class="ops-line-label">@value.MoneyExact()</text></g>
+                        <text x="100" y="@F(y + 4)" text-anchor="end" class="ops-line-label">@value.InvoiceMoney(Purchase)</text></g>
                 }
                 @for (int i = 0; i < Points.Count; i++)
                 {
@@ -45,16 +45,16 @@
             else
             {
                 var p = Points[active];
-                <strong class="ops-readout-date">@p.Label</strong><span>ناخالص: @p.Gross.MoneyExact() ریال</span>
-                <span>برگشتی: @p.Returned.MoneyExact() ریال</span><b class="@(p.Amount < 0 ? "text-danger" : "")">خالص: @p.Amount.MoneyExact() ریال</b>
+                <strong class="ops-readout-date">@p.Label</strong><span>ناخالص: @p.Gross.InvoiceMoney(Purchase) ریال</span>
+                <span>برگشتی: @p.Returned.InvoiceMoney(Purchase) ریال</span><b class="@(p.Amount < 0 ? "text-danger" : "")">خالص: @p.Amount.InvoiceMoney(Purchase) ریال</b>
                 <small>@p.DocumentCount.Num() فاکتور · @p.ReturnCount.Num() برگشت</small>
             }
         </div>
-        <div class="trend-range-summary">@(Report.From?.ToFa() ?? "ابتدا") — @(Report.To?.ToFa() ?? "انتها") · @Basis: <b>@Report.GoodsAmount.MoneyExact() ریال</b></div>
+        <div class="trend-range-summary">@(Report.From?.ToFa() ?? "ابتدا") — @(Report.To?.ToFa() ?? "انتها") · @Basis: <b>@Report.GoodsAmount.InvoiceMoney(Purchase) ریال</b></div>
         <div class="chart-legend"><span><i class="legend-net"></i> خالص مثبت</span><span><i class="legend-negative"></i> خالص منفی</span><span><i class="legend-zero"></i> خط مبنای صفر</span></div>
         <details class="trend-data"><summary>جدول مبالغ @Period و تعداد اسناد</summary><div class="table-responsive"><table>
             <thead><tr><th>دوره</th><th>فاکتور / برگشت</th><th>ناخالص</th><th>برگشتی</th><th>خالص (ریال)</th></tr></thead>
-            <tbody>@foreach (var p in Points) { <tr><td>@p.Label</td><td>@p.DocumentCount.Num() / @p.ReturnCount.Num()</td><td>@p.Gross.MoneyExact()</td><td>@((-p.Returned).MoneyExact())</td><td>@p.Amount.MoneyExact()</td></tr> }</tbody>
+            <tbody>@foreach (var p in Points) { <tr><td>@p.Label</td><td>@p.DocumentCount.Num() / @p.ReturnCount.Num()</td><td>@p.Gross.InvoiceMoney(Purchase)</td><td>@((-p.Returned).InvoiceMoney(Purchase))</td><td>@p.Amount.InvoiceMoney(Purchase)</td></tr> }</tbody>
         </table></div></details>
     }
 </article>
@@ -90,7 +90,7 @@
     }
     private decimal Y(decimal amount) => ZeroY - (amount / scale) * 122.5m;
     private static string F(decimal n) => n.ToString("0.##", CultureInfo.InvariantCulture);
-    private static string Readout(OperationsOrderTrendPoint p) => $"{p.Label}؛ ناخالص {p.Gross.MoneyExact()}، برگشتی {p.Returned.MoneyExact()}، خالص {p.Amount.MoneyExact()} ریال";
+    private string Readout(OperationsOrderTrendPoint p) => $"{p.Label}؛ ناخالص {p.Gross.InvoiceMoney(Purchase)}، برگشتی {p.Returned.InvoiceMoney(Purchase)}، خالص {p.Amount.InvoiceMoney(Purchase)} ریال";
     private void Select(int index) => active = index;
     private void Key(KeyboardEventArgs e, int index) { if (e.Key is "Enter" or " ") Select(index); }
 }
