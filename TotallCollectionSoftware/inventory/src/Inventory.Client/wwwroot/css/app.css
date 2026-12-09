@@ -5026,11 +5026,11 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-style-btn:hover { color: var(--primary); }
 .catord-style-btn.is-on { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,.28); }
 
-/* سربرگ مشترک ثبت سفارش ویزیتوری: عرض یکسان در فرم سطری و کاتالوگ عکسی.
-   قاب ریشهٔ دو صفحه متفاوت است؛ سقف عرض مشترک، محل شکست متن و ارتفاع هدر را یکسان نگه می‌دارد. */
+/* سربرگ مشترک ثبت سفارش ویزیتوری: دقیقاً هم‌عرض محتوای هر دو سبک باشد.
+   محدودیت عرض را قاب فرم سطری خودش اعمال می‌کند؛ در کاتالوگ نباید هدر از بدنه باریک‌تر شود. */
 .visit-order-header.fin-header {
     position: relative; overflow: hidden; width: 100%;
-    max-width: 1440px; margin-inline: auto;
+    max-width: none; margin-inline: 0;
     background: linear-gradient(125deg, #1e1b4b 0%, #312e81 22%, #4338ca 52%, #6d28d9 88%, #7c3aed 100%);
     border: 1px solid rgba(255,255,255,.22); border-radius: 20px;
     box-shadow: 0 26px 45px -18px rgba(49,46,129,.55), inset 0 1px 0 rgba(255,255,255,.25);

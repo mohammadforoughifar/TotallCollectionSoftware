@@ -24,7 +24,10 @@ class SharedHeaderTests(unittest.TestCase):
         self.assertIn('Layout.SetTitle("سفارش جدید");', PHOTO)
         self.assertIn('<div class="fin-page-container fade-in vis-form">', ROW)
         self.assertIn('<div class="catord">', PHOTO)
-        self.assertIn('max-width: 1440px; margin-inline: auto;', CSS)
+        header_css = CSS.split('.visit-order-header.fin-header {', 1)[1].split('\n}', 1)[0]
+        self.assertIn('width: 100%;', header_css)
+        self.assertIn('max-width: none; margin-inline: 0;', header_css)
+        self.assertNotIn('max-width: 1440px', header_css)
         self.assertNotIn('.visit-order-page', CSS)
 
     def test_switch_changes_active_style_not_header_content(self):
