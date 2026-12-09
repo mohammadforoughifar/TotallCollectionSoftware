@@ -457,7 +457,11 @@ public class WarehousingService : IWarehousingService
         if (categoryId is > 0)
         {
             var ids = await DescendantCategoryIdsAsync(categoryId.Value);
-            q = q.Where(p => p.CategoryId != null && ids.Contains(p.CategoryId.Value));
+            var categoryNames = await _db.ProductCategories.AsNoTracking()
+                .Where(c => ids.Contains(c.Id)).Select(c => c.Name).ToListAsync();
+            q = q.Where(p =>
+                (p.CategoryId != null && ids.Contains(p.CategoryId.Value))
+                || (p.Category != null && categoryNames.Contains(p.Category)));
         }
 
         if (warehouseId is > 0)

@@ -49,6 +49,19 @@
                     <button class="btn btn-primary" @onclick="OnSearch">جستجو</button>
                 </div>
             </div>
+            <div class="col-md-3">
+                <div class="input-group" title="با انتخاب گروه والد، کالاهای زیرگروه‌های آن نیز نمایش داده می‌شوند.">
+                    <span class="input-group-text"><i class="bi bi-diagram-3"></i></span>
+                    <select class="form-select" aria-label="فیلتر بر اساس گروه کالا"
+                            value="@(categoryFilterId?.ToString() ?? "")" @onchange="OnCategoryFilterChanged">
+                        <option value="">همه گروه‌ها</option>
+                        @foreach (var category in categoryFilterOptions)
+                        {
+                            <option value="@category.Id">@CategoryFilterLabel(category)</option>
+                        }
+                    </select>
+                </div>
+            </div>
             <div class="col-md-auto">
                 <div class="form-check ms-2">
                     <input class="form-check-input" type="checkbox" id="belowChk" checked="@belowOnly" @onchange="OnBelowChanged" />
@@ -551,12 +564,14 @@
     private int total, page = 1, pageCount = 1;
     private const int PageSize = 12;
     private string search = "";
+    private int? categoryFilterId;
     private bool belowOnly, loading = true;
 
     // خروجی گزارش همه ردیف‌های منطبق با فیلترها را می‌گیرد، نه فقط صفحهٔ فعلی.
     private Dictionary<string, object?> ProductExportQuery => new()
     {
         ["search"] = search,
+        ["categoryId"] = categoryFilterId is > 0 ? categoryFilterId.Value : null,
         ["below"] = belowOnly,
         ["maxRows"] = 50000
     };
@@ -570,6 +585,7 @@
         ? (editing ? "ویرایش خدمت" : "خدمت جدید")
         : (editing ? "ویرایش کالا" : "کالای جدید");
     private List<ProductCategory> categories = new();
+    private List<ProductCategory> categoryFilterOptions = new();
     private List<MeasureUnit> units = new();
     private List<LookupItem> whLookup = new();
     private string prodWarehouseIdStr = "0";
@@ -668,11 +684,25 @@
     {
         try
         {
-            categories = await CategorySvc.GetAllAsync(activeOnly: true);
+            await LoadCategoryLookups();
             units = await UnitSvc.GetAllAsync(activeOnly: true);
             whLookup = await WarehouseSvc.GetLookupsAsync();
         }
         catch { /* عدم دسترسی به اطلاعات پایه مانع کار صفحه نمی‌شود */ }
+    }
+
+    private async Task LoadCategoryLookups()
+    {
+        categories = await CategorySvc.GetAllAsync(activeOnly: true);
+        categoryFilterOptions = await CategorySvc.GetAllAsync(activeOnly: false);
+    }
+
+    private static string CategoryFilterLabel(ProductCategory category)
+    {
+        var path = string.IsNullOrWhiteSpace(category.FullPath)
+            ? category.Name
+            : category.FullPath.Replace(" ← ", " › ");
+        return category.IsActive ? path : $"{path} (غیرفعال)";
     }
 
     private void OpenImport(ProductImportKind kind)
@@ -882,7 +912,7 @@
         loading = true;
         try
         {
-            var res = await ProductSvc.GetProductsAsync(search, belowOnly, page, PageSize);
+            var res = await ProductSvc.GetProductsAsync(search, belowOnly, page, PageSize, categoryId: categoryFilterId);
             items = res.Items;
             total = res.TotalCount;
             pageCount = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
@@ -892,6 +922,15 @@
     }
 
     private async Task OnSearch() { page = 1; await Load(); }
+
+    private async Task OnCategoryFilterChanged(ChangeEventArgs e)
+    {
+        categoryFilterId = int.TryParse(e.Value?.ToString(), out var selectedId) && selectedId > 0
+            ? selectedId
+            : null;
+        page = 1;
+        await Load();
+    }
 
     private async Task OnBelowChanged(ChangeEventArgs e)
     {
@@ -1050,7 +1089,7 @@
                 ParentId = int.TryParse(newCatParentId, out var pid) && pid > 0 ? pid : null,
                 IsActive = true
             });
-            categories = await CategorySvc.GetAllAsync(activeOnly: true);
+            await LoadCategoryLookups();
             form.Category = saved?.Name ?? name;   // کمبو بلافاصله روی گروه تازه می‌رود
             ResetInlineCat();
             Toast.Success($"گروه «{name}» ثبت شد.");

@@ -1606,7 +1606,7 @@ public class InventoryService : IInventoryService
     private static bool? UnitRule(Db.Product product, Dictionary<(int? CompanyId, string Name), bool?> rules)
         => product.IsService ? true : rules.GetValueOrDefault((product.CompanyId, (product.Unit ?? "").Trim()));
 
-    public async Task<PagedResult<Product>> GetProductsAsync(string? search, bool belowReorderOnly, int page, int pageSize, int? warehouseId = null)
+    public async Task<PagedResult<Product>> GetProductsAsync(string? search, bool belowReorderOnly, int page, int pageSize, int? warehouseId = null, int? categoryId = null)
     {
         var q = _db.Products.AsNoTracking().AsQueryable();
 
@@ -1618,6 +1618,36 @@ public class InventoryService : IInventoryService
         {
             var s = search.Trim();
             q = q.Where(p => p.Name.Contains(s) || p.Code.Contains(s) || (p.Category != null && p.Category.Contains(s)) || (p.Barcode != null && p.Barcode.Contains(s)) || (p.TaxCode != null && p.TaxCode.Contains(s)));
+        }
+
+        // گروه انتخابی شامل همهٔ زیرگروه‌هاست، همانند فیلترهای موجودی انبار.
+        // نام گروه هم بررسی می‌شود تا کالاهای قدیمیِ بدون CategoryId از فیلتر جا نمانند.
+        if (categoryId is > 0)
+        {
+            var categoryTree = await _db.ProductCategories.AsNoTracking()
+                .Select(c => new { c.Id, c.ParentId, c.Name })
+                .ToListAsync();
+            var categoryIds = new List<int> { categoryId.Value };
+            var added = true;
+            var guard = 0;
+            while (added && guard++ < 50)
+            {
+                added = false;
+                foreach (var category in categoryTree)
+                {
+                    if (category.ParentId is > 0 && categoryIds.Contains(category.ParentId.Value)
+                        && !categoryIds.Contains(category.Id))
+                    {
+                        categoryIds.Add(category.Id);
+                        added = true;
+                    }
+                }
+            }
+            var categoryNames = categoryTree.Where(c => categoryIds.Contains(c.Id))
+                .Select(c => c.Name).Distinct().ToList();
+            q = q.Where(p =>
+                (p.CategoryId.HasValue && categoryIds.Contains(p.CategoryId.Value))
+                || (p.Category != null && categoryNames.Contains(p.Category)));
         }
 
         // Filtering belongs to the same SQL query as COUNT and OFFSET/LIMIT.
