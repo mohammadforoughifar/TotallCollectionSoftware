@@ -1612,9 +1612,9 @@ public class InventoryService : IInventoryService
     {
         var q = _db.Products.AsNoTracking().AsQueryable();
 
-        // فیلتر انبار: کالاهای همان انبار + کالاهای بدون انبار اختصاصی + خدمات
+        // هر کالای فیزیکی فقط زیر انبار تخصیص‌یافته نمایش داده می‌شود؛ خدمات موجودی انبار ندارند.
         if (warehouseId is > 0)
-            q = q.Where(p => p.IsService || p.WarehouseId == null || p.WarehouseId == warehouseId);
+            q = q.Where(p => p.IsService || p.WarehouseId == warehouseId);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -1782,6 +1782,14 @@ public class InventoryService : IInventoryService
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
+            if (!dto.IsService)
+            {
+                if (dto.WarehouseId is not > 0)
+                    throw new InvalidOperationException("برای هر کالا باید یک انبار مشخص انتخاب شود.");
+                if (!await _db.Warehouses.AnyAsync(w => w.Id == dto.WarehouseId.Value))
+                    throw new InvalidOperationException("انبار انتخاب‌شده برای کالا یافت نشد.");
+            }
+
             Db.Product entity;
             if (dto.Id == 0)
             {
@@ -1882,7 +1890,7 @@ public class InventoryService : IInventoryService
                 entity.PurchasePrice = dto.PurchasePrice;
                 entity.ReorderPoint = dto.ReorderPoint;
                 entity.MaxStock = dto.MaxStock;
-                entity.WarehouseId = dto.WarehouseId is > 0 ? dto.WarehouseId : null;
+                entity.WarehouseId = dto.WarehouseId;
             }
 
             entity.Description = NullIfEmpty(dto.Description);

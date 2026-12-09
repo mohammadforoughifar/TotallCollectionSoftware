@@ -63,7 +63,7 @@
                 </div>
             </div>
             <div class="col-md-3">
-                <div class="input-group" title="کالاهای همان انبار و کالاهای عمومیِ قابل استفاده در همهٔ انبارها نمایش داده می‌شوند.">
+                <div class="input-group" title="کالاهای اختصاص‌یافته به انبار انتخاب‌شده نمایش داده می‌شوند.">
                     <span class="input-group-text"><i class="bi bi-building"></i></span>
                     <select class="form-select" aria-label="فیلتر بر اساس انبار"
                             value="@(warehouseFilterId?.ToString() ?? "")" @onchange="OnWarehouseFilterChanged">
@@ -142,7 +142,7 @@
                                     }
                                     else if (string.IsNullOrEmpty(p.WarehouseName))
                                     {
-                                        <span class="badge badge-soft-muted fs-8">همه انبارها</span>
+                                        <span class="badge badge-soft-warning fs-8">نیازمند تخصیص انبار</span>
                                     }
                                     else
                                     {
@@ -405,7 +405,7 @@
                         }
                         else
                         {
-                            <div class="fs-8 text-muted mt-1">برای کالای جدید، در انبار اختصاصی یا انبار پیش‌فرض ثبت می‌شود.</div>
+                            <div class="fs-8 text-muted mt-1">برای کالای جدید، در انبار انتخاب‌شده ثبت می‌شود.</div>
                         }
                     </div>
                     <div class="pf-field">
@@ -428,14 +428,15 @@
                 @if (!form.IsService)
                 {
                     <div class="pf-field">
-                        <label class="form-label">انبار اختصاصی</label>
-                        <select class="form-select" @bind="prodWarehouseIdStr">
-                            <option value="0">— همه انبارها —</option>
+                        <label class="form-label">انبار کالا <span class="text-danger">*</span></label>
+                        <select class="form-select" @bind="prodWarehouseIdStr" required>
+                            <option value="" disabled>— انتخاب انبار (الزامی) —</option>
                             @foreach (var w in whLookup)
                             {
                                 <option value="@w.Id">@w.Name</option>
                             }
                         </select>
+                        <div class="fs-8 text-muted mt-1">هر کالا باید به یک انبار مشخص اختصاص داده شود؛ جابه‌جایی موجودی با سند انتقال انجام می‌شود.</div>
                     </div>
                 }
                 <div class="pf-field">
@@ -613,7 +614,7 @@
     private List<ProductCategory> categoryFilterOptions = new();
     private List<MeasureUnit> units = new();
     private List<LookupItem> whLookup = new();
-    private string prodWarehouseIdStr = "0";
+    private string prodWarehouseIdStr = "";
 
     // ---------- تصویر کالا ----------
     private string? imagePreviewData;
@@ -986,7 +987,7 @@
         initialQuantityEditable = true;
         fSale = fPurchase = fReorder = fMax = fInitial = "";
         fVat = "0";
-        prodWarehouseIdStr = "0";
+        prodWarehouseIdStr = "";
         imagePreviewData = null; uploadError = null; uploadingImage = false;
         ResetInlineCat(); ResetInlineUnit();
         showModal = true;
@@ -1008,7 +1009,7 @@
 
         form = details;
         initialQuantityEditable = details.InitialQuantity.HasValue;
-        prodWarehouseIdStr = (details.WarehouseId ?? 0).ToString();
+        prodWarehouseIdStr = details.WarehouseId?.ToString() ?? "";
 
         // اگر گروه کالای فعلی در فهرست گروه‌های فعال نبود، موقتاً اضافه می‌شود تا انتخاب حفظ شود
         if (!string.IsNullOrWhiteSpace(details.Category) && !categories.Any(c => c.Name == details.Category))
@@ -1261,11 +1262,18 @@
                 Toast.Error($"واحد «{form.Unit}» فقط مقدار صحیح میپذیرد؛ نقطهٔ سفارش و حداکثر موجودی نمیتوانند اعشاری باشند.");
                 return;
             }
+            var assignedWarehouseId = int.TryParse(prodWarehouseIdStr, out var pw) && pw > 0 ? pw : (int?)null;
+            if (assignedWarehouseId is null)
+            {
+                Toast.Error("برای ثبت هر کالا، انتخاب یک انبار مشخص الزامی است.");
+                return;
+            }
+
             form.SalePrice = salePrice;
             form.PurchasePrice = purchasePrice;
             form.ReorderPoint = reorder;
             form.MaxStock = maxStock;
-            form.WarehouseId = int.TryParse(prodWarehouseIdStr, out var pw) && pw > 0 ? pw : null;
+            form.WarehouseId = assignedWarehouseId;
 
             var initial = Fa.ParseDecimal(fInitial);
             if (initial < 0)

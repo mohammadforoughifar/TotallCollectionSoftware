@@ -312,7 +312,7 @@ public class Product
     /// <summary>خدمات است؟ (بدون موجودی انبار — فقط در فروش)</summary>
     public bool IsService { get; set; }
 
-    /// <summary>انبار اختصاصی کالا (null = همه انبارها)</summary>
+    /// <summary>انبار اختصاصی کالای غیرخدماتی (برای ثبت کالا الزامی؛ خدمات بدون انبار هستند)</summary>
     public int? WarehouseId { get; set; }
     public string? WarehouseName { get; set; }
 

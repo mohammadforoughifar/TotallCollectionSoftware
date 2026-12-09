@@ -13,6 +13,9 @@ def read(path):
 PRODUCTS_PAGE = read("Inventory.Client/Pages/Catalog/Products.razor")
 PRODUCT_DTO = read("Inventory.Shared/Dtos/CatalogDtos.cs")
 INVENTORY_SERVICE = read("Inventory.Api/Services/Catalog/InventoryService.cs")
+WAREHOUSING_SERVICE = read("Inventory.Api/Services/Warehousing/WarehousingService.cs")
+WAREHOUSING_PAGE = read("Inventory.Client/Pages/Warehousing/InvProducts.razor")
+OPENING_WIZARD = read("Inventory.Client/Pages/Shop/OpeningBalanceWizard.razor")
 PRODUCTS_CONTROLLER = read("Inventory.Api/Controllers/Catalog/ProductsController.cs")
 EXPORT_SERVICE = read("Inventory.Api/Services/Export/ExportService.cs")
 
@@ -45,6 +48,19 @@ class CatalogProductMaintenanceTests(unittest.TestCase):
         self.assertIn("if (line.Quantity == quantity) return;", edit)
         self.assertIn("if (quantity < 0)", INVENTORY_SERVICE)
 
+    def test_non_service_products_require_a_specific_warehouse(self):
+        assignment = PRODUCTS_PAGE.split('<label class="form-label">انبار کالا', 1)[1].split("</div>", 1)[0]
+        self.assertIn("required", assignment)
+        self.assertIn('option value="" disabled', assignment)
+        self.assertNotIn("همه انبارها", assignment)
+        self.assertIn("if (assignedWarehouseId is null)", PRODUCTS_PAGE)
+        self.assertIn("if (!dto.IsService)", INVENTORY_SERVICE)
+        self.assertIn("برای هر کالا باید یک انبار مشخص انتخاب شود.", INVENTORY_SERVICE)
+
+        self.assertIn("if (!form.IsService && assignedWarehouseId is null)", WAREHOUSING_PAGE)
+        self.assertIn("if (!dto.IsService)", WAREHOUSING_SERVICE)
+        self.assertIn("WarehouseId = warehouseLookup.FirstOrDefault()?.Id", OPENING_WIZARD)
+
     def test_warehouse_filter_is_applied_to_list_and_exports(self):
         self.assertIn('aria-label="فیلتر بر اساس انبار"', PRODUCTS_PAGE)
         self.assertIn("@foreach (var warehouse in whLookup)", PRODUCTS_PAGE)
@@ -56,7 +72,7 @@ class CatalogProductMaintenanceTests(unittest.TestCase):
         self.assertIn('["warehouseId"] = warehouseFilterId is > 0 ? warehouseFilterId.Value : null', PRODUCTS_PAGE)
         self.assertIn('["below"] = belowOnly', PRODUCTS_PAGE)
         self.assertIn("[FromQuery] int? warehouseId", PRODUCTS_CONTROLLER)
-        self.assertIn("p.WarehouseId == null || p.WarehouseId == warehouseId", INVENTORY_SERVICE)
+        self.assertIn("p.IsService || p.WarehouseId == warehouseId", INVENTORY_SERVICE)
         self.assertGreaterEqual(EXPORT_SERVICE.count("q.Search, q.CategoryId, q.WarehouseId"), 2)
 
 
