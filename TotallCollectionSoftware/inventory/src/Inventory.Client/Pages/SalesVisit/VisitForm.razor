@@ -73,7 +73,7 @@ else
                        با g-2 و mt-1 وجود ندارد تا فاصلهٔ ستونها ناهماهنگ شود. *@
                     <div class="row vis-grid">
                         <div class="col-12 col-md-6 vis-field">
-                            <label class="form-label">مشتری <span class="text-danger">*</span></label>
+                            <label class="form-label"><i class="bi bi-person-check" style="color:#6366f1;font-size:.8rem;margin-inline-end:.35rem"></i>مشتری <span class="text-danger">*</span></label>
                             @* جستجو داخل خود کمبو است: نام، موبایل یا تلفن را تایپ کنید (فیلتر سمت سرور) *@
                             <div class="vis-inline-field">
                                 <div class="vis-field-grow">
@@ -100,7 +100,7 @@ else
                             }
                         </div>
                         <div class="col-12 col-md-6 vis-field">
-                            <label class="form-label">انبار <span class="text-danger">*</span></label>
+                            <label class="form-label"><i class="bi bi-building" style="color:#6366f1;font-size:.8rem;margin-inline-end:.35rem"></i>انبار <span class="text-danger">*</span></label>
                             <SearchSelect Items="@WarehouseLookup" Value="model.WarehouseId"
                                           ValueChanged="OnWarehousePicked" Placeholder="انتخاب انبار…"
                                           ShowAllOnFocus="true" ConstrainToModal="true" />
@@ -114,19 +114,19 @@ else
                             }
                         </div>
                         <div class="col-12 col-md-4 vis-field vis-field--sm">
-                            <label class="form-label">روش پرداخت</label>
+                            <label class="form-label"><i class="bi bi-wallet2" style="color:#6366f1;font-size:.8rem;margin-inline-end:.35rem"></i>روش پرداخت</label>
                             <div class="vis-pay-method" data-vis-pay-method>
                                 <b class="fs-8">@PaymentMethodText</b>
                                 <span class="fs-9 text-muted">جزئیات را در «پرداخت ترکیبی» زیر تنظیم کنید</span>
                             </div>
                         </div>
                         <div class="col-12 col-md-4 vis-field vis-field--sm">
-                            <label class="form-label">تاریخ سفارش</label>
+                            <label class="form-label"><i class="bi bi-calendar2-check" style="color:#6366f1;font-size:.8rem;margin-inline-end:.35rem"></i>تاریخ سفارش</label>
                             <DatePicker @bind-Value="orderDate" />
                         </div>
                         <div class="col-12 col-md-4 vis-field vis-field--sm">
                             <label class="form-label">
-                                تاریخ دریافت محصول <span class="text-danger">*</span>
+                                <i class="bi bi-calendar2-event" style="color:#6366f1;font-size:.8rem;margin-inline-end:.35rem"></i>تاریخ دریافت محصول <span class="text-danger">*</span>
                                 <i class="bi bi-info-circle text-muted" title="تاریخ تحویل مورد نظر شما؛ مدیر میتواند تاریخ نهایی را تغییر دهد و هر دو تاریخ در سابقه میماند."></i>
                             </label>
                             <DatePicker @bind-Value="deliveryDate" />
@@ -147,7 +147,7 @@ else
                             }
                         </div>
                         <div class="col-12 vis-field">
-                            <label class="form-label">توضیحات</label>
+                            <label class="form-label"><i class="bi bi-chat-left-text" style="color:#6366f1;font-size:.8rem;margin-inline-end:.35rem"></i>توضیحات</label>
                             <input class="form-control" @bind="model.Note" placeholder="توضیح کوتاه (اختیاری)" />
                         </div>
                     </div>
@@ -1541,15 +1541,14 @@ else
     }
     .vis-form .vis-field-note { font-size: clamp(.56rem, calc(.4vw + .46rem), .64rem); margin-top: var(--vis-gap-sm); }
 
-    /* ردیف کالا: ۲ ستونهٔ خوانا + برچسب کنار ورودی (دیگر هر سلول دو خط عمودی نیست) */
+    /* ردیف کالا: ۲ ستونهٔ خوانا + ستون ثابت حذف + برچسب کنار ورودی */
     .vis-form .vis-lines-head { display: none; }
     .vis-form .vis-line {
         position: relative;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        grid-template-areas: "name name" "qty price" "disc total" !important;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--vis-ctl-h) !important;
+        grid-template-areas: "name name del" "qty price del" "disc total del" !important;
         row-gap: var(--vis-gap-sm);
         padding: var(--vis-gap-sm);
-        padding-inline-end: calc(var(--vis-ctl-h) + var(--vis-gap-sm));
         border-radius: var(--vis-radius);
     }
     .vis-form .vis-line:hover { transform: none; }
@@ -1559,8 +1558,9 @@ else
     .vis-form .c-disc { grid-area: disc; }
     .vis-form .c-total { grid-area: total; }
     .vis-form .c-del {
-        grid-area: auto; position: absolute; inset-inline-end: var(--vis-gap-sm); top: var(--vis-gap-sm);
-        width: var(--vis-ctl-h); height: var(--vis-ctl-h);
+        grid-area: del; position: static;
+        width: var(--vis-ctl-h); height: 100%;
+        display: flex; justify-content: center; padding-top: 2px;
     }
     .vis-form .vis-del-btn { width: 100%; height: 100%; padding: 0; display: grid; place-items: center; font-size: var(--vis-ctl-f); }
     .vis-form .vis-line .vis-cell:not(.c-name):not(.c-del) {
@@ -1629,6 +1629,58 @@ else
     .vis-form .fin-header .badge,
     .vis-form .vis-counter { font-size: .6rem; }
     .vis-form .vis-kpi { padding: var(--vis-gap-sm); }
+}
+
+/* ===== اصلاح ابعاد و هم‌ترازی ردیف‌ها (مصوب کاربر؛ هدر مدرن در app.css است) =====
+   فقط دسکتاپ: در نماهای کوچک، تراکم پیوستهٔ clamp()+vw (پایین) حفظ میشود. */
+@@media (min-width: 1081px) {
+    .vis-form { --vis-ctl-h: 36px; }
+    /* همهٔ کنترل‌های فرم دست‌کم ۳۶px و هم‌ارتفاع‌اند (در دسکتاپ) */
+    .vis-form .form-control,
+    .vis-form .form-select,
+    .vis-form .vis-combo-ctl,
+    .vis-form .vis-pay-account .form-control,
+    .vis-form .vis-line .input-group .form-control,
+    .vis-form .vis-line .input-group .input-group-text {
+        min-height: 36px;
+    }
+    /* سرستون دقیقاً روی ستون‌های ردیف‌ها می‌نشیند (همین پدینگ افقیِ .vis-line) */
+    .vis-form .vis-lines-head {
+        padding: .65rem .6rem;
+        align-items: center;
+    }
+    /* زیرسطر یادداشت‌ها فضای ثابت دارد تا ردیف‌ها هم‌ارتفاع بمانند */
+    .vis-form .vis-cell-note {
+        min-height: 1.3125rem; /* ۲۱px */
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: .3rem;
+        row-gap: .1rem;
+    }
+    /* باکس جمع سطر و دکمهٔ حذف هم‌قد بقیهٔ کنترل‌های ردیف */
+    .vis-form .vis-line-total {
+        min-height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 .35rem;
+    }
+    .vis-form .vis-del-btn {
+        min-height: 36px;
+    }
+}
+/* باکس «روش پرداخت» در مشخصات سفارش — خاکستری روشن (قبلاً سفید و هم‌رنگ پس‌زمینه بود) */
+.vis-form .vis-pay-method {
+    display: flex;
+    flex-direction: column;
+    gap: .1rem;
+    justify-content: center;
+    min-height: 36px;
+    padding: .35rem .7rem;
+    background: #f8fafc;
+    border: 1px solid var(--vis-line);
+    border-radius: 10px;
 }
 </style>
 

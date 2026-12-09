@@ -10,5 +10,6 @@
     <Compile Include="../../src/Inventory.Client/Pages/Orders/CalculatedChequeSchedule.cs" Link="CalculatedChequeSchedule.cs" />
     <Compile Include="../../src/Inventory.Client/Pages/Orders/PurchaseSalePriceInput.cs" Link="PurchaseSalePriceInput.cs" />
     <Compile Include="../../src/Inventory.Client/Pages/Orders/ShopQuantityInput.cs" Link="ShopQuantityInput.cs" />
+    <Compile Include="../../src/Inventory.Client/Pages/Orders/ShopInputEdit.cs" Link="ShopInputEdit.cs" />
   </ItemGroup>
 </Project>

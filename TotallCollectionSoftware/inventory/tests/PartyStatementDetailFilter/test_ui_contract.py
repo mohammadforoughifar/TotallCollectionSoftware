@@ -12,8 +12,8 @@ class DetailFilterContract(unittest.TestCase):
         self.assertIn('for="statement-detail-from">از تاریخ', detail)
         self.assertIn('for="statement-detail-to">تا تاریخ', detail)
         self.assertIn('fin-detail-filter no-print', detail)
-        self.assertIn('appliedDetailFrom', detail)
-        self.assertIn('appliedDetailTo', detail)
+        self.assertIn('appliedDetailFromDate', detail)
+        self.assertIn('appliedDetailToDate', detail)
         picker = (SRC / 'Shared/DatePicker.razor').read_text()
         self.assertIn('@attributes="AdditionalAttributes"', picker)
 

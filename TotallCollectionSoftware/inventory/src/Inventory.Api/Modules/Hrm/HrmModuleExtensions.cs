@@ -94,6 +94,7 @@ public static class HrmModuleExtensions
             await RunStepAsync(nameof(HrSuccessionSchemaV1), () => HrSuccessionSchemaV1.EnsureAsync(db));
             await RunStepAsync(nameof(HrAnalyticsSchemaV1), () => HrAnalyticsSchemaV1.EnsureAsync(db));
             await RunStepAsync(nameof(HrDashboardVisualSchemaV1), () => HrDashboardVisualSchemaV1.EnsureAsync(db));
+            await RunStepAsync(nameof(HrInsuranceSchemaV1), () => HrInsuranceSchemaV1.EnsureAsync(db));
 
             await RunStepAsync("SchemaColumnRepair", RepairColumnsAsync);
         }

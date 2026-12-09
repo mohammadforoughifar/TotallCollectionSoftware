@@ -1,4 +1,4 @@
-﻿@page "/outgoing-letters/dabirkhane"
+@page "/outgoing-letters/dabirkhane"
 @using Inventory.Shared.Dtos
 @using Inventory.Client.Pages.Office.Letters.Incoming
 @inject IOutgoingLetterService OutgoingSvc
@@ -104,24 +104,47 @@
         }
         else
         {
-        @* ---------- کارت‌های آمار ---------- *@
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">
-            <div class="scard" style="text-align:center">
-                <div style="font-size:26px;font-weight:800;color:#d97706">@stats.Pending.FaDigits()</div>
-                <div style="font-size:13px;color:#64748b"><i class="bi bi-clock-history"></i> در انتظار ثبت و ارسال</div>
-            </div>
-            <div class="scard" style="text-align:center">
-                <div style="font-size:26px;font-weight:800;color:#16a34a">@stats.Registered.FaDigits()</div>
-                <div style="font-size:13px;color:#64748b"><i class="bi bi-patch-check"></i> ثبت و ارسال شده</div>
-            </div>
-            <div class="scard" style="text-align:center">
-                <div style="font-size:26px;font-weight:800;color:#7c3aed">@stats.Archived.FaDigits()</div>
-                <div style="font-size:13px;color:#64748b"><i class="bi bi-archive"></i> بایگانی شده</div>
-            </div>
-            <div class="scard" style="text-align:center">
-                <div style="font-size:26px;font-weight:800;color:var(--p2)">@stats.Total.FaDigits()</div>
-                <div style="font-size:13px;color:#64748b"><i class="bi bi-envelope-paper"></i> کل نامه‌های امضا شده</div>
-            </div>
+        @* ---------- کارت‌های آمار (کلیک‌پذیر + نئون) ---------- *@
+        <div class="dab-neon-grid">
+            <button type="button"
+                    class="dab-neon neon-amber @(tab == "pending" && !searchAllScopes ? "is-active" : "")"
+                    title="نمایش نامه‌های در انتظار ثبت و ارسال"
+                    aria-pressed="@(tab == "pending" && !searchAllScopes ? "true" : "false")"
+                    @onclick='() => SetTab("pending")'>
+                <span class="dab-neon-halo" aria-hidden="true"></span>
+                <span class="dab-neon-num">@stats.Pending.FaDigits()</span>
+                <span class="dab-neon-lbl"><i class="bi bi-clock-history"></i> در انتظار ثبت و ارسال</span>
+            </button>
+
+            <button type="button"
+                    class="dab-neon neon-green @(tab == "registered" && !searchAllScopes ? "is-active" : "")"
+                    title="نمایش نامه‌های ثبت و ارسال شده"
+                    aria-pressed="@(tab == "registered" && !searchAllScopes ? "true" : "false")"
+                    @onclick='() => SetTab("registered")'>
+                <span class="dab-neon-halo" aria-hidden="true"></span>
+                <span class="dab-neon-num">@stats.Registered.FaDigits()</span>
+                <span class="dab-neon-lbl"><i class="bi bi-patch-check"></i> ثبت و ارسال شده</span>
+            </button>
+
+            <button type="button"
+                    class="dab-neon neon-violet @(tab == "archived" && !searchAllScopes ? "is-active" : "")"
+                    title="نمایش نامه‌های بایگانی شده"
+                    aria-pressed="@(tab == "archived" && !searchAllScopes ? "true" : "false")"
+                    @onclick='() => SetTab("archived")'>
+                <span class="dab-neon-halo" aria-hidden="true"></span>
+                <span class="dab-neon-num">@stats.Archived.FaDigits()</span>
+                <span class="dab-neon-lbl"><i class="bi bi-archive"></i> بایگانی شده</span>
+            </button>
+
+            <button type="button"
+                    class="dab-neon neon-cyan @(tab == "all" ? "is-active" : "")"
+                    title="نمایش همه نامه‌های امضا شده"
+                    aria-pressed="@(tab == "all" ? "true" : "false")"
+                    @onclick='() => SetTab("all")'>
+                <span class="dab-neon-halo" aria-hidden="true"></span>
+                <span class="dab-neon-num">@stats.Total.FaDigits()</span>
+                <span class="dab-neon-lbl"><i class="bi bi-envelope-paper"></i> کل نامه‌های امضا شده</span>
+            </button>
         </div>
 
         @* ---------- تب‌ها و جستجو ---------- *@
@@ -794,6 +817,10 @@
     {
         showGuide = false;
         tab = t;
+        // کلیک روی کارت‌های آمار باید قطعاً همان بخش را فیلتر کند؛
+        // اگر «جستجو در همه نامه‌ها» روشن بماند، محدودیت تب نادیده گرفته می‌شود
+        // و فهرست با عدد کارت نمی‌خواند. پس با انتخاب صریح یک بخش، آن تیک برداشته می‌شود.
+        searchAllScopes = false;
         dabirPage = 1;
         await ReloadAsync();
     }
@@ -816,8 +843,14 @@
     {
         Text = string.IsNullOrWhiteSpace(fText) ? null : fText.Trim(),
         // با فعال‌بودن «جستجو در همه نامه‌ها» محدودیت تب جاری نادیده گرفته می‌شود
+        // ⚠ نکتهٔ مهم: کارت‌های آمار کلیک‌پذیرند و عدد هر کارت باید با فهرست بازشده بخواند:
+        //   • «بایگانی شده» = IsArchived  → پس برای «در انتظار» و «ثبت‌شده» باید IsArchived=false بماند،
+        //     وگرنه نامه‌های بایگانی‌شده هم داخل فهرست می‌آیند و عدد کارت با تعداد ردیف‌ها نمی‌خواند.
         RegisteredOnly = searchAllScopes ? null : tab switch { "pending" => false, "registered" => true, _ => null },
-        ArchivedOnly = searchAllScopes ? null : tab == "archived" ? true : null,
+        ArchivedOnly = searchAllScopes ? null
+                       : tab == "archived" ? true
+                       : tab is "pending" or "registered" ? false
+                       : null,
         SendMethod = string.IsNullOrWhiteSpace(fMethod) ? null : fMethod,
         CreatorUserId = fCreatorId > 0 ? fCreatorId : null,
         CompanyId = fCompanyId > 0 ? fCompanyId : null,

@@ -95,8 +95,10 @@ public static class HrGeofenceService
         else if (accuracyMeters is <= 0.1)
             flags.Add("دقت GPS غیرعادی (نیازمند بررسی)");
 
-        // بافر خطای GPS داخل ساختمان (حداکثر ۴۰ متر)
-        var indoorBuffer = accuracyMeters is > 0 ? Math.Min(accuracyMeters.Value * 0.5, 40.0) : 0.0;
+        // بافر خطای GPS داخل ساختمان.
+        // سقف مطلق ۴۰ متر، و هرگز بیشتر از ۲۵٪ خودِ شعاع — وگرنه محدودهٔ ۱۰ متری
+        // عملاً ۳۰ متری می‌شود و «دقت» تعریف‌شده بی‌معنی خواهد بود.
+        var indoorBufferRaw = accuracyMeters is > 0 ? Math.Min(accuracyMeters.Value * 0.5, 40.0) : 0.0;
 
         HrmAttGeofence? nearest = null;
         double minDist = double.MaxValue;
@@ -111,7 +113,10 @@ public static class HrGeofenceService
                 minDist = dist;
                 nearest = z;
             }
-            var effectiveRadius = Math.Max(20, z.RadiusMeters) + indoorBuffer;
+            // حداقل ۵ متر (نه ۲۰) تا محدوده‌های کوچک هم همان‌قدر که تعریف شده‌اند بمانند.
+            var radius = Math.Max(5, z.RadiusMeters);
+            var buffer = Math.Min(indoorBufferRaw, radius * 0.25);
+            var effectiveRadius = radius + buffer;
             if (dist <= effectiveRadius && dist < matchedDist)
             {
                 matched = z;

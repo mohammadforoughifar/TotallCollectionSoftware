@@ -41,7 +41,12 @@
             if (detail.Items.Count > 0)
             {
                 var done = detail.Items.Count(i => i.ItemStatus == "Done");
+                var rejected = detail.Items.Count(i => i.ItemStatus == "Rejected");
                 <span class="badge text-bg-light border num">بندها: @done از @detail.Items.Count انجام شد</span>
+                @if (rejected > 0)
+                {
+                    <span class="badge text-bg-danger num" title="بندهای رد‌شده — مانع اتمام نهایی نیستند">@rejected رد شده</span>
+                }
             }
         }
         </div>
@@ -53,6 +58,20 @@
                 </button>
                 <button class="btn btn-sm btn-outline-success" disabled="@busy" @onclick="OpenSubmit">
                     <i class="bi bi-send me-1"></i>ارسال به گردش
+                </button>
+            }
+            @if (isClosed && canCreator && Auth.Has("MeetingMinutes.Update"))
+            {
+                <button class="btn btn-sm btn-outline-warning" disabled="@busy" @onclick="AskReopen"
+                        title="بازگشایی برای اصلاح بندها">
+                    <i class="bi bi-unlock me-1"></i>بازگشایی برای اصلاح
+                </button>
+            }
+            @if (!isClosed && canCreator && detail != null && Auth.Has("MeetingMinutes.Update"))
+            {
+                <button class="btn btn-sm btn-outline-success" disabled="@busy" @onclick="AskManualClose"
+                        title="بستن صورتجلسه به‌صورت دستی — برای وقتی که بندی قابل انجام/رد نیست">
+                    <i class="bi bi-check2-all me-1"></i>اتمام نهایی دستی
                 </button>
             }
             @if (minutesId > 0)
@@ -441,6 +460,61 @@
     </Footer>
 </Modal>
 
+@* ---------- لغو تصمیم پیگیری بند ---------- *@
+<Modal Visible="resetFollowUpVisible" Title="لغو تصمیم پیگیری" Size="modal-sm"
+       OnClose="() => resetFollowUpVisible = false">
+    <ChildContent>
+    <p class="mb-0">
+        تصمیم پیگیری بند «@ShortDesc(resetFollowUpTarget?.Description ?? "")»
+        (@FollowUpText(resetFollowUpTarget?.FollowUpDecision)) لغو شود؟
+        <br />
+        <span class="fs-7 text-muted">پس از لغو، مسئول پیگیری می‌تواند دوباره تایید یا رد کند و وضعیت بند به «در جریان» برمی‌گردد.</span>
+    </p>
+
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="() => resetFollowUpVisible = false">انصراف</button>
+        <button class="btn btn-warning" disabled="@busy" @onclick="DoResetFollowUp">لغو تصمیم</button>
+    </Footer>
+</Modal>
+
+@* ---------- اتمام نهایی دستی ---------- *@
+<Modal Visible="manualCloseVisible" Title="اتمام نهایی دستی" Size="modal-sm"
+       OnClose="() => manualCloseVisible = false">
+    <ChildContent>
+    <p class="mb-0">
+        صورتجلسه «@ShortDesc(detail?.Title ?? "")» به‌صورت دستی «اتمام نهایی» شود؟
+        <br />
+        <span class="fs-7 text-muted">
+            از این گزینه وقتی استفاده کنید که برخی بندها قابل «انجام شد» یا «رد» نیستند و نمی‌خواهید صورتجلسه باز بماند.
+            بعداً از طریق «بازگشایی برای اصلاح» قابل تغییر است.
+        </span>
+    </p>
+
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="() => manualCloseVisible = false">انصراف</button>
+        <button class="btn btn-success" disabled="@busy" @onclick="DoManualClose">اتمام نهایی</button>
+    </Footer>
+</Modal>
+
+@* ---------- بازگشایی صورتجلسهٔ نهایی‌شده ---------- *@
+<Modal Visible="reopenVisible" Title="بازگشایی برای اصلاح" Size="modal-sm"
+       OnClose="() => reopenVisible = false">
+    <ChildContent>
+    <p class="mb-0">
+        صورتجلسه «@ShortDesc(detail?.Title ?? "")» که «اتمام نهایی» شده، بازگشایی شود؟
+        <br />
+        <span class="fs-7 text-muted">پس از بازگشایی، وضعیت به «در حال بررسی» برمی‌گردد و بندها قابل ویرایش/اصلاح می‌شوند. با انجام یا رد دوبارهٔ همهٔ بندها، صورتجلسه خودکار دوباره نهایی می‌شود.</span>
+    </p>
+
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="() => reopenVisible = false">انصراف</button>
+        <button class="btn btn-warning" disabled="@busy" @onclick="DoReopen">بازگشایی</button>
+    </Footer>
+</Modal>
+
 @* ---------- امضا ---------- *@
 <SignaturePadModal Visible="signModal" VisibleChanged="v => signModal = v"
                   SignerName="SignerNameDisplay" OnSign="OnSignatureSaved" />
@@ -562,6 +636,16 @@
     // ================== مودال حذف بند ==================
     private bool delRowVisible;
     private RowForm? delRowTarget;
+
+    // ================== مودال لغو تصمیم پیگیری ==================
+    private bool resetFollowUpVisible;
+    private RowForm? resetFollowUpTarget;
+
+    // ================== مودال بازگشایی صورتجلسهٔ نهایی‌شده ==================
+    private bool reopenVisible;
+
+    // ================== مودال اتمام نهایی دستی ==================
+    private bool manualCloseVisible;
 
     // ================== فرم بند ==================
     private class RowForm
@@ -922,6 +1006,74 @@ private void AskDeleteRow(RowForm r)
         }
     }
 
+    // ---------- لغو تصمیم پیگیری (رفع «رد») ----------
+
+    private void AskResetFollowUp(RowForm row)
+    {
+        resetFollowUpTarget = row;
+        resetFollowUpVisible = true;
+    }
+
+    private async Task DoResetFollowUp()
+    {
+        if (resetFollowUpTarget is null) return;
+        busy = true;
+        try
+        {
+            await Minutes.ResetFollowUpDecisionAsync(resetFollowUpTarget.Id);
+            resetFollowUpVisible = false;
+            await LoadDetail();
+            Toast.Success("تصمیم پیگیری لغو شد — بند برای بررسی مجدد باز شد.");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(ex.Message);
+        }
+        busy = false;
+    }
+
+    // ---------- اتمام نهایی دستی ----------
+
+    private void AskManualClose() => manualCloseVisible = true;
+
+    private async Task DoManualClose()
+    {
+        busy = true;
+        try
+        {
+            await Minutes.CloseManuallyAsync(minutesId);
+            manualCloseVisible = false;
+            await LoadDetail();
+            Toast.Success("صورتجلسه «اتمام نهایی» شد.");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(ex.Message);
+        }
+        busy = false;
+    }
+
+    // ---------- بازگشایی صورتجلسهٔ نهایی‌شده ----------
+
+    private void AskReopen() => reopenVisible = true;
+
+    private async Task DoReopen()
+    {
+        busy = true;
+        try
+        {
+            await Minutes.ReopenAsync(minutesId);
+            reopenVisible = false;
+            await LoadDetail();
+            Toast.Success("صورتجلسه بازگشایی شد — حالا می‌توانید بندها را اصلاح کنید.");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(ex.Message);
+        }
+        busy = false;
+    }
+
     // ---------- تصمیمات ----------
 
     private async Task DoRespDecision(RowForm row, bool approved)
@@ -1142,6 +1294,19 @@ private async Task DoSubmit()
                 builder.AddMarkupContent(seq++, "<i class=\"bi bi-arrow-counterclockwise\"></i>");
                 builder.CloseElement();
             }
+        }
+
+        if (row.Id > 0 && detail?.Status != "Closed" && canCreator && !string.IsNullOrWhiteSpace(row.FollowUpDecision))
+        {
+            builder.OpenElement(seq++, "button");
+            builder.AddAttribute(seq++, "type", "button");
+            builder.AddAttribute(seq++, "class", "btn btn-outline-warning btn-sm py-0");
+            builder.AddAttribute(seq++, "title", row.FollowUpDecision == "Rejected"
+                ? "لغو رد بند برای بررسی مجدد"
+                : "لغو تایید پیگیری برای بررسی مجدد");
+            builder.AddAttribute(seq++, "onclick", Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => AskResetFollowUp(row)));
+            builder.AddMarkupContent(seq++, "<i class=\"bi bi-arrow-counterclockwise\"></i>");
+            builder.CloseElement();
         }
 
         if (row.Id > 0 && detail?.Status != "Closed" && row.FollowUpUserId == Auth.UserId && string.IsNullOrWhiteSpace(row.FollowUpDecision))

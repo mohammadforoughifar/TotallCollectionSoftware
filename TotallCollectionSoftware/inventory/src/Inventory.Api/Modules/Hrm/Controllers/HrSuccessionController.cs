@@ -195,7 +195,13 @@ public class HrSuccessionController : HrmControllerBase
         {
             for (var performance = 1; performance <= 3; performance++)
             {
-                var box = HrSuccessionEngine.NineBox(performance * 2, potential * 2);
+                // رفع باگ «خانه‌های خالی»: قبلاً نمرهٔ ۲/۴/۶ به NineBox داده می‌شد و چون
+                // Band() مقدار ۴ را به باند ۳ نگاشت می‌کرد، سه خانه هرگز پر نمی‌شدند.
+                // حالا برای هر باند یک نمایندهٔ صحیح (۲، ۳، ۴) فرستاده می‌شود تا با
+                // نگاشت واقعی NineBox و اعداد ذخیره‌شده در HrmSucMember.Box هم‌خوان باشد.
+                var box = HrSuccessionEngine.NineBox(
+                    performance == 1 ? 2 : performance == 2 ? 3 : 4,
+                    potential == 1 ? 2 : potential == 2 ? 3 : 4);
                 var inCell = members.Where(m => m.Box == box).ToList();
                 cells.Add(new
                 {

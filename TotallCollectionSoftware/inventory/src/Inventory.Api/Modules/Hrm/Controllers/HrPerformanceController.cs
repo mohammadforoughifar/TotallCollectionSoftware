@@ -52,6 +52,35 @@ public class HrPerformanceController : HrmControllerBase
     }
 
     /// <summary>شناسهٔ آخرین استخدام هر پرسنل — جایگزین الگوی Take(1) که روی SQLite خطای APPLY می‌داد.</summary>
+    /// <summary>
+    /// انتخاب دورهٔ پیش‌فرض: آخرین دوره‌ای که ارزیابی «نهایی» (یا هر ارزیابی) دارد.
+    /// <para>
+    /// رفع باگ: قبلاً <c>OrderByDescending(Id)</c> استفاده می‌شد و چون دورهٔ «سالانه»
+    /// بعد از «فصلی» ساخته می‌شود و خالی است، ماتریس ۹ خانه و جدول نتایج بدون داده می‌ماندند.
+    /// </para>
+    /// </summary>
+    private async Task<int> DefaultCycleIdAsync(CancellationToken ct)
+    {
+        // ۱) آخرین دوره‌ای که نتیجهٔ نهایی دارد
+        var withFinal = await _db.HrmPrfEvaluations.AsNoTracking()
+            .Where(e => e.EvaluatorKind == "نهایی")
+            .OrderByDescending(e => e.CycleId)
+            .Select(e => e.CycleId)
+            .FirstOrDefaultAsync(ct);
+        if (withFinal > 0) return withFinal;
+
+        // ۲) آخرین دوره‌ای که ارزیابی خام دارد
+        var withAny = await _db.HrmPrfEvaluations.AsNoTracking()
+            .OrderByDescending(e => e.CycleId)
+            .Select(e => e.CycleId)
+            .FirstOrDefaultAsync(ct);
+        if (withAny > 0) return withAny;
+
+        // ۳) وگرنه آخرین دوره
+        return await _db.HrmPrfCycles.AsNoTracking()
+            .OrderByDescending(x => x.Id).Select(x => x.Id).FirstOrDefaultAsync(ct);
+    }
+
     private async Task<HashSet<int>> LatestEmploymentIdsAsync(CancellationToken ct)
         => (await _db.HrmEmpEmployments.AsNoTracking()
             .GroupBy(x => x.PersonId).Select(g => g.Max(x => x.Id)).ToListAsync(ct)).ToHashSet();
@@ -60,8 +89,9 @@ public class HrPerformanceController : HrmControllerBase
     [HttpGet("summary")]
     public async Task<IActionResult> Summary([FromQuery] int cycleId, CancellationToken ct)
     {
-        var cycle = cycleId > 0
-            ? await _db.HrmPrfCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == cycleId, ct)
+        var resolvedId = cycleId > 0 ? cycleId : await DefaultCycleIdAsync(ct);
+        var cycle = resolvedId > 0
+            ? await _db.HrmPrfCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == resolvedId, ct)
             : await _db.HrmPrfCycles.AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         if (cycle == null) return Ok(new { hasData = false });
 
@@ -146,11 +176,7 @@ public class HrPerformanceController : HrmControllerBase
         CancellationToken ct)
     {
         if (cycleId <= 0)
-        {
-            var latest = await _db.HrmPrfCycles.AsNoTracking().OrderByDescending(x => x.Id)
-                .Select(x => x.Id).FirstOrDefaultAsync(ct);
-            cycleId = latest;
-        }
+            cycleId = await DefaultCycleIdAsync(ct);
         if (cycleId == 0) return Ok(new { cycleId, count = 0, rows = Array.Empty<object>() });
 
         var latestEmpIds2 = await LatestEmploymentIdsAsync(ct);

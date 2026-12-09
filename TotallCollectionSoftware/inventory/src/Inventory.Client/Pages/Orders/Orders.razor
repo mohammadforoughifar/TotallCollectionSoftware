@@ -325,6 +325,23 @@
             {
                 <div class="mb-3 fs-8 text-muted">توضیحات: @viewing.Description</div>
             }
+            @if (IsOpeningStockPurchase(viewing) && viewing.Lines.Count > 1)
+            {
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2" data-opening-stock-line-search>
+                    <div class="input-group input-group-sm flex-grow-1" style="max-width: 520px;">
+                        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                        <input class="form-control" type="search" placeholder="جست‌وجو در اقلام موجودی اولیه — نام کالا، شرح، تعداد یا مبلغ…"
+                               aria-label="جست‌وجو در اقلام سند موجودی اولیه"
+                               @bind="openingStockLineSearch" @bind:event="oninput" />
+                        @if (!string.IsNullOrWhiteSpace(openingStockLineSearch))
+                        {
+                            <button type="button" class="btn btn-outline-secondary" title="پاک کردن جستجو"
+                                    @onclick="ClearOpeningStockLineSearch"><i class="bi bi-x-lg"></i></button>
+                        }
+                    </div>
+                    <span class="small text-muted">@FilteredViewingLines.Count از @viewing.Lines.Count قلم</span>
+                </div>
+            }
             <div class="table-responsive">
                 <table class="table table-hover align-middle">
                     <thead>
@@ -352,9 +369,16 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var l in viewing.Lines)
+                        @{ var detailLines = FilteredViewingLines; }
+                        @if (detailLines.Count == 0)
                         {
-                            <tr>
+                            <tr><td colspan="@ViewingLineColumnCount" class="text-center text-muted py-4">چیزی با این جست‌وجو پیدا نشد.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var l in detailLines)
+                            {
+                                <tr>
                                 <td>
                                     @l.ProductName
                                     @if (!string.IsNullOrWhiteSpace(l.Description) && l.Description != l.ProductName)
@@ -408,6 +432,7 @@
                                     }
                                 }
                             </tr>
+                            }
                         }
                     </tbody>
                 </table>
@@ -540,7 +565,8 @@
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fs-8">مبلغ (ریال)</label>
-                    <input class="form-control form-control-sm num text-start" @bind="creditAmountText" />
+                    <input class="form-control form-control-sm num text-start" type="text" inputmode="decimal" dir="ltr" autocomplete="off"
+                           value="@creditAmountText" @oninput="OnCreditAmountInput" />
                 </div>
                 @if (creditMode == SaleChequeCreditSettlementKind.RefundPayment)
                 {
@@ -606,7 +632,8 @@
                 <div class="row g-2 align-items-end mb-3">
                     <div class="col-12 col-md-4">
                         <label class="form-label fs-8">@(isPurchase ? "مبلغ پرداخت نسیه (ریال)" : "مبلغ دریافت نسیه (ریال)")</label>
-                        <input class="form-control form-control-sm num text-start" inputmode="decimal" @bind="orderCreditAmountText" />
+                        <input class="form-control form-control-sm num text-start" type="text" inputmode="decimal" dir="ltr" autocomplete="off"
+                               value="@orderCreditAmountText" @oninput="OnOrderCreditAmountInput" @onblur="FormatOrderCreditAmount" />
                     </div>
                     <div class="col-12 col-md-4">
                         <label class="form-label fs-8">@(isPurchase ? "حساب پرداخت‌کننده" : "حساب دریافت‌کننده")</label>
@@ -1025,7 +1052,36 @@
 
     private void RowKey(KeyboardEventArgs e, Order o) { if (e.Key is "Enter" or " ") View(o); }
 
-    private void View(Order o) => viewing = o;
+    private string openingStockLineSearch = "";
+
+    private static bool IsOpeningStockPurchase(Order order)
+        => order.Type == TransactionType.Purchase && order.IsOpeningDocument &&
+           order.DocumentKind == OpeningBalanceEdit.StockOpeningTitle;
+
+    private List<OrderLine> FilteredViewingLines
+    {
+        get
+        {
+            if (viewing is null) return new();
+            if (!IsOpeningStockPurchase(viewing) || string.IsNullOrWhiteSpace(openingStockLineSearch))
+                return viewing.Lines;
+            return viewing.Lines.Where(line => PersianSearch.Matches(openingStockLineSearch,
+                line.ProductName, line.Description, line.Unit, line.ProductId, line.Quantity,
+                line.Price, line.DiscountAmount, line.Total)).ToList();
+        }
+    }
+
+    private int ViewingLineColumnCount
+        => 8 + (viewing?.IsSale == true && CanSeeProfit ? 2 : 0) +
+           (viewing?.IsSale == true && viewing?.CommissionAmount is > 0 ? 1 : 0);
+
+    private void ClearOpeningStockLineSearch() => openingStockLineSearch = "";
+
+    private void View(Order o)
+    {
+        openingStockLineSearch = "";
+        viewing = o;
+    }
 
     private PurchaseReturnFinder? purchaseReturnFinder;
     private async Task OpenPurchaseReturnFinder() { if (purchaseReturnFinder is not null) await purchaseReturnFinder.OpenAsync(); }
@@ -1114,6 +1170,9 @@
         if (!creditSaving) creditOrder = null;
     }
 
+    private void OnCreditAmountInput(ChangeEventArgs e)
+        => creditAmountText = Fa.FormatTyping(e.Value?.ToString());
+
     private async Task SubmitCreditSettlementAsync()
     {
         if (creditOrder is null || creditSaving) return;
@@ -1200,6 +1259,12 @@
     {
         if (!orderCreditSaving) { orderCreditOrder = null; orderCreditState = null; }
     }
+
+    private void OnOrderCreditAmountInput(ChangeEventArgs e)
+        => orderCreditAmountText = Fa.FormatTyping(e.Value?.ToString());
+
+    private void FormatOrderCreditAmount()
+        => orderCreditAmountText = Fa.FormatTyping(orderCreditAmountText);
 
     private async Task SubmitOrderCreditAsync()
     {

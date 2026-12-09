@@ -603,7 +603,7 @@
                             </div>
                         </div>
                     </aside>
-                    <div style="grid-column:1 / -1;min-width:0"><LetterConversation @key="selected.LetterId" @ref="conversation" Kind="inner" SourceId="selected.LetterId" /></div>
+                    <div style="grid-column:1 / -1;min-width:0"><LetterConversation @key="selected.LetterId" @ref="conversation" Kind="inner" SourceId="selected.LetterId" FocusReplyId="focusReplyId" /></div>
                 }
             </div>
         </main>
@@ -665,6 +665,9 @@
 
 @code {
     private LetterConversation? conversation;
+    /// <summary>مقصد گفتگو از لینک اعلان (…?reply=RID) — همان پاسخ اسکرول و هایلایت می‌شود.</summary>
+    private long? focusReplyId;
+    private static long? ParseReplyTarget(string? raw) => long.TryParse(raw, out var r) && r > 0 ? r : null;
     private readonly LetterReplyRequest replyRequest = new();
     private int replySourceId, replyErjaId;
     [Parameter] public string? Tab { get; set; }
@@ -872,6 +875,7 @@
         // بارگذاری فهرست خطا می‌دهد؛ در این حالت پیام خطا نمایش داده نمی‌شود و نامه باز می‌شود.
         var hasOpenParam = int.TryParse(qs["open"], out var openId) && openId > 0;
         _openLinkId = hasOpenParam ? openId : null;
+        focusReplyId = hasOpenParam ? ParseReplyTarget(qs["reply"]) : null;
         _openingFromLink = hasOpenParam;
         // A notification/work-order link opens its reader immediately instead of
         // waiting for the unrelated cartable lists and counters first.
@@ -948,6 +952,7 @@
         int? linkId = int.TryParse(query["open"], out var id) && id > 0 ? id : null;
         var newLink = linkId.HasValue && linkId != _openLinkId;
         _openLinkId = linkId;
+        focusReplyId = linkId.HasValue ? ParseReplyTarget(query["reply"]) : null;
         if (newLink) await OpenById(linkId!.Value);
         if (folderChanged && !detailLoad.IsDisposed)
             await ReloadAsync(keepSelection: newLink);
@@ -1036,6 +1041,9 @@
         readerOpen = false;
         printMenuOpen = false;
         printMenuLetterId = null;
+        // با بستن ریدر، «آخرین لینک بازشده» پاک می‌شود تا کلیک دوباره روی همان اعلان
+        // (نشانی یکسان) هم نامه را باز کند، نه اینکه «بدون تغییر» تلقی شود.
+        _openLinkId = null;
     }
 
     private async Task OnSearchChanged()

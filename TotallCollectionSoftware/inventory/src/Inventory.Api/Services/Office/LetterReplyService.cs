@@ -235,7 +235,12 @@ public sealed class LetterReplyService(AppDbContext db, INotifyService notify)
         var title = await db.LetterSources.AsNoTracking().Where(s => s.Id == reply.SourceId)
             .Select(s => type == 1 ? s.InnerLetter!.Title : type == 2 ? s.OutgoingLetter!.Title : s.IncomingLetter!.Title).FirstOrDefaultAsync() ?? "";
         var route = kind == "inner" ? "letters" : kind == "outgoing" ? "outgoing-letters" : "incoming-letters";
-        var link = kind == "incoming" ? $"incoming-letters?open={reply.SourceId}" : $"{route}/view/{reply.SourceId}";
+        // ?reply={id} نامه را روی «همان پاسخ» باز می‌کند (کارتابل وارده/داخلی/صادره هر سه
+        // پارامتر را می‌خوانند و گفتگو را تا پیام مقصد اسکرول و هایلایت می‌کنند).
+        // پیش‌تر لینک فقط نامه را باز می‌کرد و کاربر باید خودش پیام تازه را در گفتگو پیدا می‌کرد.
+        var link = kind == "incoming"
+            ? $"incoming-letters?open={reply.SourceId}&reply={reply.Id}"
+            : $"{route}/view/{reply.SourceId}?reply={reply.Id}";
         var action = reply.TypeTaeed switch { 1 => " (تایید شد ✅)", 2 => " (رد شد ❌)", _ => "" };
         // Never broadcast the text. Only the server-resolved conversation addressee
         // receives it; global change events contain the module key, not the message.

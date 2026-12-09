@@ -565,7 +565,7 @@ public class FaComService : IFaComService
             .Select(e => e.SystemUserId).FirstOrDefaultAsync();
         if (ownerUser is > 0)
             await _notify.SendAsync(ownerUser!.Value, "پاسخ HR به تیکت شما", t.Subject,
-                FromName, FormName, "fa-com/my-tickets");
+                FromName, FormName, $"fa-com/my/{t.Id}");
         return await MapTicketAsync(t, true);
     }
 
@@ -593,7 +593,7 @@ public class FaComService : IFaComService
             var ownerUser = await _db.HrEmployees.AsNoTracking().Where(e => e.Id == t.EmployeeId)
                 .Select(e => e.SystemUserId).FirstOrDefaultAsync();
             if (ownerUser is > 0)
-                await _notify.SendAsync(ownerUser!.Value, note, t.Subject, FromName, FormName, "fa-com/my-tickets");
+                await _notify.SendAsync(ownerUser!.Value, note, t.Subject, FromName, FormName, $"fa-com/my/{t.Id}");
         }
         return await MapTicketAsync(t, true);
     }

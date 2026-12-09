@@ -41,7 +41,10 @@
                                     <input type="number" step="@(line.AllowsFractionalQuantity == false && ShopQuantityRules.IsWhole(line.RemainingQuantity) ? "1" : "0.001")" min="0" max="@line.RemainingQuantity.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                            class="form-control form-control-sm num text-start"
                                            disabled="@(line.RemainingQuantity <= 0 || returnSaving)"
-                                           @bind:get="currentQty" @bind:set="(decimal v) => SetQuantity(line, v)" @bind:event="oninput" aria-label="مقدار برگشت @line.ProductName" />
+                                           value="@ReturnQuantityText(line.Id, currentQty)"
+                                           @onfocus="() => FocusReturnQuantity(line.Id)"
+                                           @onblur="() => BlurReturnQuantity(line.Id)"
+                                           @oninput="e => OnReturnQuantityInput(line, e.Value?.ToString())" aria-label="مقدار برگشت @line.ProductName" />
                                 </td>
                             </tr>
                         }
@@ -113,6 +116,8 @@
     private Order? returningOrder;
     private DateTime returnDate = DateTime.Today;
     private Dictionary<int, decimal> returnQuantities = new();
+    private readonly HashSet<int> focusedReturnQuantityFields = new();
+    private readonly Dictionary<int, string> returnQuantityInput = new();
     private SaleChequeReturnPreviewDto? returnPreview;
     private SaleChequeReturnDecision returnDecision;
     private Guid returnOperationId;
@@ -134,6 +139,8 @@
             if (!fresh.CanReturnGoods) { Toast.Error("کالای قابل برگشت باقی نمانده است."); return; }
             returningOrder = fresh;
             returnDate = DateTime.Today < fresh.Date.Date ? fresh.Date.Date : DateTime.Today;
+            focusedReturnQuantityFields.Clear();
+            returnQuantityInput.Clear();
             returnQuantities = fresh.Lines.ToDictionary(l => l.Id, _ => 0m);
             returnPreview = null;
             returnDecision = SaleChequeReturnDecision.None;
@@ -149,6 +156,24 @@
         opening++;
         returningOrder = null;
         returnPreview = null;
+        focusedReturnQuantityFields.Clear();
+        returnQuantityInput.Clear();
+    }
+
+    private string ReturnQuantityText(int lineId, decimal quantity)
+    {
+        if (focusedReturnQuantityFields.Contains(lineId) && returnQuantityInput.TryGetValue(lineId, out var typed)) return typed;
+        if (focusedReturnQuantityFields.Contains(lineId) && quantity == 0m) return "";
+        return quantity.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private void FocusReturnQuantity(int lineId) => focusedReturnQuantityFields.Add(lineId);
+    private void BlurReturnQuantity(int lineId) { focusedReturnQuantityFields.Remove(lineId); returnQuantityInput.Remove(lineId); }
+    private void OnReturnQuantityInput(OrderLine line, string? raw)
+    {
+        returnQuantityInput[line.Id] = raw ?? "";
+        var quantity = decimal.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0m;
+        SetQuantity(line, quantity);
     }
 
     private void OnReturnDateChanged(DateTime? value)

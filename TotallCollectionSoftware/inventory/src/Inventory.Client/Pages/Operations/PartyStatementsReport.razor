@@ -143,7 +143,7 @@
     <!-- نوار فیلترهای ارگونومیک و مدرن -->
     <div class="fin-filter-card mb-4">
         <div class="row g-2.5 align-items-end">
-            <div class="col-12 col-md-4 col-xl-3">
+            <div class="col-12 col-md-4 col-xl-2">
                 <label class="fin-label">جستجوی شخص یا شماره تماس</label>
                 <div class="input-group input-group-sm">
                     <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
@@ -152,7 +152,7 @@
                 </div>
             </div>
 
-            <div class="col-6 col-md-3 col-xl-2">
+            <div class="col-6 col-md-4 col-xl-2">
                 <label class="fin-label">دسته‌بندی شخص</label>
                 <select class="form-select form-select-sm fin-input" @bind="selectedTypeStr" @bind:after="LoadReportAsync">
                     <option value="">همه اشخاص</option>
@@ -161,7 +161,7 @@
                 </select>
             </div>
 
-            <div class="col-6 col-md-3 col-xl-2">
+            <div class="col-6 col-md-4 col-xl-2">
                 <label class="fin-label">وضعیت مانده حساب</label>
                 <select class="form-select form-select-sm fin-input" @bind="balanceFilter" @bind:after="ApplyBalanceFilter">
                     <option value="all">همه وضعیت‌ها</option>
@@ -171,20 +171,25 @@
                 </select>
             </div>
 
-            <div class="col-6 col-md-3 col-xl-2">
+            <div class="col-6 col-md-4 col-xl-2">
                 <label class="fin-label">از تاریخ</label>
-                <DatePicker @bind-Value="fromDate" />
+                <DatePicker Value="fromDate" ValueChanged="OnFromDateChanged" AllowClear="true" />
             </div>
 
-            <div class="col-6 col-md-3 col-xl-2">
+            <div class="col-6 col-md-4 col-xl-2">
                 <label class="fin-label">تا تاریخ</label>
-                <DatePicker @bind-Value="toDate" />
+                <DatePicker Value="toDate" ValueChanged="OnToDateChanged" AllowClear="true" />
             </div>
 
-            <div class="col-12 col-xl-1">
-                <button class="btn btn-primary w-100 fin-btn-submit" @onclick="LoadReportAsync" disabled="@loading">
-                    <i class="bi bi-funnel-fill"></i>
-                </button>
+            <div class="col-12 col-md-4 col-xl-2">
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-primary flex-fill fin-btn-submit text-nowrap" @onclick="LoadReportAsync" disabled="@loading" title="اعمال همه فیلترها">
+                        <i class="bi bi-funnel-fill"></i> اعمال
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary fin-btn-submit text-nowrap" @onclick="ResetDateRangeAsync" disabled="@(loading || (fromDate is null && toDate is null))" title="پاک کردن بازه زمانی">
+                        <i class="bi bi-x-circle"></i> پاک‌کردن
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -198,7 +203,7 @@
                 </div>
                 <div>
                     <h3 class="fin-table-title">صورت وضعیت اشخاص و مانده نهایی</h3>
-                    <p class="fin-table-sub">نمایش به تفکیک مانده افتتاحیه اول دوره، گردش بدهکار و بستانکار و مانده نهایی</p>
+                    <p class="fin-table-sub">@SummaryPeriodDescription</p>
                 </div>
             </div>
             <div class="num fs-8 fw-700 text-secondary">
@@ -231,9 +236,9 @@
                             <th>طرف حساب</th>
                             <th>نوع شخص</th>
                             <th>اطلاعات تماس</th>
-                            <th class="text-start">مانده افتتاحیه</th>
-                            <th class="text-start">گردش بدهکار (افزایش)</th>
-                            <th class="text-start">گردش بستانکار (کاهش)</th>
+                            <th class="text-start">مانده ابتدای بازه</th>
+                            <th class="text-start">گردش بدهکار در بازه</th>
+                            <th class="text-start">گردش بستانکار در بازه</th>
                             <th class="text-start">مانده نهایی</th>
                             <th class="text-center">وضعیت حساب</th>
                             <th class="text-center" style="width: 100px;">عملیات</th>
@@ -281,10 +286,10 @@
                                     }
                                 </td>
                                 <td class="text-start num fs-8 text-danger fw-500">
-                                    @(item.TotalDebit > 0 ? item.TotalDebit.Money() : "۰")
+                                    @(item.PeriodDebit > 0 ? item.PeriodDebit.Money() : "۰")
                                 </td>
                                 <td class="text-start num fs-8 text-success fw-500">
-                                    @(item.TotalCredit > 0 ? item.TotalCredit.Money() : "۰")
+                                    @(item.PeriodCredit > 0 ? item.PeriodCredit.Money() : "۰")
                                 </td>
                                 <td class="text-start num fs-7 fw-800">
                                     @if (item.ClosingBalance != 0)
@@ -409,25 +414,25 @@ else
                 </div>
             </div>
 
-            <div class="fin-detail-filter no-print" aria-label="فیلتر تاریخ صورت‌حساب">
+            <div class="fin-detail-filter no-print" aria-label="فیلتر تاریخ صورت‌حساب" data-detail-date-range-filter>
                 <fieldset class="fin-detail-dates" disabled="@detailLoading">
                     <div class="fin-detail-date">
                         <label class="fin-label" for="statement-detail-from">از تاریخ</label>
-                        <DatePicker id="statement-detail-from" @bind-Value="detailFrom" AllowClear="true" Placeholder="از تاریخ" />
+                        <DatePicker id="statement-detail-from" Value="detailFromDate" ValueChanged="OnDetailFromDateChanged" AllowClear="true" Placeholder="از تاریخ" />
                     </div>
                     <div class="fin-detail-date">
                         <label class="fin-label" for="statement-detail-to">تا تاریخ</label>
-                        <DatePicker id="statement-detail-to" @bind-Value="detailTo" AllowClear="true" Placeholder="تا تاریخ" />
+                        <DatePicker id="statement-detail-to" Value="detailToDate" ValueChanged="OnDetailToDateChanged" AllowClear="true" Placeholder="تا تاریخ" />
                     </div>
                     <div class="fin-detail-actions">
-                        <button type="button" class="btn btn-primary btn-sm fin-btn-pill" @onclick="ApplyDetailFilter" disabled="@detailLoading"><i class="bi bi-funnel"></i> اعمال فیلتر</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm fin-btn-pill" @onclick="ClearDetailFilter" disabled="@detailLoading">پاک کردن</button>
+                        <button type="button" class="btn btn-primary btn-sm fin-btn-pill" @onclick="ApplyDetailDateRangeAsync" disabled="@detailLoading"><i class="bi bi-funnel"></i> اعمال فیلتر</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm fin-btn-pill" @onclick="ResetDetailDateRangeAsync" disabled="@detailLoading">پاک کردن</button>
                     </div>
                 </fieldset>
             </div>
-            @if (appliedDetailFrom.HasValue || appliedDetailTo.HasValue)
+            @if (appliedDetailFromDate.HasValue || appliedDetailToDate.HasValue)
             {
-                <div class="fin-detail-print-range">از تاریخ: @(appliedDetailFrom?.ToFa() ?? "—") · تا تاریخ: @(appliedDetailTo?.ToFa() ?? "—")</div>
+                <div class="fin-detail-print-range">از تاریخ: @(appliedDetailFromDate?.ToFa() ?? "—") · تا تاریخ: @(appliedDetailToDate?.ToFa() ?? "—")</div>
             }
 
             <div class="table-responsive">
@@ -834,10 +839,24 @@ else
     private string balanceFilter = "all";
     private DateTime? fromDate;
     private DateTime? toDate;
-    private DateTime? detailFrom, detailTo;
-    private DateTime? appliedDetailFrom, appliedDetailTo;
+    private DateTime? appliedFromDate;
+    private DateTime? appliedToDate;
+    private DateTime? detailFromDate, detailToDate;
+    private DateTime? appliedDetailFromDate, appliedDetailToDate;
     private bool detailLoading;
     private int detailVersion;
+    private int summaryVersion;
+    private string SummaryPeriodDescription
+    {
+        get
+        {
+            if (!appliedFromDate.HasValue && !appliedToDate.HasValue)
+                return "نمایش گردش همهٔ سوابق؛ مانده افتتاحیه جداگانه است.";
+            var start = appliedFromDate?.ToFa() ?? "ابتدای سوابق";
+            var end = appliedToDate?.ToFa() ?? "پایان سوابق";
+            return $"گردش از {start} تا {end}؛ ماندهٔ پیش از شروع بازه جداگانه محاسبه می‌شود.";
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -849,21 +868,48 @@ else
     {
         // بازهٔ تاریخ: شروع نباید پس از پایان باشد (قاعدهٔ مشترک همهٔ فیلترها)
         if (DateRangeFilter.IsInvalid(fromDate, toDate)) { Toast.Error(DateRangeFilter.InvalidMessage); return; }
+        var version = ++summaryVersion;
+        var from = fromDate;
+        var to = toDate;
+        var search = searchTerm;
         loading = true;
         try
         {
             PartyType? t = string.IsNullOrEmpty(selectedTypeStr) ? null : (PartyType)int.Parse(selectedTypeStr);
-            reportData = await PartySvc.GetPartyStatementsSummaryAsync(t, fromDate, toDate, searchTerm);
+            var report = await PartySvc.GetPartyStatementsSummaryAsync(t, from, to, search);
+            if (version != summaryVersion) return;
+            reportData = report;
+            appliedFromDate = from;
+            appliedToDate = to;
             ApplyBalanceFilter();
         }
         catch (Exception ex)
         {
-            Toast.Error("خطا در بارگذاری گزارش: " + ex.Message);
+            if (version == summaryVersion) Toast.Error("خطا در بارگذاری گزارش: " + ex.Message);
         }
         finally
         {
-            loading = false;
+            if (version == summaryVersion) loading = false;
         }
+    }
+
+    private async Task OnFromDateChanged(DateTime? value)
+    {
+        fromDate = value;
+        await LoadReportAsync();
+    }
+
+    private async Task OnToDateChanged(DateTime? value)
+    {
+        toDate = value;
+        await LoadReportAsync();
+    }
+
+    private async Task ResetDateRangeAsync()
+    {
+        fromDate = null;
+        toDate = null;
+        await LoadReportAsync();
     }
 
     private void ApplyBalanceFilter()
@@ -889,18 +935,17 @@ else
 
     private async Task ViewPartyDetail(int partyId)
     {
-        if (DateRangeFilter.IsInvalid(fromDate, toDate)) { Toast.Error(DateRangeFilter.InvalidMessage); return; }
         var version = ++detailVersion;
-        var from = fromDate;
-        var to = toDate;
+        var from = appliedFromDate;
+        var to = appliedToDate;
         loading = true;
         try
         {
             var detail = await PartySvc.GetPartyStatementDetailAsync(partyId, from, to);
             if (version != detailVersion) return;
             selectedPartyDetail = detail;
-            detailFrom = appliedDetailFrom = from;
-            detailTo = appliedDetailTo = to;
+            detailFromDate = appliedDetailFromDate = from;
+            detailToDate = appliedDetailToDate = to;
         }
         catch (Exception ex)
         {
@@ -920,13 +965,16 @@ else
         loading = false;
     }
 
-    private async Task ApplyDetailFilter()
+    private Task OnDetailFromDateChanged(DateTime? value) { detailFromDate = value; return Task.CompletedTask; }
+    private Task OnDetailToDateChanged(DateTime? value) { detailToDate = value; return Task.CompletedTask; }
+
+    private async Task ApplyDetailDateRangeAsync()
     {
         if (detailLoading || selectedPartyDetail is null) return;
-        if (DateRangeFilter.IsInvalid(detailFrom, detailTo)) { Toast.Error(DateRangeFilter.InvalidMessage); return; }
+        if (DateRangeFilter.IsInvalid(detailFromDate, detailToDate)) { Toast.Error(DateRangeFilter.InvalidMessage); return; }
         var partyId = selectedPartyDetail.PartyId;
-        var from = detailFrom;
-        var to = detailTo;
+        var from = detailFromDate;
+        var to = detailToDate;
         var version = ++detailVersion;
         detailLoading = true;
         try
@@ -934,26 +982,26 @@ else
             var detail = await PartySvc.GetPartyStatementDetailAsync(partyId, from, to);
             if (version != detailVersion || selectedPartyDetail?.PartyId != partyId) return;
             selectedPartyDetail = detail;
-            appliedDetailFrom = from;
-            appliedDetailTo = to;
+            appliedDetailFromDate = from;
+            appliedDetailToDate = to;
         }
         catch (Exception ex)
         {
             if (version == detailVersion)
             {
-                detailFrom = appliedDetailFrom;
-                detailTo = appliedDetailTo;
+                detailFromDate = appliedDetailFromDate;
+                detailToDate = appliedDetailToDate;
                 Toast.Error("خطا در بارگذاری صورت‌حساب: " + ex.Message);
             }
         }
         finally { if (version == detailVersion) detailLoading = false; }
     }
 
-    private async Task ClearDetailFilter()
+    private async Task ResetDetailDateRangeAsync()
     {
         if (detailLoading) return;
-        detailFrom = detailTo = null;
-        await ApplyDetailFilter();
+        detailFromDate = detailToDate = null;
+        await ApplyDetailDateRangeAsync();
     }
 
     private async Task PrintStatement()

@@ -541,7 +541,8 @@ public class InnerLettersController : RbacControllerBase
             FilePath = relPath,
             Data = Array.Empty<byte>(),
             UploaderName = await MyDisplayNameAsync(),
-            UploaderUserId = MyUserId
+            UploaderUserId = MyUserId,
+            Size = _store.Size(relPath)
         };
         Db.AppAttachments.Add(att);
         await Db.SaveChangesAsync();
@@ -680,7 +681,8 @@ public class InnerLettersController : RbacControllerBase
             FilePath = relPath,
             Data = Array.Empty<byte>(),
             UploaderName = await MyDisplayNameAsync(),
-            UploaderUserId = MyUserId
+            UploaderUserId = MyUserId,
+            Size = _store.Size(relPath)
         });
         await Db.SaveChangesAsync();
         return Ok(new { message = "پیوست بارگذاری شد." });

@@ -32,5 +32,6 @@ public partial class HrmDbContext : DbContext
         HrmPhase14Model.Apply(mb);  // فاز ۱۴: توسعه و جانشین‌پروری       (Hrm_SUC_*)
         HrmPhase15Model.Apply(mb);  // فاز ۱۵: داشبورد تحلیلی             (Hrm_ANL_*)
         HrmPhase16Model.Apply(mb);  // فاز ۱۶: استودیوی داشبورد بصری      (Hrm_DBV_*)
+        HrmPhase17Model.Apply(mb);  // فاز ۱۷: سابقهٔ بیمهٔ ماه‌به‌ماه     (Hrm_INS_*)
     }
 }

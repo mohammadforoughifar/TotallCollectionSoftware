@@ -1,0 +1,380 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/personnel/retirement"
+@inject HttpClient Http
+@inject IAuthState Auth
+
+<PageTitle>بازنشستگی و نظام وظیفه</PageTitle>
+
+<div class="ret-root" dir="rtl">
+
+    <div class="ret-hero">
+        <div>
+            <h1><i class="bi bi-hourglass-split"></i> بازنشستگی و نظام وظیفه</h1>
+            <p>تحلیل آمادگی بازنشستگی بر پایهٔ سن و سابقهٔ مؤثر، و پیگیری وضعیت نظام وظیفهٔ پرسنل.</p>
+        </div>
+        <div class="ret-tabs">
+            <button class="ret-tab @(tab == "ret" ? "on" : "")" @onclick='() => tab = "ret"'>
+                <i class="bi bi-hourglass-split"></i> بازنشستگی
+                @if (retirement != null && retirement.Eligible > 0)
+                {
+                    <span class="ret-badge">@Fa.Digits(retirement.Eligible)</span>
+                }
+            </button>
+            <button class="ret-tab @(tab == "mil" ? "on" : "")" @onclick='() => tab = "mil"'>
+                <i class="bi bi-shield-check"></i> نظام وظیفه
+                @if (military != null && military.FollowUpNeeded > 0)
+                {
+                    <span class="ret-badge warn">@Fa.Digits(military.FollowUpNeeded)</span>
+                }
+            </button>
+        </div>
+    </div>
+
+    @if (error != null)
+    {
+        <div class="ret-alert"><i class="bi bi-exclamation-triangle-fill"></i> @error</div>
+    }
+
+    @if (loading)
+    {
+        <div class="ret-loading"><span class="ret-spin"></span> در حال محاسبه…</div>
+    }
+
+    @* ==================== بازنشستگی ==================== *@
+    @if (!loading && tab == "ret" && retirement != null)
+    {
+        <div class="ret-stats">
+            <div class="ret-stat crit">
+                <div class="v">@Fa.Digits(retirement.Eligible)</div>
+                <div class="l">واجد شرایط بازنشستگی</div>
+            </div>
+            <div class="ret-stat warn">
+                <div class="v">@Fa.Digits(retirement.Near)</div>
+                <div class="l">نزدیک بازنشستگی (۵ سال)</div>
+            </div>
+            <div class="ret-stat">
+                <div class="v">@Fa.Digits(retirement.Incomplete)</div>
+                <div class="l">دادهٔ ناقص</div>
+            </div>
+            <div class="ret-stat">
+                <div class="v">@retirement.AverageAge</div>
+                <div class="l">میانگین سن</div>
+            </div>
+            <div class="ret-stat">
+                <div class="v">@retirement.AverageTenureYears</div>
+                <div class="l">میانگین سابقه (سال)</div>
+            </div>
+        </div>
+
+        <div class="ret-rule">
+            <i class="bi bi-info-circle"></i>
+            <span>
+                <b>مبنای محاسبه:</b>
+                @Fa.Digits(retirement.FullPensionYears) سال سابقهٔ بیمه‌ای
+                <b>یا</b> سن @Fa.Digits(retirement.MaleRetirementAge) سال (مرد) /
+                @Fa.Digits(retirement.FemaleRetirementAge) سال (زن) با حداقل ۱۰ سال سابقه.
+                سابقهٔ مؤثر = بیشترِ سابقهٔ ثبت‌شدهٔ بیمه و مدت از تاریخ استخدام.
+            </span>
+        </div>
+
+        <div class="ret-card">
+            <div class="ret-card-head">
+                <span><i class="bi bi-people"></i> وضعیت پرسنل</span>
+                <span class="ret-chip">@Fa.Digits(retirement.TotalPersons) نفر فعال</span>
+                <div class="ms-auto d-flex gap-2">
+                    <button class="ret-fbtn" @onclick='() => rFilter = "all"' disabled="@(rFilter == "all")">همه</button>
+                    <button class="ret-fbtn crit" @onclick='() => rFilter = "eligible"' disabled="@(rFilter == "eligible")">واجد شرایط</button>
+                    <button class="ret-fbtn warn" @onclick='() => rFilter = "near"' disabled="@(rFilter == "near")">نزدیک</button>
+                </div>
+            </div>
+            <div class="ret-tablewrap">
+                <table class="ret-table">
+                    <thead>
+                        <tr>
+                            <th>کد</th><th>نام</th><th>واحد</th>
+                            <th class="c">سن</th><th class="c">سابقهٔ مؤثر</th>
+                            <th class="c">تا بازنشستگی</th><th class="c">وضعیت</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in FilteredRetirement)
+                        {
+                            <tr class="@RowClass(r.Status)">
+                                <td dir="ltr" class="c mono">@r.PersonnelCode</td>
+                                <td>@r.FullName</td>
+                                <td class="muted">@Or(r.UnitName)</td>
+                                <td class="c">@(r.AgeYears?.ToString() ?? "—")</td>
+                                <td class="c">@r.EffectiveService</td>
+                                <td class="c">
+                                    @if (r.IsEligible)
+                                    {
+                                        <span class="ret-pill crit">واجد شرایط</span>
+                                    }
+                                    else if (r.MonthsToRetirement != null)
+                                    {
+                                        <span>@Fa.Digits(r.MonthsToRetirement.Value) ماه</span>
+                                    }
+                                    else { <span class="muted">—</span> }
+                                </td>
+                                <td class="c"><span class="ret-pill @PillClass(r.Severity)">@r.Status</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @* ==================== نظام وظیفه ==================== *@
+    @if (!loading && tab == "mil" && military != null)
+    {
+        <div class="ret-stats">
+            <div class="ret-stat crit">
+                <div class="v">@Fa.Digits(military.FollowUpNeeded)</div>
+                <div class="l">نیازمند پیگیری</div>
+            </div>
+            <div class="ret-stat ok">
+                <div class="v">@Fa.Digits(military.Completed)</div>
+                <div class="l">پایان خدمت</div>
+            </div>
+            <div class="ret-stat">
+                <div class="v">@Fa.Digits(military.Exempt)</div>
+                <div class="l">معافیت</div>
+            </div>
+            <div class="ret-stat">
+                <div class="v">@Fa.Digits(military.Unknown)</div>
+                <div class="l">وضعیت نامشخص</div>
+            </div>
+            <div class="ret-stat">
+                <div class="v">@Fa.Digits(military.TotalMale)</div>
+                <div class="l">کل پرسنل مرد</div>
+            </div>
+        </div>
+
+        <div class="ret-card">
+            <div class="ret-card-head">
+                <span><i class="bi bi-shield-check"></i> وضعیت نظام وظیفه</span>
+                <div class="ms-auto d-flex gap-2">
+                    <button class="ret-fbtn" @onclick='() => mFilter = "all"' disabled="@(mFilter == "all")">همه</button>
+                    <button class="ret-fbtn crit" @onclick='() => mFilter = "follow"' disabled="@(mFilter == "follow")">پیگیری لازم</button>
+                </div>
+            </div>
+            <div class="ret-tablewrap">
+                <table class="ret-table">
+                    <thead>
+                        <tr>
+                            <th>کد</th><th>نام</th><th>واحد</th>
+                            <th class="c">وضعیت ثبت‌شده</th><th class="c">وضعیت نرمال</th><th>توضیح</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in FilteredMilitary)
+                        {
+                            <tr class="@(m.Severity == "Critical" ? "rowcrit" : m.Severity == "Warning" ? "rowwarn" : "")">
+                                <td dir="ltr" class="c mono">@m.PersonnelCode</td>
+                                <td>@m.FullName</td>
+                                <td class="muted">@Or(m.UnitName)</td>
+                                <td class="c muted small">@Or(m.RawStatus)</td>
+                                <td class="c"><span class="ret-pill @PillClass(m.Severity)">@m.Normalized</span></td>
+                                <td class="small">@m.Detail</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .ret-root { --crit:#be123c; --warn:#b45309; --ok:#15803d; }
+    .ret-hero { background:linear-gradient(135deg,#1e3a8a,#1e40af 55%,#0c4a6e); color:#fff;
+        border-radius:18px; padding:22px 24px; margin-bottom:18px;
+        box-shadow:0 10px 26px -14px rgba(30,58,138,.8); }
+    .ret-hero h1 { font-size:1.26rem; font-weight:800; margin:0 0 6px; display:flex; align-items:center; gap:9px; }
+    .ret-hero p { margin:0; font-size:.85rem; opacity:.92; }
+    .ret-tabs { display:flex; gap:8px; margin-top:16px; }
+    .ret-tab { display:inline-flex; align-items:center; gap:7px; border:0; cursor:pointer;
+        font-family:inherit; font-size:.82rem; font-weight:800; padding:7px 16px; border-radius:999px;
+        background:rgba(255,255,255,.14); color:#dbeafe; position:relative; }
+    .ret-tab.on { background:#fff; color:#1e3a8a; }
+    .ret-badge { background:#be123c; color:#fff; font-size:.66rem; font-weight:800;
+        border-radius:999px; padding:1px 7px; margin-inline-start:4px; }
+    .ret-tab.on .ret-badge { background:#be123c; }
+    .ret-badge.warn { background:#b45309; }
+
+    .ret-alert { background:#ffe4e6; border:1px solid #fecdd3; color:#9f1239; border-radius:13px;
+        padding:12px 16px; font-size:.85rem; font-weight:600; margin-bottom:14px;
+        display:flex; align-items:center; gap:9px; }
+    .ret-loading { text-align:center; padding:50px; color:#64748b; font-size:.9rem; }
+    .ret-spin { display:inline-block; width:18px; height:18px; border:2px solid #dbeafe;
+        border-top-color:#1e3a8a; border-radius:50%; animation:rspin .8s linear infinite; vertical-align:middle; margin-inline-end:8px; }
+    @@keyframes rspin { to { transform:rotate(360deg); } }
+
+    .ret-stats { display:grid; grid-template-columns:repeat(5,1fr); gap:11px; margin-bottom:16px; }
+    @@media (max-width:900px){ .ret-stats { grid-template-columns:repeat(2,1fr); } }
+    .ret-stat { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:13px; text-align:center; }
+    .ret-stat .v { font-size:1.55rem; font-weight:800; color:#1e293b; line-height:1.2; }
+    .ret-stat .l { font-size:.73rem; color:#7b8a94; font-weight:700; margin-top:3px; }
+    .ret-stat.crit { border-color:#fecdd3; background:#fff5f6; } .ret-stat.crit .v { color:#be123c; }
+    .ret-stat.warn { border-color:#fde68a; background:#fffcf2; } .ret-stat.warn .v { color:#b45309; }
+    .ret-stat.ok { border-color:#bbf7d0; background:#f2fdf6; } .ret-stat.ok .v { color:#15803d; }
+
+    .ret-rule { background:#eff6ff; border:1px solid #dbeafe; border-radius:13px; padding:11px 15px;
+        font-size:.79rem; line-height:1.9; color:#1e40af; margin-bottom:16px;
+        display:flex; align-items:flex-start; gap:9px; }
+    .ret-rule i { margin-top:3px; }
+
+    .ret-card { background:#fff; border:1px solid #e2e8f0; border-radius:16px; overflow:hidden;
+        box-shadow:0 2px 10px -6px rgba(30,58,138,.15); }
+    .ret-card-head { display:flex; align-items:center; gap:9px; padding:12px 17px;
+        background:#f8fafc; border-bottom:1px solid #e8eef5; font-weight:800; font-size:.87rem; color:#1e293b; }
+    .ret-card-head i { color:#1e3a8a; }
+    .ret-chip { font-size:.7rem; font-weight:700; background:#e0e7ff; color:#1e40af;
+        border-radius:999px; padding:2px 9px; }
+    .ret-fbtn { border:1px solid #dbe3ec; background:#fff; border-radius:8px; padding:4px 11px;
+        font-family:inherit; font-size:.74rem; font-weight:700; color:#475569; cursor:pointer; }
+    .ret-fbtn.crit { border-color:#fecdd3; color:#be123c; }
+    .ret-fbtn.warn { border-color:#fde68a; color:#b45309; }
+    .ret-fbtn:disabled { background:#e0e7ff; border-color:#1e3a8a; color:#1e40af; }
+
+    .ret-tablewrap { max-height:600px; overflow:auto; }
+    .ret-table { width:100%; border-collapse:collapse; font-size:.79rem; }
+    .ret-table thead th { position:sticky; top:0; background:#f1f5f9; color:#1e293b; font-weight:800;
+        padding:9px 11px; text-align:right; border-bottom:1px solid #dbe3ec; white-space:nowrap; font-size:.75rem; }
+    .ret-table td { padding:7px 11px; border-bottom:1px solid #f1f5f9; color:#334155; }
+    .ret-table th.c, .ret-table td.c { text-align:center; }
+    .ret-table td.mono { font-family:monospace; font-size:.76rem; }
+    .ret-table td.muted { color:#94a3b8; }
+    .ret-table tbody tr:hover td { background:#f8fafc; }
+    .ret-table tr.rowcrit td { background:#fffafb; }
+    .ret-table tr.rowwarn td { background:#fffdf5; }
+
+    .ret-pill { display:inline-block; font-size:.7rem; font-weight:800; border-radius:999px; padding:2px 9px; white-space:nowrap; }
+    .ret-pill.crit { background:#ffe4e6; color:#be123c; }
+    .ret-pill.warn { background:#fef3c7; color:#b45309; }
+    .ret-pill.info { background:#eff6ff; color:#1d4ed8; }
+    .ret-pill.ok { background:#e8f7ee; color:#15803d; }
+    .ret-pill.none { background:#f1f5f9; color:#64748b; }
+</style>
+
+@code {
+    private string tab = "ret";
+    private string rFilter = "all";
+    private string mFilter = "all";
+    private bool loading = true;
+    private string? error;
+
+    private RetSummary? retirement;
+    private MilSummary? military;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        loading = true; error = null;
+        try
+        {
+            retirement = await Http.GetFromJsonAsync<RetSummary>("/api/hrm/HrPersonnel/retirement");
+            military = await Http.GetFromJsonAsync<MilSummary>("/api/hrm/HrPersonnel/military");
+        }
+        catch (Exception ex) { error = $"خطا در بارگذاری: {ex.Message}"; }
+        finally { loading = false; }
+    }
+
+    private IEnumerable<RetItem> FilteredRetirement => retirement == null
+        ? Enumerable.Empty<RetItem>()
+        : rFilter switch
+        {
+            "eligible" => retirement.Items.Where(x => x.IsEligible),
+            "near" => retirement.Items.Where(x => x.Status == "نزدیک بازنشستگی"),
+            _ => retirement.Items
+        };
+
+    private IEnumerable<MilItem> FilteredMilitary => military == null
+        ? Enumerable.Empty<MilItem>()
+        : mFilter == "follow"
+            ? military.Items.Where(x => x.RequiresFollowUp)
+            : military.Items;
+
+    private static string PillClass(string? sev) => sev switch
+    {
+        "Critical" => "crit",
+        "Warning" => "warn",
+        "Info" => "info",
+        "None" or null => "none",
+        _ => "ok"
+    };
+
+    private static string RowClass(string? status) => status switch
+    {
+        "واجد شرایط" => "rowcrit",
+        "نزدیک بازنشستگی" => "rowwarn",
+        _ => ""
+    };
+
+    private static string Or(string? s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
+
+    // ---------------- DTO
+    public sealed class RetItem
+    {
+        public int PersonId { get; set; }
+        public string PersonnelCode { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string? UnitName { get; set; }
+        public string? HireDate { get; set; }
+        public string? BirthDate { get; set; }
+        public int? AgeYears { get; set; }
+        public int TenureMonths { get; set; }
+        public int InsuranceMonths { get; set; }
+        public string EffectiveService { get; set; } = "";
+        public bool MeetsFullPension { get; set; }
+        public bool MeetsAgePension { get; set; }
+        public bool IsEligible { get; set; }
+        public int? MonthsToRetirement { get; set; }
+        public string Status { get; set; } = "";
+        public string Severity { get; set; } = "";
+        public string Detail { get; set; } = "";
+    }
+
+    public sealed class RetSummary
+    {
+        public string AsOfDate { get; set; } = "";
+        public int TotalPersons { get; set; }
+        public int Eligible { get; set; }
+        public int Near { get; set; }
+        public int Incomplete { get; set; }
+        public double AverageAge { get; set; }
+        public double AverageTenureYears { get; set; }
+        public int MaleRetirementAge { get; set; }
+        public int FemaleRetirementAge { get; set; }
+        public int FullPensionYears { get; set; }
+        public List<RetItem> Items { get; set; } = new();
+    }
+
+    public sealed class MilItem
+    {
+        public int PersonId { get; set; }
+        public string PersonnelCode { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string? UnitName { get; set; }
+        public string? RawStatus { get; set; }
+        public string Normalized { get; set; } = "";
+        public bool IsExempt { get; set; }
+        public bool IsUnknown { get; set; }
+        public bool RequiresFollowUp { get; set; }
+        public string Severity { get; set; } = "";
+        public string Detail { get; set; } = "";
+    }
+
+    public sealed class MilSummary
+    {
+        public int TotalMale { get; set; }
+        public int Completed { get; set; }
+        public int Exempt { get; set; }
+        public int Deferred { get; set; }
+        public int Unknown { get; set; }
+        public int FollowUpNeeded { get; set; }
+        public List<MilItem> Items { get; set; } = new();
+    }
+}

@@ -1,0 +1,760 @@
+@page "/hrm/base/cal"
+@page "/hrm/calendar"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IJSRuntime JS
+
+@* ============================================================
+   تقویم کاری و مدیریت تعطیلات — بازطراحی کامل
+   • نمای ۱۲ ماه شمسی با رنگ‌بندی روزها
+   • کلیک روی هر روز ⇒ تغییر وضعیت (تعطیل / روز کاری استثنایی)
+   • ثبت تعطیلی با بازه، تکرار سالانه، پرکردن یک‌کلیکی تقویم رسمی
+   ============================================================ *@
+
+<div class="cal-root" dir="rtl">
+
+    <div class="cal-head">
+        <div class="cal-title">
+            <i class="bi bi-calendar3"></i>
+            <div>
+                <h4>تقویم کاری و تعطیلات</h4>
+                <p>مدیریت روزهای کاری، تعطیلات رسمی و سازمانی مجموعه</p>
+            </div>
+        </div>
+        <div class="cal-yearpick">
+            <button class="cal-ybtn" @onclick="() => ShiftYear(-1)" title="سال قبل"><i class="bi bi-chevron-right"></i></button>
+            <div class="cal-yval">@Fa.Digits(year)<span>@(leap ? "کبیسه" : "")</span></div>
+            <button class="cal-ybtn" @onclick="() => ShiftYear(1)" title="سال بعد"><i class="bi bi-chevron-left"></i></button>
+        </div>
+    </div>
+
+    @if (error != null)
+    {
+        <div class="cal-alert"><i class="bi bi-exclamation-triangle-fill"></i> @error</div>
+    }
+    @if (info != null)
+    {
+        <div class="cal-ok"><i class="bi bi-check-circle-fill"></i> @info</div>
+    }
+
+    @* ---------- آمار ---------- *@
+    <div class="cal-stats">
+        <div class="cal-stat">
+            <span class="cal-stat-ico ico-work"><i class="bi bi-briefcase"></i></span>
+            <div><b>@Fa.Digits(stats.WorkDays)</b><small>روز کاری</small></div>
+        </div>
+        <div class="cal-stat">
+            <span class="cal-stat-ico ico-hol"><i class="bi bi-calendar-x"></i></span>
+            <div><b>@Fa.Digits(stats.Holidays)</b><small>تعطیل</small></div>
+        </div>
+        <div class="cal-stat">
+            <span class="cal-stat-ico ico-extra"><i class="bi bi-lightning-charge"></i></span>
+            <div><b>@Fa.Digits(stats.ExtraWork)</b><small>کاری استثنایی</small></div>
+        </div>
+        <div class="cal-stat">
+            <span class="cal-stat-ico ico-org"><i class="bi bi-building"></i></span>
+            <div><b>@Fa.Digits(stats.Company)</b><small>سازمانی</small></div>
+        </div>
+    </div>
+
+    @* ---------- نوار ابزار ---------- *@
+    <div class="cal-tools">
+        @if (canWrite)
+        {
+            <button class="cal-btn cal-btn-pri" @onclick="() => OpenForm(null)">
+                <i class="bi bi-plus-lg"></i> تعطیلی جدید
+            </button>
+            <button class="cal-btn" disabled="@busy" @onclick="ApplyPreset">
+                <i class="bi bi-magic"></i> تعطیلات رسمی سال
+            </button>
+            <button class="cal-btn" @onclick='() => OpenForm(null, "EXTRAWORK")'>
+                <i class="bi bi-briefcase"></i> روز کاری سازمانی
+            </button>
+            <button class="cal-btn" disabled="@busy" @onclick="Recalc">
+                <i class="bi bi-arrow-repeat"></i> بازمحاسبه
+            </button>
+            <button class="cal-btn" disabled="@busy" @onclick="CarryPrevious">
+                <i class="bi bi-box-arrow-in-down"></i> کپی از سال قبل
+            </button>
+        }
+        <div class="cal-spacer"></div>
+        <button class="cal-btn" disabled="@busy" @onclick="ExportCsv">
+            <i class="bi bi-file-earmark-excel"></i> خروجی Excel
+        </button>
+        <input class="cal-search" placeholder="جست‌وجوی تعطیلی…" @bind="filter" @bind:event="oninput" />
+    </div>
+
+    <div class="cal-body">
+
+        @* ---------- شبکهٔ ماه‌ها ---------- *@
+        <div class="cal-months">
+            @for (var m = 1; m <= 12; m++)
+            {
+                var mm = m;
+                <div class="cal-mo">
+                    <div class="cal-mo-head">
+                        <span>@MonthName(mm)</span>
+                        <span class="cal-mo-cnt">@Fa.Digits(days.Count(d => d.MonthNo == mm && d.IsWorkday)) کاری</span>
+                    </div>
+                    <div class="cal-grid">
+                        @foreach (var w in WeekHeaders)
+                        {
+                            <div class="cal-dow">@w</div>
+                        }
+                        @for (var pad = 0; pad < FirstPad(mm); pad++)
+                        {
+                            <div></div>
+                        }
+                        @foreach (var d in days.Where(x => x.MonthNo == mm).OrderBy(x => x.DayNo))
+                        {
+                            var dd = d;
+                            <button class="cal-d @DayClass(dd)" title="@DayTitle(dd)"
+                                    @onclick="() => OnDayClick(dd)" disabled="@(!canWrite)">
+                                @Fa.Digits(dd.DayNo)
+                                @if (dd.IsManual)
+                                {
+                                    <span class="cal-manual-dot"></span>
+                                }
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        @* ---------- ستون کنار: فهرست تعطیلات ---------- *@
+        <div class="cal-side">
+            <div class="cal-side-head">
+                <span>تعطیلات ثبت‌شده</span>
+                <span class="cal-badge">@Fa.Digits(FilteredHolidays.Count())</span>
+            </div>
+            <div class="cal-hol-list">
+                @if (!FilteredHolidays.Any())
+                {
+                    <div class="cal-empty">
+                        <i class="bi bi-calendar-check"></i>
+                        <p>تعطیلی ثبت نشده است</p>
+                    </div>
+                }
+                @foreach (var h in FilteredHolidays)
+                {
+                    var hh = h;
+                    <div class="cal-hol">
+                        <div class="cal-hol-date">
+                            <b>@Fa.Digits(hh.DayNo)</b>
+                            <small>@MonthName(hh.MonthNo)</small>
+                        </div>
+                        <div class="cal-hol-mid">
+                            <div class="cal-hol-title">@hh.Title</div>
+                            <div class="cal-hol-meta">
+                                <span class="cal-chip @KindClass(hh.Kind)">@hh.Kind</span>
+                                @if (hh.IsRecurring)
+                                {
+                                    <span class="cal-chip cal-chip-rec"><i class="bi bi-arrow-repeat"></i> هر سال</span>
+                                }
+                            </div>
+                        </div>
+                        @if (canWrite)
+                        {
+                            <div class="cal-hol-act">
+                                <button class="cal-ico" title="ویرایش" @onclick="() => OpenForm(hh)"><i class="bi bi-pencil"></i></button>
+                                <button class="cal-ico danger" title="حذف" disabled="@busy" @onclick="() => Delete(hh)"><i class="bi bi-trash"></i></button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+    </div>
+
+    @* ---------- فرم ثبت/ویرایش ---------- *@
+    @if (showForm)
+    {
+        <div class="cal-modal-bg" @onclick="CloseForm">
+            <div class="cal-modal" @onclick:stopPropagation="true">
+                <div class="cal-modal-head">
+                    <h5>@(editId.HasValue ? "ویرایش تعطیلی" : "ثبت تعطیلی جدید")</h5>
+                    <button class="cal-ico" @onclick="CloseForm"><i class="bi bi-x-lg"></i></button>
+                </div>
+
+                <div class="cal-form">
+                    <div class="fld">
+                        <label>نوع</label>
+                        <select @bind="form.Kind">
+                            <option value="ملی">ملی (رسمی)</option>
+                            <option value="مذهبی">مذهبی</option>
+                            <option value="سازمانی">سازمانی / شرکتی</option>
+                            <option value="جمعی">مرخصی جمعی</option>
+                        </select>
+                    </div>
+                    <div class="fld">
+                        <label>ماه</label>
+                        <select @bind="form.MonthNo">
+                            @for (byte i = 1; i <= 12; i++)
+                            {
+                                <option value="@i">@MonthName(i)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="fld">
+                        <label>از روز</label>
+                        <input type="number" min="1" max="@MaxDay(form.MonthNo)" @bind="form.DayNo" />
+                    </div>
+                    <div class="fld">
+                        <label>تا روز <span class="opt">(اختیاری)</span></label>
+                        <input type="number" min="1" max="@MaxDay(form.MonthNo)" @bind="form.ToDayNo" />
+                    </div>
+                    <div class="fld span2">
+                        <label>عنوان</label>
+                        <input @bind="form.Title" placeholder="مثلاً: جشن سالانه شرکت" />
+                    </div>
+                    <div class="fld">
+                        <label>تکرار</label>
+                        <select @bind="form.IsRecurring">
+                            <option value="true">هر سال</option>
+                            <option value="false">فقط امسال</option>
+                        </select>
+                    </div>
+                </div>
+
+                @if (form.ToDayNo > form.DayNo)
+                {
+                    <div class="cal-hint">
+                        <i class="bi bi-info-circle"></i>
+                        @Fa.Digits(form.ToDayNo - form.DayNo + 1) روز ثبت می‌شود (@MonthName(form.MonthNo) @Fa.Digits(form.DayNo) تا @Fa.Digits(form.ToDayNo)).
+                    </div>
+                }
+
+                <div class="cal-modal-foot">
+                    <button class="cal-btn cal-btn-pri" disabled="@busy" @onclick="Save">
+                        <i class="bi bi-check2"></i> ذخیره
+                    </button>
+                    <button class="cal-btn" @onclick="CloseForm">انصراف</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ---------- فرم تغییر وضعیت روز ---------- *@
+    @if (dayForm != null)
+    {
+        <div class="cal-modal-bg" @onclick="() => dayForm = null">
+            <div class="cal-modal cal-modal-sm" @onclick:stopPropagation="true">
+                <div class="cal-modal-head">
+                    <h5>@MonthName(dayForm.MonthNo) @Fa.Digits(dayForm.DayNo) — @WeekDayName(dayForm.WeekDay)</h5>
+                    <button class="cal-ico" @onclick="() => dayForm = null"><i class="bi bi-x-lg"></i></button>
+                </div>
+
+                <div class="cal-daynow">
+                    <span class="cal-chip @(dayForm.IsWorkday ? "cal-chip-work" : "cal-chip-hol")">
+                        @(dayForm.IsWorkday ? "روز کاری" : "تعطیل")
+                    </span>
+                    @if (dayForm.IsManual)
+                    {
+                        <span class="cal-chip cal-chip-rec">ثبت دستی</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(dayForm.Note))
+                    {
+                        <span class="cal-daynote">@dayForm.Note</span>
+                    }
+                </div>
+
+                <div class="cal-dayactions">
+                    <button class="cal-bigbtn work" @onclick='() => SetDayState("WORK")'>
+                        <i class="bi bi-briefcase-fill"></i>
+                        <b>روز کاری</b>
+                        <small>این روز جزء کارکرد باشد</small>
+                    </button>
+                    <button class="cal-bigbtn hol" @onclick='() => SetDayState("HOLIDAY")'>
+                        <i class="bi bi-calendar-x-fill"></i>
+                        <b>تعطیل</b>
+                        <small>غیرکاری شود</small>
+                    </button>
+                </div>
+
+                @if (dayForm.IsManual)
+                {
+                    <button class="cal-btn cal-btn-wide" disabled="@busy" @onclick='() => SetDayState("RESET")'>
+                        <i class="bi bi-arrow-counterclockwise"></i> برگشت به حالت خودکار
+                    </button>
+                }
+            </div>
+        </div>
+    }
+
+</div>
+
+<style>
+    .cal-root { --c-bg:#f6f8fc; --c-card:#fff; --c-line:#e3e9f4; --c-txt:#1c2434; --c-mut:#6b7a92;
+               --c-work:#0f766e; --c-workbg:#dcfce7; --c-hol:#be123c; --c-holbg:#ffe4e6;
+               --c-extra:#6d28d9; --c-extrabg:#ede9fe; --c-org:#b45309; --c-orgbg:#fef3c7;
+               background:var(--c-bg); padding:16px; border-radius:16px; color:var(--c-txt); }
+
+    .cal-head { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:14px; flex-wrap:wrap; }
+    .cal-title { display:flex; gap:12px; align-items:center; }
+    .cal-title > i { font-size:1.7rem; color:#4f46e5; }
+    .cal-title h4 { margin:0; font-size:1.15rem; font-weight:800; }
+    .cal-title p { margin:2px 0 0; font-size:.76rem; color:var(--c-mut); }
+
+    .cal-yearpick { display:flex; align-items:center; gap:6px; background:var(--c-card);
+                    border:1px solid var(--c-line); border-radius:12px; padding:4px; }
+    .cal-ybtn { border:0; background:transparent; width:30px; height:30px; border-radius:8px; cursor:pointer; color:var(--c-mut); }
+    .cal-ybtn:hover { background:#eef2ff; color:#4f46e5; }
+    .cal-yval { font-size:1.15rem; font-weight:800; padding:0 10px; min-width:74px; text-align:center; }
+    .cal-yval span { display:block; font-size:.6rem; font-weight:600; color:#0f766e; }
+
+    .cal-alert, .cal-ok { display:flex; gap:8px; align-items:center; padding:9px 13px; border-radius:10px;
+                          font-size:.8rem; margin-bottom:10px; }
+    .cal-alert { background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; }
+    .cal-ok { background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; }
+
+    .cal-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:14px; }
+    @@media (max-width:800px) { .cal-stats { grid-template-columns:repeat(2,1fr); } }
+    .cal-stat { background:var(--c-card); border:1px solid var(--c-line); border-radius:12px;
+                padding:11px 13px; display:flex; align-items:center; gap:10px; }
+    .cal-stat-ico { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; font-size:1rem; }
+    .ico-work { background:var(--c-workbg); color:var(--c-work); }
+    .ico-hol { background:var(--c-holbg); color:var(--c-hol); }
+    .ico-extra { background:var(--c-extrabg); color:var(--c-extra); }
+    .ico-org { background:var(--c-orgbg); color:var(--c-org); }
+    .cal-stat b { display:block; font-size:1.2rem; font-weight:800; line-height:1.1; }
+    .cal-stat small { font-size:.68rem; color:var(--c-mut); }
+
+    .cal-tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+    .cal-btn { background:var(--c-card); border:1px solid var(--c-line); color:#334155;
+               border-radius:10px; padding:7px 14px; font-size:.79rem; font-weight:700;
+               cursor:pointer; display:inline-flex; align-items:center; gap:6px; font-family:inherit; }
+    .cal-btn:hover:not(:disabled) { border-color:#c7d2fe; background:#f5f7ff; }
+    .cal-btn:disabled { opacity:.55; cursor:default; }
+    .cal-btn-pri { background:linear-gradient(135deg,#4f46e5,#4338ca); border-color:#4f46e5; color:#fff; }
+    .cal-btn-pri:hover:not(:disabled) { filter:brightness(1.1); background:linear-gradient(135deg,#4f46e5,#4338ca); }
+    .cal-btn-wide { width:100%; justify-content:center; margin-top:12px; }
+    .cal-spacer { flex:1; }
+    .cal-search { background:var(--c-card); border:1px solid var(--c-line); border-radius:10px;
+                  padding:7px 13px; font-size:.79rem; font-family:inherit; min-width:170px; }
+    .cal-search:focus { outline:none; border-color:#a5b4fc; }
+
+    .cal-body { display:grid; grid-template-columns:1fr 290px; gap:14px; align-items:start; }
+    @@media (max-width:1100px) { .cal-body { grid-template-columns:1fr; } }
+
+    .cal-months { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+    @@media (max-width:1200px) { .cal-months { grid-template-columns:repeat(2,1fr); } }
+    @@media (max-width:640px) { .cal-months { grid-template-columns:1fr; } }
+
+    .cal-mo { background:var(--c-card); border:1px solid var(--c-line); border-radius:12px; padding:9px; }
+    .cal-mo-head { display:flex; justify-content:space-between; align-items:center;
+                   font-size:.78rem; font-weight:800; color:#3730a3; margin-bottom:7px; padding:0 2px; }
+    .cal-mo-cnt { font-size:.62rem; font-weight:600; color:var(--c-mut); }
+    .cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; }
+    .cal-dow { font-size:.56rem; font-weight:800; text-align:center; color:#94a3b8; padding-bottom:3px; }
+    .cal-d { aspect-ratio:1; border:1px solid transparent; border-radius:6px; background:#f1f5f9;
+             color:#94a3b8; font-size:.65rem; font-weight:600; cursor:pointer; position:relative;
+             display:grid; place-items:center; font-family:inherit; transition:all .12s; }
+    .cal-d:hover:not(:disabled) { transform:scale(1.12); z-index:2; box-shadow:0 3px 10px rgba(15,23,42,.14); }
+    .cal-d:disabled { cursor:default; }
+    .cal-d.is-work { background:var(--c-workbg); color:var(--c-work); border-color:#bbf7d0; }
+    .cal-d.is-hol { background:var(--c-holbg); color:var(--c-hol); border-color:#fecdd3; font-weight:800; }
+    .cal-d.is-extra { background:var(--c-extrabg); color:var(--c-extra); border-color:#ddd6fe; font-weight:800; }
+    .cal-d.is-company { background:var(--c-orgbg); color:var(--c-org); border-color:#fde68a; }
+    .cal-d.is-today { outline:2px solid #0ea5e9; outline-offset:1px; }
+    .cal-manual-dot { position:absolute; top:2px; left:2px; width:4px; height:4px;
+                      border-radius:50%; background:#f59e0b; }
+
+    .cal-side { background:var(--c-card); border:1px solid var(--c-line); border-radius:12px;
+                position:sticky; top:10px; max-height:78vh; display:flex; flex-direction:column; }
+    .cal-side-head { display:flex; justify-content:space-between; align-items:center;
+                     padding:11px 13px; border-bottom:1px solid var(--c-line);
+                     font-size:.8rem; font-weight:800; }
+    .cal-badge { background:#eef2ff; color:#4338ca; border-radius:20px;
+                 padding:1px 9px; font-size:.68rem; font-weight:800; }
+    .cal-hol-list { overflow:auto; padding:7px; flex:1; }
+    .cal-empty { text-align:center; padding:34px 12px; color:#cbd5e1; }
+    .cal-empty i { font-size:2rem; display:block; margin-bottom:8px; }
+    .cal-empty p { font-size:.76rem; margin:0; }
+
+    .cal-hol { display:flex; gap:9px; align-items:center; padding:8px; border-radius:9px; }
+    .cal-hol:hover { background:#f8fafc; }
+    .cal-hol-date { background:#f1f5f9; border-radius:8px; padding:4px 7px; text-align:center; min-width:42px; }
+    .cal-hol-date b { display:block; font-size:.92rem; font-weight:800; color:#334155; line-height:1.1; }
+    .cal-hol-date small { font-size:.56rem; color:var(--c-mut); }
+    .cal-hol-mid { flex:1; min-width:0; }
+    .cal-hol-title { font-size:.77rem; font-weight:700; white-space:nowrap;
+                     overflow:hidden; text-overflow:ellipsis; }
+    .cal-hol-meta { display:flex; gap:4px; margin-top:2px; flex-wrap:wrap; }
+    .cal-chip { font-size:.6rem; font-weight:700; padding:1px 7px; border-radius:20px; }
+    .cal-chip-meli { background:#dbeafe; color:#1d4ed8; }
+    .cal-chip-mazhabi { background:#ffe4e6; color:#be123c; }
+    .cal-chip-sazmani { background:#fef3c7; color:#b45309; }
+    .cal-chip-jami { background:#dcfce7; color:#15803d; }
+    .cal-chip-rec { background:#f1f5f9; color:#64748b; }
+    .cal-chip-work { background:#dcfce7; color:#15803d; }
+    .cal-chip-hol { background:#ffe4e6; color:#be123c; }
+    .cal-hol-act { display:flex; gap:2px; }
+    .cal-ico { border:0; background:transparent; width:26px; height:26px; border-radius:7px;
+               cursor:pointer; color:#94a3b8; display:grid; place-items:center; }
+    .cal-ico:hover { background:#eef2ff; color:#4f46e5; }
+    .cal-ico.danger:hover { background:#fef2f2; color:#dc2626; }
+
+    .cal-modal-bg { position:fixed; inset:0; background:rgba(15,23,42,.5); backdrop-filter:blur(3px);
+                    display:grid; place-items:center; z-index:1200; padding:16px; }
+    .cal-modal { background:#fff; border-radius:16px; width:min(560px,100%);
+                 box-shadow:0 24px 60px rgba(15,23,42,.32); overflow:hidden; }
+    .cal-modal-sm { width:min(420px,100%); }
+    .cal-modal-head { display:flex; justify-content:space-between; align-items:center;
+                      padding:14px 16px; border-bottom:1px solid var(--c-line); }
+    .cal-modal-head h5 { margin:0; font-size:.95rem; font-weight:800; }
+    .cal-form { display:grid; grid-template-columns:1fr 1fr; gap:11px; padding:16px; }
+    .cal-form .span2 { grid-column:span 2; }
+    .fld label { display:block; font-size:.7rem; font-weight:700; color:var(--c-mut); margin-bottom:4px; }
+    .fld .opt { font-weight:500; opacity:.7; }
+    .fld input, .fld select { width:100%; border:1px solid var(--c-line); border-radius:9px;
+                              padding:7px 10px; font-size:.82rem; font-family:inherit;
+                              background:#fcfdff; color:var(--c-txt); }
+    .fld input:focus, .fld select:focus { outline:none; border-color:#a5b4fc; background:#fff; }
+    .cal-hint { margin:0 16px 12px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af;
+                border-radius:9px; padding:8px 11px; font-size:.74rem; display:flex; gap:7px; }
+    .cal-modal-foot { display:flex; gap:8px; padding:13px 16px; border-top:1px solid var(--c-line); background:#fafbff; }
+
+    .cal-daynow { display:flex; gap:7px; align-items:center; flex-wrap:wrap; padding:13px 16px 0; }
+    .cal-daynote { font-size:.72rem; color:var(--c-mut); }
+    .cal-dayactions { display:grid; grid-template-columns:1fr 1fr; gap:9px; padding:13px 16px; }
+    .cal-bigbtn { border:1px solid var(--c-line); background:#fff; border-radius:12px;
+                  padding:13px 9px; cursor:pointer; font-family:inherit;
+                  display:flex; flex-direction:column; align-items:center; gap:4px; }
+    .cal-bigbtn i { font-size:1.3rem; }
+    .cal-bigbtn b { font-size:.8rem; }
+    .cal-bigbtn small { font-size:.64rem; color:var(--c-mut); }
+    .cal-bigbtn.work:hover { border-color:#86efac; background:#f0fdf4; }
+    .cal-bigbtn.work i { color:var(--c-work); }
+    .cal-bigbtn.hol:hover { border-color:#fecdd3; background:#fff1f2; }
+    .cal-bigbtn.hol i { color:var(--c-hol); }
+</style>
+
+@code {
+    private bool canWrite;
+    private bool busy;
+    private string? error;
+    private string? info;
+    private string filter = "";
+
+    private short year = 1405;
+    private bool leap;
+    private List<DayDto> days = new();
+    private List<HolidayDto> holidays = new();
+    private StatsDto stats = new(0, 0, 0, 0);
+
+    private bool showForm;
+    private int? editId;
+    private HolidayForm form = new();
+
+    private DayDto? dayForm;
+
+    private static readonly string[] WeekHeaders = { "ش", "ی", "د", "س", "چ", "پ", "ج" };
+    private static readonly string[] MonthNames =
+        { "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+          "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند" };
+
+    private IEnumerable<HolidayDto> FilteredHolidays =>
+        string.IsNullOrWhiteSpace(filter)
+            ? holidays.OrderBy(h => h.MonthNo).ThenBy(h => h.DayNo)
+            : holidays.Where(h => h.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                               || h.Kind.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                      .OrderBy(h => h.MonthNo).ThenBy(h => h.DayNo);
+
+    protected override async Task OnInitializedAsync()
+    {
+        canWrite = Auth.IsAdmin || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Base");
+        year = (short)PersianYear();
+        await Load();
+    }
+
+    private static int PersianYear()
+    {
+        var pc = new System.Globalization.PersianCalendar();
+        return pc.GetYear(DateTime.Now);
+    }
+
+    private async Task Load()
+    {
+        try
+        {
+            error = null;
+            var dto = await Http.GetFromJsonAsync<CalendarDto>($"/api/hrm/HrBase/calendar?year={year}");
+            if (dto == null) { error = "پاسخ تقویم خالی بود."; return; }
+            days = dto.Days ?? new();
+            holidays = dto.HolidayList ?? new();
+            leap = days.Count > 365;
+            stats = new StatsDto(
+                dto.WorkDays,
+                dto.Holidays,
+                days.Count(d => string.Equals(d.DayKind, "EXTRAWORK", StringComparison.OrdinalIgnoreCase)),
+                holidays.Count(h => h.Kind is "سازمانی" or "شرکتی"));
+        }
+        catch (Exception ex) { error = "بارگذاری تقویم ناموفق بود: " + ex.Message; }
+    }
+
+    private async Task ShiftYear(int delta)
+    {
+        year = (short)(year + delta);
+        info = null;
+        await Load();
+    }
+
+    private int FirstPad(int month)
+    {
+        var first = days.FirstOrDefault(d => d.MonthNo == month && d.DayNo == 1);
+        return first == null ? 0 : first.WeekDay;   // ۰=شنبه ⇒ همان ستون اول
+    }
+
+    private int MaxDay(int month) => days.Count(d => d.MonthNo == month) is var n && n > 0 ? n : 31;
+
+    private static string MonthName(int m) => m is >= 1 and <= 12 ? MonthNames[m - 1] : m.ToString();
+    private static string WeekDayName(int w) => w is >= 0 and <= 6
+        ? new[] { "شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه" }[w] : "";
+
+    private string DayClass(DayDto d)
+    {
+        var cls = d.DayKind?.ToUpperInvariant() switch
+        {
+            "EXTRAWORK" => "is-extra",
+            "COMPANY" => "is-company",
+            "COLLECTIVE" or "RELIGIOUS" or "OFFICIAL" => "is-hol",
+            _ => d.IsHoliday ? "is-hol" : d.IsWorkday ? "is-work" : ""
+        };
+        if (d.IsToday) cls += " is-today";
+        return cls;
+    }
+
+    private static string DayTitle(DayDto d)
+    {
+        var parts = new List<string> { $"{d.DayNo}" };
+        if (!string.IsNullOrWhiteSpace(d.Note)) parts.Add(d.Note!);
+        parts.Add(d.IsWorkday ? "روز کاری" : "تعطیل");
+        if (d.IsManual) parts.Add("(دستی)");
+        return string.Join(" — ", parts);
+    }
+
+    private static string KindClass(string? kind) => kind switch
+    {
+        "ملی" => "cal-chip-meli",
+        "مذهبی" => "cal-chip-mazhabi",
+        "سازمانی" or "شرکتی" => "cal-chip-sazmani",
+        "جمعی" => "cal-chip-jami",
+        _ => "cal-chip-rec"
+    };
+
+    private void OnDayClick(DayDto d) => dayForm = d;
+
+    private async Task SetDayState(string mode)
+    {
+        if (dayForm == null) return;
+        busy = true; error = null; info = null;
+        try
+        {
+            var res = await Http.PutAsJsonAsync("/api/hrm/HrBase/calendar-day", new
+            {
+                year,
+                monthNo = dayForm.MonthNo,
+                dayNo = dayForm.DayNo,
+                mode,
+                note = mode == "WORK" ? "روز کاری استثنایی" : null
+            });
+
+            if (!res.IsSuccessStatusCode)
+            {
+                error = await ErrorOf(res);
+                return;
+            }
+
+            info = mode switch
+            {
+                "WORK" => "این روز به‌عنوان روز کاری ثبت شد.",
+                "HOLIDAY" => "این روز تعطیل شد.",
+                _ => "روز به حالت خودکار برگشت."
+            };
+            dayForm = null;
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    private void OpenForm(HolidayDto? h, string? presetKind = null)
+    {
+        editId = h?.Id;
+        form = h == null
+            ? new HolidayForm { MonthNo = 1, DayNo = 1, ToDayNo = 0, Kind = presetKind == "EXTRAWORK" ? "سازمانی" : "ملی", IsRecurring = true }
+            : new HolidayForm
+            {
+                MonthNo = h.MonthNo, DayNo = h.DayNo, ToDayNo = 0,
+                Title = h.Title, Kind = h.Kind, IsRecurring = h.IsRecurring
+            };
+        showForm = true;
+    }
+
+    private void CloseForm() { showForm = false; editId = null; error = null; }
+
+    private async Task Save()
+    {
+        busy = true; error = null; info = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(form.Title))
+            {
+                error = "عنوان تعطیلی را وارد کنید.";
+                return;
+            }
+
+            var payload = new
+            {
+                year,
+                monthNo = form.MonthNo,
+                dayNo = form.DayNo,
+                toDayNo = form.ToDayNo > form.DayNo ? form.ToDayNo : (byte?)null,
+                title = form.Title.Trim(),
+                kind = form.Kind,
+                isRecurring = form.IsRecurring
+            };
+
+            HttpResponseMessage res = editId.HasValue
+                ? await Http.PutAsJsonAsync($"/api/hrm/HrBase/holidays/{editId}", payload)
+                : await Http.PostAsJsonAsync("/api/hrm/HrBase/holidays", payload);
+
+            if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
+
+            info = editId.HasValue ? "تعطیلی ویرایش شد." : "تعطیلی ثبت شد.";
+            CloseForm();
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Delete(HolidayDto h)
+    {
+        busy = true; error = null; info = null;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/hrm/HrBase/holidays/{h.Id}");
+            if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
+            info = "تعطیلی حذف شد.";
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ApplyPreset()
+    {
+        busy = true; error = null; info = null;
+        try
+        {
+            var res = await Http.PostAsync($"/api/hrm/HrBase/holidays/preset/{year}", null);
+            if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
+            var r = await res.Content.ReadFromJsonAsync<PresetResult>();
+            info = r == null || r.Added == 0
+                ? "همهٔ تعطیلات رسمی از قبل ثبت شده بودند."
+                : $"{Fa.Digits(r.Added)} تعطیلی رسمی اضافه شد.";
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Recalc()
+    {
+        busy = true; error = null; info = null;
+        try
+        {
+            var res = await Http.PostAsync($"/api/hrm/HrBase/calendar/recalc/{year}", null);
+            if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
+            info = "تقویم بازمحاسبه شد.";
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    /// <summary>کپی تعطیلات تکرارشونده از سال قبل به سال جاری.</summary>
+    private async Task CarryPrevious()
+    {
+        busy = true; error = null; info = null;
+        try
+        {
+            var res = await Http.PostAsync($"/api/hrm/HrBase/holidays/carry/{year - 1}/{year}", null);
+            if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
+            var r = await res.Content.ReadFromJsonAsync<CarryResult>();
+            info = r == null || r.Carried == 0
+                ? $"تعطیلات تکرارشوندهٔ {Fa.Digits(year - 1)} از قبل در {Fa.Digits(year)} موجودند."
+                : $"{Fa.Digits(r.Carried)} تعطیلی از سال {Fa.Digits(year - 1)} کپی شد.";
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    /// <summary>خروجی CSV سازگار با Excel (BOM + جداکنندهٔ سمی‌کالن).</summary>
+    private async Task ExportCsv()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("سال;ماه;روز;عنوان;نوع;تکرارشونده");
+        foreach (var h in holidays)
+        {
+            var kind = string.IsNullOrWhiteSpace(h.Kind) ? "عادی" : h.Kind;
+            var rep  = h.IsRecurring ? "هر سال" : "فقط امسال";
+            sb.AppendLine($"{year};{h.MonthNo};{h.DayNo};\"{h.Title}\";{kind};{rep}");
+        }
+        var bytes = System.Text.Encoding.UTF8.GetPreamble()
+            .Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var b64 = Convert.ToBase64String(bytes);
+        var name = $"Holidays-{year}.csv";
+        await JS.InvokeVoidAsync("eval",
+            $"(()=>{{const a=document.createElement('a');" +
+            $"a.href='data:text/csv;charset=utf-8;base64,{b64}';" +
+            $"a.download='{name}';document.body.appendChild(a);a.click();a.remove();}})()");
+        info = $"فایل {name} آماده شد.";
+    }
+
+    private sealed class CarryResult { public int FromYear { get; set; } public int ToYear { get; set; } public int Carried { get; set; } }
+
+    private static async Task<string> ErrorOf(HttpResponseMessage res)
+    {
+        try
+        {
+            var body = await res.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(body)) return $"خطا ({res.StatusCode}).";
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("message", out var m)) return m.GetString() ?? body;
+            return body;
+        }
+        catch { return $"خطا ({res.StatusCode})."; }
+    }
+
+    // ---------- DTO ----------
+    private sealed record CalendarDto(short Year, object? Setting, int WorkDays, int Holidays,
+        List<DayDto>? Days, List<HolidayDto>? HolidayList);
+    private sealed record DayDto(byte MonthNo, byte DayNo, byte WeekDay, bool IsHoliday,
+        bool IsWorkday, string? DayKind, string? Note, bool IsManual)
+    {
+        public bool IsToday =>
+            MonthNo == (byte)NowPersian.Month && DayNo == (byte)NowPersian.Day;
+    }
+    private sealed record HolidayDto(int Id, byte MonthNo, byte DayNo, string Title, string Kind, bool IsRecurring);
+    private sealed record StatsDto(int WorkDays, int Holidays, int ExtraWork, int Company);
+    private sealed record PresetResult(int Year, int Added);
+
+    private static (int Year, int Month, int Day) NowPersian
+    {
+        get
+        {
+            var pc = new System.Globalization.PersianCalendar();
+            var n = DateTime.Now;
+            return (pc.GetYear(n), pc.GetMonth(n), pc.GetDayOfMonth(n));
+        }
+    }
+
+    private sealed class HolidayForm
+    {
+        public byte MonthNo { get; set; } = 1;
+        public byte DayNo { get; set; } = 1;
+        public byte ToDayNo { get; set; }
+        public string Title { get; set; } = "";
+        public string Kind { get; set; } = "ملی";
+        public bool IsRecurring { get; set; } = true;
+    }
+}

@@ -132,6 +132,7 @@ public partial class AppDbContext : DbContext
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        NormalizeAttachmentSizes();
         ApplyCompanyScopeOnSave();
         var notify = HasShopDashboardChanges();
         var saved = base.SaveChanges(acceptAllChangesOnSuccess);
@@ -139,8 +140,24 @@ public partial class AppDbContext : DbContext
         return saved;
     }
 
+    /// <summary>
+    /// محافظ ستون <c>AppAttachments.Size</c>: اگر مسیری رکورد پیوست را بدون مقدار Size اضافه کرده باشد،
+    /// پیش از ذخیره مقدار ۰ (یا طول Data) گذاشته می‌شود. علت: در برخی نصب‌ها این ستون در دیتابیس
+    /// NOT NULL است و INSERT با خطای «Cannot insert the value NULL into column 'Size'» شکست می‌خورد
+    /// (مثلاً هنگام ثبت نامهٔ وارده از ایمیل). این لایه، آخرین خط دفاعی است.
+    /// </summary>
+    private void NormalizeAttachmentSizes()
+    {
+        foreach (var entry in ChangeTracker.Entries<AppAttachment>())
+        {
+            if (entry.State == EntityState.Added && entry.Entity.Size is null)
+                entry.Entity.Size = entry.Entity.Data?.LongLength ?? 0;
+        }
+    }
+
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        NormalizeAttachmentSizes();
         ApplyCompanyScopeOnSave();
         var notify = HasShopDashboardChanges();
         var saved = await base.SaveChangesAsync(cancellationToken);
@@ -150,6 +167,7 @@ public partial class AppDbContext : DbContext
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        NormalizeAttachmentSizes();
         ApplyCompanyScopeOnSave();
         var notify = HasShopDashboardChanges();
         var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);

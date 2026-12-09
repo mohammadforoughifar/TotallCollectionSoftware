@@ -12,12 +12,91 @@ public static class SaleChequeShopLedgerIntegrity
 {
     public static async Task EnsureAsync(AppDbContext db, Transaction sale, SaleChequeCharge charge, bool allowUnpostedLegacy = false)
     {
+        var events = await db.SaleChequeChargeEvents.AsNoTracking()
+            .Where(e => e.SaleChequeChargeId == charge.Id).ToListAsync();
+        var adjustments = await db.SaleChequeReschedules.AsNoTracking()
+            .Where(r => r.SaleChequeChargeId == charge.Id).ToListAsync();
+        var returns = await db.SaleChequeReturns.AsNoTracking().Include(r => r.ReturnTransaction)
+            .Include(r => r.Lines).ThenInclude(l => l.OriginalLine)
+            .Include(r => r.Lines).ThenInclude(l => l.ReturnLine)
+            .AsSplitQuery().Where(r => r.SaleChequeChargeId == charge.Id).ToListAsync();
+        var cancellations = await db.SaleChequeCancellations.AsNoTracking().Include(c => c.ReturnTransaction)
+            .Include(c => c.RefundTrsVoucher).ThenInclude(v => v!.Lines)
+            .AsSplitQuery().Where(c => c.SaleChequeChargeId == charge.Id).ToListAsync();
+        var settlements = await db.SaleChequeCreditSettlements.AsNoTracking().Include(s => s.TargetSaleTransaction)
+            .Include(s => s.TrsVoucher).ThenInclude(v => v!.Lines)
+            .AsSplitQuery().Where(s => s.SaleTransactionId == sale.Id).ToListAsync();
+        var cash = charge.InitialCashTrsVoucherId is > 0
+            ? await db.TrsVouchers.AsNoTracking().Include(v => v.Lines)
+                .FirstOrDefaultAsync(v => v.Id == charge.InitialCashTrsVoucherId)
+            : null;
+
+        EnsureLoaded(sale, charge, events, adjustments, returns, cancellations, settlements, cash, allowUnpostedLegacy);
+    }
+
+    /// <summary>
+    /// Statement/report callers may verify many charged sales at once. Fetch each ledger
+    /// relation once for the whole party instead of running the full integrity query set
+    /// once per charged invoice.
+    /// </summary>
+    public static async Task EnsureManyAsync(AppDbContext db, IReadOnlyCollection<SaleChequeCharge> charges,
+        bool allowUnpostedLegacy = false)
+    {
+        if (charges.Count == 0) return;
+        if (charges.Any(c => c.Transaction is null))
+            throw new InvalidOperationException("فاکتور گردش چک برای راستی‌آزمایی بارگذاری نشده است.");
+
+        var chargeIds = charges.Select(c => c.Id).ToList();
+        var saleIds = charges.Select(c => c.TransactionId).ToList();
+        var events = await db.SaleChequeChargeEvents.AsNoTracking()
+            .Where(e => chargeIds.Contains(e.SaleChequeChargeId)).ToListAsync();
+        var adjustments = await db.SaleChequeReschedules.AsNoTracking()
+            .Where(r => chargeIds.Contains(r.SaleChequeChargeId)).ToListAsync();
+        var returns = await db.SaleChequeReturns.AsNoTracking().Include(r => r.ReturnTransaction)
+            .Include(r => r.Lines).ThenInclude(l => l.OriginalLine)
+            .Include(r => r.Lines).ThenInclude(l => l.ReturnLine)
+            .AsSplitQuery().Where(r => chargeIds.Contains(r.SaleChequeChargeId)).ToListAsync();
+        var cancellations = await db.SaleChequeCancellations.AsNoTracking().Include(c => c.ReturnTransaction)
+            .Include(c => c.RefundTrsVoucher).ThenInclude(v => v!.Lines)
+            .AsSplitQuery().Where(c => chargeIds.Contains(c.SaleChequeChargeId)).ToListAsync();
+        var settlements = await db.SaleChequeCreditSettlements.AsNoTracking().Include(s => s.TargetSaleTransaction)
+            .Include(s => s.TrsVoucher).ThenInclude(v => v!.Lines)
+            .AsSplitQuery().Where(s => saleIds.Contains(s.SaleTransactionId)).ToListAsync();
+        var cashVoucherIds = charges.Where(c => c.InitialCashTrsVoucherId is > 0)
+            .Select(c => c.InitialCashTrsVoucherId!.Value).Distinct().ToList();
+        var cashVouchers = cashVoucherIds.Count == 0
+            ? new Dictionary<int, TrsVoucher>()
+            : await db.TrsVouchers.AsNoTracking().Include(v => v.Lines).Where(v => cashVoucherIds.Contains(v.Id))
+                .ToDictionaryAsync(v => v.Id);
+        var eventsByCharge = events.ToLookup(e => e.SaleChequeChargeId);
+        var adjustmentsByCharge = adjustments.ToLookup(r => r.SaleChequeChargeId);
+        var returnsByCharge = returns.ToLookup(r => r.SaleChequeChargeId);
+        var cancellationsByCharge = cancellations.ToLookup(c => c.SaleChequeChargeId);
+        var settlementsBySale = settlements.ToLookup(s => s.SaleTransactionId);
+
+        foreach (var charge in charges)
+        {
+            cashVouchers.TryGetValue(charge.InitialCashTrsVoucherId ?? 0, out var cash);
+            EnsureLoaded(charge.Transaction, charge,
+                eventsByCharge[charge.Id].ToList(), adjustmentsByCharge[charge.Id].ToList(),
+                returnsByCharge[charge.Id].ToList(), cancellationsByCharge[charge.Id].ToList(),
+                settlementsBySale[charge.TransactionId].ToList(), cash, allowUnpostedLegacy);
+        }
+    }
+
+    private static void EnsureLoaded(Transaction sale, SaleChequeCharge charge,
+        IReadOnlyCollection<SaleChequeChargeEvent> events,
+        IReadOnlyCollection<SaleChequeReschedule> adjustments,
+        IReadOnlyCollection<SaleChequeReturn> returns,
+        IReadOnlyCollection<SaleChequeCancellation> cancellations,
+        IReadOnlyCollection<SaleChequeCreditSettlement> settlements,
+        TrsVoucher? cash, bool allowUnpostedLegacy)
+    {
         if (sale.Type != TransactionType.Sale || charge.TransactionId != sale.Id || charge.CompanyId != sale.CompanyId ||
             charge.InitialAmount < 0 || charge.Amount < 0 || charge.CustomerCredit < 0 ||
             (charge.Amount > 0 && charge.CustomerCredit > 0) || sale.Amount != charge.BaseAmount + charge.Amount)
             throw new InvalidOperationException("مبالغ گردش فروشگاهی با فاکتور مطابقت ندارد.");
-        var events = await db.SaleChequeChargeEvents.AsNoTracking()
-            .Where(e => e.SaleChequeChargeId == charge.Id).ToListAsync();
+
         var initial = events.Where(e => e.Kind == SaleChequeChargeEventKind.Initial).ToList();
         // Old databases can contain an unchanged charge before event posting existed.
         // It remains visible on statements, but writes require an auditable initial event.
@@ -30,14 +109,6 @@ public static class SaleChequeShopLedgerIntegrity
             events.Sum(e => e.IncomeDelta) != charge.Amount - charge.CustomerCredit))
             throw new InvalidOperationException("تاریخچه درآمد چک با فاکتور مطابقت ندارد.");
 
-        var adjustments = await db.SaleChequeReschedules.AsNoTracking().Where(r => r.SaleChequeChargeId == charge.Id).ToListAsync();
-        var returns = await db.SaleChequeReturns.AsNoTracking().Include(r => r.ReturnTransaction)
-            .Include(r => r.Lines).ThenInclude(l => l.OriginalLine)
-            .Include(r => r.Lines).ThenInclude(l => l.ReturnLine)
-            .Where(r => r.SaleChequeChargeId == charge.Id).ToListAsync();
-        var cancellations = await db.SaleChequeCancellations.AsNoTracking().Include(c => c.ReturnTransaction)
-            .Include(c => c.RefundTrsVoucher).ThenInclude(v => v!.Lines)
-            .Where(c => c.SaleChequeChargeId == charge.Id).ToListAsync();
         bool Matches(int? eventId, Guid operationId, DateTime date, SaleChequeChargeEventKind kind, decimal delta)
         {
             if (delta == 0) return !eventId.HasValue;
@@ -82,8 +153,6 @@ public static class SaleChequeShopLedgerIntegrity
                 (cancel.RefundedCashAmount > 0 && !MatchesPayment(cancel.RefundTrsVoucher, sale, sale.TrsAccountId, cancel.Date, cancel.RefundedCashAmount)))
                 throw new InvalidOperationException("ابطال فاکتور با برگشت کالا یا گردش صندوق/بانک مطابقت ندارد.");
         }
-        var settlements = await db.SaleChequeCreditSettlements.AsNoTracking().Include(s => s.TargetSaleTransaction)
-            .Include(s => s.TrsVoucher).ThenInclude(v => v!.Lines).Where(s => s.SaleTransactionId == sale.Id).ToListAsync();
         foreach (var settlement in settlements)
         {
             if (settlement.CompanyId != sale.CompanyId || settlement.SaleChequeChargeId != charge.Id ||
@@ -108,9 +177,6 @@ public static class SaleChequeShopLedgerIntegrity
 
         if (sale.CashAmount > 0)
         {
-            var cash = charge.InitialCashTrsVoucherId is > 0
-                ? await db.TrsVouchers.AsNoTracking().Include(v => v.Lines).FirstOrDefaultAsync(v => v.Id == charge.InitialCashTrsVoucherId)
-                : null;
             if (cash is null || cash.CompanyId != sale.CompanyId || cash.Kind != TreasuryKind.Receipt || cash.Status != TreasuryStatus.Confirmed ||
                 cash.Date.Date != sale.Date.Date || cash.PartyId != sale.PartyId || cash.TotalAmount != sale.CashAmount ||
                 cash.Lines.Count != 1 || cash.Lines[0].TrsAccountId != sale.TrsAccountId || cash.Lines[0].Amount != sale.CashAmount ||

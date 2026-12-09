@@ -98,33 +98,244 @@ public class HrBaseController : HrmControllerBase
             .Select(x => new { x.Id, x.Category, x.Code, x.Title, x.SortNo, x.IsActive }).ToListAsync(ct));
     }
 
-    /// <summary>تقویم کاری سال — با شمارش روزهای کاری/تعطیل</summary>
+    /// <summary>
+    /// تقویم کامل سال — تمام ۱۲ ماه با پرچم هر روز.
+    /// اگر سال تازه باشد، روزهایش خودکار ساخته می‌شوند (رفع باگ «سال جدید تقویم نداشت»).
+    /// </summary>
     [HttpGet("calendar")]
     public async Task<IActionResult> Calendar([FromQuery] short year, CancellationToken ct)
     {
-        if (year == 0) year = 1405;
+        if (year == 0) year = (short)DateTime.Now.Year;
+        await HrCalendarEngine.EnsureYearAsync(_db, year, ct);
+        await HrCalendarEngine.ReplayRecurringAsync(_db, year, ct);
+        await HrCalendarEngine.RecalcYearAsync(_db, year, ct);
+
         var days = await _db.HrmBaseCalendarDays.AsNoTracking()
             .Where(x => x.Year == year).OrderBy(x => x.MonthNo).ThenBy(x => x.DayNo)
             .ToListAsync(ct);
         var setting = await _db.HrmBaseCalendarSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Year == year, ct);
+        var holidays = await _db.HrmBaseHolidays.AsNoTracking()
+            .Where(x => x.Year == year).OrderBy(x => x.MonthNo).ThenBy(x => x.DayNo)
+            .Select(x => new { x.Id, x.MonthNo, x.DayNo, x.Title, x.Kind, x.IsRecurring })
+            .ToListAsync(ct);
+
         return Ok(new
         {
             year,
             setting,
+            monthLengths = Enumerable.Range(1, 12).Select(m => new { month = m, length = (int)HrCalendarEngine.MonthLength(year, m) }),
             workDays = days.Count(d => d.IsWorkday),
             holidays = days.Count(d => d.IsHoliday),
-            days = days.Select(d => new { d.MonthNo, d.DayNo, d.WeekDay, d.IsHoliday, d.IsWorkday })
+            extraWorkDays = days.Count(d => d.DayKind == "EXTRAWORK"),
+            days = days.Select(d => new
+            {
+                d.MonthNo, d.DayNo, d.WeekDay, d.IsHoliday, d.IsWorkday,
+                d.DayKind, d.Note, d.IsManual
+            }),
+            holidayList = holidays
         });
     }
 
     [HttpGet("holidays")]
     public async Task<IActionResult> Holidays([FromQuery] short year, CancellationToken ct)
     {
-        if (year == 0) year = 1405;
+        if (year == 0) year = (short)DateTime.Now.Year;
         return Ok(await _db.HrmBaseHolidays.AsNoTracking().Where(x => x.Year == year)
             .OrderBy(x => x.MonthNo).ThenBy(x => x.DayNo)
             .Select(x => new { x.Id, x.MonthNo, x.DayNo, x.Title, x.Kind, x.IsRecurring }).ToListAsync(ct));
     }
+
+    /// <summary>پرکردن یک‌کلیکی تعطیلات رسمی ایران برای سال — موارد موجود دست نمی‌خورند.</summary>
+    [HttpPost("holidays/preset/{year:int}")]
+    public async Task<IActionResult> ApplyPreset(short year, CancellationToken ct)
+    {
+        if (await DenyHrmWriteAsync("Base", "Create") is { } f) return f;
+        await HrCalendarEngine.EnsureYearAsync(_db, year, ct);
+
+        var existing = (await _db.HrmBaseHolidays.AsNoTracking().Where(x => x.Year == year)
+                .Select(x => new { x.MonthNo, x.DayNo, x.Title }).ToListAsync(ct))
+            .Select(x => $"{(int)x.MonthNo}-{(int)x.DayNo}-{x.Title}")
+            .ToHashSet();
+
+        var added = 0;
+        foreach (var h in HrCalendarEngine.IranOfficialHolidays())
+        {
+            if (h.Day > HrCalendarEngine.MonthLength(year, h.Month)) continue;
+            var key = $"{(int)h.Month}-{(int)h.Day}-{h.Title}";
+            if (existing.Contains(key)) continue;
+            _db.HrmBaseHolidays.Add(new HrmBaseHoliday
+            {
+                Year = year, MonthNo = h.Month, DayNo = h.Day,
+                Title = h.Title, Kind = h.Kind, IsRecurring = h.Recurring
+            });
+            existing.Add(key);
+            added++;
+        }
+        if (added > 0) await _db.SaveChangesAsync(ct);
+        await HrCalendarEngine.RecalcYearAsync(_db, year, ct);
+        return Ok(new { year, added });
+    }
+
+    /// <summary>
+    /// ثبت تعطیلی — با پشتیبانی بازه (از روز تا روز).
+    /// رفع باگ‌ها: تکرارشونده در سال‌های بعد بازپخش می‌شود، طول ماه اعتبارسنجی می‌شود،
+    /// و روزهای بازه یک‌جا ثبت می‌شوند.
+    /// </summary>
+    [HttpPost("holidays")]
+    public async Task<IActionResult> CreateHoliday([FromBody] HolidayInput input, CancellationToken ct)
+    {
+        if (await DenyHrmWriteAsync("Base", "Create") is { } f) return f;
+
+        string title;
+        try { title = Cl(Req(input.Title, "عنوان تعطیلی"), 120)!; }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+
+        // اعتبارسنجی طول واقعی ماه
+        var monthLen = HrCalendarEngine.MonthLength(input.Year, input.MonthNo);
+        if (input.MonthNo is < 1 or > 12 || input.DayNo < 1 || input.DayNo > monthLen)
+            return BadRequest(new { message = $"تاریخ وارد‌شده معتبر نیست. ماه {input.MonthNo} سال {input.Year} فقط {monthLen} روز دارد." });
+
+        var toDay = input.ToDayNo is > 0 ? input.ToDayNo : input.DayNo;
+        if (toDay < input.DayNo || toDay > monthLen)
+            return BadRequest(new { message = "بازهٔ تاریخ معتبر نیست." });
+
+        await HrCalendarEngine.EnsureYearAsync(_db, input.Year, ct);
+
+        var kind = Cl(input.Kind, 20) ?? "ملی";
+        var existing = (await _db.HrmBaseHolidays.AsNoTracking()
+                .Where(x => x.Year == input.Year && x.MonthNo == input.MonthNo
+                            && x.DayNo >= input.DayNo && x.DayNo <= toDay)
+                .Select(x => x.DayNo).ToListAsync(ct))
+            .ToHashSet();
+
+        var created = new List<int>();
+        for (var d = input.DayNo; d <= toDay; d++)
+        {
+            if (existing.Contains(d)) continue;
+            var e = new HrmBaseHoliday
+            {
+                Year = input.Year, MonthNo = input.MonthNo, DayNo = d,
+                Title = title, Kind = kind, IsRecurring = input.IsRecurring
+            };
+            _db.HrmBaseHolidays.Add(e);
+            await _db.SaveChangesAsync(ct);      // برای گرفتن Id
+            created.Add(e.Id);
+        }
+
+        if (created.Count == 0)
+            return Conflict(new { message = "این بازه قبلاً ثبت شده است." });
+
+        // بازپخش تکرارشونده در سال‌های دیگر (وقتی «هر سال» انتخاب شده)
+        if (input.IsRecurring)
+        {
+            foreach (var y in new[] { input.Year + 1, input.Year + 2 })
+                await HrCalendarEngine.ReplayRecurringAsync(_db, y, ct);
+        }
+
+        await HrCalendarEngine.RecalcYearAsync(_db, input.Year, ct);
+        if (input.IsRecurring)
+        {
+            foreach (var y in new[] { input.Year + 1, input.Year + 2 })
+                await HrCalendarEngine.RecalcYearAsync(_db, y, ct);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, new { year = input.Year, created = created.Count, message = "تعطیلی ثبت شد." });
+    }
+
+    [HttpPut("holidays/{id:int}")]
+    public async Task<IActionResult> UpdateHoliday(int id, [FromBody] HolidayInput input, CancellationToken ct)
+    {
+        if (await DenyHrmWriteAsync("Base", "Update") is { } f) return f;
+        var e = await _db.HrmBaseHolidays.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (e == null) return NotFound(new { message = "تعطیلی پیدا نشد." });
+
+        var title = Cl(input.Title, 120);
+        var monthLen = HrCalendarEngine.MonthLength(e.Year, input.MonthNo >= 1 && input.MonthNo <= 12 ? input.MonthNo : e.MonthNo);
+        if (input.MonthNo is >= 1 and <= 12 && input.DayNo >= 1 && input.DayNo <= monthLen)
+        {
+            e.MonthNo = input.MonthNo;
+            e.DayNo = input.DayNo;
+        }
+        if (title != null) e.Title = title;
+        e.Kind = Cl(input.Kind, 20) ?? e.Kind;
+        e.IsRecurring = input.IsRecurring;
+
+        await _db.SaveChangesAsync(ct);
+        await HrCalendarEngine.RecalcYearAsync(_db, e.Year, ct);
+        return Ok(new { e.Id, e.Title });
+    }
+
+    [HttpDelete("holidays/{id:int}")]
+    public async Task<IActionResult> DeleteHoliday(int id, CancellationToken ct)
+    {
+        if (await DenyHrmWriteAsync("Base", "Delete") is { } f) return f;
+        var e = await _db.HrmBaseHolidays.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (e == null) return NotFound();
+        var year = e.Year;
+        _db.HrmBaseHolidays.Remove(e);
+        await _db.SaveChangesAsync(ct);
+        await HrCalendarEngine.RecalcYearAsync(_db, year, ct);
+        return Ok(new { deleted = id });
+    }
+
+    /// <summary>
+    /// تغییر وضعیت یک روز به‌صورت دستی — «روز کاری استثنایی» یا «تعطیل».
+    /// رفع باگ: قبلاً راهی برای کاری‌کردن یک روز تعطیل وجود نداشت.
+    /// </summary>
+    [HttpPut("calendar-day")]
+    public async Task<IActionResult> SetDayState([FromBody] DayStateInput input, CancellationToken ct)
+    {
+        if (await DenyHrmWriteAsync("Base", "Update") is { } f) return f;
+
+        await HrCalendarEngine.EnsureYearAsync(_db, input.Year, ct);
+        var d = await _db.HrmBaseCalendarDays
+            .FirstOrDefaultAsync(x => x.Year == input.Year && x.MonthNo == input.MonthNo && x.DayNo == input.DayNo, ct);
+        if (d == null) return NotFound(new { message = "روز پیدا نشد." });
+
+        var mode = (input.Mode ?? "").Trim().ToUpperInvariant();
+
+        if (mode == "RESET")
+        {
+            // برگشت به حالت خودکار (حذف ثبت دستی)
+            d.IsManual = false;
+            var kindNow = d.DayKind == "EXTRAWORK" ? null : d.DayKind;
+            d.DayKind = kindNow;
+            await _db.SaveChangesAsync(ct);
+        }
+        else
+        {
+            var isWork = mode == "WORK";
+            d.IsManual = true;
+            d.IsHoliday = !isWork;
+            d.IsWorkday = isWork;
+            d.DayKind = isWork ? "EXTRAWORK" : (string.IsNullOrWhiteSpace(input.Kind) ? "COMPANY" : HrCalendarEngine.KindToCode(input.Kind));
+            var note = Cl(input.Note, 120);
+            d.Note = note;
+            await _db.SaveChangesAsync(ct);
+        }
+
+        await HrCalendarEngine.RecalcYearAsync(_db, input.Year, ct);
+
+        var fresh = await _db.HrmBaseCalendarDays.AsNoTracking()
+            .FirstAsync(x => x.Year == input.Year && x.MonthNo == input.MonthNo && x.DayNo == input.DayNo, ct);
+        return Ok(new { fresh.MonthNo, fresh.DayNo, fresh.IsHoliday, fresh.IsWorkday, fresh.DayKind, fresh.Note, fresh.IsManual });
+    }
+
+    /// <summary>بازمحاسبهٔ کامل یک سال — پس از تغییر روزهای کاری هفته یا برای ترمیم.</summary>
+    [HttpPost("calendar/recalc/{year:int}")]
+    public async Task<IActionResult> RecalcYear(short year, CancellationToken ct)
+    {
+        if (await DenyHrmWriteAsync("Base", "Update") is { } f) return f;
+        var added = await HrCalendarEngine.EnsureYearAsync(_db, year, ct);
+        var replayed = await HrCalendarEngine.ReplayRecurringAsync(_db, year, ct);
+        var changed = await HrCalendarEngine.RecalcYearAsync(_db, year, ct);
+        return Ok(new { year, added, replayed, changed });
+    }
+
+    public sealed record DayStateInput(short Year, byte MonthNo, byte DayNo, string? Mode, string? Kind, string? Note);
+
+    /// <summary>ورودی ثبت/ویرایش تعطیلی — <c>ToDayNo</c> برای ثبت بازه‌ای است.</summary>
+    public sealed record HolidayInput(short Year, byte MonthNo, byte DayNo, byte? ToDayNo, string? Title, string? Kind, bool IsRecurring);
 
     public sealed record OrgUnitInput(int CompanyId, int? ParentId, string Code, string Name,
         byte LevelNo, string? ManagerName, string? CostCenter);
@@ -422,82 +633,6 @@ public class HrBaseController : HrmControllerBase
         if (input.LevelTo > 0) e.LevelTo = input.LevelTo;
         await _db.SaveChangesAsync(ct);
         return Ok(new { e.Id, e.Code, e.Title });
-    }
-
-    public sealed record HolidayInput(short Year, byte MonthNo, byte DayNo, string? Title, string? Kind, bool IsRecurring);
-
-    /// <summary>پرچم‌های تقویم همان روز را با وضعیت تعطیلات هم‌تراز می‌کند</summary>
-    private async Task SyncCalendarDayAsync(short year, byte month, byte day, CancellationToken ct)
-    {
-        var cd = await _db.HrmBaseCalendarDays.FirstOrDefaultAsync(x => x.Year == year && x.MonthNo == month && x.DayNo == day, ct);
-        if (cd == null) return;
-        var isHoliday = await _db.HrmBaseHolidays.AnyAsync(x => x.Year == year && x.MonthNo == month && x.DayNo == day, ct);
-        var setting = await _db.HrmBaseCalendarSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Year == year, ct);
-        var workDays = (setting?.WorkDays ?? "0,1,2,3,4").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var weekdayAllowed = workDays.Contains(cd.WeekDay.ToString());
-        cd.IsHoliday = isHoliday;
-        cd.IsWorkday = weekdayAllowed && !isHoliday;
-    }
-
-    [HttpPost("holidays")]
-    public async Task<IActionResult> CreateHoliday([FromBody] HolidayInput input, CancellationToken ct)
-    {
-        if (await DenyHrmWriteAsync("Base", "Create") is { } f) return f;
-        string title;
-        try { title = Cl(Req(input.Title, "عنوان تعطیلی"), 120)!; }
-        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
-        if (input.MonthNo is < 1 or > 12 || input.DayNo is < 1 or > 31)
-            return BadRequest(new { message = "تاریخ وارد‌شده معتبر نیست." });
-        if (await _db.HrmBaseHolidays.AnyAsync(x => x.Year == input.Year && x.MonthNo == input.MonthNo
-                                                   && x.DayNo == input.DayNo && x.Title == title, ct))
-            return Conflict(new { message = "این تعطیلی با همین عنوان قبلاً ثبت شده است." });
-
-        var e = new HrmBaseHoliday
-        {
-            Year = input.Year, MonthNo = input.MonthNo, DayNo = input.DayNo, Title = title,
-            Kind = Cl(input.Kind, 20) ?? "ملی", IsRecurring = input.IsRecurring
-        };
-        _db.HrmBaseHolidays.Add(e);
-        await _db.SaveChangesAsync(ct);
-        await SyncCalendarDayAsync(e.Year, e.MonthNo, e.DayNo, ct);
-        await _db.SaveChangesAsync(ct);
-        return StatusCode(StatusCodes.Status201Created, new { e.Id, e.Title });
-    }
-
-    [HttpPut("holidays/{id:int}")]
-    public async Task<IActionResult> UpdateHoliday(int id, [FromBody] HolidayInput input, CancellationToken ct)
-    {
-        if (await DenyHrmWriteAsync("Base", "Update") is { } f) return f;
-        var e = await _db.HrmBaseHolidays.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (e == null) return NotFound(new { message = "تعطیلی پیدا نشد." });
-        var title = Cl(input.Title, 120);
-        var (oldYear, oldMonth, oldDay) = (e.Year, e.MonthNo, e.DayNo);
-        if (title != null) e.Title = title;
-        e.Kind = Cl(input.Kind, 20) ?? e.Kind;
-        e.IsRecurring = input.IsRecurring;
-        if (input.MonthNo is >= 1 and <= 12 && input.DayNo is >= 1 and <= 31)
-        {
-            e.MonthNo = input.MonthNo;
-            e.DayNo = input.DayNo;
-        }
-        await _db.SaveChangesAsync(ct);
-        await SyncCalendarDayAsync(oldYear, oldMonth, oldDay, ct);
-        await SyncCalendarDayAsync(e.Year, e.MonthNo, e.DayNo, ct);
-        await _db.SaveChangesAsync(ct);
-        return Ok(new { e.Id, e.Title });
-    }
-
-    [HttpDelete("holidays/{id:int}")]
-    public async Task<IActionResult> DeleteHoliday(int id, CancellationToken ct)
-    {
-        if (await DenyHrmWriteAsync("Base", "Delete") is { } f) return f;
-        var e = await _db.HrmBaseHolidays.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (e == null) return NotFound();
-        _db.HrmBaseHolidays.Remove(e);
-        await _db.SaveChangesAsync(ct);
-        await SyncCalendarDayAsync(e.Year, e.MonthNo, e.DayNo, ct);
-        await _db.SaveChangesAsync(ct);
-        return Ok(new { deleted = id });
     }
 
     public sealed record CalendarSettingInput(short Year, int CompanyId, byte WeekStart, string? WorkDays,

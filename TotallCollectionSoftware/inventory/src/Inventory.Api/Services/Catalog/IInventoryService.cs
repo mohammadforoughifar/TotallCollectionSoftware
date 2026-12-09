@@ -47,8 +47,8 @@ public interface IInventoryService
     byte[] BuildProductTemplate(ProductImportKind kind = ProductImportKind.Goods);
 
     // ---------------- کالا ----------------
-    /// <summary>فهرست کالاها؛ warehouseId = فقط کالاهای آن انبار (کالاهای بدون انبار و خدمات همیشه می‌آیند).</summary>
-    Task<PagedResult<Product>> GetProductsAsync(string? search, bool belowReorderOnly, int page, int pageSize, int? warehouseId = null);
+    /// <summary>فهرست کالاها با فیلتر گروه (همراه زیرگروه‌ها)، جستجو، انبار و نقطه سفارش.</summary>
+    Task<PagedResult<Product>> GetProductsAsync(string? search, bool belowReorderOnly, int page, int pageSize, int? warehouseId = null, int? categoryId = null);
     Task<List<LookupItem>> GetProductLookupsAsync(Paging.Request? pagination = null);
     Task<Product?> GetProductAsync(int id);
     Task<Product> SaveProductAsync(Product dto);

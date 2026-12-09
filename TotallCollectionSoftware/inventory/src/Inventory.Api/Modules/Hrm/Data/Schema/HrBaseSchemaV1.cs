@@ -80,6 +80,13 @@ public static class HrBaseSchemaV1
             Year SMALLINT NOT NULL, MonthNo TINYINT NOT NULL, DayNo TINYINT NOT NULL,
             WeekDay TINYINT NOT NULL, IsHoliday BIT NOT NULL, IsWorkday BIT NOT NULL, Note NVARCHAR(120) NULL);",
 
+        // ستون‌های افزوده (نسخهٔ ۲ تقویم): نوع روز، ثبت دستی.
+        // ALTER ADD فقط اگر ستون نبود — روی دیتابیس موجود بی‌خطر است.
+        @"IF COL_LENGTH('dbo.Hrm_BAS_CalendarDay','DayKind') IS NULL
+          ALTER TABLE dbo.Hrm_BAS_CalendarDay ADD DayKind NVARCHAR(20) NULL;",
+        @"IF COL_LENGTH('dbo.Hrm_BAS_CalendarDay','IsManual') IS NULL
+          ALTER TABLE dbo.Hrm_BAS_CalendarDay ADD IsManual BIT NOT NULL CONSTRAINT DF_Hrm_BAS_CalDay_Manual DEFAULT(0);",
+
         @"IF OBJECT_ID(N'dbo.Hrm_BAS_Holiday','U') IS NULL
           CREATE TABLE dbo.Hrm_BAS_Holiday (
             Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Hrm_BAS_Holiday PRIMARY KEY,

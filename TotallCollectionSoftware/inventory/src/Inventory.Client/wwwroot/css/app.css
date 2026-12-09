@@ -91,6 +91,16 @@
 
 /* ---------- پایه ---------- */
 * { -webkit-tap-highlight-color: transparent; }
+
+/* ---------- جهت متن دوزبانه (فارسی + لاتین) ---------- */
+/* فیلدهایی که dir="auto" دارند با اولین حرف قویِ متن جهت می‌گیرند؛ اگر فیلد خالی باشد
+   و متن راهنما (placeholder) فارسی باشد، مرورگر آن را چپ‌چین نشان می‌دهد.
+   این قاعده متن راهنما را همیشه راست‌چین/RTL نگه می‌دارد تا ظاهر فیلدِ خالی تغییر نکند. */
+input[dir="auto"]::placeholder,
+textarea[dir="auto"]::placeholder {
+    direction: rtl;
+    text-align: right;
+}
 html { font-size: 14px; }
 body {
     font-family: 'Vazirmatn', system-ui, 'Segoe UI', Tahoma, sans-serif;
@@ -3210,6 +3220,8 @@ tr.mi-rt-8 { background: #fef6f8; }
 /* =========================================================================
    پیام‌رسان — کادر نوشتن، بنر پاسخ/ویرایش، افکت کپی/ارسال، مودال فوروارد
    ========================================================================= */
+.chat-erp-pending{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:8px 10px;border:1px solid #cfe0f5;border-radius:10px;background:#f3f8ff;font-size:.8rem;min-width:0}
+.chat-erp-pending .text-truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:16rem}
 .chat-textarea { transition: border-color .15s, box-shadow .2s, background-color .15s; }
 .chat-textarea:focus { border-color: #38bdf8; box-shadow: 0 0 0 4px rgba(14, 165, 233, .14); }
 .chat-textarea[readonly] { background: #f8fafc; color: #64748b; }
@@ -4673,12 +4685,22 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 
 /* ---------- چیپ گروه‌ها ---------- */
 .catord-chips {
-    display: flex; gap: .4rem; overflow-x: auto; padding: .65rem .1rem .35rem;
-    scrollbar-width: none;
+    display: flex; flex-wrap: nowrap; gap: .4rem;
+    max-width: 100%; overflow-x: auto; overflow-y: hidden;
+    padding: .65rem .1rem .65rem;
+    overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin; scrollbar-color: #d8deea transparent;
 }
-.catord-chips::-webkit-scrollbar { display: none; }
+.catord-chips:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 10px; }
+.catord-chips::-webkit-scrollbar { height: 2px; }
+.catord-chips::-webkit-scrollbar-track { background: transparent; }
+.catord-chips::-webkit-scrollbar-thumb {
+    background: #d8deea; border-radius: 999px; transition: background .18s ease;
+}
+.catord-chips::-webkit-scrollbar-thumb:hover,
+.catord-chips:focus-visible::-webkit-scrollbar-thumb { background: #a5b4fc; }
 .catord-chip {
-    flex: 0 0 auto;
+    flex: 0 0 auto; white-space: nowrap;
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--text-muted);
@@ -5004,52 +5026,90 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-style-btn:hover { color: var(--primary); }
 .catord-style-btn.is-on { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,.28); }
 
-/* سربرگ مشترک ثبت سفارش ویزیتوری؛ عرض بدنه و سبدِ هر سبک دست‌نخورده می‌ماند. */
+/* سربرگ مشترک ثبت سفارش ویزیتوری: عرض یکسان در فرم سطری و کاتالوگ عکسی.
+   قاب ریشهٔ دو صفحه متفاوت است؛ سقف عرض مشترک، محل شکست متن و ارتفاع هدر را یکسان نگه می‌دارد. */
 .visit-order-header.fin-header {
+    position: relative; overflow: hidden; width: 100%;
     max-width: 1440px; margin-inline: auto;
-    background: #fff; border: 1px solid #e2e8f0; border-radius: 18px;
-    box-shadow: 0 4px 20px -4px rgba(15,23,42,.04);
+    background: linear-gradient(125deg, #1e1b4b 0%, #312e81 22%, #4338ca 52%, #6d28d9 88%, #7c3aed 100%);
+    border: 1px solid rgba(255,255,255,.22); border-radius: 20px;
+    box-shadow: 0 26px 45px -18px rgba(49,46,129,.55), inset 0 1px 0 rgba(255,255,255,.25);
+    color: #fff;
     padding: 1.3rem 1.6rem; margin-bottom: 1rem;
 }
-.visit-order-header-main { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.visit-order-identity { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.visit-order-header.fin-header::before, .visit-order-header.fin-header::after {
+    content: ""; position: absolute; border-radius: 50%; pointer-events: none;
+}
+.visit-order-header.fin-header::before {
+    width: 340px; height: 340px; inset-inline-end: -90px; top: -120px;
+    background: radial-gradient(circle, rgba(196,181,253,.35), transparent 65%);
+}
+.visit-order-header.fin-header::after {
+    width: 260px; height: 260px; inset-inline-start: -70px; bottom: -110px;
+    background: radial-gradient(circle, rgba(129,140,248,.3), transparent 65%);
+}
+.visit-order-header-main { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.visit-order-identity { display: flex; align-items: center; gap: 1.05rem; min-width: 0; }
 .visit-order-icon {
     display: grid; place-items: center; flex: 0 0 auto;
-    width: 50px; height: 50px; border-radius: 14px;
-    color: #fff; font-size: 1.5rem;
-    background: linear-gradient(135deg, #4f46e5, #3730a3);
-    box-shadow: 0 6px 16px -2px rgba(79,70,229,.35);
+    width: 56px; height: 56px; border-radius: 16px;
+    color: #fff; font-size: 1.6rem;
+    background: linear-gradient(160deg, rgba(255,255,255,.32), rgba(255,255,255,.08));
+    border: 1px solid rgba(255,255,255,.4);
+    box-shadow: 0 8px 22px rgba(2,6,23,.35), inset 0 1px 0 rgba(255,255,255,.5);
 }
 .visit-order-heading { min-width: 0; }
-.visit-order-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-.visit-order-title-line h1 { margin: 0; color: #0f172a; font-size: 1.25rem; font-weight: 800; }
+.visit-order-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.visit-order-title-line h1 { margin: 0; color: #fff; font-size: 1.38rem; font-weight: 900; letter-spacing: -.2px; text-shadow: 0 2px 12px rgba(2,6,23,.35); }
 .visit-order-badge {
-    display: inline-block; border-radius: 999px; padding: .22rem .65rem;
-    background: #eef2ff; border: 1px solid #c7d2fe; color: #4338ca;
-    font-size: .72rem; font-weight: 700;
+    display: inline-flex; align-items: center; gap: .35rem;
+    border-radius: 999px; padding: .28rem .7rem;
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.32);
+    color: #ede9fe; font-size: .72rem; font-weight: 800;
 }
-.visit-order-subtitle { color: #64748b; font-size: .8rem; margin: .35rem 0 0; }
+.visit-order-badge::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%; background: #34d399;
+    animation: visit-order-pulse 1.8s infinite;
+}
+@keyframes visit-order-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(52,211,153,.7); }
+    70% { box-shadow: 0 0 0 7px rgba(52,211,153,0); }
+    100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); }
+}
+.visit-order-subtitle { color: rgba(237,233,254,.92); font-size: .8rem; margin: .35rem 0 .55rem; }
 .visit-order-company {
-    display: inline-flex; align-items: center; gap: .3rem; margin-top: .4rem;
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 999px;
-    padding: .12rem .55rem; color: #64748b; font-size: .72rem;
+    display: inline-flex; align-items: center; gap: .4rem;
+    background: rgba(15,23,42,.28); border: 1px solid rgba(255,255,255,.22);
+    border-radius: 999px; padding: .25rem .75rem; color: #ddd6fe; font-size: .72rem;
 }
-.visit-order-company i { color: #4f46e5; }
+.visit-order-company b { color: #fff; }
+.visit-order-company i { color: inherit; }
 .visit-order-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; flex: 0 0 auto; }
+/* سوییچ سبک داخل هدر: شیشه‌ای؛ دکمهٔ فعال سفید با متن بنفش */
+.visit-order-header.fin-header .catord-style-switch {
+    gap: 4px; padding: 4px; border-radius: 14px;
+    background: rgba(15,23,42,.3); border: 1px solid rgba(255,255,255,.25);
+}
+.visit-order-header.fin-header .catord-style-btn {
+    gap: .4rem; padding: .4rem .8rem; border-radius: 10px; border: 0;
+    font-size: .74rem; font-weight: 800; color: #e9d5ff; background: transparent;
+}
+.visit-order-header.fin-header .catord-style-btn:hover { color: #fff; }
+.visit-order-header.fin-header .catord-style-btn.is-on { background: #fff; color: #3730a3; box-shadow: 0 4px 14px rgba(2,6,23,.35); }
 .visit-order-back {
-    display: inline-flex; align-items: center; gap: .3rem;
-    min-height: 32px; padding: .17rem .25rem .17rem .5rem;
-    background: #f8f7ff; border: 1px solid #dfdef6; border-radius: 9px;
-    color: #4338ca; font-size: .72rem; font-weight: 700;
-    cursor: pointer; transition: border-color .15s, background .15s;
+    display: inline-flex; align-items: center; gap: .4rem;
+    background: transparent; color: #ede9fe;
+    border: 1px solid rgba(255,255,255,.4); border-radius: 12px;
+    font-size: .76rem; font-weight: 700; padding: .5rem .9rem;
+    cursor: pointer; transition: background .15s, color .15s;
 }
 .visit-order-back-icon {
     display: grid; place-items: center; flex: 0 0 auto;
-    width: 22px; height: 22px; border-radius: 6px;
-    background: #e9e7ff; color: #4f46e5; font-size: .78rem;
+    background: transparent; border-radius: 0; width: auto; height: auto;
+    color: inherit; font-size: .85rem;
 }
-.visit-order-back:hover { background: #efedff; border-color: #b8b3f8; color: #312e81; }
-.visit-order-back:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.visit-order-back:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.4); color: #fff; }
+.visit-order-back:focus-visible { outline: 2px solid #c7d2fe; outline-offset: 2px; }
 .catord-warehouse-field {
     display: flex; align-items: center; gap: .4rem;
     flex: 0 1 220px; min-width: 165px;
@@ -5057,9 +5117,9 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 .catord-warehouse-field .catord-mini-label { margin: 0; flex: 0 0 auto; white-space: nowrap; }
 .catord-warehouse-field .form-select { flex: 1 1 auto; width: auto; min-width: 0; }
 @media (max-width: 1080px) {
-    .visit-order-header.fin-header { padding: clamp(.4rem, .72vw + .22rem, .65rem); border-radius: 11px; }
-    .visit-order-title-line h1 { font-size: clamp(.82rem, .6vw + .64rem, .94rem); }
-    .visit-order-icon { width: clamp(30px, 3vw + 20px, 42px); height: clamp(30px, 3vw + 20px, 42px); font-size: 1.1rem; }
+    .visit-order-header.fin-header { padding: clamp(.6rem, .9vw + .2rem, 1rem); border-radius: 14px; }
+    .visit-order-title-line h1 { font-size: clamp(.86rem, .7vw + .6rem, 1.05rem); }
+    .visit-order-icon { width: clamp(36px, 3vw + 22px, 46px); height: clamp(36px, 3vw + 22px, 46px); font-size: 1.2rem; }
     .visit-order-subtitle { display: none; }
 }
 /* تبلت: جستجو و انبار کنار هم؛ فیلتر/مرتب‌سازی در ردیف مستقل. */
@@ -5084,9 +5144,8 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
     .catord-toolbar .catord-toolbar-side {
         grid-column: 1; width: 100%; justify-content: space-between; flex-wrap: wrap;
     }
-    .visit-order-title-line h1 { font-size: .86rem; }
-    .visit-order-back { min-height: 30px; font-size: .68rem; }
-    .visit-order-back-icon { width: 20px; height: 20px; }
+    .visit-order-title-line h1 { font-size: .84rem; }
+    .visit-order-back { min-height: 30px; font-size: .7rem; padding: .35rem .6rem; }
 }
 
 .catord-saved {

@@ -62,6 +62,28 @@ internal static class ScrapChecks
             var saved = await db.TransactionLines.AsNoTracking().SingleAsync(l => l.TransactionId == posted.Id);
             check(saved.UnitCostSnapshot == expected, $"scrap locks the {method} cost of the consumed layer");
         }
+        // The product-form opening-stock editor from main must not rewrite layers
+        // underlying already-posted immutable return/scrap cost snapshots.
+        var initialProduct = new Db.Product { Name = "opening", Code = "OPEN", Unit = "عدد", WarehouseId = warehouse.Id };
+        db.Products.Add(initialProduct); await db.SaveChangesAsync();
+        var opening = new Db.Transaction { Type = TransactionType.Initial, Number = "OPEN", Date = today.AddDays(-1), WarehouseId = warehouse.Id,
+            Description = "موجودی اولیه هنگام تعریف کالا — OPEN opening",
+            Lines = new() { new() { ProductId = initialProduct.Id, Quantity = 10, Price = 20 } } };
+        db.Transactions.Add(opening); await db.SaveChangesAsync();
+        db.Transactions.Add(new Db.Transaction { Type = TransactionType.Scrap, Number = "SCR-OPEN", Date = today, WarehouseId = warehouse.Id,
+            Lines = new() { new() { ProductId = initialProduct.Id, Quantity = 2, UnitCostSnapshot = 20 } } });
+        await db.SaveChangesAsync();
+        var edit = typeof(InventoryService).GetMethod("ApplyEditedInitialQuantityAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        try
+        {
+            await (Task)edit.Invoke(service, new object[] { initialProduct, new Product { InitialQuantity = 1 } })!;
+            throw new Exception("opening edit allowed after scrap");
+        }
+        catch (InvalidOperationException)
+        {
+            check((await db.TransactionLines.AsNoTracking().SingleAsync(l => l.TransactionId == opening.Id)).Quantity == 10,
+                "opening stock cannot be changed after scrap, preserving cost and stock history");
+        }
         db.SystemCompanies.AddRange(new Db.SystemCompany { Id = 71, Name = "A" }, new Db.SystemCompany { Id = 72, Name = "B" });
         await db.SaveChangesAsync();
         var w1 = new Db.Warehouse { CompanyId = 71, Name = "A" }; var w2 = new Db.Warehouse { CompanyId = 72, Name = "B" };

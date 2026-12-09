@@ -63,14 +63,14 @@
                         }
                         <div class="col-md-6">
                             <label class="form-label" for="@($"{key}-purchase")">قیمت خرید <span class="text-muted fs-8">(ریال، اختیاری)</span></label>
-                            <input id="@($"{key}-purchase")" class="form-control num" dir="ltr" inputmode="numeric" value="@purchaseText" @oninput="e => purchaseText = PurchaseSalePriceInput.Format(e.Value?.ToString())" autocomplete="off" />
+                            <input id="@($"{key}-purchase")" class="form-control num" dir="ltr" inputmode="numeric" value="@purchaseText" @oninput="e => purchaseText = PurchaseSalePriceInput.Format(e.Value?.ToString(), purchaseText)" autocomplete="off" />
                         </div>
                     }
                     @if (CanManagePricing)
                     {
                         <div class="col-md-6">
                             <label class="form-label" for="@($"{key}-sale")">قیمت فروش <span class="text-muted fs-8">(ریال، اختیاری)</span></label>
-                            <input id="@($"{key}-sale")" class="form-control num" dir="ltr" inputmode="numeric" value="@saleText" @oninput="e => saleText = PurchaseSalePriceInput.Format(e.Value?.ToString())" autocomplete="off" />
+                            <input id="@($"{key}-sale")" class="form-control num" dir="ltr" inputmode="numeric" value="@saleText" @oninput="e => saleText = PurchaseSalePriceInput.Format(e.Value?.ToString(), saleText)" autocomplete="off" />
                         </div>
                     }
                     else

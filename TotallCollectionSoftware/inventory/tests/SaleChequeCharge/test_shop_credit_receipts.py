@@ -168,6 +168,18 @@ class ShopCreditSourceContracts(unittest.TestCase):
                       'SubmitOrderCreditAsync', 'ReverseOrderCreditAsync', 'orderCreditOperationId'):
             self.assertIn(token, ui)
 
+    def test_order_credit_amount_updates_while_editing_and_formats_on_blur(self):
+        ui = read('Inventory.Client/Pages/Orders/Orders.razor')
+        amount_input = ui[ui.index('مبلغ پرداخت نسیه (ریال)'):ui.index('حساب پرداخت‌کننده')]
+        self.assertIn('value="@orderCreditAmountText"', amount_input)
+        self.assertIn('@oninput="OnOrderCreditAmountInput"', amount_input)
+        self.assertIn('@onblur="FormatOrderCreditAmount"', amount_input)
+        self.assertIn('private void OnOrderCreditAmountInput(ChangeEventArgs e)', ui)
+        self.assertIn('=> orderCreditAmountText = Fa.FormatTyping(e.Value?.ToString());', ui)
+        self.assertIn('private void FormatOrderCreditAmount()', ui)
+        self.assertIn('=> orderCreditAmountText = Fa.FormatTyping(orderCreditAmountText);', ui)
+        self.assertIn('var amount = Fa.ParseDecimal(orderCreditAmountText);', ui)
+
 
 if __name__ == '__main__':
     unittest.main()

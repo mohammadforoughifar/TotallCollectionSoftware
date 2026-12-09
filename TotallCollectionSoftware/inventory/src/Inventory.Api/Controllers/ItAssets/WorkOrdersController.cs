@@ -2954,7 +2954,8 @@ public class WorkOrdersController : ControllerBase
             FilePath = relPath,
             Data = Array.Empty<byte>(),
             UploaderName = MyUsername,
-            UploaderUserId = MyUserId
+            UploaderUserId = MyUserId,
+            Size = _store.Size(relPath)
         });
         try
         {

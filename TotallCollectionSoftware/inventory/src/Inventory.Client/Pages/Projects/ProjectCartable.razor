@@ -152,7 +152,7 @@
                             </span>
                             <span class="crt-wait @WaitCss(c.DaysWaiting)">@WaitText(c.DaysWaiting)</span>
                         </div>
-                        <div class="crt-name">@c.ProjectName</div>
+                        <div class="crt-name"><span dir="auto">@c.ProjectName</span></div>
                         <div class="crt-rows">
                             <span><i class="bi bi-briefcase"></i>کارفرما: <b>@c.KarFarmaName</b></span>
                             <span><i class="bi bi-person"></i>درخواست‌دهنده: <b>@c.RequestedByName</b></span>
@@ -202,7 +202,7 @@
                         <span class="crt-code">@p.CodeProject.FaDigits() @(p.ReturnProjectId > 0 ? "▲" : "")</span>
                         <span class="crt-wait @WaitCss(p.DaysWaiting)">@WaitText(p.DaysWaiting)</span>
                     </div>
-                    <div class="crt-name">@p.ProjectName</div>
+                    <div class="crt-name"><span dir="auto">@p.ProjectName</span></div>
                     <div class="crt-rows">
                         <span><i class="bi bi-upc-scan"></i>سریال: <b>@p.SerialNumber.FaDigits()</b></span>
                         <span><i class="bi bi-briefcase"></i>کارفرما: <b>@p.KarFarmaName</b></span>
@@ -237,7 +237,7 @@
     <Modal Visible="true" Title="@(chgKind == "approve" ? (chgItem.Kind == 2 ? "تایید حذف پروژه" : "تایید ویرایش پروژه") : "رد درخواست")" OnClose="CloseChangeAction">
         <ChildContent>
             <div class="mb-2 small" style="color:#475569">
-                <b>@chgItem.ProjectName</b> <span class="crt-code">@chgItem.CodeProject.FaDigits()</span>
+                <b dir="auto">@chgItem.ProjectName</b> <span class="crt-code">@chgItem.CodeProject.FaDigits()</span>
                 <span class="crt-kind @(chgItem.Kind == 2 ? "del" : "edit")">@(chgItem.Kind == 2 ? "حذف" : "ویرایش")</span>
             </div>
             <div class="crt-summary mb-2">
@@ -289,7 +289,7 @@
     <Modal Visible="true" Title="@actTitle" OnClose="CloseAction">
         <ChildContent>
             <div class="mb-2 small" style="color:#475569">
-                <b>@actItem.ProjectName</b> <span class="crt-code">@actItem.CodeProject.FaDigits()</span>
+                <b dir="auto">@actItem.ProjectName</b> <span class="crt-code">@actItem.CodeProject.FaDigits()</span>
             </div>
             <label class="form-label small fw-bold">
                 @actNoteLabel

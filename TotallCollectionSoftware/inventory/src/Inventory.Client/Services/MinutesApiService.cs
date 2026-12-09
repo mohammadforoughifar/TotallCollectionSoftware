@@ -10,12 +10,18 @@ public interface IMinutesApiService
     Task<MinutesDetailDto?> GetDetailAsync(int id);
     Task<int> SaveAsync(SaveMinutesDto dto);
     Task SubmitAsync(int id, bool includeAbsentees);
+    /// <summary>بازگشایی صورتجلسهٔ «اتمام نهایی» توسط ایجادکننده</summary>
+    Task ReopenAsync(int id);
+    /// <summary>اتمام نهایی دستی توسط ایجادکننده</summary>
+    Task CloseManuallyAsync(int id);
     Task DeleteAsync(int id);
     Task<MinutesItemDto> AddItemAsync(int minutesId, SaveMinutesItemDto dto);
     Task<MinutesItemDto> UpdateItemAsync(int itemId, SaveMinutesItemDto dto);
     Task DeleteItemAsync(int itemId);
     Task<MinutesItemDto> RespDecisionAsync(int itemId, bool approved, string? note);
     Task<MinutesItemDto> FollowUpDecisionAsync(int itemId, string decision, string? note);
+    /// <summary>لغو تصمیم پیگیری بند (رفع رد/تایید) توسط ایجادکننده</summary>
+    Task<MinutesItemDto> ResetFollowUpDecisionAsync(int itemId);
     Task SignAsync(int minutesId, string signatureBase64);
     Task RemoveSignatureAsync(int minutesId, int participantUserId);
     Task<int> ToInnerLetterAsync(int minutesId, MinutesToInnerLetterDto dto);
@@ -51,6 +57,12 @@ public class MinutesApiService : IMinutesApiService
         => _api.PostAsync<object>($"api/meeting-minutes/{id}/submit",
             new SubmitMinutesDto { IncludeAbsentees = includeAbsentees });
 
+    public Task ReopenAsync(int id)
+        => _api.PostAsync<object>($"api/meeting-minutes/{id}/reopen", new { });
+
+    public Task CloseManuallyAsync(int id)
+        => _api.PostAsync<object>($"api/meeting-minutes/{id}/close", new { });
+
     public Task DeleteAsync(int id)
         => _api.DeleteAsync($"api/meeting-minutes/{id}");
 
@@ -70,6 +82,9 @@ public class MinutesApiService : IMinutesApiService
     public Task<MinutesItemDto> FollowUpDecisionAsync(int itemId, string decision, string? note)
         => _api.PostAsync<MinutesItemDto>($"api/meeting-minutes/items/{itemId}/followup-decision",
             new MinutesFollowUpDecisionDto { Decision = decision, Note = note });
+
+    public Task<MinutesItemDto> ResetFollowUpDecisionAsync(int itemId)
+        => _api.PostAsync<MinutesItemDto>($"api/meeting-minutes/items/{itemId}/reset-followup-decision", new { });
 
     public Task SignAsync(int minutesId, string signatureBase64)
         => _api.PostAsync<object>($"api/meeting-minutes/{minutesId}/sign",

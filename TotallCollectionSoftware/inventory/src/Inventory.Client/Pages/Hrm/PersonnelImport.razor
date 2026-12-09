@@ -1,0 +1,604 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/personnel/import"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<PageTitle>ورود گروهی پرسنل از اکسل</PageTitle>
+
+<div class="hrm-imp" dir="rtl">
+
+    <div class="imp-hero">
+        <div class="imp-hero-txt">
+            <h1><i class="bi bi-file-earmark-arrow-up-fill"></i> ورود گروهی پرسنل از اکسل</h1>
+            <p>فایل اکسل پرسنل را بارگذاری کنید. سامانه ستون‌ها را خودکار تشخیص می‌دهد،
+               هر ردیف را اعتبارسنجی می‌کند و <b>پیش از ثبت</b> نتیجه را نشان می‌دهد.</p>
+        </div>
+        <div class="imp-steps">
+            <div class="imp-step @(stage >= 1 ? "on" : "")"><span>۱</span> بارگذاری فایل</div>
+            <div class="imp-step @(stage >= 2 ? "on" : "")"><span>۲</span> بررسی ستون‌ها</div>
+            <div class="imp-step @(stage >= 3 ? "on" : "")"><span>۳</span> پیش‌نمایش و اصلاح</div>
+            <div class="imp-step @(stage >= 4 ? "on" : "")"><span>۴</span> ثبت نهایی</div>
+        </div>
+    </div>
+
+    @if (error != null)
+    {
+        <div class="imp-alert err"><i class="bi bi-exclamation-triangle-fill"></i> @error</div>
+    }
+
+    @* ==================== مرحلهٔ ۱: بارگذاری ==================== *@
+    @if (stage == 0)
+    {
+        <div class="imp-card">
+            <div class="imp-card-head"><i class="bi bi-1-circle-fill"></i> فایل اکسل را انتخاب کنید</div>
+            <div class="imp-card-body">
+
+                <div class="imp-drop @(dragging ? "over" : "")"
+                     @ondragenter="() => dragging = true"
+                     @ondragleave="() => dragging = false"
+                     @ondrop="OnDrop">
+                    @if (busy)
+                    {
+                        <div class="imp-spin"></div>
+                        <div class="imp-drop-t">در حال خواندن فایل…</div>
+                    }
+                    else if (fileName != null)
+                    {
+                        <i class="bi bi-file-earmark-excel-fill big green"></i>
+                        <div class="imp-drop-t">@fileName</div>
+                        <div class="imp-drop-s">@Fa.Digits(fileSizeKb) کیلوبایت</div>
+                    }
+                    else
+                    {
+                        <i class="bi bi-cloud-arrow-up big"></i>
+                        <div class="imp-drop-t">فایل را اینجا رها کنید یا انتخاب کنید</div>
+                        <div class="imp-drop-s">قالب‌های پشتیبانی‌شده: xlsx ، xlsm — حداکثر ۱۲ مگابایت</div>
+                    }
+                    <label class="imp-pick">
+                        انتخاب فایل
+                        <InputFile OnChange="OnFileSelected" accept=".xlsx,.xlsm" />
+                    </label>
+                </div>
+
+                <div class="imp-tips">
+                    <div class="imp-tip">
+                        <b>فایل نمونه ندارید؟</b>
+                        <button class="imp-link" @onclick="DownloadSample" disabled="@busy">
+                            <i class="bi bi-download"></i> دانلود فایل نمونه با راهنما و مقادیر مجاز
+                        </button>
+                    </div>
+                    <div class="imp-tip">
+                        <b>ستون‌ها را خودکار تشخیص می‌دهیم.</b>
+                        لازم نیست عنوان‌ها را دقیقاً مثل ما بنویسید — «کد ملی»، «کدملی» و «National ID» همه شناخته می‌شوند.
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ==================== مرحلهٔ ۲–۳: پیش‌نمایش ==================== *@
+    @if (stage >= 2 && preview != null)
+    {
+        @* --- کارت خلاصه --- *@
+        <div class="imp-summary">
+            <div class="imp-stat ok">
+                <div class="v">@Fa.Digits(preview.ValidRows)</div>
+                <div class="l">ردیف معتبر</div>
+            </div>
+            <div class="imp-stat bad">
+                <div class="v">@Fa.Digits(preview.InvalidRows)</div>
+                <div class="l">ردیف دارای خطا</div>
+            </div>
+            <div class="imp-stat dup">
+                <div class="v">@Fa.Digits(preview.DuplicateRows)</div>
+                <div class="l">کد ملی تکراری</div>
+            </div>
+            <div class="imp-stat">
+                <div class="v">@Fa.Digits(preview.TotalRows)</div>
+                <div class="l">کل ردیف‌ها</div>
+            </div>
+        </div>
+
+        @* --- نقشه‌برداری ستون‌ها --- *@
+        <div class="imp-card">
+            <div class="imp-card-head">
+                <i class="bi bi-2-circle-fill"></i> ستون‌هایی که شناسایی شدند
+                <span class="imp-chip">@Fa.Digits(preview.ColumnMap.Count) ستون</span>
+                <button class="imp-link ms-auto" @onclick="() => showMap = !showMap">
+                    @(showMap ? "بستن" : "نمایش جزئیات")
+                </button>
+            </div>
+            @if (showMap)
+            {
+                <div class="imp-card-body">
+                    <div class="imp-maplist">
+                        @foreach (var kv in preview.ColumnMap)
+                        {
+                            <div class="imp-maprow">
+                                <span class="src">@kv.Key</span>
+                                <i class="bi bi-arrow-left"></i>
+                                <span class="dst">@kv.Value</span>
+                            </div>
+                        }
+                    </div>
+                    @if (preview.UnmappedHeaders.Count > 0)
+                    {
+                        <div class="imp-note warn">
+                            <b>ستون‌های ناشناخته (نادیده گرفته می‌شوند):</b>
+                            @string.Join(" ، ", preview.UnmappedHeaders)
+                        </div>
+                    }
+                    @if (preview.MissingRequired.Count > 0)
+                    {
+                        <div class="imp-note err">
+                            <b>ستون‌های اجباری که پیدا نشد:</b>
+                            @string.Join(" ، ", preview.MissingRequired)
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @* --- جدول ردیف‌ها --- *@
+        <div class="imp-card">
+            <div class="imp-card-head">
+                <i class="bi bi-3-circle-fill"></i> پیش‌نمایش ردیف‌ها
+                <span class="imp-chip">هیچ چیزی <b>هنوز</b> ذخیره نشده</span>
+                <div class="ms-auto d-flex gap-2">
+                    <button class="imp-fbtn" @onclick='() => rowFilter = "all"'
+                            disabled="@(rowFilter == "all")">همه</button>
+                    <button class="imp-fbtn bad" @onclick='() => rowFilter = "bad"'
+                            disabled="@(rowFilter == "bad")">فقط خطادار</button>
+                    <button class="imp-fbtn ok" @onclick='() => rowFilter = "ok"'
+                            disabled="@(rowFilter == "ok")">فقط معتبر</button>
+                </div>
+            </div>
+            <div class="imp-tablewrap">
+                <table class="imp-table">
+                    <thead>
+                        <tr>
+                            <th class="c">ردیف</th>
+                            <th>نام و نام خانوادگی</th>
+                            <th>کد ملی</th>
+                            <th>واحد</th>
+                            <th>استخدام</th>
+                            <th class="c">تاریخ</th>
+                            <th>موبایل</th>
+                            <th class="c">وضعیت</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in FilteredRows)
+                        {
+                            <tr class="@(r.IsValid ? "" : "rowbad")">
+                                <td class="c muted">@Fa.Digits(r.RowNumber)</td>
+                                <td>@D(r, "firstName") @D(r, "lastName")</td>
+                                <td dir="ltr" class="c">@D(r, "nationalId")</td>
+                                <td>@Or(D(r, "orgUnit"))</td>
+                                <td>@Or(D(r, "employmentType"))</td>
+                                <td class="c">@Or(D(r, "hireDate"))</td>
+                                <td dir="ltr" class="c">@Or(D(r, "mobile"))</td>
+                                <td class="c">
+                                    @if (r.IsValid && r.Warnings.Count == 0)
+                                    {
+                                        <span class="imp-pill ok"><i class="bi bi-check-lg"></i> سالم</span>
+                                    }
+                                    else if (r.IsValid)
+                                    {
+                                        <span class="imp-pill warn" title="@string.Join(" · ", r.Warnings)">
+                                            <i class="bi bi-exclamation-diamond"></i> هشدار
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="imp-pill bad" title="@string.Join(" · ", r.Errors)">
+                                            <i class="bi bi-x-lg"></i> خطا
+                                        </span>
+                                    }
+                                </td>
+                            </tr>
+                            @if (r.Errors.Count > 0 || r.Warnings.Count > 0)
+                            {
+                                <tr class="rowdetail">
+                                    <td colspan="8">
+                                        @foreach (var e in r.Errors)
+                                        {
+                                            <div class="dl err"><i class="bi bi-x-circle-fill"></i> @e</div>
+                                        }
+                                        @foreach (var w in r.Warnings)
+                                        {
+                                            <div class="dl warn"><i class="bi bi-exclamation-circle-fill"></i> @w</div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        @* --- نوار اقدام --- *@
+        <div class="imp-actionbar">
+            <button class="imp-btn ghost" @onclick="Reset" disabled="@busy">
+                <i class="bi bi-arrow-counterclockwise"></i> فایل دیگر
+            </button>
+            <div class="imp-actioninfo">
+                @if (preview.ValidRows == 0)
+                {
+                    <span class="bad">هیچ ردیف معتبری وجود ندارد. فایل را اصلاح و دوباره بارگذاری کنید.</span>
+                }
+                else
+                {
+                    <span>آمادهٔ ثبت <b>@Fa.Digits(preview.ValidRows)</b> پرسنل جدید</span>
+                }
+            </div>
+            <button class="imp-btn primary" @onclick="Commit"
+                    disabled="@(busy || preview.ValidRows == 0)">
+                @if (busy) { <span class="imp-spin sm"></span> }
+                <i class="bi bi-check2-circle"></i> ثبت نهایی
+            </button>
+        </div>
+    }
+
+    @* ==================== مرحلهٔ ۴: نتیجه ==================== *@
+    @if (stage == 4 && result != null)
+    {
+        <div class="imp-done">
+            <div class="imp-done-ico"><i class="bi bi-check-circle-fill"></i></div>
+            <h2>@Fa.Digits(result.Created) پرسنل با موفقیت ثبت شد</h2>
+            @if (result.Skipped > 0)
+            {
+                <p class="muted">@Fa.Digits(result.Skipped) ردیف رد شد.</p>
+            }
+            @if (result.CreatedCodes.Count > 0)
+            {
+                <div class="imp-codes">
+                    <b>کدهای پرسنلی صادرشده:</b>
+                    <div class="imp-codelist">@string.Join(" · ", result.CreatedCodes)</div>
+                </div>
+            }
+            @if (result.Errors.Count > 0)
+            {
+                <div class="imp-note err">
+                    @foreach (var e in result.Errors.Take(10)) { <div>@e</div> }
+                </div>
+            }
+            <div class="imp-done-actions">
+                <a class="imp-btn primary" href="/hrm/personnel/directory">
+                    <i class="bi bi-people-fill"></i> رفتن به بانک پرسنل
+                </a>
+                <button class="imp-btn ghost" @onclick="Reset">
+                    <i class="bi bi-arrow-repeat"></i> ورود گروهی دیگر
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .hrm-imp { --te:#0f766e; --te2:#0b5e57; --rd:#be123c; --am:#b45309; --gr:#15803d; }
+    .hrm-imp { font-family: inherit; }
+    .imp-hero { background:linear-gradient(135deg,#0f766e,#0b5e57 60%,#134e4a); color:#fff;
+        border-radius:18px; padding:22px 24px; margin-bottom:18px;
+        box-shadow:0 10px 26px -14px rgba(15,118,110,.7); }
+    .imp-hero-txt h1 { font-size:1.28rem; font-weight:800; margin:0 0 6px; display:flex; align-items:center; gap:9px; }
+    .imp-hero-txt p { margin:0; font-size:.86rem; line-height:1.9; opacity:.92; max-width:760px; }
+    .imp-steps { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+    .imp-step { display:flex; align-items:center; gap:7px; font-size:.76rem; font-weight:700;
+        padding:5px 12px; border-radius:999px; background:rgba(255,255,255,.13); color:#d1fae5; }
+    .imp-step span { width:19px; height:19px; border-radius:50%; background:rgba(255,255,255,.22);
+        display:grid; place-items:center; font-size:.7rem; }
+    .imp-step.on { background:#fff; color:#0b5e57; }
+    .imp-step.on span { background:#0f766e; color:#fff; }
+
+    .imp-alert { border-radius:14px; padding:13px 16px; font-size:.86rem; font-weight:600;
+        display:flex; align-items:center; gap:9px; margin-bottom:14px; }
+    .imp-alert.err { background:#ffe4e6; color:#9f1239; border:1px solid #fecdd3; }
+
+    .imp-card { background:#fff; border:1px solid #e3efe9; border-radius:16px; margin-bottom:16px;
+        overflow:hidden; box-shadow:0 2px 10px -6px rgba(16,60,50,.15); }
+    .imp-card-head { display:flex; align-items:center; gap:8px; padding:13px 18px;
+        background:#f7fcfa; border-bottom:1px solid #eaf4ef; font-weight:800; font-size:.9rem; color:#0b3b34; }
+    .imp-card-head i { color:#0f766e; }
+    .imp-card-body { padding:18px; }
+    .imp-chip { font-size:.72rem; font-weight:700; background:#e8f7f0; color:#0b5e57;
+        border-radius:999px; padding:3px 10px; margin-inline-start:8px; }
+
+    .imp-drop { border:2px dashed #b8ddd0; border-radius:16px; padding:34px 20px; text-align:center;
+        background:#fafffd; transition:.2s; display:flex; flex-direction:column; align-items:center; gap:8px; }
+    .imp-drop.over { border-color:#0f766e; background:#ecfdf7; transform:scale(1.005); }
+    .imp-drop .big { font-size:2.6rem; color:#0f766e; opacity:.85; }
+    .imp-drop .big.green { color:#15803d; }
+    .imp-drop-t { font-weight:800; font-size:.94rem; color:#0b3b34; }
+    .imp-drop-s { font-size:.77rem; color:#7b8a94; }
+    .imp-pick { margin-top:10px; position:relative; overflow:hidden; cursor:pointer;
+        background:#0f766e; color:#fff; font-weight:800; font-size:.83rem;
+        padding:9px 22px; border-radius:11px; display:inline-block; }
+    .imp-pick:hover { background:#0b5e57; }
+    .imp-pick input[type=file] { position:absolute; inset:0; opacity:0; cursor:pointer; }
+
+    .imp-tips { display:grid; gap:10px; margin-top:16px; }
+    .imp-tip { background:#f8fbfa; border:1px solid #eaf4ef; border-radius:12px;
+        padding:11px 14px; font-size:.81rem; line-height:1.85; color:#44575f; }
+    .imp-tip b { color:#0b3b34; }
+    .imp-link { background:none; border:0; color:#0f766e; font-weight:800; font-size:.81rem;
+        cursor:pointer; font-family:inherit; padding:4px 0; display:inline-flex; align-items:center; gap:5px; }
+    .imp-link:hover { text-decoration:underline; }
+    .imp-link:disabled { opacity:.5; cursor:not-allowed; }
+
+    .imp-summary { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
+    @@media (max-width:820px){ .imp-summary { grid-template-columns:repeat(2,1fr); } }
+    .imp-stat { background:#fff; border:1px solid #e3efe9; border-radius:14px; padding:14px; text-align:center; }
+    .imp-stat .v { font-size:1.6rem; font-weight:800; color:#0b3b34; line-height:1.2; }
+    .imp-stat .l { font-size:.76rem; color:#7b8a94; font-weight:700; margin-top:2px; }
+    .imp-stat.ok { border-color:#bbf7d0; background:#f2fdf6; } .imp-stat.ok .v { color:#15803d; }
+    .imp-stat.bad { border-color:#fecdd3; background:#fff5f6; } .imp-stat.bad .v { color:#be123c; }
+    .imp-stat.dup { border-color:#fde68a; background:#fffcf2; } .imp-stat.dup .v { color:#b45309; }
+
+    .imp-maplist { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; }
+    .imp-maprow { display:flex; align-items:center; gap:8px; background:#f8fbfa; border:1px solid #eaf4ef;
+        border-radius:10px; padding:7px 11px; font-size:.79rem; }
+    .imp-maprow .src { color:#5a6b73; } .imp-maprow .dst { color:#0b5e57; font-weight:800; }
+    .imp-maprow i { color:#a8c4bb; font-size:.72rem; }
+    .imp-note { border-radius:11px; padding:10px 14px; font-size:.79rem; margin-top:10px; line-height:1.9; }
+    .imp-note.warn { background:#fffbeb; border:1px solid #fde68a; color:#8a5a08; }
+    .imp-note.err { background:#fff5f6; border:1px solid #fecdd3; color:#9f1239; }
+
+    .imp-fbtn { border:1px solid #dbe9e3; background:#fff; border-radius:9px; padding:4px 11px;
+        font-family:inherit; font-size:.75rem; font-weight:700; color:#44575f; cursor:pointer; }
+    .imp-fbtn.ok { border-color:#bbf7d0; color:#15803d; } .imp-fbtn.bad { border-color:#fecdd3; color:#be123c; }
+    .imp-fbtn:disabled { opacity:1; background:#e8f7f0; border-color:#0f766e; color:#0b5e57; }
+
+    .imp-tablewrap { max-height:520px; overflow:auto; }
+    .imp-table { width:100%; border-collapse:collapse; font-size:.79rem; }
+    .imp-table thead th { position:sticky; top:0; background:#f2f9f6; color:#0b3b34; font-weight:800;
+        padding:9px 11px; text-align:right; border-bottom:1px solid #dcece5; white-space:nowrap; font-size:.76rem; }
+    .imp-table th.c, .imp-table td.c { text-align:center; }
+    .imp-table td { padding:7px 11px; border-bottom:1px solid #f1f7f4; color:#33474f; }
+    .imp-table tbody tr:hover td { background:#fafffd; }
+    .imp-table tr.rowbad td { background:#fffafb; }
+    .imp-table td.muted { color:#9aa8ae; }
+    .rowdetail td { background:#fbfdfc !important; padding:6px 14px 9px !important; border-bottom:1px solid #eef5f2; }
+    .dl { font-size:.75rem; line-height:1.9; display:flex; align-items:center; gap:6px; }
+    .dl.err { color:#be123c; } .dl.warn { color:#b45309; }
+
+    .imp-pill { display:inline-flex; align-items:center; gap:4px; font-size:.72rem; font-weight:800;
+        border-radius:999px; padding:3px 9px; white-space:nowrap; }
+    .imp-pill.ok { background:#e8f7ee; color:#15803d; }
+    .imp-pill.warn { background:#fffbeb; color:#b45309; }
+    .imp-pill.bad { background:#ffe4e6; color:#be123c; }
+
+    .imp-actionbar { position:sticky; bottom:0; display:flex; align-items:center; gap:12px;
+        background:#fff; border:1px solid #e3efe9; border-radius:16px; padding:12px 18px;
+        box-shadow:0 -6px 20px -14px rgba(16,60,50,.4); }
+    .imp-actioninfo { flex:1; font-size:.84rem; color:#44575f; }
+    .imp-actioninfo .bad { color:#be123c; font-weight:700; }
+    .imp-btn { display:inline-flex; align-items:center; gap:7px; border:0; border-radius:11px;
+        padding:9px 18px; font-family:inherit; font-size:.84rem; font-weight:800; cursor:pointer; }
+    .imp-btn.primary { background:#0f766e; color:#fff; }
+    .imp-btn.primary:hover:not(:disabled) { background:#0b5e57; }
+    .imp-btn.ghost { background:#f2f9f6; color:#0b5e57; border:1px solid #dcece5; }
+    .imp-btn:disabled { opacity:.5; cursor:not-allowed; }
+
+    .imp-spin { width:30px; height:30px; border:3px solid #d8ece5; border-top-color:#0f766e;
+        border-radius:50%; animation:spin .8s linear infinite; }
+    .imp-spin.sm { width:14px; height:14px; border-width:2px; border-top-color:#fff; }
+    @@keyframes spin { to { transform:rotate(360deg); } }
+
+    .imp-done { background:#fff; border:1px solid #bbf7d0; border-radius:18px; padding:34px 24px;
+        text-align:center; }
+    .imp-done-ico { font-size:3rem; color:#15803d; margin-bottom:8px; }
+    .imp-done h2 { font-size:1.15rem; font-weight:800; color:#0b3b34; margin:0 0 6px; }
+    .imp-done .muted { color:#7b8a94; font-size:.84rem; }
+    .imp-codes { background:#f2fdf6; border:1px solid #bbf7d0; border-radius:12px;
+        padding:12px; margin:16px auto; max-width:640px; font-size:.8rem; text-align:right; }
+    .imp-codelist { margin-top:6px; color:#15803d; font-weight:700; direction:ltr; text-align:left;
+        max-height:90px; overflow:auto; font-size:.78rem; }
+    .imp-done-actions { display:flex; gap:10px; justify-content:center; margin-top:18px; flex-wrap:wrap; }
+</style>
+
+@code {
+    private int stage = 0;              // 0=بارگذاری 2=پیش‌نمایش 4=نتیجه
+    private bool busy = false;
+    private bool dragging = false;
+    private bool showMap = false;
+    private string? error = null;
+    private string? fileName = null;
+    private long fileSizeKb = 0;
+    private string rowFilter = "all";
+
+    private PreviewDto? preview = null;
+    private CommitDto? result = null;
+
+    private bool canWrite;
+
+    protected override void OnInitialized()
+    {
+        canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Personnel");
+        if (!canWrite) error = "دسترسی ثبت پرسنل برای شما فعال نیست.";
+    }
+
+    // ---------------------------------------------------------------- بارگذاری
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+        if (file.Size > 12 * 1024 * 1024) { error = "حجم فایل بیش از ۱۲ مگابایت است."; return; }
+        await ReadAndPreview(file);
+    }
+
+    private async Task OnDrop(DragEventArgs e)
+    {
+        dragging = false;
+        try
+        {
+            var files = await JS.InvokeAsync<IJSObjectReference>("eval",
+                "() => null");   // فایل‌های drag & drop از طریق InputFile پشتیبانی می‌شود
+        }
+        catch { }
+    }
+
+    private async Task ReadAndPreview(IBrowserFile file)
+    {
+        busy = true; error = null;
+        try
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(12 * 1024 * 1024).CopyToAsync(ms);
+            var bytes = ms.ToArray();
+            fileName = file.Name;
+            fileSizeKb = bytes.Length / 1024;
+
+            var b64 = Convert.ToBase64String(bytes);
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrPersonnel/import/preview",
+                new { fileName = file.Name, fileDataBase64 = b64 });
+
+            if (!res.IsSuccessStatusCode)
+            {
+                error = await ErrorOf(res);
+                stage = 0;
+                return;
+            }
+
+            preview = await res.Content.ReadFromJsonAsync<PreviewDto>();
+            if (preview == null) { error = "پاسخ سرور نامعتبر بود."; stage = 0; return; }
+
+            if (preview.TotalRows == 0)
+            {
+                error = "هیچ ردیف داده‌ای در فایل پیدا نشد.";
+                stage = 0;
+                return;
+            }
+
+            stage = 2;
+            rowFilter = "all";
+            if (preview.InvalidRows > 0) rowFilter = "all";
+            Toast.Success($"فایل خوانده شد: {Fa.Digits(preview.TotalRows)} ردیف");
+        }
+        catch (Exception ex)
+        {
+            error = $"خطا در خواندن فایل: {ex.Message}";
+            stage = 0;
+        }
+        finally { busy = false; }
+    }
+
+    // ---------------------------------------------------------------- ثبت
+
+    private async Task Commit()
+    {
+        if (preview == null) return;
+        busy = true; error = null;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrPersonnel/import/commit",
+                new { rows = preview.Rows.Where(r => r.IsValid).ToList(), onlyValid = true });
+
+            if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
+
+            result = await res.Content.ReadFromJsonAsync<CommitDto>();
+            if (result == null) { error = "پاسخ سرور نامعتبر بود."; return; }
+
+            stage = 4;
+            Toast.Success($"{Fa.Digits(result.Created)} پرسنل ثبت شد.");
+        }
+        catch (Exception ex) { error = $"خطا در ثبت: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    // ---------------------------------------------------------------- نمونه / بازنشانی
+
+    private async Task DownloadSample()
+    {
+        busy = true;
+        try
+        {
+            var bytes = await Http.GetByteArrayAsync("/api/hrm/HrPersonnel/import/sample");
+            await JS.InvokeVoidAsync("hrmPrint.downloadBase64",
+                "نمونه-ورود-گروهی-پرسنل.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+            Toast.Success("فایل نمونه دانلود شد.");
+        }
+        catch (Exception ex) { error = $"خطا در دریافت نمونه: {ex.Message}"; }
+        finally { busy = false; }
+    }
+
+    private void Reset()
+    {
+        stage = 0; preview = null; result = null; fileName = null;
+        fileSizeKb = 0; error = null; showMap = false; rowFilter = "all";
+    }
+
+    // ---------------------------------------------------------------- کمکی‌ها
+
+    private IEnumerable<PreviewRowDto> FilteredRows => preview == null
+        ? Enumerable.Empty<PreviewRowDto>()
+        : rowFilter switch
+        {
+            "bad" => preview.Rows.Where(r => !r.IsValid),
+            "ok" => preview.Rows.Where(r => r.IsValid),
+            _ => preview.Rows
+        };
+
+    private static string D(PreviewRowDto r, string key)
+        => r.Data != null && r.Data.TryGetValue(key, out var v) ? (v ?? "") : "";
+
+    private static string Or(string? s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
+
+    private static async Task<string> ErrorOf(HttpResponseMessage res)
+    {
+        try
+        {
+            var doc = await res.Content.ReadFromJsonAsync<Dictionary<string, System.Text.Json.JsonElement>>();
+            if (doc != null)
+            {
+                foreach (var k in new[] { "message", "error", "title" })
+                    if (doc.TryGetValue(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String)
+                        return v.GetString() ?? $"خطای {(int)res.StatusCode}";
+            }
+        }
+        catch { }
+        return $"خطای سرور ({(int)res.StatusCode})";
+    }
+
+    // ---------------------------------------------------------------- DTO
+
+    public sealed class PreviewRowDto
+    {
+        public int RowNumber { get; set; }
+        public Dictionary<string, string?> Data { get; set; } = new();
+        public bool IsValid { get; set; }
+        public List<string> Errors { get; set; } = new();
+        public List<string> Warnings { get; set; } = new();
+        public bool IsDuplicate { get; set; }
+        public bool IsDuplicateInFile { get; set; }
+    }
+
+    public sealed class PreviewDto
+    {
+        public bool Ok { get; set; }
+        public string? Message { get; set; }
+        public int TotalRows { get; set; }
+        public int ValidRows { get; set; }
+        public int InvalidRows { get; set; }
+        public int DuplicateRows { get; set; }
+        public List<string> Headers { get; set; } = new();
+        public Dictionary<string, string> ColumnMap { get; set; } = new();
+        public List<string> UnmappedHeaders { get; set; } = new();
+        public List<string> MissingRequired { get; set; } = new();
+        public List<PreviewRowDto> Rows { get; set; } = new();
+    }
+
+    public sealed class CommitDto
+    {
+        public int Created { get; set; }
+        public int Skipped { get; set; }
+        public List<string> Errors { get; set; } = new();
+        public List<string> CreatedCodes { get; set; } = new();
+    }
+}

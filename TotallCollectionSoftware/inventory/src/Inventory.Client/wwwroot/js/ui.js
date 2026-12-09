@@ -62,6 +62,20 @@ window.scrollIntoViewById = function (id, block, behavior) {
     }
 };
 
+// اسکرول به «پاسخِ مقصد» در گفتگوی نامه‌ها (لینک اعلان: …?open=ID&reply=RID).
+// پیام پس از یافتن، چند لحظه با کلاس lc-focus هایلایت می‌ماند.
+window.scrollIntoViewReplyById = function (id) {
+    setTimeout(function () {
+        var el = document.getElementById(id);
+        if (!el) return;
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        try { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' }); }
+        catch (_) { try { el.scrollIntoView(); } catch (__) { } }
+        el.classList.add('lc-focus-hit');
+        setTimeout(function () { el.classList.remove('lc-focus-hit'); }, 2600);
+    }, 60);
+};
+
 // فوکوس روی اینپوت کالای آخرین سطر فرم سند انبار
 window.focusLastProductInput = function () {
     setTimeout(function () {

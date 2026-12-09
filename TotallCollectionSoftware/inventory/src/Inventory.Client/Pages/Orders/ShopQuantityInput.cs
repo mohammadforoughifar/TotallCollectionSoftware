@@ -13,9 +13,12 @@ internal static class ShopQuantityInput
         return true;
     }
 
+    private static string Normalize(string? value) => Fa.ToEn(value).Trim()
+        .Replace('\u066C', ',').Replace('\u066B', '.');
+
     private static bool Parts(string? value, bool formatting, out string typed, out string whole, out string fraction, out bool hasFraction)
     {
-        typed = Fa.ToEn(value).Trim().Replace('\u066C', ',').Replace('\u066B', '.');
+        typed = Normalize(value);
         whole = fraction = "";
         hasFraction = false;
         if (typed.Length == 0) return false;
@@ -72,9 +75,52 @@ internal static class ShopQuantityInput
         return true;
     }
 
-    public static string Format(string? value)
+    public static string Format(string? value) => Format(value, previous: null);
+
+    /// <summary>
+    /// Formats the whole value again after a one-character edit. When the previous
+    /// text was already grouped, a shortened final group such as "19,00" is still
+    /// the integer 1900 being edited, not a new decimal-comma value 19.00.
+    /// </summary>
+    public static string Format(string? value, string? previous)
+    {
+        if (TryFormatEditedGroupedValue(value, previous, out var edited)) return edited;
+        return FormatCore(value);
+    }
+
+    private static string FormatCore(string? value)
     {
         if (!Parts(value, true, out var typed, out var whole, out var fraction, out var hasFraction)) return typed;
+        return FormatParts(whole, fraction, hasFraction);
+    }
+
+    private static bool TryFormatEditedGroupedValue(string? value, string? previous, out string formatted)
+    {
+        formatted = "";
+        var oldText = Normalize(previous);
+        var currentText = Normalize(value);
+        if (oldText.IndexOf(',') < 0 || currentText.IndexOf(',') < 0 || currentText.Length == 0 ||
+            currentText.Count(c => c == ',') > oldText.Count(c => c == ',') ||
+            !ShopInputEdit.IsSingleCharacterEdit(oldText, currentText) ||
+            !Parts(oldText, formatting: false, out _, out _, out _, out _))
+            return false;
+
+        var dot = currentText.IndexOf('.');
+        if (dot != currentText.LastIndexOf('.')) return false;
+        var wholeText = dot >= 0 ? currentText[..dot] : currentText;
+        var fraction = dot >= 0 ? currentText[(dot + 1)..] : "";
+        if (!Digits(fraction)) return false;
+        foreach (var c in wholeText) if ((c < '0' || c > '9') && c != ',') return false;
+
+        var whole = new string(wholeText.Where(c => c >= '0' && c <= '9').ToArray());
+        if (whole.Length == 0 && dot >= 0) whole = "0";
+        if (whole.Length == 0) return false;
+        formatted = FormatParts(whole, fraction, dot >= 0);
+        return true;
+    }
+
+    private static string FormatParts(string whole, string fraction, bool hasFraction)
+    {
         var first = 0;
         while (first < whole.Length - 1 && whole[first] == '0') first++;
         whole = whole[first..];

@@ -89,6 +89,7 @@ public class HrmAttGeofence
     [MaxLength(200)] public string? Address { get; set; }
     public double Latitude { get; set; }
     public double Longitude { get; set; }
+    /// <summary>شعاع مجاز به متر. حداقل مجاز ۵ متر است (نه ۲۵) تا محدوده‌های کوچک دقیق بمانند.</summary>
     public int RadiusMeters { get; set; } = 150;
     public bool RequireSelfie { get; set; } = true;
     /// <summary>AllowWithFlag = اجازه ثبت با برچسب خارج از محدوده / نیازمند تأیید مدیر · Block = مسدود</summary>

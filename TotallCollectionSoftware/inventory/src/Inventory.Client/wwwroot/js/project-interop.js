@@ -104,7 +104,7 @@
             '<' + '/head>',
             '<body>',
             '<div class="brand"><h1>' + esc(title) + '<' + '/h1><span class="sys">نرم افزار یکپارچه فروغ آریا<' + '/span><' + '/div>',
-            subTitle ? '<div class="sub">' + esc(subTitle) + '<' + '/div>' : '',
+            subTitle ? '<div class="sub"><span style="unicode-bidi:plaintext">' + esc(subTitle) + '<' + '/span>' + '<' + '/div>' : '',
             meta ? '<div class="chips">' + meta + '<' + '/div>' : '',
             '<table><thead><tr>' + head + '<' + '/tr><' + '/thead><tbody>' + body + '<' + '/tbody>' + foot + '<' + '/table>',
             '<div class="sign"><span>تحویل‌دهنده: <span class="line"><' + '/span><' + '/span>' +

@@ -61,9 +61,26 @@
                            @onchange="OnLngInputChanged" />
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label small fw-semibold mb-1">شعاع مجاز: <b class="text-primary">@fRadius متر</b></label>
-                    <input type="range" class="form-range" min="30" max="2000" step="10"
-                           value="@fRadius" @oninput="OnRadiusChanged" />
+                    <label class="form-label small fw-semibold mb-1">
+                        شعاع مجاز: <b class="text-primary">@RadiusText(fRadius)</b>
+                        <span class="text-muted fw-normal">(@fRadius متر)</span>
+                    </label>
+                    <div class="d-flex align-items-center gap-2">
+                        <input type="range" class="form-range" min="10" max="1000" step="5"
+                               value="@fRadius" @oninput="OnRadiusChanged" />
+                        <input type="number" class="form-control form-control-sm" style="width:86px" min="10" max="10000"
+                               dir="ltr" value="@fRadius" @onchange="OnRadiusNumberChanged" />
+                    </div>
+                    <div class="d-flex gap-1 mt-1 flex-wrap">
+                        @foreach (var q in QuickRadii)
+                        {
+                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 small @(fRadius == q ? "active" : "")"
+                                    @onclick="() => SetRadiusAsync(q)">@q م</button>
+                        }
+                    </div>
+                    <div class="form-text small">
+                        بهترین روش: دستگیرهٔ آبی روی لبهٔ دایره را بکشید، یا نقطه‌ای روی نقشه بزنید.
+                    </div>
                 </div>
 
                 <div class="col-md-6">
@@ -90,6 +107,50 @@
                     <div class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" id="chkGeoActive" @bind="fIsActive" />
                         <label class="form-check-label small" for="chkGeoActive">محدوده فعال باشد</label>
+                    </div>
+                </div>
+
+                <div class="col-12">
+                    <div class="gps-panel @(gpsChecked ? (gpsAccuracy > fRadius ? "warn" : "ok") : "")">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <i class="bi bi-crosshair"></i>
+                            <b>دقت GPS در این نقطه</b>
+                            <button type="button" class="btn btn-sm btn-outline-primary py-0" @onclick="CheckAccuracyAsync" disabled="@locating">
+                                @(locating ? "در حال اندازه‌گیری…" : "اندازه‌گیری با موقعیت فعلی من")
+                            </button>
+                            @if (gpsChecked)
+                            {
+                                <span class="gps-val">دقت گزارش‌شده: ~@Fa.Digits((int)gpsAccuracy) متر</span>
+                            }
+                        </div>
+                        @if (gpsChecked)
+                        {
+                            <div class="gps-note">
+                                @if (gpsAccuracy > fRadius)
+                                {
+                                    <span class="text-danger">
+                                        <i class="bi bi-exclamation-triangle-fill"></i>
+                                        دایرهٔ خطای GPS (@Fa.Digits((int)gpsAccuracy) متر) از شعاع مجاز (@Fa.Digits(fRadius) متر)
+                                        بزرگ‌تر است — یعنی ثبت تردد حتی در محل درست هم ممکن است «خارج از محدوده» علامت بخورد.
+                                        شعاع را دست‌کم تا @Fa.Digits((int)Math.Ceiling(gpsAccuracy)) متر بالا ببرید یا IP وای‌فای دفتر را تنظیم کنید.
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-success">
+                                        <i class="bi bi-check-circle-fill"></i>
+                                        دقت GPS از شعاع مجاز کوچک‌تر است — محدوده قابل اتکاست.
+                                    </span>
+                                }
+                            </div>
+                        }
+                        @if (gpsSamples.Count > 1)
+                        {
+                            <div class="gps-samples">
+                                نمونه‌ها: @string.Join(" · ", gpsSamples.Select(x => Fa.Digits((int)x) + " م"))
+                                — میانگین @Fa.Digits((int)gpsSamples.Average()) متر
+                            </div>
+                        }
                     </div>
                 </div>
 
@@ -322,6 +383,17 @@
     </div>
 }
 
+<style>
+    .gps-panel { border:1px solid #dbe4ee; border-radius:12px; padding:10px 13px; background:#f7fafd;
+                 font-size:.82rem; color:#43536b; margin-top:4px; }
+    .gps-panel.ok { border-color:#bfe4d9; background:#f2fbf8; }
+    .gps-panel.warn { border-color:#f0d4a8; background:#fffaf1; }
+    .gps-panel b { color:#1e3a5f; }
+    .gps-val { background:#e8f0fa; color:#1e3a5f; border-radius:999px; padding:2px 10px; font-weight:600; }
+    .gps-note { margin-top:7px; line-height:1.75; }
+    .gps-samples { margin-top:6px; font-size:.75rem; color:#7d8a9a; }
+</style>
+
 @code {
     [Parameter] public EventCallback OnChanged { get; set; }
 
@@ -351,6 +423,12 @@
     private bool saving;
     private bool locating;
     private bool mapReady;
+
+    // سنجش دقت GPS
+    private static readonly int[] QuickRadii = { 50, 100, 150, 250, 500 };
+    private bool gpsChecked;
+    private double gpsAccuracy;
+    private readonly List<double> gpsSamples = new();
 
     // Inspect modal
     private ReviewRow? inspectItem;
@@ -451,9 +529,81 @@
     {
         if (int.TryParse(e.Value?.ToString(), out var r))
         {
-            fRadius = Math.Clamp(r, 30, 5000);
+            // حداقل ۱۰ متر (نه ۳۰) تا محدوده‌های کوچک هم دقیق تعریف شوند
+            fRadius = Math.Clamp(r, 10, 10000);
             await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
         }
+    }
+
+    private async Task OnRadiusNumberChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var r) && r >= 10 && r <= 10000)
+        {
+            fRadius = r;
+            await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+        }
+    }
+
+    /// <summary>فراخوانی از JS وقتی کاربر دستگیرهٔ لبهٔ دایره را رها می‌کند.</summary>
+    [JSInvokable]
+    public async Task OnRadiusPicked(int radius)
+    {
+        fRadius = Math.Clamp(radius, 10, 10000);
+        await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+        StateHasChanged();
+    }
+
+    private async Task SetRadiusAsync(int r)
+    {
+        fRadius = r;
+        await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
+    }
+
+    private static string RadiusText(int m) => m >= 1000
+        ? (m / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " کیلومتر"
+        : m + " متر";
+
+    /// <summary>
+    /// اندازه‌گیری دقت واقعی GPS و نمایش آن روی نقشه.
+    /// اگر دقت از شعاع بزرگ‌تر باشد، همان‌جا هشدار می‌دهد که شعاع عملاً بی‌فایده است.
+    /// </summary>
+    private async Task CheckAccuracyAsync()
+    {
+        locating = true;
+        try
+        {
+            gpsSamples.Clear();
+            for (var i = 0; i < 3; i++)
+            {
+                var pos = await JS.InvokeAsync<GeoPosDto>("hrmGeo.getCurrentPosition");
+                if (pos.Ok && pos.Accuracy > 0)
+                {
+                    gpsSamples.Add(pos.Accuracy);
+                    await JS.InvokeVoidAsync("hrmGeo.showMyPosition", pickerMapId, pos.Latitude, pos.Longitude, pos.Accuracy);
+                }
+                if (i < 2) await Task.Delay(1200);
+            }
+
+            if (gpsSamples.Count == 0)
+            {
+                Toast.Warning("موقعیت مکانی در دسترس نیست. اجازهٔ دسترسی به مکان را در مرورگر بررسی کنید.");
+                gpsChecked = false;
+                return;
+            }
+
+            gpsAccuracy = gpsSamples.Average();
+            gpsChecked = true;
+
+            if (gpsAccuracy > fRadius)
+                Toast.Warning($"دقت GPS (~{(int)gpsAccuracy} متر) از شعاع مجاز ({fRadius} متر) بزرگ‌تر است.");
+            else
+                Toast.Success($"دقت GPS ~{(int)gpsAccuracy} متر — با شعاع {fRadius} متر سازگار است.");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error("اندازه‌گیری دقت ناموفق بود: " + ex.Message);
+        }
+        finally { locating = false; }
     }
 
     private async Task UseMyCurrentLocationAsync()
@@ -506,6 +656,7 @@
         fAllowedIps = "";
         fOrgUnitId = 0;
         fIsActive = true;
+        gpsChecked = false; gpsSamples.Clear();
         await JS.InvokeVoidAsync("hrmGeo.updatePicker", pickerMapId, fLat, fLng, fRadius);
     }
 

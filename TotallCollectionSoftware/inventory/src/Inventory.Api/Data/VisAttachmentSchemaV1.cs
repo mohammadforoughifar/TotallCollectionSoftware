@@ -43,6 +43,36 @@ IF OBJECT_ID(N'dbo.AppAttachments', N'U') IS NOT NULL AND COL_LENGTH('dbo.AppAtt
         }
 
         await SafeAsync(db, SqlServer);
+        await RelaxSizeIfNotNullAsync(db);
+    }
+
+    // ==================== ترمیم ستون Size ====================
+
+    /// <summary>
+    /// در برخی نصب‌های قدیمی‌تر، ستون <c>AppAttachments.Size</c> به‌صورت NOT NULL ساخته شده
+    /// (یا با پیش‌فرض نامناسب)؛ در حالی که موجودیت EF آن را <c>long?</c> (nullable) می‌بیند و
+    /// برخی مسیرهای ثبت پیوست مقداری برای آن نمی‌فرستادند:
+    ///   «Cannot insert the value NULL into column 'Size' … INSERT fails»
+    /// این متد ستون را nullable می‌کند و پیش‌فرض ۰ می‌گذارد تا هم رکوردهای قدیمی سالم بمانند
+    /// و هم ثبت پیوست در هیچ مسیری (نامه وارده/داخلی/صادره، دستور کار، آرشیو و…) شکست نخورد.
+    /// idempotent است.
+    /// </summary>
+    private static async Task RelaxSizeIfNotNullAsync(AppDbContext db)
+    {
+        await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.AppAttachments', N'U') IS NOT NULL
+BEGIN
+    -- پیش‌فرض برای INSERTهایی که Size نمی‌فرستند
+    IF NOT EXISTS (SELECT 1 FROM sys.default_constraints dc
+                    JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+                    WHERE dc.parent_object_id = OBJECT_ID(N'dbo.AppAttachments') AND c.name = N'Size')
+        ALTER TABLE [dbo].[AppAttachments] ADD CONSTRAINT [DF_AppAttachments_Size] DEFAULT(0) FOR [Size];
+
+    -- ستون NOT NULL قدیمی → nullable (بدون حدس‌زدن مقدار، فقط ALTER ستون)
+    IF EXISTS (SELECT 1 FROM sys.columns
+                WHERE object_id = OBJECT_ID(N'dbo.AppAttachments') AND name = N'Size' AND is_nullable = 0)
+        ALTER TABLE [dbo].[AppAttachments] ALTER COLUMN [Size] bigint NULL;
+END;");
     }
 
     private static async Task<bool> TableExistsAsync(AppDbContext db, string table)

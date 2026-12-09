@@ -1,4 +1,5 @@
 @namespace Inventory.Client.Pages
+@using Microsoft.AspNetCore.Components.Forms
 @page "/hrm/personnel"
 @page "/hrm/personnel/{Section}"
 @inject HttpClient Http
@@ -30,9 +31,14 @@
         <button class="btn hrm-ghost" @onclick="Load" disabled="@loading">
             <i class="bi bi-arrow-clockwise"></i> بازخوانی
         </button>
-        @if (canWrite)
+        @* «ثبت پرسنل» فقط در تب «بانک پرسنل و پرونده» معنا دارد؛
+           در تب‌های احکام/قرارداد/گواهی/تضامین/تکمیل‌سنجی پنهان می‌شود. *@
+        @if (canWrite && hubTab == "directory")
         {
             <button class="btn btn-primary" @onclick="OpenCreate"><i class="bi bi-person-plus"></i> ثبت پرسنل</button>
+            <a class="btn hrm-ghost text-decoration-none" href="/hrm/personnel/import">
+                <i class="bi bi-file-earmark-arrow-up"></i> ورود گروهی از اکسل
+            </a>
         }
     </div>
 </div>
@@ -215,9 +221,15 @@ else
                 <div class="small text-muted" dir="ltr">@dossier.Person.PersonnelCode · @dossier.Person.NationalId</div>
             </div>
             <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-danger" @onclick="DownloadDossierPdf" disabled="@pdfBusy">
+                    <i class="bi bi-file-earmark-pdf"></i> @(pdfBusy ? "در حال ساخت…" : "PDF پرونده")
+                </button>
                 @if (canWrite)
                 {
                     <button class="btn btn-sm btn-outline-primary" @onclick="OpenIdentity">ویرایش هویت</button>
+                    <button class="btn btn-sm btn-outline-success" @onclick="OpenTransfer">
+                        <i class="bi bi-arrow-left-right"></i> جابه‌جایی
+                    </button>
                 }
                 <button class="btn btn-sm btn-light" @onclick="CloseDossier"><i class="bi bi-x-lg"></i></button>
             </div>
@@ -486,7 +498,7 @@ else
                     }
                 </div>
                 <table class="table table-sm align-middle">
-                    <thead><tr><th>نوع</th><th>عنوان</th><th>شماره</th><th>صدور</th><th>انقضا</th><th>وضعیت</th><th></th></tr></thead>
+                    <thead><tr><th>نوع</th><th>عنوان</th><th>شماره</th><th>صدور</th><th>انقضا</th><th>وضعیت</th><th>فایل</th><th></th></tr></thead>
                     <tbody>
                         @foreach (var d in dossier.Documents)
                         {
@@ -497,9 +509,20 @@ else
                                 <td dir="ltr" class="text-start">@Or(d.IssueDate)</td>
                                 <td dir="ltr" class="text-start">@Or(d.ExpireDate)</td>
                                 <td>@(d.IsVerified ? "تأییدشده" : "بررسی‌نشده")</td>
+                                <td>
+                                    @if (d.HasFile)
+                                    {
+                                        <span class="doc-pill has"><i class="bi bi-paperclip"></i> فایل دارد</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="doc-pill none">بدون فایل</span>
+                                    }
+                                </td>
                                 <td class="text-end">
                                     <div class="d-flex gap-1 justify-content-end">
-                                        <button class="btn btn-sm btn-light text-primary" title="مشاهده فایل اسکن" @onclick="() => PreviewDocScanAsync(d.Id)"><i class="bi bi-eye"></i></button>
+                                        <button class="btn btn-sm btn-light text-primary" title="مشاهده فایل اسکن" disabled="@(!d.HasFile)" @onclick="() => PreviewDocScanAsync(d.Id)"><i class="bi bi-eye"></i></button>
+                                        <button class="btn btn-sm btn-light" title="دانلود فایل" disabled="@(!d.HasFile)" @onclick="() => DownloadDocAsync(d.Id, d.FilePath)"><i class="bi bi-download"></i></button>
                                         @if (canWrite)
                                         {
                                             <button class="btn btn-sm btn-light" @onclick="() => OpenDoc(d)"><i class="bi bi-pencil"></i></button>
@@ -511,7 +534,7 @@ else
                         }
                         @if (dossier.Documents.Count == 0)
                         {
-                            <tr><td colspan="7" class="text-muted small">مدرکی ثبت نشده است.</td></tr>
+                            <tr><td colspan="8" class="text-muted small">مدرکی ثبت نشده است.</td></tr>
                         }
                     </tbody>
                 </table>
@@ -519,18 +542,128 @@ else
 
             @if (tab == "hist")
             {
-                <div class="timeline">
-                    @foreach (var h in dossier.History)
-                    {
-                        <div class="timeline-item">
-                            <div class="fw-semibold">@h.ActionKind <span class="text-muted small" dir="ltr">@h.ActionDate</span></div>
-                            <div class="small text-muted">@Or(h.FromStatus) → @Or(h.ToStatus) @UnitArrow(h)</div>
-                            <div class="small">@Or(h.Note)</div>
-                            <div class="small text-muted">ثبت: @Or(h.ActorName)</div>
-                        </div>
-                    }
-                </div>
+                @if (dossier.History.Count == 0)
+                {
+                    <div class="text-center text-muted py-4">
+                        <i class="bi bi-clock-history fs-3 d-block mb-2 opacity-50"></i>
+                        هیچ رویدادی برای این پرسنل ثبت نشده است.
+                    </div>
+                }
+                else
+                {
+                    <div class="timeline">
+                        @foreach (var h in dossier.History)
+                        {
+                            <div class="timeline-item">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <span class="tl-kind @KindClass(h.ActionKind)">@Or(h.ActionKind)</span>
+                                    <span class="text-muted small" dir="ltr">@h.ActionDate</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(h.FromStatus) || !string.IsNullOrWhiteSpace(h.ToStatus))
+                                {
+                                    <div class="small mt-1">
+                                        وضعیت: <span class="tl-val">@Or(h.FromStatus)</span>
+                                        <i class="bi bi-arrow-left mx-1 text-muted"></i>
+                                        <span class="tl-val new">@Or(h.ToStatus)</span>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(h.FromUnit) || !string.IsNullOrWhiteSpace(h.ToUnit))
+                                {
+                                    <div class="small mt-1">
+                                        واحد: <span class="tl-val">@Or(h.FromUnit)</span>
+                                        <i class="bi bi-arrow-left mx-1 text-muted"></i>
+                                        <span class="tl-val new">@Or(h.ToUnit)</span>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(h.Note))
+                                {
+                                    <div class="small mt-1 text-muted">@h.Note</div>
+                                }
+                                <div class="small text-muted mt-1">ثبت: @Or(h.ActorName)</div>
+                            </div>
+                        }
+                    </div>
+                }
             }
+        </div>
+    </div>
+}
+
+@if (showTransfer && dossier != null)
+{
+    <div class="modal-backdrop-custom" @onclick="() => showTransfer = false" style="z-index:1055"></div>
+    <div class="wallet-modal" style="z-index:1060">
+        <div class="wallet-modal-head">
+            <div>
+                <div class="fs-6 fw-bold"><i class="bi bi-arrow-left-right text-success"></i> جابه‌جایی سازمانی</div>
+                <div class="small text-muted">@dossier.Person.FirstName @dossier.Person.LastName</div>
+            </div>
+            <button class="btn btn-sm btn-light" @onclick="() => showTransfer = false"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="wallet-modal-body">
+            @if (transferError != null)
+            {
+                <div class="alert alert-danger py-2 small">@transferError</div>
+            }
+            <div class="alert alert-info py-2 small mb-3">
+                <i class="bi bi-info-circle"></i>
+                هر تغییری اینجا ثبت می‌شود و در تب «تاریخچه» با واحد/پست قبل و بعد دیده می‌شود.
+            </div>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <label class="form-label small fw-semibold">واحد سازمانی جدید</label>
+                    <select class="form-select form-select-sm" @bind="transferForm.ToUnitId">
+                        <option value="0">— بدون تغییر —</option>
+                        @foreach (var u in formData?.Units ?? new())
+                        {
+                            <option value="@u.Id">@u.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label small fw-semibold">پست سازمانی جدید</label>
+                    <select class="form-select form-select-sm" @bind="transferForm.ToPositionId">
+                        <option value="0">— بدون تغییر —</option>
+                        @foreach (var po in formData?.Positions ?? new())
+                        {
+                            <option value="@po.Id">@po.Title</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label small fw-semibold">رتبهٔ جدید</label>
+                    <select class="form-select form-select-sm" @bind="transferForm.ToGradeId">
+                        <option value="0">— بدون تغییر —</option>
+                        @foreach (var g in formData?.Grades ?? new())
+                        {
+                            <option value="@g.Id">@g.Title</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label small fw-semibold">حقوق پایهٔ جدید (ریال)</label>
+                    <input class="form-control form-control-sm" type="number"
+                           placeholder="خالی = بدون تغییر" @bind="transferForm.NewBaseSalary" />
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label small fw-semibold">تاریخ اجرا (شمسی)</label>
+                    <input class="form-control form-control-sm" dir="ltr" placeholder="۱۴۰۵/۰۹/۱۷"
+                           @bind="transferForm.EffectiveDate" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-semibold">توضیح</label>
+                    <input class="form-control form-control-sm" placeholder="مثلاً: انتقال بنا به نیاز واحد"
+                           @bind="transferForm.Note" />
+                </div>
+            </div>
+        </div>
+        <div class="wallet-modal-foot">
+            <button class="btn btn-light btn-sm" @onclick="() => showTransfer = false">انصراف</button>
+            <button class="btn btn-success btn-sm" @onclick="SaveTransfer" disabled="@transferBusy">
+                @if (transferBusy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                <i class="bi bi-check2"></i> ثبت جابه‌جایی
+            </button>
         </div>
     </div>
 }
@@ -934,7 +1067,45 @@ else
                         <input class="form-control form-control-sm" @bind="dForm.ExpireDate" dir="ltr" />
                     </div>
                     <div class="col-12">
-                        <label class="form-label small">مسیر فایل (اختیاری)</label>
+                        <label class="form-label small">فایل اسکن مدرک</label>
+                        <div class="doc-drop @(docBusy ? "busy" : "")">
+                            <i class="bi bi-cloud-arrow-up"></i>
+                            <div class="doc-drop-text">
+                                @if (docBusy)
+                                {
+                                    <span>در حال خواندن فایل…</span>
+                                }
+                                else if (!string.IsNullOrWhiteSpace(dForm.FileName))
+                                {
+                                    <span class="doc-file">
+                                        <i class="bi bi-paperclip"></i> @dForm.FileName
+                                        <em>@DocSize(dForm.FileSizeKb)</em>
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span>فایل را اینجا انتخاب کنید — تصویر یا PDF</span>
+                                    <em>حداکثر ۳ مگابایت</em>
+                                }
+                            </div>
+                            <label class="btn btn-sm btn-outline-primary mb-0">
+                                <i class="bi bi-folder2-open"></i> انتخاب فایل
+                                <InputFile OnChange="OnDocFileSelected" accept="image/*,application/pdf" style="display:none;" />
+                            </label>
+                            @if (!string.IsNullOrWhiteSpace(dForm.FileName) || dForm.RemoveFile)
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="ClearDocFile">
+                                    <i class="bi bi-x-lg"></i> حذف فایل
+                                </button>
+                            }
+                        </div>
+                        @if (docFileError != null)
+                        {
+                            <div class="text-danger small mt-1">@docFileError</div>
+                        }
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small">مسیر/نام فایل (اختیاری — خودکار پر می‌شود)</label>
                         <input class="form-control form-control-sm" @bind="dForm.FilePath" dir="ltr" />
                     </div>
                     <div class="col-12">
@@ -1080,6 +1251,29 @@ else
         content: ''; position: absolute; inset-inline-start: -21px; top: 6px;
         width: 10px; height: 10px; border-radius: 50%; background: #1a56db;
     }
+    /* ---- تاریخچهٔ جابه‌جایی ---- */
+    .tl-kind { font-size:.7rem; font-weight:800; border-radius:999px; padding:2px 9px; }
+    .tl-hire { background:#e8f7ee; color:#15803d; }
+    .tl-transfer { background:#eff6ff; color:#1d4ed8; }
+    .tl-pos { background:#f5f3ff; color:#6d28d9; }
+    .tl-promo { background:#fef3c7; color:#b45309; }
+    .tl-end { background:#ffe4e6; color:#be123c; }
+    .tl-status { background:#f1f5f9; color:#475569; }
+    .tl-other { background:#f8fafc; color:#64748b; }
+    .tl-val { color:#94a3b8; text-decoration:line-through; }
+    .tl-val.new { color:#0f766e; font-weight:800; text-decoration:none; }
+
+    /* ---------- آپلود فایل مدرک ---------- */
+    .doc-drop { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+                border:1.5px dashed #c3d3e4; border-radius:12px; padding:10px 12px; background:#f8fbfe; }
+    .doc-drop.busy { opacity:.7; }
+    .doc-drop > i { font-size:1.3rem; color:#4a7fb0; }
+    .doc-drop-text { flex:1; min-width:150px; font-size:.82rem; color:#4c5b6b; display:flex; flex-direction:column; }
+    .doc-drop-text em { font-style:normal; font-size:.72rem; color:#8a97a6; }
+    .doc-file { display:flex; align-items:center; gap:6px; color:#1e3a5f; font-weight:600; word-break:break-all; }
+    .doc-pill { border-radius:999px; padding:2px 8px; font-size:.72rem; font-weight:600; white-space:nowrap; }
+    .doc-pill.has { background:#e2f5f1; color:#0f6e64; }
+    .doc-pill.none { background:#f0f2f5; color:#98a3b0; }
 </style>
 
 @code {
@@ -1097,6 +1291,13 @@ else
     /// </summary>
     private void ApplySection()
     {
+        // «import» صفحهٔ مستقل خودش را دارد (PersonnelImport.razor) و نباید اینجا حل شود،
+        // وگرنه هر دو صفحه روی /hrm/personnel/import رقابت می‌کنند و Blazor خطا می‌دهد.
+        if (string.Equals(Section, "import", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Section, "retirement", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Section, "search", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Section, "insurance", StringComparison.OrdinalIgnoreCase)) return;
+
         var key = HrmNavigation.ResolveSection(Section, Nav.ToBaseRelativePath(Nav.Uri), SectionKeys);
         if (Section is { Length: > 0 } && key == null)
         {
@@ -1108,6 +1309,86 @@ else
 
     private void GoSection(string key) => Nav.NavigateTo($"/hrm/personnel/{key}");
     private bool canRead;
+
+    // ---------------- جابه‌جایی سازمانی
+    private bool showTransfer = false;
+    private bool transferBusy = false;
+    private string? transferError = null;
+
+    public sealed class TransferForm
+    {
+        public int ToUnitId { get; set; }
+        public int ToPositionId { get; set; }
+        public int ToGradeId { get; set; }
+        public decimal? NewBaseSalary { get; set; }
+        public string EffectiveDate { get; set; } = "";
+        public string Note { get; set; } = "";
+    }
+    private TransferForm transferForm = new();
+
+    private void OpenTransfer()
+    {
+        transferError = null;
+        // DTO فقط «نام» واحد/پست/رتبه را دارد، نه شناسه؛ پس انتخاب از روی نام انجام می‌شود
+        var unitName = dossier?.Employment?.UnitName;
+        var posTitle = dossier?.Employment?.PositionTitle;
+        var gradeTitle = dossier?.Employment?.GradeTitle;
+
+        transferForm = new TransferForm
+        {
+            ToUnitId = (formData?.Units ?? new()).FirstOrDefault(u => u.Name == unitName)?.Id ?? 0,
+            ToPositionId = (formData?.Positions ?? new()).FirstOrDefault(x => x.Title == posTitle)?.Id ?? 0,
+            ToGradeId = (formData?.Grades ?? new()).FirstOrDefault(g => g.Title == gradeTitle)?.Id ?? 0,
+            EffectiveDate = "",
+            Note = ""
+        };
+        showTransfer = true;
+    }
+
+    private async Task SaveTransfer()
+    {
+        if (dossier == null) return;
+        transferError = null;
+        transferBusy = true;
+        try
+        {
+            var payload = new
+            {
+                personIds = new[] { dossier.Person.Id },
+                toUnitId = transferForm.ToUnitId > 0 ? transferForm.ToUnitId : (int?)null,
+                toPositionId = transferForm.ToPositionId > 0 ? transferForm.ToPositionId : (int?)null,
+                toGradeId = transferForm.ToGradeId > 0 ? transferForm.ToGradeId : (int?)null,
+                newBaseSalary = transferForm.NewBaseSalary,
+                effectiveDate = string.IsNullOrWhiteSpace(transferForm.EffectiveDate)
+                    ? null : transferForm.EffectiveDate,
+                note = string.IsNullOrWhiteSpace(transferForm.Note) ? null : transferForm.Note
+            };
+
+            var res = await Http.PostAsJsonAsync("/api/hrm/HrPersonnel/transfer", payload);
+            if (!res.IsSuccessStatusCode)
+            {
+                transferError = "ثبت جابه‌جایی ناموفق بود.";
+                return;
+            }
+            showTransfer = false;
+            await OpenDossier(dossier.Person.Id);
+            await Load();
+            Toast.Success("جابه‌جایی ثبت شد.");
+        }
+        catch (Exception ex) { transferError = ex.Message; }
+        finally { transferBusy = false; }
+    }
+
+    private static string KindClass(string? kind) => kind switch
+    {
+        "استخدام" => "tl-hire",
+        "انتقال واحد" => "tl-transfer",
+        "تغییر پست" => "tl-pos",
+        "ارتقاء" or "ارتقاء شغلی" => "tl-promo",
+        "پایان همکاری" => "tl-end",
+        "تغییر وضعیت" => "tl-status",
+        _ => "tl-other"
+    };
 
     private async Task ReloadDossierAsync()
     {
@@ -1225,6 +1506,24 @@ else
         dossier = await TryGet<DossierDto>($"/api/hrm/HrPersonnel/{id}");
         if (dossier == null) Toast.Error("پرونده خوانده نشد.");
         newStatus = dossier?.Employment?.Status ?? "فعال";
+    }
+
+    private bool pdfBusy;
+
+    private async Task DownloadDossierPdf()
+    {
+        if (dossier == null) return;
+        pdfBusy = true;
+        try
+        {
+            var bytes = await Http.GetByteArrayAsync($"/api/hrm/HrPersonnel/{dossier.Person.Id}/dossier-pdf");
+            var code = string.IsNullOrWhiteSpace(dossier.Person.PersonnelCode) ? "person" : dossier.Person.PersonnelCode;
+            await JS.InvokeVoidAsync("hrmPrint.downloadBase64",
+                $"کارنامه-{code}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+            Toast.Success("کارنامهٔ PDF ساخته و دانلود شد.");
+        }
+        catch (Exception ex) { Toast.Error("خطا در ساخت PDF: " + ex.Message); }
+        finally { pdfBusy = false; }
     }
 
     private void CloseDossier() => dossier = null;
@@ -1448,7 +1747,8 @@ else
     public sealed record InsuranceDto(int Id, string? InsuranceType, string? InsuranceNo, string? StartDate,
         int? RecordMonths, bool IsExempt, string? ExemptReason, decimal? CoverageRate);
     public sealed record DocumentDto(int Id, string DocType, string? Title, string? DocNo, string? IssueDate,
-        string? ExpireDate, string? FilePath, bool IsVerified);
+        string? ExpireDate, string? FilePath, bool IsVerified,
+        string? MimeType = null, int? FileSizeKb = null, bool HasFile = false);
     public sealed record FamilyDto(int Id, string FullName, string? Relation, string? BirthDate,
         string? NationalId, bool IsDependent, bool IsInsuranceCovered, string? Note);
 
@@ -1647,9 +1947,73 @@ else
         OpenEditor("fam", f.Id);
     }
 
+    // ---------------- آپلود فایل مدرک
+    private const long MaxDocBytes = 3_000_000;
+    private bool docBusy;
+    private string? docFileError;
+
+    private static string DocSize(int? kb) => kb is null or 0 ? "" : $"{Fa.Digits((int)Math.Ceiling(kb.Value / 1024.0))} کیلوبایت";
+
+    private async Task OnDocFileSelected(InputFileChangeEventArgs e)
+    {
+        docFileError = null;
+        var file = e.File;
+        if (file == null) return;
+        if (file.Size > MaxDocBytes)
+        {
+            docFileError = $"حجم فایل {file.Size / 1024:N0} کیلوبایت است؛ حداکثر مجاز ۳ مگابایت.";
+            return;
+        }
+
+        docBusy = true;
+        try
+        {
+            var buf = new byte[file.Size];
+            await using (var stream = file.OpenReadStream(MaxDocBytes))
+                await stream.ReadExactlyAsync(buf);
+
+            dForm.FileDataUrl = $"data:{file.ContentType};base64,{Convert.ToBase64String(buf)}";
+            dForm.FileName = file.Name;
+            dForm.MimeType = file.ContentType;
+            dForm.FileSizeKb = (int)Math.Ceiling(file.Size / 1024.0);
+            dForm.FilePath = file.Name;
+            dForm.RemoveFile = false;
+        }
+        catch (Exception ex)
+        {
+            docFileError = "خواندن فایل ناموفق بود: " + ex.Message;
+        }
+        finally { docBusy = false; }
+    }
+
+    private void ClearDocFile()
+    {
+        var hadStored = editId > 0 && dossier?.Documents.Any(x => x.Id == editId && x.HasFile) == true;
+        dForm.FileDataUrl = null;
+        dForm.FileName = null;
+        dForm.MimeType = null;
+        dForm.FileSizeKb = null;
+        dForm.RemoveFile = hadStored;
+        docFileError = null;
+    }
+
+    private async Task DownloadDocAsync(int docId, string? fileName)
+    {
+        try
+        {
+            var bytes = await Http.GetByteArrayAsync($"/api/hrm/HrPersonnel/documents/{docId}/file?download=true");
+            var name = string.IsNullOrWhiteSpace(fileName) ? $"document-{docId}" : fileName!;
+            await JS.InvokeVoidAsync("hrmPrint.downloadBase64", name, "application/octet-stream",
+                Convert.ToBase64String(bytes));
+            Toast.Success("فایل دانلود شد.");
+        }
+        catch (Exception ex) { Toast.Error("دانلود فایل ناموفق بود: " + ex.Message); }
+    }
+
     private void OpenNewDoc()
     {
         dForm = new DocForm();
+        docFileError = null;
         OpenEditor("doc");
     }
 
@@ -1659,8 +2023,10 @@ else
         {
             DocType = d.DocType, Title = d.Title ?? "", DocNo = d.DocNo ?? "",
             IssueDate = d.IssueDate ?? "", ExpireDate = d.ExpireDate ?? "",
-            FilePath = d.FilePath ?? "", IsVerified = d.IsVerified
+            FilePath = d.FilePath ?? "", IsVerified = d.IsVerified,
+            FileName = d.HasFile ? d.FilePath : null, FileSizeKb = d.FileSizeKb, MimeType = d.MimeType
         };
+        docFileError = null;
         OpenEditor("doc", d.Id);
     }
 
@@ -1810,7 +2176,11 @@ else
                         docType = NullIfEmpty(dForm.DocType), title = NullIfEmpty(dForm.Title),
                         docNo = NullIfEmpty(dForm.DocNo), issueDate = NullIfEmpty(dForm.IssueDate),
                         expireDate = NullIfEmpty(dForm.ExpireDate), filePath = NullIfEmpty(dForm.FilePath),
-                        isVerified = dForm.IsVerified
+                        isVerified = dForm.IsVerified,
+                        // null = فایل دست نخورده؛ "" = حذف فایل؛ data-url = جایگزینی
+                        fileDataUrl = dForm.RemoveFile ? "" : dForm.FileDataUrl,
+                        mimeType = dForm.MimeType,
+                        fileSizeKb = dForm.FileSizeKb
                     };
                     res = editId > 0
                         ? await Http.PutAsJsonAsync($"/api/hrm/HrPersonnel/documents/{editId}", docPayload)
@@ -1983,6 +2353,12 @@ else
         public string? ExpireDate { get; set; }
         public string? FilePath { get; set; }
         public bool IsVerified { get; set; }
+        // فایل انتخاب‌شده در حافظه تا لحظهٔ ذخیره
+        public string? FileDataUrl { get; set; }
+        public string? FileName { get; set; }
+        public string? MimeType { get; set; }
+        public int? FileSizeKb { get; set; }
+        public bool RemoveFile { get; set; }
     }
 
     public sealed class CreateForm

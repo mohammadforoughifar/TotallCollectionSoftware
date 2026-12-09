@@ -178,8 +178,16 @@ public class HrPersonnelController : HrmControllerBase
                 .Where(x => x.PersonId == id).ToListAsync(ct),
             banks = await _db.HrmEmpBanks.AsNoTracking().Where(x => x.PersonId == id).ToListAsync(ct),
             insurances = await _db.HrmEmpInsurances.AsNoTracking().Where(x => x.PersonId == id).ToListAsync(ct),
-            documents = await _db.HrmEmpDocuments.AsNoTracking().OrderBy(x => x.DocType)
-                .Where(x => x.PersonId == id).ToListAsync(ct),
+            // فایل اسکن در پاسخ پرونده ارسال نمی‌شود (می‌تواند مگابایتی باشد)؛
+            // فقط پرچم «فایل دارد» تا رابط کاربری آیکون نمایش/دانلود را نشان دهد.
+            documents = await _db.HrmEmpDocuments.AsNoTracking().Where(x => x.PersonId == id)
+                .OrderBy(x => x.DocType)
+                .Select(x => new
+                {
+                    x.Id, x.PersonId, x.DocType, x.Title, x.DocNo, x.IssueDate, x.ExpireDate,
+                    x.FilePath, x.MimeType, x.FileSizeKb, x.IsVerified, x.VerifiedBy,
+                    hasFile = x.FileDataUrl != null && x.FileDataUrl != ""
+                }).ToListAsync(ct),
             families = await _db.HrmEmpFamilies.AsNoTracking().Where(x => x.PersonId == id).ToListAsync(ct),
             history
         });
@@ -296,21 +304,33 @@ public class HrPersonnelController : HrmControllerBase
         if (employment == null) return NotFound("دورهٔ اشتغالی برای این پرسنل ثبت نشده است.");
 
         var from = employment.Status;
-        employment.Status = input.Status.Trim();
-        if (employment.Status == "پایان همکاری") employment.EndDate = input.ActionDate;
-        if (input.ToUnitId is > 0) employment.OrgUnitId = input.ToUnitId;
-        if (input.ToPositionId is > 0) employment.PositionId = input.ToPositionId;
+        var newStatus = input.Status.Trim();
 
-        _db.HrmEmpStatusLogs.Add(new HrmEmpStatusLog
-        {
-            PersonId = id, ActionDate = input.ActionDate ?? "", ActionKind = "تغییر وضعیت",
-            FromStatus = from, ToStatus = employment.Status, FromUnitId = employment.OrgUnitId,
-            ToUnitId = input.ToUnitId ?? employment.OrgUnitId,
-            FromPositionId = employment.PositionId, ToPositionId = input.ToPositionId ?? employment.PositionId,
-            Note = input.Note, ActorName = User?.Identity?.Name ?? "سیستم"
-        });
-        await _db.SaveChangesAsync(ct);
-        return Ok(new { id, from, to = employment.Status });
+        // نوع اقدام را از ماهیت تغییر تشخیص می‌دهیم تا تاریخچه معنادار باشد
+        var kind =
+            HrPersonnelStatusService.IsClosedStatus(newStatus) ? "پایان همکاری"
+            : input.ToUnitId is > 0 && input.ToUnitId != employment.OrgUnitId ? "انتقال واحد"
+            : input.ToPositionId is > 0 && input.ToPositionId != employment.PositionId ? "تغییر پست"
+            : "تغییر وضعیت";
+
+        // تمام منطق در یک سرویس واحد است: اعمال تغییر + تاریخچهٔ درست + هم‌زمان‌سازی IsActive
+        await HrPersonnelStatusService.ApplyAsync(_db, id, new HrPersonnelStatusService.ChangeRequest(
+            PersonId: id,
+            ActionKind: kind,
+            FromStatus: from,
+            ToStatus: newStatus,
+            FromUnitId: employment.OrgUnitId,
+            ToUnitId: input.ToUnitId is > 0 ? input.ToUnitId : null,
+            FromPositionId: employment.PositionId,
+            ToPositionId: input.ToPositionId is > 0 ? input.ToPositionId : null,
+            FromGradeId: employment.GradeId,
+            ToGradeId: null,
+            ActionDate: input.ActionDate ?? HrmPersianCalendar.Today(),
+            Note: input.Note,
+            ActorName: User?.Identity?.Name ?? "سیستم"), ct);
+
+        var updated = await _db.HrmEmpPersons.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        return Ok(new { id, from, to = newStatus, isActive = updated?.IsActive ?? true, actionKind = kind });
     }
 
 
@@ -634,7 +654,11 @@ public class HrPersonnelController : HrmControllerBase
     }
 
     public sealed record DocumentInput(string? DocType, string? Title, string? DocNo, string? IssueDate,
-        string? ExpireDate, string? FilePath, bool IsVerified);
+        string? ExpireDate, string? FilePath, bool IsVerified,
+        string? FileDataUrl = null, string? MimeType = null, int? FileSizeKb = null);
+
+    /// <summary>سقف حجم فایل مدرک (نویسهٔ Base64 ≈ ۳ مگابایت فایل خام).</summary>
+    private const int MaxDocDataUrlChars = 4_500_000;
 
     [HttpPost("{id:int}/documents")]
     public async Task<IActionResult> AddDocument(int id, [FromBody] DocumentInput input, CancellationToken ct)
@@ -645,12 +669,18 @@ public class HrPersonnelController : HrmControllerBase
         try { docType = Cl(Req(input.DocType, "نوع مدرک"), 60)!; title = Cl(Req(input.Title, "عنوان مدرک"), 160)!; }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
 
+        if (!string.IsNullOrWhiteSpace(input.FileDataUrl) && input.FileDataUrl.Length > MaxDocDataUrlChars)
+            return BadRequest(new { message = "حجم فایل مدرک باید کمتر از ۳ مگابایت باشد." });
+
         var e = new HrmEmpDocument
         {
             PersonId = id, DocType = docType, Title = title, DocNo = Cl(input.DocNo, 40),
             IssueDate = Cl(input.IssueDate, 10), ExpireDate = Cl(input.ExpireDate, 10),
             FilePath = Cl(input.FilePath, 300), IsVerified = input.IsVerified,
-            VerifiedBy = input.IsVerified ? User?.Identity?.Name : null
+            VerifiedBy = input.IsVerified ? User?.Identity?.Name : null,
+            FileDataUrl = string.IsNullOrWhiteSpace(input.FileDataUrl) ? null : input.FileDataUrl,
+            MimeType = Cl(input.MimeType, 60),
+            FileSizeKb = input.FileSizeKb
         };
         _db.HrmEmpDocuments.Add(e);
         await _db.SaveChangesAsync(ct);
@@ -671,11 +701,76 @@ public class HrPersonnelController : HrmControllerBase
         e.IssueDate = Cl(input.IssueDate, 10);
         e.ExpireDate = Cl(input.ExpireDate, 10);
         e.FilePath = Cl(input.FilePath, 300);
+
+        // فایل: اگر ارسال شده باشد جایگزین می‌شود؛ رشتهٔ خالی = حذف فایل موجود
+        if (input.FileDataUrl is not null)
+        {
+            if (input.FileDataUrl.Length > MaxDocDataUrlChars)
+                return BadRequest(new { message = "حجم فایل مدرک باید کمتر از ۳ مگابایت باشد." });
+            if (input.FileDataUrl == "")
+            {
+                e.FileDataUrl = null; e.MimeType = null; e.FileSizeKb = null;
+            }
+            else
+            {
+                e.FileDataUrl = input.FileDataUrl;
+                e.MimeType = Cl(input.MimeType, 60);
+                e.FileSizeKb = input.FileSizeKb;
+            }
+        }
+
         if (input.IsVerified && !e.IsVerified) e.VerifiedBy = User?.Identity?.Name;
         if (!input.IsVerified) e.VerifiedBy = null;
         e.IsVerified = input.IsVerified;
         await _db.SaveChangesAsync(ct);
         return Ok(new { e.Id });
+    }
+
+    /// <summary>دانلود فایل اسکن مدرک — با download=true فایل خام برمی‌گردد، وگرنه JSON با DataUrl.</summary>
+    [HttpGet("documents/{eid:int}/file")]
+    public async Task<IActionResult> GetDocumentFile(int eid, [FromQuery] bool download, CancellationToken ct)
+    {
+        var d = await _db.HrmEmpDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == eid, ct);
+        if (d == null) return NotFound(new { message = "مدرک یافت نشد." });
+        if (string.IsNullOrWhiteSpace(d.FileDataUrl))
+            return NotFound(new { message = "برای این مدرک فایلی آپلود نشده است." });
+
+        if (!download)
+            return Ok(new { d.Id, d.Title, fileName = d.FilePath, d.MimeType, d.FileSizeKb, d.FileDataUrl });
+
+        byte[] bytes;
+        try
+        {
+            var idx = d.FileDataUrl.IndexOf("base64,", StringComparison.Ordinal);
+            bytes = Convert.FromBase64String(idx >= 0 ? d.FileDataUrl[(idx + 7)..] : d.FileDataUrl);
+        }
+        catch { return StatusCode(500, new { message = "فایل ذخیره‌شدهٔ این مدرک معتبر نیست." }); }
+
+        var name = string.IsNullOrWhiteSpace(d.FilePath) ? $"document-{d.Id}" : d.FilePath!;
+        if (!Path.HasExtension(name))
+            name += d.MimeType switch
+            {
+                "application/pdf" => ".pdf",
+                "image/png" => ".png",
+                "image/webp" => ".webp",
+                "image/gif" => ".gif",
+                _ => ".jpg"
+            };
+        return File(bytes, string.IsNullOrWhiteSpace(d.MimeType) ? "application/octet-stream" : d.MimeType!, name);
+    }
+
+    /// <summary>حذف فقط فایل اسکن (خود رکورد مدرک می‌ماند).</summary>
+    [HttpDelete("documents/{eid:int}/file")]
+    public async Task<IActionResult> DeleteDocumentFile(int eid, CancellationToken ct)
+    {
+        if (await DenyWriteAsync("DeleteDocumentFile") is { } deny) return deny;
+        var d = await _db.HrmEmpDocuments.FirstOrDefaultAsync(x => x.Id == eid, ct);
+        if (d == null) return NotFound(new { message = "مدرک یافت نشد." });
+        d.FileDataUrl = null;
+        d.MimeType = null;
+        d.FileSizeKb = null;
+        await _db.SaveChangesAsync(ct);
+        return Ok(new { ok = true, id = eid });
     }
 
     [HttpDelete("documents/{eid:int}")]
@@ -708,4 +803,516 @@ public class HrPersonnelController : HrmControllerBase
         employmentTypes = new[] { "رسمی", "پیمانی", "قراردادی", "ساعتی", "کارآموز" },
         contractTypes = new[] { "تمام‌وقت", "پاره‌وقت", "پروژه‌ای" }
     });
+
+    // ==================================================================
+    //  ورود گروهی از اکسل — سه مرحله: نمونه → پیش‌نمایش → ثبت
+    // ==================================================================
+
+    /// <summary>فهرست ستون‌های استاندارد ورود گروهی (برای نمایش راهنما در UI).</summary>
+    [HttpGet("import/columns")]
+    public IActionResult ImportColumns()
+        => Ok(HrPersonnelImportService.Columns.Select(c => new
+        {
+            c.Key, c.Title, c.Required, c.Description, c.Example,
+            aliases = c.Aliases
+        }));
+
+    /// <summary>دریافت فایل نمونهٔ اکسل با برگه‍های داده، راهنما و مقادیر مجاز.</summary>
+    [HttpGet("import/sample")]
+    public async Task<IActionResult> ImportSample(CancellationToken ct)
+    {
+        var units = await _db.HrmBaseOrgUnits.AsNoTracking().Where(u => u.IsActive)
+            .OrderBy(u => u.Name).Select(u => u.Name).ToListAsync(ct);
+        var positions = await _db.HrmBasePositions.AsNoTracking().Where(p => p.IsActive)
+            .OrderBy(p => p.Title).Select(p => p.Title).ToListAsync(ct);
+
+        var bytes = HrPersonnelImportService.BuildSampleWorkbook(units, positions);
+        return File(bytes,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "نمونه-ورود-گروهی-پرسنل.xlsx");
+    }
+
+    /// <summary>فایل ارسالی به‌صورت base64 (بدون پیشوند data:).</summary>
+    public sealed record ImportPreviewInput(string FileName, string FileDataBase64);
+
+    /// <summary>
+    /// مرحلهٔ ۱ — پیش‌نمایش: فایل خوانده می‌شود، ستون‌ها خودکار تشخیص داده می‌شوند،
+    /// هر ردیف اعتبارسنجی می‌شود، و نتیجه برگردانده می‌شود. <b>هیچ چیز ذخیره نمی‌شود.</b>
+    /// </summary>
+    [HttpPost("import/preview")]
+    public async Task<IActionResult> ImportPreview([FromBody] ImportPreviewInput input, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.FileDataBase64))
+            return BadRequest(new { message = "فایلی ارسال نشده است." });
+
+        var b64 = input.FileDataBase64.Contains(',')
+            ? input.FileDataBase64[(input.FileDataBase64.IndexOf(',') + 1)..]
+            : input.FileDataBase64;
+
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(b64); }
+        catch { return BadRequest(new { message = "محتوای فایل معتبر نیست." }); }
+
+        if (bytes.Length > 12_000_000)
+            return BadRequest(new { message = "حجم فایل بیش از ۱۲ مگابایت است." });
+        if (bytes.Length == 0)
+            return BadRequest(new { message = "فایل خالی است." });
+
+        var result = await HrPersonnelImportService.PreviewAsync(_db, bytes, input.FileName, ct);
+        if (!result.Ok) return BadRequest(new { message = result.Message });
+        return Ok(result);
+    }
+
+    /// <summary>ردیف‌های تأییدشده برای ثبت.</summary>
+    public sealed record ImportCommitInput(List<HrPersonnelImportService.PreviewRow> Rows, bool OnlyValid = true);
+
+    /// <summary>
+    /// مرحلهٔ ۲ — ثبت واقعی. ردیف‌های معتبر نوشته می‌شوند؛ ردیف‌های نامعتبر رد می‌شوند.
+    /// </summary>
+    [HttpPost("import/commit")]
+    public async Task<IActionResult> ImportCommit([FromBody] ImportCommitInput input, CancellationToken ct)
+    {
+        if (await DenyWriteAsync("ورود گروهی پرسنل از اکسل") is { } deny) return deny;
+        if (input.Rows == null || input.Rows.Count == 0)
+            return BadRequest(new { message = "هیچ ردیفی برای ثبت ارسال نشده است." });
+
+        var rows = input.OnlyValid ? input.Rows.Where(r => r.IsValid).ToList() : input.Rows;
+        if (rows.Count == 0)
+            return BadRequest(new { message = "همهٔ ردیف‌ها نامعتبر بودند؛ چیزی ثبت نشد." });
+
+        var actor = User?.Identity?.Name ?? "سیستم";
+        var result = await HrPersonnelImportService.CommitAsync(_db, rows, actor, ct);
+        return Ok(result);
+    }
+
+
+    // ==================================================================
+    //  تاریخچهٔ جابه‌جایی سازمانی و وضعیت
+    // ==================================================================
+
+    /// <summary>
+    /// تاریخچهٔ کامل تغییرات یک پرسنل: استخدام، تغییر وضعیت، انتقال واحد،
+    /// تغییر پست، ارتقاء و پایان همکاری — با نام واحد/پست «قبل» و «بعد».
+    /// </summary>
+    [HttpGet("{id:int}/history")]
+    public async Task<IActionResult> History(int id, CancellationToken ct)
+    {
+        var person = await _db.HrmEmpPersons.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (person == null) return NotFound(new { message = "پرسنل یافت نشد." });
+
+        var logs = await _db.HrmEmpStatusLogs.AsNoTracking()
+            .Where(l => l.PersonId == id)
+            .OrderByDescending(l => l.ActionDate).ThenByDescending(l => l.Id)
+            .ToListAsync(ct);
+
+        var units = await HrPersonnelStatusService.UnitNamesAsync(_db, ct);
+        var positions = await HrPersonnelStatusService.PositionNamesAsync(_db, ct);
+
+        string? U(int? unitId) => unitId is > 0 && units.TryGetValue(unitId.Value, out var n) ? n : null;
+        string? P(int? posId) => posId is > 0 && positions.TryGetValue(posId.Value, out var t) ? t : null;
+
+        return Ok(new
+        {
+            personId = id,
+            personName = person.FullName,
+            personnelCode = person.PersonnelCode,
+            isActive = person.IsActive,
+            count = logs.Count,
+            rows = logs.Select(l => new
+            {
+                l.Id,
+                l.ActionDate,
+                l.ActionKind,
+                l.FromStatus,
+                l.ToStatus,
+                fromUnitId = l.FromUnitId,
+                toUnitId = l.ToUnitId,
+                fromUnitName = U(l.FromUnitId),
+                toUnitName = U(l.ToUnitId),
+                fromPositionId = l.FromPositionId,
+                toPositionId = l.ToPositionId,
+                fromPositionTitle = P(l.FromPositionId),
+                toPositionTitle = P(l.ToPositionId),
+                l.Note,
+                l.ActorName,
+                isTransfer = l.FromUnitId != l.ToUnitId && l.ToUnitId != null,
+                isPositionChange = l.FromPositionId != l.ToPositionId && l.ToPositionId != null,
+                isStatusChange = l.FromStatus != null && l.FromStatus != l.ToStatus
+            })
+        });
+    }
+
+    /// <summary>
+    /// جابه‌جایی سازمانی یک نفر یا گروهی از پرسنل — با ثبت تاریخچه.
+    /// برخلاف <c>{id}/status</c> که وضعیت را عوض می‌کند، این یکی مخصوص انتقال است.
+    /// </summary>
+    public sealed record TransferInput(
+        List<int> PersonIds,
+        int? ToUnitId,
+        int? ToPositionId,
+        int? ToGradeId,
+        decimal? NewBaseSalary,
+        string? EffectiveDate,
+        string? Note);
+
+    [HttpPost("transfer")]
+    public async Task<IActionResult> Transfer([FromBody] TransferInput input, CancellationToken ct)
+    {
+        if (await DenyWriteAsync("جابه‌جایی سازمانی پرسنل") is { } deny) return deny;
+        if (input.PersonIds == null || input.PersonIds.Count == 0)
+            return BadRequest(new { message = "هیچ پرسنلی انتخاب نشده است." });
+        if (input.ToUnitId is null && input.ToPositionId is null
+            && input.ToGradeId is null && input.NewBaseSalary is null)
+            return BadRequest(new { message = "حداقل یکی از مقصدها (واحد/پست/رتبه/حقوق) باید مشخص شود." });
+
+        var date = string.IsNullOrWhiteSpace(input.EffectiveDate)
+            ? HrmPersianCalendar.Today() : input.EffectiveDate;
+        var actor = User?.Identity?.Name ?? "سیستم";
+        var done = 0;
+        var errors = new List<string>();
+
+        foreach (var personId in input.PersonIds.Distinct())
+        {
+            var exists = await _db.HrmEmpPersons.AnyAsync(x => x.Id == personId, ct);
+            if (!exists) { errors.Add($"پرسنل {personId} یافت نشد"); continue; }
+
+            var kind =
+                input.ToUnitId is not null ? "انتقال واحد"
+                : input.ToPositionId is not null ? "تغییر پست"
+                : input.ToGradeId is not null ? "ارتقاء"
+                : "تغییر حقوق";
+
+            await HrPersonnelStatusService.ApplyAsync(_db, personId,
+                new HrPersonnelStatusService.ChangeRequest(
+                    PersonId: personId,
+                    ActionKind: kind,
+                    FromStatus: null, ToStatus: null,
+                    FromUnitId: null, ToUnitId: input.ToUnitId,
+                    FromPositionId: null, ToPositionId: input.ToPositionId,
+                    FromGradeId: null, ToGradeId: input.ToGradeId,
+                    ActionDate: date,
+                    Note: input.Note,
+                    ActorName: actor,
+                    SalaryAfter: input.NewBaseSalary), ct);
+            done++;
+        }
+
+        return Ok(new { transferred = done, errors, date });
+    }
+
+    /// <summary>
+    /// هم‌زمان‌سازی یک‌بارهٔ پرچم «فعال» با وضعیت واقعی اشتغال همهٔ پرسنل.
+    /// برای اصلاح داده‌های قدیمی که پیش از رفع باگ ساخته شده‌اند.
+    /// </summary>
+    [HttpPost("resync-active")]
+    public async Task<IActionResult> ResyncActive(CancellationToken ct)
+    {
+        if (await DenyWriteAsync("هم‌زمان‌سازی وضعیت فعال پرسنل") is { } deny) return deny;
+        var changed = await HrPersonnelStatusService.ResyncAllAsync(_db, ct);
+        return Ok(new
+        {
+            changed,
+            message = changed == 0
+                ? "همهٔ پرسنل از قبل درست بودند."
+                : $"پرچم فعال بودن {changed} پرسنل اصلاح شد."
+        });
+    }
+
+
+    // ==================================================================
+    //  آمادگی بازنشستگی و وضعیت نظام وظیفه
+    // ==================================================================
+
+    /// <summary>
+    /// تحلیل آمادگی بازنشستگی: سن، سابقهٔ مؤثر، واجد شرایط بودن و ماه‌های باقی‌مانده.
+    /// مبنا: ۳۰ سال سابقه یا سن ۶۵ (مرد) / ۶۰ (زن) با حداقل ۱۰ سال سابقه.
+    /// </summary>
+    [HttpGet("retirement")]
+    public async Task<IActionResult> Retirement([FromQuery] int? unitId, CancellationToken ct)
+        => Ok(await HrRetirementService.BuildRetirementAsync(_db, unitId, ct));
+
+    /// <summary>وضعیت نظام وظیفهٔ پرسنل مرد با تشخیص موارد نیازمند پیگیری.</summary>
+    [HttpGet("military")]
+    public async Task<IActionResult> Military([FromQuery] int? unitId, CancellationToken ct)
+        => Ok(await HrRetirementService.BuildMilitaryAsync(_db, unitId, ct));
+
+    /// <summary>ثبت کامل مشخصات نظام وظیفه (وضعیت + شمارهٔ کارت + تاریخ).</summary>
+    public sealed record MilitaryInput(string? Status, string? CardNo, string? IssueDate, string? ExemptReason);
+
+    [HttpPut("{id:int}/military")]
+    public async Task<IActionResult> SaveMilitary(int id, [FromBody] MilitaryInput input, CancellationToken ct)
+    {
+        if (await DenyWriteAsync("ثبت وضعیت نظام وظیفه") is { } deny) return deny;
+        var p = await _db.HrmEmpPersons.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (p == null) return NotFound(new { message = "پرسنل یافت نشد." });
+
+        var normalized = HrRetirementService.NormalizeMilitary(input.Status);
+        if (normalized == "نامشخص" && !string.IsNullOrWhiteSpace(input.Status))
+            return BadRequest(new { message = $"وضعیت «{input.Status}» شناخته نشد. یکی از: پایان خدمت، معافیت دائم، معافیت پزشکی، معافیت تحصیلی، مشمول" });
+
+        // وضعیت استاندارد + جزئیات را در همان فیلد متنی می‌نویسیم
+        var note = new List<string> { normalized };
+        if (!string.IsNullOrWhiteSpace(input.CardNo)) note.Add($"کارت: {input.CardNo.Trim()}");
+        if (!string.IsNullOrWhiteSpace(input.IssueDate)) note.Add($"تاریخ: {input.IssueDate.Trim()}");
+        if (!string.IsNullOrWhiteSpace(input.ExemptReason)) note.Add($"علت: {input.ExemptReason.Trim()}");
+
+        var combined = string.Join(" · ", note);
+        p.MilitaryStatus = combined.Length > 30 ? combined[..30] : combined;
+
+        await HrPersonnelStatusService.ApplyAsync(_db, id, new HrPersonnelStatusService.ChangeRequest(
+            PersonId: id, ActionKind: "ثبت نظام وظیفه",
+            FromStatus: null, ToStatus: null,
+            FromUnitId: null, ToUnitId: null, FromPositionId: null, ToPositionId: null,
+            FromGradeId: null, ToGradeId: null,
+            ActionDate: HrmPersianCalendar.Today(),
+            Note: combined, ActorName: User?.Identity?.Name ?? "سیستم"), ct);
+
+        return Ok(new { id, status = normalized, stored = p.MilitaryStatus });
+    }
+
+
+    // ==================================================================
+    //  جست‌وجوی پیشرفتهٔ پرونده — فیلتر ترکیبی + خروجی اکسل
+    // ==================================================================
+
+    /// <summary>اجرای جست‌وجوی پیشرفته با هر ترکیبی از ۱۸ شرط.</summary>
+    [HttpGet("advanced-search")]
+    public async Task<IActionResult> AdvancedSearch(
+        [FromQuery] string? search,
+        [FromQuery] int? unitId, [FromQuery] int? positionId, [FromQuery] int? gradeId,
+        [FromQuery] string? status, [FromQuery] string? employmentType, [FromQuery] string? contractType,
+        [FromQuery] int? gender, [FromQuery] int? maritalStatus, [FromQuery] string? educationLevel,
+        [FromQuery] int? ageFrom, [FromQuery] int? ageTo,
+        [FromQuery] decimal? salaryFrom, [FromQuery] decimal? salaryTo,
+        [FromQuery] int? tenureFrom, [FromQuery] int? tenureTo,
+        [FromQuery] string? hireFrom, [FromQuery] string? hireTo,
+        [FromQuery] bool? activeOnly,
+        [FromQuery] bool? missingPhoto, [FromQuery] bool? missingSheba,
+        [FromQuery] bool? missingInsurance, [FromQuery] bool? incompleteDossier,
+        [FromQuery] string? militaryStatus,
+        [FromQuery] bool? hasExpiringDocs, [FromQuery] int? expiryDays,
+        [FromQuery] string? sortBy = "code", [FromQuery] bool sortDesc = false,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 25,
+        CancellationToken ct = default)
+    {
+        var criteria = new HrPersonnelSearchService.Criteria(
+            Search: search, UnitId: unitId, PositionId: positionId, GradeId: gradeId,
+            Status: status, EmploymentType: employmentType, ContractType: contractType,
+            Gender: gender is > 0 ? (byte)gender : null,
+            MaritalStatus: maritalStatus is > 0 ? (byte)maritalStatus : null,
+            EducationLevel: educationLevel,
+            AgeFrom: ageFrom, AgeTo: ageTo,
+            SalaryFrom: salaryFrom, SalaryTo: salaryTo,
+            TenureFromMonths: tenureFrom, TenureToMonths: tenureTo,
+            HireDateFrom: hireFrom, HireDateTo: hireTo,
+            ActiveOnly: activeOnly,
+            MissingPhoto: missingPhoto, MissingSheba: missingSheba,
+            MissingInsurance: missingInsurance, IncompleteDossier: incompleteDossier,
+            MilitaryStatus: militaryStatus,
+            HasExpiringDocuments: hasExpiringDocs, DocumentExpiryDays: expiryDays,
+            SortBy: sortBy, SortDesc: sortDesc, Page: page, PageSize: pageSize);
+
+        return Ok(await HrPersonnelSearchService.SearchAsync(_db, criteria, ct));
+    }
+
+    /// <summary>
+    /// خروجی اکسل نتیجهٔ جست‌وجو — همان فیلترها، بدون صفحه‌بندی (حداکثر ۵۰۰۰ ردیف).
+    /// </summary>
+    [HttpGet("advanced-search/export")]
+    public async Task<IActionResult> AdvancedSearchExport(
+        [FromQuery] string? search,
+        [FromQuery] int? unitId, [FromQuery] int? positionId, [FromQuery] int? gradeId,
+        [FromQuery] string? status, [FromQuery] string? employmentType, [FromQuery] string? contractType,
+        [FromQuery] int? gender, [FromQuery] int? maritalStatus, [FromQuery] string? educationLevel,
+        [FromQuery] int? ageFrom, [FromQuery] int? ageTo,
+        [FromQuery] decimal? salaryFrom, [FromQuery] decimal? salaryTo,
+        [FromQuery] int? tenureFrom, [FromQuery] int? tenureTo,
+        [FromQuery] string? hireFrom, [FromQuery] string? hireTo,
+        [FromQuery] bool? activeOnly,
+        [FromQuery] bool? missingPhoto, [FromQuery] bool? missingSheba,
+        [FromQuery] bool? missingInsurance, [FromQuery] bool? incompleteDossier,
+        [FromQuery] string? militaryStatus,
+        [FromQuery] bool? hasExpiringDocs, [FromQuery] int? expiryDays,
+        [FromQuery] string? sortBy = "code", [FromQuery] bool sortDesc = false,
+        [FromQuery] bool asCsv = false,
+        CancellationToken ct = default)
+    {
+        var criteria = new HrPersonnelSearchService.Criteria(
+            Search: search, UnitId: unitId, PositionId: positionId, GradeId: gradeId,
+            Status: status, EmploymentType: employmentType, ContractType: contractType,
+            Gender: gender is > 0 ? (byte)gender : null,
+            MaritalStatus: maritalStatus is > 0 ? (byte)maritalStatus : null,
+            EducationLevel: educationLevel,
+            AgeFrom: ageFrom, AgeTo: ageTo,
+            SalaryFrom: salaryFrom, SalaryTo: salaryTo,
+            TenureFromMonths: tenureFrom, TenureToMonths: tenureTo,
+            HireDateFrom: hireFrom, HireDateTo: hireTo,
+            ActiveOnly: activeOnly,
+            MissingPhoto: missingPhoto, MissingSheba: missingSheba,
+            MissingInsurance: missingInsurance, IncompleteDossier: incompleteDossier,
+            MilitaryStatus: militaryStatus,
+            HasExpiringDocuments: hasExpiringDocs, DocumentExpiryDays: expiryDays,
+            SortBy: sortBy, SortDesc: sortDesc, Page: 1, PageSize: 5000);
+
+        var result = await HrPersonnelSearchService.SearchAsync(_db, criteria, ct);
+
+        // ساخت جدول خروجی
+        var cols = HrPersonnelSearchService.ExportColumns;
+        var dataRows = result.Rows.Select(r => new Dictionary<string, object?>
+        {
+            ["personnelCode"] = r.PersonnelCode,
+            ["fullName"] = $"{r.FirstName} {r.LastName}",
+            ["nationalId"] = r.NationalId,
+            ["unitName"] = r.UnitName,
+            ["positionTitle"] = r.PositionTitle,
+            ["employmentType"] = r.EmploymentType,
+            ["status"] = r.Status,
+            ["hireDate"] = r.HireDate,
+            ["tenure"] = r.TenureMonths,
+            ["age"] = r.AgeYears,
+            ["baseSalary"] = r.BaseSalary,
+            ["education"] = r.EducationLevel,
+            ["military"] = r.MilitaryStatus,
+            ["completeness"] = r.CompletenessPercent,
+            ["expiringDocs"] = r.ExpiringDocs + r.ExpiredDocs,
+        }).ToList();
+
+        var filterSummary = result.AppliedFilters.Count == 0
+            ? "بدون فیلتر — همهٔ پرسنل"
+            : string.Join(" · ", result.AppliedFilters);
+
+        var report = new HrReportEnterpriseEngine.DynamicReportResult(
+            Source: "Hrm_EMP_Person",
+            Title: "نتیجهٔ جست‌وجوی پیشرفتهٔ پرونده",
+            Category: "پرسنلی",
+            GeneratedAt: HrmPersianCalendar.Today(),
+            FilterSummary: $"{filterSummary} | {result.Total} ردیف",
+            Columns: cols.Select(c => new HrReportEnterpriseEngine.DynamicReportColumn(
+                c.Key, c.Header, IsMoney: c.Money, IsNumber: c.Number)).ToList(),
+            Rows: dataRows,
+            Totals: new Dictionary<string, decimal>());
+
+        var bytes = asCsv
+            ? HrReportEnterpriseEngine.BuildCsvBytes(report)
+            : HrReportEnterpriseEngine.BuildExcelBytes(report);
+
+        var name = $"پرسنل-جست‌وجو-{HrmPersianCalendar.Today().Replace("/", "-")}.{(asCsv ? "csv" : "xlsx")}";
+        return File(bytes,
+            asCsv ? "text/csv; charset=utf-8"
+                  : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            name);
+    }
+
+    /// <summary>گزینه‌های قابل انتخاب در فرم جست‌وجوی پیشرفته.</summary>
+    [HttpGet("search-options")]
+    public async Task<IActionResult> SearchOptions(CancellationToken ct)
+        => Ok(new
+        {
+            units = await _db.HrmBaseOrgUnits.AsNoTracking().Where(x => x.IsActive)
+                .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToListAsync(ct),
+            positions = await _db.HrmBasePositions.AsNoTracking().Where(x => x.IsActive)
+                .OrderBy(x => x.Title).Select(x => new { x.Id, x.Title }).ToListAsync(ct),
+            grades = await _db.HrmBaseGrades.AsNoTracking()
+                .OrderBy(x => x.LevelFrom).ThenBy(x => x.Code)
+                .Select(x => new { x.Id, x.Title, x.Band, x.LevelFrom, x.LevelTo }).ToListAsync(ct),
+            statuses = new[] { "فعال", "آزمایشی", "مرخصی بدون حقوق", "تعلیق", "پایان همکاری", "استعفا", "اخراج", "بازنشسته" },
+            employmentTypes = new[] { "رسمی", "پیمانی", "قراردادی", "شرکتی", "تمام‌وقت", "پاره‌وقت", "ساعتی" },
+            contractTypes = new[] { "تمام‌وقت", "پاره‌وقت", "پروژه‌ای" },
+            educations = new[] { "بی‌سواد", "ابتدایی", "سیکل", "دیپلم", "کاردانی", "کارشناسی", "کارشناسی ارشد", "دکتری" },
+            militaryStatuses = new[] { "پایان خدمت", "معافیت دائم", "معافیت پزشکی", "معافیت تحصیلی", "مشمول", "نامشخص" },
+            sortOptions = new[]
+            {
+                new { key = "code", title = "کد پرسنلی" },
+                new { key = "name", title = "نام خانوادگی" },
+                new { key = "salary", title = "حقوق پایه" },
+                new { key = "hire", title = "تاریخ استخدام" },
+                new { key = "tenure", title = "سابقه" },
+                new { key = "age", title = "سن" },
+                new { key = "completeness", title = "تکمیل پرونده" },
+            }
+        });
+
+
+    // ------------------------------------------------------------------ PDF پروندهٔ فردی
+    /// <summary>
+    /// کارنامهٔ کامل پرسنلی یک نفر به‌صورت PDF رسمی و بایگانی‌شدنی.
+    /// هویت + اشتغال + تحصیلات + سابقه + بانک/بیمه + خانواده + احکام + قراردادها +
+    /// تضامین + طب کار + گواهی‌ها + مدارک + تاریخچه + درصد تکمیل پرونده.
+    /// </summary>
+    [HttpGet("{id:int}/dossier-pdf")]
+    public async Task<IActionResult> DossierPdf(int id, CancellationToken ct)
+    {
+        var person = await _db.HrmEmpPersons.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (person == null) return NotFound(new { message = "پرسنل یافت نشد." });
+
+        var employment = await _db.HrmEmpEmployments.AsNoTracking()
+            .Where(e => e.PersonId == id).OrderByDescending(e => e.Id).FirstOrDefaultAsync(ct);
+
+        string? unitName = null, posTitle = null, gradeTitle = null, companyName = null;
+        if (employment != null)
+        {
+            if (employment.OrgUnitId is > 0)
+                unitName = await _db.HrmBaseOrgUnits.AsNoTracking()
+                    .Where(u => u.Id == employment.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
+            if (employment.PositionId is > 0)
+                posTitle = await _db.HrmBasePositions.AsNoTracking()
+                    .Where(u => u.Id == employment.PositionId).Select(u => u.Title).FirstOrDefaultAsync(ct);
+            if (employment.GradeId is > 0)
+                gradeTitle = await _db.HrmBaseGrades.AsNoTracking()
+                    .Where(u => u.Id == employment.GradeId).Select(u => u.Title).FirstOrDefaultAsync(ct);
+            companyName = await _db.HrmBaseCompanies.AsNoTracking()
+                .Where(c => c.Id == employment.CompanyId).Select(c => c.Name).FirstOrDefaultAsync(ct);
+        }
+
+        var data = new HrDossierPdfData
+        {
+            Person = person,
+            Employment = employment,
+            UnitName = unitName,
+            PositionTitle = posTitle,
+            GradeTitle = gradeTitle,
+            CompanyName = companyName,
+            Contact = await _db.HrmEmpContacts.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct),
+            Educations = await _db.HrmEmpEducations.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.EndYear).ToListAsync(ct),
+            Experiences = await _db.HrmEmpExperiences.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.Id).ToListAsync(ct),
+            Banks = await _db.HrmEmpBanks.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.IsPrimary).ToListAsync(ct),
+            Insurances = await _db.HrmEmpInsurances.AsNoTracking()
+                .Where(x => x.PersonId == id).ToListAsync(ct),
+            Families = await _db.HrmEmpFamilies.AsNoTracking()
+                .Where(x => x.PersonId == id).ToListAsync(ct),
+            Documents = await _db.HrmEmpDocuments.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderBy(x => x.DocType).ToListAsync(ct),
+            Decrees = await _db.HrmEmpDecrees.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.EffectiveDate).ToListAsync(ct),
+            Contracts = await _db.HrmEmpContracts.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.StartDate).ToListAsync(ct),
+            Guarantees = await _db.HrmEmpGuarantees.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.ReceiveDate).ToListAsync(ct),
+            MedicalExams = await _db.HrmEmpMedicalExams.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.ExamDate).ToListAsync(ct),
+            Certificates = await _db.HrmEmpCertificates.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.IssueDate).ToListAsync(ct),
+            History = await _db.HrmEmpStatusLogs.AsNoTracking()
+                .Where(x => x.PersonId == id).OrderByDescending(x => x.ActionDate).ToListAsync(ct),
+        };
+
+        byte[] pdf;
+        try
+        {
+            pdf = HrDossierPdfService.Build(data);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { message = "خطا در تولید PDF پرونده: " + ex.Message });
+        }
+
+        var name = $"dossier-{person.PersonnelCode}-{HrmPersianCalendar.Today().Replace('/', '-')}.pdf";
+        return File(pdf, "application/pdf", name);
+    }
+
 }

@@ -232,6 +232,34 @@ public static class HrSmartAlertsService
             }
         }
 
+        // ==============================================================
+        //  ۷) آمادگی بازنشستگی (فاز بعدی — جدید)
+        // ==============================================================
+        var retirement = await HrRetirementService.BuildRetirementAsync(db, null, ct);
+        foreach (var r in retirement.Items.Where(x => x.Status is "واجد شرایط" or "نزدیک بازنشستگی"))
+        {
+            var sev = r.Status == "واجد شرایط" ? "Critical" : "Warning";
+            items.Add(new SmartAlertItem(
+                $"retirement-{r.PersonId}", "retirement", "بازنشستگی", sev,
+                r.PersonId, r.PersonnelCode, r.FullName, r.UnitName ?? "",
+                r.Status, r.Detail, null, r.MonthsToRetirement,
+                "/hrm/personnel", "بررسی پرونده"));
+        }
+
+        // ==============================================================
+        //  ۸) وضعیت نظام وظیفه (فاز بعدی — جدید)
+        // ==============================================================
+        var military = await HrRetirementService.BuildMilitaryAsync(db, null, ct);
+        foreach (var m in military.Items.Where(x => x.RequiresFollowUp))
+        {
+            var sev = m.Normalized == "مشمول" ? "Critical" : "Warning";
+            items.Add(new SmartAlertItem(
+                $"military-{m.PersonId}", "military", "نظام وظیفه", sev,
+                m.PersonId, m.PersonnelCode, m.FullName, m.UnitName ?? "",
+                m.Normalized, m.Detail, null, null,
+                "/hrm/personnel", "تکمیل پرونده"));
+        }
+
         int SevRank(string s) => s switch { "Critical" => 0, "Warning" => 1, "Action" => 2, _ => 3 };
         var ordered = items
             .OrderBy(i => SevRank(i.Severity))

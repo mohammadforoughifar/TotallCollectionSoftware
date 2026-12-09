@@ -234,7 +234,7 @@
                                         <b class="text-primary">@r.CodeProject.FaDigits()</b>
                                     }
                                 </td>
-                                <td class="fw-500">@r.ProjectName</td>
+                                <td class="fw-500"><span dir="auto">@r.ProjectName</span></td>
                                 <td><i class="bi bi-person text-muted ms-1"></i>@r.UserName</td>
                                 <td>
                                     @if (string.IsNullOrWhiteSpace(r.OperatorName)) { <span class="text-muted">—</span> }
@@ -295,7 +295,7 @@
                             <span class="flex-grow-1"></span>
                             <span class="rw-spent">@Fmt(r.SpentTime)</span>
                         </div>
-                        <div class="rw-project" title="@r.ProjectName"><i class="bi bi-folder2-open ms-1 text-muted"></i>@r.ProjectName</div>
+                        <div class="rw-project" title="@r.ProjectName"><i class="bi bi-folder2-open ms-1 text-muted"></i><span dir="auto">@r.ProjectName</span></div>
                         <div class="rw-user">
                             @if (!string.IsNullOrWhiteSpace(r.OperatorName)) { <span class="ms-2"><i class="bi bi-person-gear ms-1"></i>اپراتور: @r.OperatorName</span> }
                             <span><i class="bi bi-person ms-1"></i>@r.UserName</span>

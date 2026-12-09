@@ -6,7 +6,7 @@
   <title>پیش‌نمایش سربرگ مشترک سفارش ویزیتوری</title>
   <link rel="stylesheet" href="/src/Inventory.Client/wwwroot/css/bootstrap.min.css">
   <link rel="stylesheet" href="/src/Inventory.Client/wwwroot/icons/bootstrap-icons.css">
-  <link rel="stylesheet" href="/src/Inventory.Client/wwwroot/css/app.css?v=38">
+  <link rel="stylesheet" href="/src/Inventory.Client/wwwroot/css/app.css?v=45">
   <style>
     body { background: #f3f6fb; color: #0f172a; min-height: 100vh; padding: 28px clamp(12px, 3vw, 44px); }
     .demo-label { max-width: 1440px; margin: 0 auto 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #64748b; font: 700 .78rem/1.6 system-ui, sans-serif; }
@@ -51,7 +51,7 @@
   </style>
 </head>
 <body>
-  <div class="demo-label"><strong>پیش‌نمایش تعاملی طراحی</strong><span>اندازهٔ نمایش را عوض کنید؛ سربرگ و نوار ابزار واکنش‌گرا هستند.</span>
+  <div class="demo-label"><strong>پیش‌نمایش تعاملی طراحی</strong><span>گروه‌ها زیادند؛ نوار زیر آن‌ها را افقی پیمایش کنید.</span>
     <div class="demo-device-controls" aria-label="اندازهٔ نمایش">
       <button type="button" data-preview-width="0" class="active">دسکتاپ</button>
       <button type="button" data-preview-width="768">تبلت</button>
@@ -96,7 +96,26 @@
               <select id="demoSort" class="form-select form-select-sm catord-sort" aria-label="ترتیب کالاها"><option value="name">ترتیب: نام</option><option value="price-asc">ارزان‌ترین</option><option value="price-desc">گران‌ترین</option><option value="stock">بیشترین موجودی</option></select>
             </div>
           </div>
-          <div class="catord-chips" id="demoCategories"><button type="button" class="catord-chip is-on" data-category="">همه <span class="catord-chip-n">۸</span></button><button type="button" class="catord-chip" data-category="ابزار">ابزار <span class="catord-chip-n">۴</span></button><button type="button" class="catord-chip" data-category="روغن و مایعات">روغن و مایعات <span class="catord-chip-n">۴</span></button></div>
+          <div class="catord-chips" id="demoCategories" role="group" aria-label="گروه‌بندی کالاها" tabindex="0">
+            <button type="button" class="catord-chip is-on" data-category="">همه <span class="catord-chip-n">۲۳</span></button>
+            <button type="button" class="catord-chip" data-category="ابزار">ابزار <span class="catord-chip-n">۴</span></button>
+            <button type="button" class="catord-chip" data-category="روغن و مایعات">روغن و مایعات <span class="catord-chip-n">۴</span></button>
+            <button type="button" class="catord-chip" data-category="تجهیزات ایمنی">تجهیزات ایمنی <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="ابزار برقی">ابزار برقی <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="قطعات یدکی">قطعات یدکی <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="لوازم مصرفی">لوازم مصرفی <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="تجهیزات کارگاهی">تجهیزات کارگاهی <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="یراق‌آلات">یراق‌آلات <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="ملزومات بسته‌بندی">ملزومات بسته‌بندی <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="تجهیزات اندازه‌گیری">تجهیزات اندازه‌گیری <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="لوازم خودرو">لوازم خودرو <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="اتصالات و بست‌ها">اتصالات و بست‌ها <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="رنگ و پوشش">رنگ و پوشش <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="ملزومات نظافت">ملزومات نظافت <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="تأسیسات و لوله‌کشی">تأسیسات و لوله‌کشی <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="قطعات هیدرولیک">قطعات هیدرولیک <span class="catord-chip-n">۱</span></button>
+            <button type="button" class="catord-chip" data-category="ملزومات برق">ملزومات برق <span class="catord-chip-n">۱</span></button>
+          </div>
           <div class="catord-grid demo-catalog-grid" id="demoGrid"></div>
           <p class="demo-note">نوار جستجو، فیلتر موجودی، مرتب‌سازی و گروه‌ها همان چیدمان قبلی را دارند؛ فقط انبار کنار جستجو قرار گرفته است.</p>
         </section>
@@ -124,7 +143,15 @@
       ['کالای نمونه ۱','ابزار',43,2791800,0], ['کالای نمونه ۲','ابزار',0,342610,1],
       ['کالای نمونه ۳','روغن و مایعات',18,250470,2], ['کالای نمونه ۴','روغن و مایعات',0,590040,3],
       ['کالای نمونه ۵','ابزار',28,309870,4], ['کالای نمونه ۶','ابزار',0,321750,5],
-      ['کالای نمونه ۷','روغن و مایعات',0,182150,0], ['کالای نمونه ۸','روغن و مایعات',13,730400,1]
+      ['کالای نمونه ۷','روغن و مایعات',0,182150,0], ['کالای نمونه ۸','روغن و مایعات',13,730400,1],
+      ['کالای نمونه ۹','تجهیزات ایمنی',7,508000,2], ['کالای نمونه ۱۰','ابزار برقی',0,1840000,3],
+      ['کالای نمونه ۱۱','قطعات یدکی',12,690000,4], ['کالای نمونه ۱۲','لوازم مصرفی',5,228000,5],
+      ['کالای نمونه ۱۳','تجهیزات کارگاهی',3,3100000,0], ['کالای نمونه ۱۴','یراق‌آلات',0,98000,1],
+      ['کالای نمونه ۱۵','ملزومات بسته‌بندی',18,74000,2], ['کالای نمونه ۱۶','تجهیزات اندازه‌گیری',2,1260000,3],
+      ['کالای نمونه ۱۷','لوازم خودرو',9,408000,4], ['کالای نمونه ۱۸','اتصالات و بست‌ها',31,63000,5],
+      ['کالای نمونه ۱۹','رنگ و پوشش',4,890000,0], ['کالای نمونه ۲۰','ملزومات نظافت',16,112000,1],
+      ['کالای نمونه ۲۱','تأسیسات و لوله‌کشی',6,450000,2], ['کالای نمونه ۲۲','قطعات هیدرولیک',1,2180000,3],
+      ['کالای نمونه ۲۳','ملزومات برق',14,305000,4]
     ];
     const fa = n => n.toLocaleString('fa-IR');
     let selectedCategory = '', added = 0, sum = 0;

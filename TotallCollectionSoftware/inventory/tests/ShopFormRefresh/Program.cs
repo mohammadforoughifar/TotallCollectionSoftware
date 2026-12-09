@@ -60,6 +60,14 @@ internal static class ShopFormRefreshTests
             "parse formatted price " + input);
     }
 
+    private static void PriceEdit(string input, string previous, string expected, decimal value)
+    {
+        var formatted = PurchaseSalePriceInput.Format(input, previous);
+        Check(formatted == expected, "format edited price " + input + " after " + previous + " as " + expected + ", got " + formatted);
+        Check(PurchaseSalePriceInput.TryParse(formatted, out var parsed) && parsed == value,
+            "parse regrouped edited price " + input);
+    }
+
     private static void InvalidPrice(string input)
     {
         var formatted = PurchaseSalePriceInput.Format(input);
@@ -72,6 +80,13 @@ internal static class ShopFormRefreshTests
         var output = ShopQuantityInput.Format(input);
         Check(output == expected && ShopQuantityInput.TryParse(output, out var parsed) && parsed == value,
             "quantity " + input + " -> " + output);
+    }
+
+    private static void QuantityEdit(string input, string previous, string expected, decimal value)
+    {
+        var output = ShopQuantityInput.Format(input, previous);
+        Check(output == expected && ShopQuantityInput.TryParse(output, out var parsed) && parsed == value,
+            "edited quantity " + input + " after " + previous + " -> " + output);
     }
 
     private static void InvalidQuantity(string input)
@@ -170,6 +185,17 @@ internal static class ShopFormRefreshTests
         Price("١٬٢٣٤٬٥٦٧", "1,234,567", 1234567m);
         Price("001234", "1,234", 1234m);
         Price("1,0001", "10,001", 10001m); // typing after the live thousands separator
+        PriceEdit("19,00", "19,000", "1,900", 1900m); // deleting a trailing digit must move the separator
+        PriceEdit("1,23", "1,234", "123", 123m);
+        var livePrice = "";
+        foreach (var digit in "19000") livePrice = PurchaseSalePriceInput.Format(livePrice + digit, livePrice);
+        Check(livePrice == "19,000", "live price entry groups the completed thousands value");
+        livePrice = PurchaseSalePriceInput.Format(livePrice[..^1], livePrice);
+        Check(livePrice == "1,900" && PurchaseSalePriceInput.TryParse(livePrice, out var editedPrice) && editedPrice == 1900m,
+            "deleting the final zero regroups the entire price instead of leaving the comma in place");
+        var pastedInvalidPrice = PurchaseSalePriceInput.Format("100,50", "1,000");
+        Check(pastedInvalidPrice == "100,50" && !PurchaseSalePriceInput.TryParse(pastedInvalidPrice, out _),
+            "a pasted malformed price is not silently reinterpreted as a grouped whole-rial value");
         Price("9999999999999999", "9,999,999,999,999,999", 9999999999999999m);
         var legacy = PurchaseSalePriceInput.Format("۱۲۳۴۵۶۷٫۸۹");
         Check(legacy == "1,234,567.89" && PurchaseSalePriceInput.TryParseLegacy(legacy, out var legacyPrice) && legacyPrice == 1234567.89m,
@@ -188,6 +214,15 @@ internal static class ShopFormRefreshTests
         Quantity("1.234,50", "1,234.50", 1234.5m);
         Quantity("1,000,50", "1,000.50", 1000.5m);
         Quantity("1,0001", "10,001", 10001m);
+        Quantity("19,00", "19.00", 19m); // comma entered as a decimal separator without a previous grouped value
+        QuantityEdit("19,00", "19,000", "1,900", 1900m); // but a shortened old group is still an integer edit
+        QuantityEdit("1,23", "1,234", "123", 123m);
+        var liveQuantity = "";
+        foreach (var digit in "19000") liveQuantity = ShopQuantityInput.Format(liveQuantity + digit, liveQuantity);
+        Check(liveQuantity == "19,000", "live quantity entry groups the completed thousands value");
+        liveQuantity = ShopQuantityInput.Format(liveQuantity[..^1], liveQuantity);
+        Check(liveQuantity == "1,900" && ShopQuantityInput.TryParse(liveQuantity, out var editedQuantity) && editedQuantity == 1900m,
+            "deleting the final zero regroups the whole quantity instead of treating it as decimal-comma input");
         Quantity(".5", "0.5", .5m);
         InvalidQuantity("1,,2"); InvalidQuantity("1,23,456"); InvalidQuantity("1.2.3");
         InvalidQuantity("-1"); InvalidQuantity("1x2"); InvalidQuantity("1.2,3"); InvalidQuantity("1.");
