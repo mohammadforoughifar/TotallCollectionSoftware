@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using ClosedXML.Excel;
 using Inventory.Api.Modules.Hrm.Data;
@@ -382,7 +383,7 @@ public static class HrReportEnterpriseEngine
         {
             decimal sum = 0m;
             foreach (var r in rows)
-                if (r.TryGetValue(col.Key, out var val) && val != null && decimal.TryParse(val.ToString(), out var d))
+                if (r.TryGetValue(col.Key, out var val) && val != null && decimal.TryParse(val.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var d))
                     sum += d;
             totals[col.Key] = Math.Round(sum, 2);
         }
@@ -467,7 +468,7 @@ public static class HrReportEnterpriseEngine
                 var col = report.Columns[c];
                 var cell = ws.Cell(rowNum, c + 1);
                 dict.TryGetValue(col.Key, out var val);
-                if (col.IsNumber && val != null && decimal.TryParse(val.ToString(), out var num))
+                if (col.IsNumber && val != null && decimal.TryParse(val.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var num))
                 {
                     cell.Value = (double)num;
                     cell.Style.NumberFormat.Format = col.IsMoney ? "#,##0" : "#,##0.##";

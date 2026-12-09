@@ -340,16 +340,38 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         }
         if (d.Status == "اجرایی")
         {
-            var emp = await _db.HrmEmpEmployments.Where(x => x.PersonId == d.PersonId).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
-            if (emp != null)
-            {
-                emp.BaseSalary = d.BaseSalary;
-                if (d.OrgUnitId.HasValue) emp.OrgUnitId = d.OrgUnitId;
-                if (d.PositionId.HasValue) emp.PositionId = d.PositionId;
-                if (d.GradeId.HasValue) emp.GradeId = d.GradeId;
-            }
+            // اجرای حکم از مسیر سرویس واحد می‌گذرد تا:
+            //   ۱) تاریخچهٔ جابه‌جایی ثبت شود (قبلاً هیچ لاگی نوشته نمی‌شد)
+            //   ۲) پرچم IsActive با وضعیت جدید هم‌قدم شود
+            //   ۳) سابقه بازمحاسبه شود
+            var emp = await _db.HrmEmpEmployments.AsNoTracking()
+                .Where(x => x.PersonId == d.PersonId)
+                .OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+
+            var kind = !string.IsNullOrWhiteSpace(d.DecreeType) ? d.DecreeType.Trim() : "اجرای حکم";
+
+            await HrPersonnelStatusService.ApplyAsync(_db, d.PersonId,
+                new HrPersonnelStatusService.ChangeRequest(
+                    PersonId: d.PersonId,
+                    ActionKind: kind,
+                    FromStatus: emp?.Status,
+                    ToStatus: null,                       // وضعیت تغییر نمی‌کند
+                    FromUnitId: emp?.OrgUnitId,
+                    ToUnitId: d.OrgUnitId,
+                    FromPositionId: emp?.PositionId,
+                    ToPositionId: d.PositionId,
+                    FromGradeId: emp?.GradeId,
+                    ToGradeId: d.GradeId,
+                    ActionDate: string.IsNullOrWhiteSpace(d.EffectiveDate)
+                        ? HrmPersianCalendar.Today() : d.EffectiveDate,
+                    Note: $"اجرای حکم شمارهٔ {d.DecreeNo}",
+                    ActorName: ActorName,
+                    SalaryAfter: d.BaseSalary), ct);
         }
-        await _db.SaveChangesAsync(ct);
+        else
+        {
+            await _db.SaveChangesAsync(ct);
+        }
         return Ok(new { ok = true, status = d.Status });
     }
 

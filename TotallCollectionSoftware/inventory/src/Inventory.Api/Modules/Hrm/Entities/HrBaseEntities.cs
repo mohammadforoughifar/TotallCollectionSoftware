@@ -100,7 +100,7 @@ public class HrmBaseCalendarSetting
     public bool IsActive { get; set; } = true;
 }
 
-/// <summary>روز تقویم — ۳۶۵ ردیف برای سال</summary>
+/// <summary>روز تقویم — ۳۶۵/۳۶۶ ردیف برای هر سال</summary>
 public class HrmBaseCalendarDay
 {
     public int Id { get; set; }
@@ -109,9 +109,16 @@ public class HrmBaseCalendarDay
     public byte DayNo { get; set; }
     /// <summary>۰=شنبه … ۶=جمعه</summary>
     public byte WeekDay { get; set; }
+    /// <summary>تعطیل است؟ (رسمی، جمعی، سازمانی یا آخر هفته)</summary>
     public bool IsHoliday { get; set; }
+    /// <summary>روز کاری است؟ (روز مجاز هفته منهای تعطیلات، یا روز کاری استثنایی)</summary>
     public bool IsWorkday { get; set; }
+    /// <summary>دلیل/عنوان روز (از تعطیلی مرتبط یا ثبت دستی)</summary>
     [MaxLength(120)] public string? Note { get; set; }
+    /// <summary>نوع روز: null = عادی، OFFICIAL / RELIGIOUS / COMPANY / COLLECTIVE / EXTRAWORK</summary>
+    [MaxLength(20)] public string? DayKind { get; set; }
+    /// <summary>ثبت دستی روی همین روز — بازمحاسبهٔ خودکار نباید آن را بازنویسی کند.</summary>
+    public bool IsManual { get; set; }
 }
 
 /// <summary>تعطیلات رسمی</summary>
