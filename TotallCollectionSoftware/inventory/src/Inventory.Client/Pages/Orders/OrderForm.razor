@@ -576,13 +576,19 @@
                                                 @if (warehouseStock.IsLoaded)
                                                 {
                                                     var avail = warehouseStock.Quantities.TryGetValue(l.ProductId, out var q) ? q : 0m;
-                                                    <span class="@(Type == TransactionType.Sale && avail <= 0 ? "invoice-stock-inline-warning" : avail <= 0 ? "text-danger" : "text-success")" role="status">
-                                                        @if (Type == TransactionType.Sale && avail <= 0)
+                                                    var outOfStock = Type == TransactionType.Sale && avail <= 0;
+                                                    var stockDetail = $"موجودی انبار: {InvoiceProductOption.FormatStock(avail)} (تا {StockAsOfText})";
+                                                    <span class="@(outOfStock ? "invoice-stock-inline-warning" : avail <= 0 ? "text-danger" : "text-success")" role="status" title="@(outOfStock ? stockDetail : null)">
+                                                        @if (outOfStock)
                                                         {
-                                                            <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i> <strong>ناموجود</strong> <text>—</text>
+                                                            <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i><strong>ناموجود</strong>
+                                                            <span class="visually-hidden">— @stockDetail</span>
                                                         }
-                                                        موجودی انبار: <b class="num"><bdi dir="ltr">@InvoiceProductOption.FormatStock(avail)</bdi></b>
-                                                        <span class="invoice-stock-asof" data-stock-asof="@StockAsOfKey">(تا @StockAsOfText)</span>
+                                                        else
+                                                        {
+                                                            <text>موجودی انبار: <b class="num"><bdi dir="ltr">@InvoiceProductOption.FormatStock(avail)</bdi></b></text>
+                                                            <span class="invoice-stock-asof" data-stock-asof="@StockAsOfKey">(تا @StockAsOfText)</span>
+                                                        }
                                                     </span>
                                                     @if (Type == TransactionType.Sale)
                                                     {
@@ -594,7 +600,8 @@
                                                             <span class="invoice-stock-inline-warning" data-sellable-stock="@l.ProductId" role="status"
                                                                   title="بعد از تاریخ سند از این کالا فروش/خروج ثبت شده است؛ بیشتر از این مقدار، همان قلم را دوباره می‌فروشد">
                                                                 <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                                                                قابل ثبت با احتساب فروش بعد از @StockAsOfText: <b class="num"><bdi dir="ltr">@InvoiceProductOption.FormatStock(sellableHere)</bdi></b>
+                                                                قابل ثبت: <b class="num"><bdi dir="ltr">@InvoiceProductOption.FormatStock(sellableHere)</bdi></b>
+                                                                <span class="visually-hidden">با احتساب فروش بعد از @StockAsOfText</span>
                                                             </span>
                                                         }
                                                     }

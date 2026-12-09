@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>پیش‌نمایش — کارت کوچک هشدار موجودی (OrderForm)</title>
+<style>
+  :root { --font: 'Vazirmatn', 'Segoe UI', Tahoma, Arial, sans-serif; }
+  body { font-family: var(--font); background: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
+  h1 { font-size: 1.05rem; margin: 0 0 4px; }
+  p.lead { color: #64748b; font-size: .82rem; margin: 0 0 18px; }
+  .panes { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .pane { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; }
+  .pane h2 { font-size: .85rem; margin: 0 0 10px; }
+  .pane h2 .tag { font-size: .68rem; border-radius: 6px; padding: 2px 8px; margin-right: 6px; }
+  .tag.bad { background: #fee2e2; color: #b91c1c; }
+  .tag.ok  { background: #dcfce7; color: #15803d; }
+
+  /* ====== same cell box as the invoice row: narrow «کالا» column ====== */
+  .cell {
+    width: 150px;               /* td content width of the invoice line */
+    font-size: .8rem;           /* .purchase-items tbody td */
+    text-align: right;
+    overflow-wrap: anywhere;    /* inherited from .purchase-items tbody td */
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    padding: 6px 7px;
+    margin-bottom: 10px;
+  }
+  .cell .unit-line {
+    font-size: .75rem; color: #64748b; display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .25rem;
+    align-items: center;
+  }
+
+  /* ====== shared badge styles (from OrderForm.razor.css) ====== */
+  .invoice-stock-asof { font-size: .68rem; font-weight: 600; opacity: .85; white-space: nowrap; }
+  .num { font-variant-numeric: tabular-nums; }
+  .badge-icon { font-style: normal; }
+  .visually-hidden {
+    position: absolute !important; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  /* ---- BEFORE (bug): inline-flex + gap squeezes words into letter-columns ---- */
+  .old .invoice-stock-inline-warning {
+    display: inline-flex; align-items: center; gap: .3rem;
+    color: #991b1b; background: #fff1f2; border: 1px solid #fda4af;
+    border-radius: 7px; padding: .15rem .45rem; font-size: .77rem;
+    font-weight: 800; line-height: 1.5; opacity: 1;
+  }
+  .old .invoice-stock-inline-warning i { font-size: .86rem; }
+
+  /* ---- AFTER (final): compact one-line badge; details in tooltip ---- */
+  .new .invoice-stock-inline-warning {
+    display: inline-block;
+    white-space: nowrap;
+    color: #991b1b; background: #fff1f2; border: 1px solid #fda4af;
+    border-radius: 6px; padding: .05rem .35rem; font-size: .72rem;
+    font-weight: 800; line-height: 1.45; opacity: 1;
+    margin-top: .1rem;
+  }
+  .new .invoice-stock-inline-warning i { font-size: .78rem; }
+</style>
+</head>
+<body>
+
+<h1>کارت هشدار «ناموجود» در ثبت فاکتور فروش</h1>
+<p class="lead">
+  همان ساختار DOM و CSS صفحهٔ OrderForm در عرض سلول حدود ۱۵۰ پیکسلی ستون «کالا».
+  روی نشان قرمز «ناموجود» در پنل «بعد» ماوس ببرید تا tooltip جزئیات موجودی را نشان دهد.
+</p>
+
+<div class="panes">
+
+  <div class="pane old">
+    <h2><span class="tag bad">قبل</span> متن کامل داخل کارت (بزرگ و شکسته)</h2>
+    <div class="cell">
+      <div style="font-size:.85rem"><span style="color:#b91c1c">✕</span> P-2028 – روتول</div>
+      <div class="unit-line">
+        <span>واحد: عدد</span>
+        <span class="invoice-stock-inline-warning" role="status">
+          <i class="badge-icon">⛔</i> <strong>ناموجود</strong> —
+          موجودی انبار: <b class="num"><bdi dir="ltr">0</bdi></b>
+          <span class="invoice-stock-asof">(تا ۱۴۰۴/۹/۱۳)</span>
+        </span>
+      </div>
+    </div>
+    <p style="font-size:.72rem;color:#b91c1c;margin:6px 0 0">
+      کارت چند خطی و جاگیر؛ در حالت باگ اولیه حتی بین حروف هم می‌شکست.
+    </p>
+  </div>
+
+  <div class="pane new">
+    <h2><span class="tag ok">بعد</span> نشان کوچک یک‌خطی + جزئیات در tooltip</h2>
+    <div class="cell">
+      <div style="font-size:.85rem"><span style="color:#b91c1c">✕</span> P-2028 – روتول</div>
+      <div class="unit-line">
+        <span>واحد: عدد</span>
+        <span class="invoice-stock-inline-warning" role="status" title="موجودی انبار: 0 (تا ۱۴۰۴/۹/۱۳)">
+          <i class="badge-icon">⛔</i><strong>ناموجود</strong>
+          <span class="visually-hidden">— موجودی انبار: 0 (تا ۱۴۰۴/۹/۱۳)</span>
+        </span>
+      </div>
+    </div>
+    <p style="font-size:.72rem;color:#15803d;margin:6px 0 0">
+      فقط یک نشان کوچک «ناموجود»؛ کل خط «واحد + نشان» در یک ردیف جا می‌شود.
+    </p>
+  </div>
+
+</div>
+
+</body>
+</html>
