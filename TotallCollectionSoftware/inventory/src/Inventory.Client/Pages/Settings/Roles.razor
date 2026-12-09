@@ -916,7 +916,9 @@
                 $"{shopSection.Title} — مشاهدهٔ بخش و منو";
             if (shopSection.Writable)
                 ModuleActionNames[$"{ShopSections.Module}.{shopSection.Key}.Manage"] =
-                    $"{shopSection.Title} — ثبت، ویرایش و حذف";
+                    shopSection.Key is "Purchase" or "Sale"
+                        ? $"{shopSection.Title} — ثبت و ویرایش"
+                        : $"{shopSection.Title} — ثبت، ویرایش و حذف";
         }
 
         // ================== برچسب‌های فارسی مجوزهای بن‌سازه ==================

@@ -203,8 +203,11 @@
                                             @onclick="() => OpenOrderCredit(o)" disabled="@orderCreditOpening"><i class="bi bi-cash-stack text-primary"></i></button>
                                     @if (!o.IsCancelled)
                                     {
-                                        <button class="btn btn-sm btn-light" title="@(o.ChequeReturns.Count == 0 ? "ویرایش" : HistoryLockText)" disabled="@(o.ChequeReturns.Count > 0)" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil text-primary"></i></button>
-                                        <button class="btn btn-sm btn-light" title="@DeleteTitle(o)" disabled="@DeleteLocked(o)" @onclick="() => Delete(o)"><i class="bi bi-trash text-danger"></i></button>
+                                        <button class="btn btn-sm btn-light" title="@EditTitle(o)" disabled="@(o.ChequeReturns.Count > 0)" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil text-primary"></i></button>
+                                        @if (o.HasChequeCharge)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-light" title="ابطال فاکتور" aria-label="ابطال فاکتور" @onclick="() => OpenCancel(o)"><i class="bi bi-x-octagon text-danger"></i></button>
+                                        }
                                     }
                                 </td>
                             </tr>
@@ -274,8 +277,11 @@
                             <button type="button" class="btn btn-light text-primary" @onclick="() => OpenOrderCredit(o)" disabled="@orderCreditOpening"><i class="bi bi-cash-stack"></i> نسیه و سوابق</button>
                             @if (!o.IsCancelled)
                             {
-                                <button class="btn btn-light text-primary" title="@(o.ChequeReturns.Count == 0 ? "ویرایش" : HistoryLockText)" disabled="@(o.ChequeReturns.Count > 0)" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil"></i> ویرایش</button>
-                                <button class="btn btn-light text-danger" title="@DeleteTitle(o)" aria-label="@DeleteTitle(o)" disabled="@DeleteLocked(o)" @onclick="() => Delete(o)"><i class="bi bi-trash"></i></button>
+                                <button class="btn btn-light text-primary" title="@EditTitle(o)" disabled="@(o.ChequeReturns.Count > 0)" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil"></i> ویرایش</button>
+                                @if (o.HasChequeCharge)
+                                {
+                                    <button type="button" class="btn btn-light text-danger" title="ابطال فاکتور" aria-label="ابطال فاکتور" @onclick="() => OpenCancel(o)"><i class="bi bi-x-octagon"></i> ابطال</button>
+                                }
                             }
                         </div>
                     </div>
@@ -972,6 +978,15 @@
     {
         isProformaForm = false; conversionQuote = null;
         var version = routeVersion;
+        if (o.IsOpeningDocument)
+        {
+            var go = await JS.InvokeAsync<bool>("confirm",
+                $"این ردیف از ماژول «افتتاح حساب و مانده‌های اولیه» آمده است ({o.DocumentKind}).\n" +
+                "برای ویرایش یا حذف، از همان صفحه استفاده کنید تا سابقهٔ افتتاحیه سالم بماند.\n" +
+                "همین حالا به آن صفحه بروم؟");
+            if (go && version == routeVersion) await JS.InvokeVoidAsync("open", "/shop/opening-balance", "_self");
+            return;
+        }
         try
         {
             // دریافت سند کامل (همراه اقلام) از سرور
@@ -1349,45 +1364,20 @@
     }
 
     /// <summary>
-    /// ردیف آمده از افتتاح حساب از همین ماژول ویرایش/حذف می‌شود؛ در فهرست فروش فقط
-    /// راهنمایی نشان داده می‌شود تا کاربر بداند جای درست کجاست.
+    /// در ماژول فروشگاهی کایر امکان حذف اسناد مالی (فاکتورهای خرید و فروش) وجود ندارد؛
+    /// ردیف آمده از افتتاح حساب نیز در همان ماژول «افتتاح حساب و مانده‌های اولیه» مدیریت می‌شود.
     /// </summary>
-    private const string HistoryLockText = "برای حفظ سابقهٔ برگشت، ویرایش و حذف مستقیم این فاکتور مجاز نیست.";
-    private static bool DeleteLocked(Order o) => !o.HasChequeCharge && o.ChequeReturns.Count > 0;
-    private static string DeleteTitle(Order o) => o.HasChequeCharge ? "ابطال فاکتور" : DeleteLocked(o) ? HistoryLockText : o.IsOpeningDocument
+    private const string HistoryLockText = "برای حفظ سابقهٔ برگشت، ویرایش مستقیم این فاکتور مجاز نیست.";
+    private static string EditTitle(Order o) => o.ChequeReturns.Count > 0 ? HistoryLockText : o.IsOpeningDocument
         ? "این ردیف از افتتاح حساب آمده است؛ ویرایش و حذفش در «افتتاح حساب و مانده‌های اولیه» انجام می‌شود."
-        : "حذف";
+        : "ویرایش";
 
-    private async Task Delete(Order o)
+    private void OpenCancel(Order o)
     {
-        var version = routeVersion;
-        if (DeleteLocked(o)) { Toast.Error(HistoryLockText); return; }
-        if (o.IsOpeningDocument)
-        {
-            var go = await JS.InvokeAsync<bool>("confirm",
-                $"این ردیف از ماژول «افتتاح حساب و مانده‌های اولیه» آمده است ({o.DocumentKind}).\n" +
-                "برای ویرایش یا حذف، از همان صفحه استفاده کنید تا سابقهٔ افتتاحیه سالم بماند.\n" +
-                "همین حالا به آن صفحه بروم؟");
-            if (go && version == routeVersion) await JS.InvokeVoidAsync("open", "/shop/opening-balance", "_self");
-            return;
-        }
-        if (o.HasChequeCharge)
-        {
-            cancellingOrder = o;
-            cancelDate = DateTime.Today < o.Date.Date ? o.Date.Date : DateTime.Today;
-            cancelReason = "ابطال فاکتور فروش";
-            cancelOperationId = Guid.NewGuid();
-            return;
-        }
-        var ok = await JS.InvokeAsync<bool>("confirm", $"آیا از حذف سند «{o.Number}» مطمئن هستید؟ موجودی انبار اصلاح خواهد شد.");
-        if (!ok || version != routeVersion) return;
-        try
-        {
-            await OrderSvc.DeleteAsync(o.Id);
-            if (version != routeVersion) return;
-            Toast.Success("سند حذف شد.");
-            await Load();
-        }
-        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
+        if (!o.HasChequeCharge || o.IsCancelled) return;
+        cancellingOrder = o;
+        cancelDate = DateTime.Today < o.Date.Date ? o.Date.Date : DateTime.Today;
+        cancelReason = "ابطال فاکتور فروش";
+        cancelOperationId = Guid.NewGuid();
     }
 }

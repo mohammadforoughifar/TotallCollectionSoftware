@@ -477,11 +477,26 @@ class DocumentKindColumnContract(unittest.TestCase):
         self.assertIn('public bool IsOpeningDocument { get; set; }', DTOS)
 
     def test_orders_list_points_the_user_to_the_opening_module(self):
-        handler = ORDERS_PAGE.split('private async Task Delete(Order o)', 1)[1]
+        handler = ORDERS_PAGE.split('private async Task OpenEdit(Order o)', 1)[1].split('private async Task OpenCopy', 1)[0]
         self.assertIn('if (o.IsOpeningDocument)', handler)
         self.assertIn('"/shop/opening-balance"', handler)
-        # مسیر حذف معمولی دست‌نخورده است.
-        self.assertIn('await OrderSvc.DeleteAsync(o.Id);', handler)
+        # حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی کایر وجود ندارد.
+        self.assertNotIn('OrderSvc.DeleteAsync', ORDERS_PAGE)
+        self.assertNotIn('bi-trash', ORDERS_PAGE)
+        self.assertNotIn('DeleteTitle', ORDERS_PAGE)
+        self.assertNotIn('DeleteLocked', ORDERS_PAGE)
+        # مسیر ابطال فاکتورهای دارای تاخیر تادیه چک (سند معکوس با حفظ تاریخچه) همچنان برقرار است.
+        self.assertEqual(ORDERS_PAGE.count('@onclick="() => OpenCancel(o)"'), 2)
+        self.assertIn('await OrderSvc.CancelChequeOrderAsync', ORDERS_PAGE)
+        # کنترلر و سرویس هرگونه حذف مستقیم فاکتور را رد می‌کنند، اما برگشت تراکنش نیمه‌کارهٔ داخلی ویزیتور حفظ شده است.
+        delete_endpoint = CONTROLLER.split('[HttpDelete("{id:int}")]', 1)[1]
+        self.assertNotIn('DeleteOrderAsync', delete_endpoint)
+        self.assertIn('حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی مجاز نیست.', delete_endpoint)
+        delete_svc = SERVICE.split('public async Task DeleteOrderAsync', 1)[1].split('public async Task<Order?> GetLastPurchaseAsync', 1)[0]
+        self.assertIn('if (!allowUntrackedRollback)', delete_svc)
+        self.assertIn('حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی مجاز نیست.', delete_svc)
+        auth = read('Inventory.Api/Infrastructure/ShopPermissionAuthorizer.cs')
+        self.assertNotIn('"Delete"', auth.split('if (descriptor.ControllerName != "Orders") return false;', 1)[1])
 
 
 class PageHelpersAreDefined(unittest.TestCase):

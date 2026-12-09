@@ -154,7 +154,9 @@ public static class ShopPermissionAuthorizer
             var creditType = await db.Transactions.AsNoTracking().Where(t => t.Id == creditOrderId).Select(t => (TransactionType?)t.Type).FirstOrDefaultAsync();
             return (creditType is TransactionType.Sale or TransactionType.Purchase) && OrderType(permissions, creditType.Value, write);
         }
-        if (name is "GetById" or "Update" or "Delete" or "ReconcileCash" or "PreviewReturn" or "PostReturn")
+        if (name is "OpeningEditState" or "UpdateOpeningBalance" or "DeleteOpeningBalance")
+            return Section(permissions, "OpeningBalance", write);
+        if (name is "GetById" or "Update" or "ReconcileCash" or "PreviewReturn" or "PostReturn")
         {
             if (!context.ActionArguments.TryGetValue("id", out var orderArg) || orderArg is not int orderId || orderId <= 0) return false;
             var existing = await db.Transactions.AsNoTracking().Where(t => t.Id == orderId).Select(t => (TransactionType?)t.Type).FirstOrDefaultAsync();

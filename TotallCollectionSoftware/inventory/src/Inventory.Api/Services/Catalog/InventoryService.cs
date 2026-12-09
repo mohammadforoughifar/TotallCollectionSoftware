@@ -3832,6 +3832,8 @@ public partial class InventoryService : IInventoryService
             var t = await _db.Transactions.Include(x => x.Lines).Include(x => x.Cheques).Include(x => x.Installments).FirstOrDefaultAsync(x => x.Id == id)
                 ?? throw new InvalidOperationException("سند یافت نشد.");
 
+            if (!allowUntrackedRollback)
+                throw new InvalidOperationException("حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی مجاز نیست.");
             if (t.Type is TransactionType.WarrantyOut or TransactionType.Scrap)
                 throw new InvalidOperationException("این سند خروج انبار از مسیر فاکتور قابل حذف نیست.");
             await RejectLinkedWarrantyInvoiceMutationAsync(t.Id);
