@@ -83,7 +83,7 @@
 
       const safeLat = (typeof lat === "number" && !isNaN(lat) && lat !== 0) ? lat : 35.7219;
       const safeLng = (typeof lng === "number" && !isNaN(lng) && lng !== 0) ? lng : 51.3347;
-      const safeRad = Math.max(25, Number(radius) || 150);
+      const safeRad = Math.max(5, Number(radius) || 150);
 
       const map = window.L.map(el, { zoomControl: true }).setView([safeLat, safeLng], 16);
       addOsmTile(map);
@@ -101,11 +101,55 @@
         fillOpacity: 0.18
       }).addTo(map);
 
+      // دستگیرهٔ تغییر اندازه روی لبهٔ شرقی دایره — کشیدن با ماوس شعاع را عوض می‌کند
+      function handleLatLng(center, meters) {
+        const lat = center.lat;
+        const dLng = (meters / (111320 * Math.cos(lat * Math.PI / 180)));
+        return [lat, center.lng + dLng];
+      }
+      const handle = window.L.marker(handleLatLng({ lat: safeLat, lng: safeLng }, safeRad), {
+        draggable: true,
+        icon: window.L.divIcon({
+          className: "",
+          html: '<div style="width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:ew-resize;"></div>',
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        })
+      }).addTo(map);
+
+      function syncHandle() {
+        const c = circle.getLatLng();
+        handle.setLatLng(handleLatLng(c, circle.getRadius()));
+      }
+
+      function radiusLabel(m) {
+        return m >= 1000 ? (m / 1000).toFixed(2) + " کیلومتر" : Math.round(m) + " متر";
+      }
+
+      handle.on("drag", () => {
+        const c = circle.getLatLng();
+        const p = handle.getLatLng();
+        const dist = window.L.latLng(c.lat, c.lng).distanceTo(window.L.latLng(c.lat, p.lng));
+        circle.setRadius(Math.max(5, Math.round(dist)));
+        circle.setTooltipContent("شعاع: " + radiusLabel(circle.getRadius()));
+      });
+      handle.on("dragend", () => {
+        const r = Math.max(5, Math.round(circle.getRadius()));
+        circle.setRadius(r);
+        syncHandle();
+        if (dotNetRef) {
+          dotNetRef.invokeMethodAsync("OnRadiusPicked", r).catch(() => {});
+        }
+      });
+
+      circle.bindTooltip("شعاع: " + radiusLabel(safeRad), { direction: "top", sticky: true });
+
       function notify(newLat, newLng) {
         const rLat = Number(newLat.toFixed(6));
         const rLng = Number(newLng.toFixed(6));
         marker.setLatLng([rLat, rLng]);
         circle.setLatLng([rLat, rLng]);
+        try { syncHandle(); } catch (_) {}
         if (dotNetRef) {
           dotNetRef.invokeMethodAsync("OnMapPicked", rLat, rLng).catch(() => {});
         }
@@ -117,7 +161,7 @@
         notify(p.lat, p.lng);
       });
 
-      maps.set(elId, { map, marker, circle });
+      maps.set(elId, { map, marker, circle, handle });
       setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 180);
       return true;
     } catch (err) {
@@ -131,7 +175,7 @@
     if (!entry) return;
     const safeLat = Number(lat);
     const safeLng = Number(lng);
-    const safeRad = Math.max(25, Number(radius) || 150);
+    const safeRad = Math.max(5, Number(radius) || 150);
     if (!isNaN(safeLat) && !isNaN(safeLng)) {
       entry.marker.setLatLng([safeLat, safeLng]);
       entry.circle.setLatLng([safeLat, safeLng]);
@@ -139,6 +183,49 @@
       entry.map.panTo([safeLat, safeLng], { animate: true });
     } else {
       entry.circle.setRadius(safeRad);
+    }
+    if (entry.handle) {
+      const c = entry.circle.getLatLng();
+      const dLng = safeRad / (111320 * Math.cos(c.lat * Math.PI / 180));
+      entry.handle.setLatLng([c.lat, c.lng + dLng]);
+    }
+    if (entry.circle.getTooltip()) {
+      entry.circle.setTooltipContent("شعاع: " + (safeRad >= 1000 ? (safeRad / 1000).toFixed(2) + " کیلومتر" : Math.round(safeRad) + " متر"));
+    }
+  }
+
+  // ── 2.5 نمایش موقعیت فعلی روی نقشهٔ انتخاب محدوده (سنجش دقت GPS) ─────────
+  function showMyPosition(elId, lat, lng, accuracy) {
+    try {
+      ensureLeaflet();
+      const entry = maps.get(elId);
+      if (!entry) return false;
+      if (entry.myAccuracy) { entry.map.removeLayer(entry.myAccuracy); entry.myAccuracy = null; }
+      if (entry.myMarker) { entry.map.removeLayer(entry.myMarker); entry.myMarker = null; }
+
+      const acc = Number(accuracy) || 0;
+      if (acc > 0) {
+        entry.myAccuracy = window.L.circle([lat, lng], {
+          radius: acc, color: "#dc2626", weight: 1.5, dashArray: "5 4",
+          fillColor: "#ef4444", fillOpacity: 0.10
+        }).addTo(entry.map);
+      }
+      entry.myMarker = window.L.marker([lat, lng], { icon: makePinIcon("#dc2626", true) })
+        .addTo(entry.map)
+        .bindPopup(`<b>موقعیت فعلی شما</b><br/>دقت گزارش‌شده: ~${Math.round(acc)} متر`)
+        .openPopup();
+
+      // اگر دایرهٔ دقت بزرگ‌تر از شعاع مجاز است، واضح بگویید
+      const zone = entry.circle.getRadius();
+      if (acc > zone) {
+        window.hrmGeo.__lastWarning = `دقت GPS (${Math.round(acc)} متر) از شعاع مجاز (${Math.round(zone)} متر) بزرگ‌تر است.`;
+      } else {
+        window.hrmGeo.__lastWarning = null;
+      }
+      return true;
+    } catch (err) {
+      console.error("[hrmGeo.showMyPosition]", err);
+      return false;
     }
   }
 
@@ -164,7 +251,7 @@
       if (Array.isArray(zones)) {
         for (const z of zones) {
           const zc = window.L.circle([z.latitude, z.longitude], {
-            radius: Math.max(25, z.radiusMeters || 150),
+            radius: Math.max(5, z.radiusMeters || 150),
             color: "#059669",
             weight: 2,
             fillColor: "#10b981",
@@ -226,7 +313,7 @@
       const bounds = [];
       if (hasZone) {
         window.L.circle([zoneLat, zoneLng], {
-          radius: Math.max(25, zoneRadius || 150),
+          radius: Math.max(5, zoneRadius || 150),
           color: "#059669",
           weight: 2,
           fillColor: "#10b981",
@@ -411,6 +498,7 @@
     getCurrentPosition,
     initPickerMap,
     updatePicker,
+    showMyPosition,
     initEmployeeMap,
     initInspectMap,
     destroyMap

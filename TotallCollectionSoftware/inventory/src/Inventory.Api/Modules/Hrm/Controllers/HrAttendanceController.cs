@@ -276,6 +276,71 @@ public class HrAttendanceController : HrmControllerBase
         });
     }
 
+    /// <summary>
+    /// فهرست قالب‌های خروجی کارکرد — تا UI بدون hard-code همین فهرست را نشان دهد.
+    /// </summary>
+    [HttpGet("monthly/export-formats")]
+    public IActionResult MonthlyExportFormats()
+        => Ok(HrAttendanceExportService.Formats.Select(f => new
+        {
+            f.Code, f.Title, f.Description
+        }));
+
+    /// <summary>
+    /// خروجی کارکرد ماهانه در یکی از پنج قالب: full | payroll | bonus | summary | bank.
+    /// <paramref name="asCsv"/> = true ⇒ CSV فارسی، در غیر این صورت Excel واقعی (.xlsx راست‌به‌چپ).
+    /// </summary>
+    [HttpGet("monthly/export")]
+    public async Task<IActionResult> MonthlyExport([FromQuery] short year, [FromQuery] byte month,
+        [FromQuery] int? unitId, [FromQuery] string format = "full", [FromQuery] bool asCsv = false,
+        CancellationToken ct = default)
+    {
+        if (year == 0) year = DefaultYear;
+        if (month == 0) month = DefaultMonth;
+
+        var code = HrAttendanceExportService.Formats.Any(f => f.Code == format) ? format : "full";
+
+        // همان کوئری صفحهٔ کارکرد تا خروجی دقیقاً با چیزی که کاربر می‌بیند یکی باشد
+        var latestEmployment = _db.HrmEmpEmployments.AsNoTracking()
+            .GroupBy(e => e.PersonId)
+            .Select(g => new { PersonId = g.Key, MaxId = g.Max(x => x.Id) });
+
+        var rows = await (
+            from m in _db.HrmAttMonthlies.AsNoTracking()
+            where m.Year == year && m.MonthNo == month
+            join p in _db.HrmEmpPersons.AsNoTracking() on m.PersonId equals p.Id
+            join l in latestEmployment on p.Id equals l.PersonId into gl
+            from l in gl.DefaultIfEmpty()
+            join e0 in _db.HrmEmpEmployments.AsNoTracking() on l.MaxId equals e0.Id into ge
+            from e in ge.DefaultIfEmpty()
+            join u in _db.HrmBaseOrgUnits.AsNoTracking() on e.OrgUnitId equals u.Id into gu
+            from u in gu.DefaultIfEmpty()
+            select new
+            {
+                m.PersonId, m.WorkDays, m.PresentDays, m.AbsentDays, m.LeaveDays, m.MissionDays,
+                m.LateMinutes, m.EarlyLeaveMinutes, m.OvertimeMinutes, m.PayableMinutes, m.Status,
+                p.PersonnelCode, p.FirstName, p.LastName,
+                unitName = u == null ? null : u.Name, unitId = e == null ? (int?)null : e.OrgUnitId,
+                baseSalary = e == null ? (decimal?)null : e.BaseSalary
+            }).ToListAsync(ct);
+
+        if (unitId is > 0) rows = rows.Where(x => x.unitId == unitId).ToList();
+
+        var model = rows.Select(x => new HrAttendanceExportService.Row(
+            x.PersonId, x.PersonnelCode, x.FirstName, x.LastName, x.unitName,
+            x.WorkDays, x.PresentDays, x.AbsentDays, x.LeaveDays, x.MissionDays,
+            x.LateMinutes, x.EarlyLeaveMinutes, x.OvertimeMinutes,
+            Math.Round(x.PayableMinutes / 60.0, 1), x.Status, x.baseSalary)).ToList();
+
+        var bytes = HrAttendanceExportService.Build(code, model, year, month, asCsv);
+        var fileName = HrAttendanceExportService.FileName(code, year, month, asCsv);
+        var mime = asCsv
+            ? "text/csv; charset=utf-8"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+        return File(bytes, mime, fileName);
+    }
+
     // ------------------------------------------------------------------ پروندهٔ حضور یک نفر
     [HttpGet("person/{id:int}")]
     public async Task<IActionResult> PersonMonth(int id, [FromQuery] short year, [FromQuery] byte month,
@@ -1092,7 +1157,7 @@ public class HrAttendanceController : HrmControllerBase
             Address = Cl(input.Address, 200),
             Latitude = Math.Round(input.Latitude, 6),
             Longitude = Math.Round(input.Longitude, 6),
-            RadiusMeters = Math.Clamp(input.RadiusMeters <= 0 ? 150 : input.RadiusMeters, 25, 10000),
+            RadiusMeters = Math.Clamp(input.RadiusMeters <= 0 ? 150 : input.RadiusMeters, 5, 10000),
             RequireSelfie = input.RequireSelfie,
             OutsidePolicy = input.OutsidePolicy is "Block" ? "Block" : "AllowWithFlag",
             AllowedIpPrefixes = Cl(input.AllowedIpPrefixes, 200),
@@ -1120,7 +1185,7 @@ public class HrAttendanceController : HrmControllerBase
         geo.Address = Cl(input.Address, 200);
         geo.Latitude = Math.Round(input.Latitude, 6);
         geo.Longitude = Math.Round(input.Longitude, 6);
-        geo.RadiusMeters = Math.Clamp(input.RadiusMeters <= 0 ? 150 : input.RadiusMeters, 25, 10000);
+        geo.RadiusMeters = Math.Clamp(input.RadiusMeters <= 0 ? 150 : input.RadiusMeters, 5, 10000);
         geo.RequireSelfie = input.RequireSelfie;
         geo.OutsidePolicy = input.OutsidePolicy is "Block" ? "Block" : "AllowWithFlag";
         geo.AllowedIpPrefixes = Cl(input.AllowedIpPrefixes, 200);
