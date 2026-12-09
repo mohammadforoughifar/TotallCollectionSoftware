@@ -188,6 +188,144 @@ public partial class InventoryService
         return new(doc, preview, stockIds);
     }
 
+    private static string NormalizeProductDigits(string value) => string.Concat(value.Select(c =>
+        c >= '۰' && c <= '۹' ? (char)('0' + c - '۰') : c >= '٠' && c <= '٩' ? (char)('0' + c - '٠') : c));
+
+    public async Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string? search, int page, int pageSize)
+    {
+        pageSize = Math.Clamp(pageSize, 1, 50);
+        page = Math.Clamp(page, 1, int.MaxValue / pageSize);
+        var term = (search ?? "").Trim().ToLowerInvariant();
+        if (term.Length == 0) return new() { Page = page, PageSize = pageSize };
+        var digits = NormalizeProductDigits(term);
+        var products = _db.Products.AsNoTracking().Where(p => p.Name.ToLower().Contains(term) ||
+            p.Code.ToLower().Contains(term) || p.Code.ToLower().Contains(digits) ||
+            (p.Barcode != null && (p.Barcode.ToLower().Contains(term) || p.Barcode.ToLower().Contains(digits))));
+        var count = await products.CountAsync();
+        var items = await products.OrderBy(p => p.Name).ThenBy(p => p.Id).Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(p => new PurchaseReturnProductDto { Id = p.Id, Name = p.Name, Code = p.Code, Barcode = p.Barcode ?? "", Unit = p.Unit }).ToListAsync();
+        return new() { Items = items, TotalCount = count, Page = page, PageSize = pageSize };
+    }
+
+    /// <summary>
+    /// فهرست ردیف‌های خرید حاوی کالا/عبارت جستجو، تازه‌ترین فاکتور در بالا، همراه با ماندهٔ
+    /// «قابل برگشت» هر ردیف (مقدار فاکتور منهای مجموع برگشت‌های ثبت‌شده برای همان ردیف).
+    /// اسناد افتتاحیه کنار گذاشته می‌شوند؛ فهرستی صرفاً نامزد است و ثبت برگشت از مسیر عادی انجام می‌شود.
+    /// </summary>
+    public async Task<PagedResult<PurchaseReturnLineCandidateDto>> SearchPurchaseReturnLinesAsync(PurchaseReturnLineQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        DateRangeFilter.EnsureValid(query.From, query.To);
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+        var page = Math.Clamp(query.Page, 1, int.MaxValue / pageSize);
+
+        var purchaseQuery = _db.Transactions.AsNoTracking()
+            .Where(t => t.Type == TransactionType.Purchase);
+        // همان قاعدهٔ GetOrdersAsync: اسناد افتتاحیه سند خرید واقعی نیستند.
+        purchaseQuery = purchaseQuery.Where(t => !((t.Description != null &&
+                (t.Description.StartsWith("[OPENING:") ||
+                 t.Description == "مانده اقساط بدهی باز اول دوره" ||
+                 t.Description == "موجودی اولیه اول دوره انبار")) ||
+            t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
+                (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))));
+        if (query.From.HasValue) purchaseQuery = purchaseQuery.Where(t => t.Date >= query.From.Value.Date);
+        if (query.To.HasValue) purchaseQuery = purchaseQuery.Where(t => t.Date < query.To.Value.Date.AddDays(1));
+        if (query.PartyId is > 0) purchaseQuery = purchaseQuery.Where(t => t.PartyId == query.PartyId.Value);
+        if (query.WarehouseId is > 0) purchaseQuery = purchaseQuery.Where(t => t.WarehouseId == query.WarehouseId.Value);
+        if (query.PaymentMethod.HasValue) purchaseQuery = purchaseQuery.Where(t => t.PaymentMethod == query.PaymentMethod.Value);
+        var invoiceNumber = (query.InvoiceNumber ?? "").Trim();
+        if (invoiceNumber.Length > 0)
+            purchaseQuery = purchaseQuery.Where(t => t.Number.ToLower().Contains(invoiceNumber.ToLower()));
+
+        var search = (query.Search ?? "").Trim();
+        var digitKey = NormalizeProductDigits(search);
+        search = search.ToLowerInvariant();
+        digitKey = digitKey.ToLowerInvariant();
+        var lines = from t in purchaseQuery
+                    join l in _db.TransactionLines.AsNoTracking() on t.Id equals l.TransactionId
+                    where !l.NonStockReturn
+                    select new { Txn = t, Line = l };
+        if (query.ProductId is > 0)
+        {
+            lines = lines.Where(x => x.Line.ProductId == query.ProductId.Value);
+        }
+        else if (search.Length > 0)
+        {
+            lines = lines.Where(x => _db.Products.Any(p => p.Id == x.Line.ProductId &&
+                (p.Name.ToLower().Contains(search) ||
+                 (p.Code != null && (p.Code.ToLower().Contains(search) || (digitKey.Length > 0 && p.Code.ToLower().Contains(digitKey)))) ||
+                 (p.Barcode != null && (p.Barcode.ToLower().Contains(search) || (digitKey.Length > 0 && p.Barcode.ToLower().Contains(digitKey)))))));
+        }
+        // A product search is required, avoiding an unbounded scan of the complete history.
+        if (query.ProductId is not > 0 && search.Length == 0)
+            return new PagedResult<PurchaseReturnLineCandidateDto> { Page = page, PageSize = pageSize };
+
+        var matching = await lines.OrderByDescending(x => x.Txn.Date).ThenByDescending(x => x.Txn.Id)
+            .ThenBy(x => x.Line.Id).ToListAsync();
+        var orderIds = matching.Select(x => x.Txn.Id).Distinct().ToList();
+        var returnedMap = new Dictionary<int, decimal>();
+        // Fetch quantities, not SQL decimal SUM: SQLite and SQL Server have different decimal aggregate support.
+        foreach (var batch in orderIds.Chunk(500))
+        {
+            var returns = await (from r in _db.Transactions.AsNoTracking()
+                join l in _db.TransactionLines.AsNoTracking() on r.Id equals l.TransactionId
+                where r.ReturnOfOrderId != null && batch.Contains(r.ReturnOfOrderId.Value) && l.ReturnOfLineId != null
+                select new { OrderId = r.ReturnOfOrderId!.Value, l.ReturnOfLineId, l.Quantity }).ToListAsync();
+            var valid = matching.Where(x => batch.Contains(x.Txn.Id)).ToDictionary(x => x.Line.Id, x => x.Txn.Id);
+            foreach (var r in returns)
+                if (valid.TryGetValue(r.ReturnOfLineId!.Value, out var sourceId) && sourceId == r.OrderId)
+                    returnedMap[r.ReturnOfLineId.Value] = returnedMap.GetValueOrDefault(r.ReturnOfLineId.Value) + r.Quantity;
+        }
+        var eligible = query.IncludeFullyReturned ? matching : matching.Where(x => x.Line.Quantity > returnedMap.GetValueOrDefault(x.Line.Id)).ToList();
+        var total = eligible.Count;
+        var pageItems = eligible.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        var productIds = pageItems.Select(i => i.Line.ProductId).Distinct().ToList();
+        var products = productIds.Count == 0
+            ? new Dictionary<int, Db.Product>()
+            : await _db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var partyIds = pageItems.Where(i => i.Txn.PartyId.HasValue).Select(i => i.Txn.PartyId!.Value).Distinct().ToList();
+        var parties = partyIds.Count == 0
+            ? new Dictionary<int, string?>()
+            : await _db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => (string?)p.Name);
+        var warehouseIds = pageItems.Select(i => i.Txn.WarehouseId).Distinct().ToList();
+        var warehouses = warehouseIds.Count == 0
+            ? new Dictionary<int, string?>()
+            : await _db.Warehouses.AsNoTracking().Where(w => warehouseIds.Contains(w.Id))
+                .ToDictionaryAsync(w => w.Id, w => (string?)w.Name);
+
+        var items = pageItems.Select(i =>
+        {
+            var returned = returnedMap.GetValueOrDefault(i.Line.Id);
+            products.TryGetValue(i.Line.ProductId, out var product);
+            return new PurchaseReturnLineCandidateDto
+            {
+                OrderId = i.Txn.Id,
+                OrderNumber = i.Txn.Number,
+                OrderDate = i.Txn.Date,
+                PartyId = i.Txn.PartyId,
+                PartyName = i.Txn.PartyId.HasValue ? parties.GetValueOrDefault(i.Txn.PartyId.Value) ?? "" : "",
+                WarehouseId = i.Txn.WarehouseId,
+                WarehouseName = warehouses.GetValueOrDefault(i.Txn.WarehouseId) ?? "",
+                PaymentMethod = i.Txn.PaymentMethod,
+                LineId = i.Line.Id,
+                ProductId = i.Line.ProductId,
+                ProductName = product?.Name ?? "",
+                ProductCode = product?.Code ?? "",
+                ProductBarcode = product?.Barcode ?? "",
+                Unit = product?.Unit ?? "",
+                IsService = product?.IsService ?? false,
+                Quantity = i.Line.Quantity,
+                ReturnedQuantity = returned,
+                RemainingQuantity = Math.Max(0m, i.Line.Quantity - returned),
+                Price = i.Line.Price
+            };
+        }).ToList();
+
+        return new PagedResult<PurchaseReturnLineCandidateDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
+    }
+
     private static decimal LineNetGoods(Db.TransactionLine line) =>
         Math.Max(0m, (line.GrossAmount ?? OrderLineAmounts.Gross(line.Quantity, line.Price)) - line.DiscountAmount);
 

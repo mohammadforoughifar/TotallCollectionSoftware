@@ -151,6 +151,12 @@ public interface IInventoryService
 
     /// <summary>آخرین سند خریدی که شامل این کالاست (برای نمایش در فرم فروش).</summary>
     Task<Order?> GetLastPurchaseAsync(int productId);
+    /// <summary>
+    /// فهرست ردیف‌های خرید حاوی کالا/عبارت جستجو به ترتیب جدیدترین فاکتور، همراه با ماندهٔ
+    /// «قابل برگشت» هر ردیف. صرفاً فهرست نامزد است؛ ثبت برگشت از مسیر عادی دیالوگ انجام می‌شود.
+    /// </summary>
+    Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string? search, int page, int pageSize);
+    Task<PagedResult<PurchaseReturnLineCandidateDto>> SearchPurchaseReturnLinesAsync(PurchaseReturnLineQuery query);
 
     // ---------------- گزارش‌ها ----------------
     Task<List<KardexRow>> GetKardexAsync(int productId, int? warehouseId, DateTime? from, DateTime? to, Paging.Request? pagination = null);

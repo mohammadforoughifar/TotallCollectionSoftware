@@ -34,6 +34,10 @@
         <button class="btn btn-primary" @onclick="OpenNew">
             <i class="bi bi-plus-lg"></i> @(isPurchase ? "خرید جدید" : "فروش جدید")
         </button>
+        @if (isPurchase)
+        {
+            <button type="button" class="btn btn-outline-primary" @onclick="OpenPurchaseReturnFinder"><i class="bi bi-arrow-return-left"></i> برگشت از خرید</button>
+        }
     </div>
 </div>
 
@@ -505,6 +509,7 @@
     </Footer>
 </Modal>
 
+<PurchaseReturnFinder @ref="purchaseReturnFinder" Parties="partyLookup" Warehouses="whLookup" OnSelect="OpenFinderReturn" />
 <OrderReturnDialog @key="txnType" @ref="returnDialog" OnSaved="ReturnSaved" />
 <Modal Visible="historyOrder is not null" Title="@($"سوابق برگشت — فاکتور {historyOrder?.Number}")" OnClose="() => historyOrder = null">
     @if (historyOrder is not null) { <OrderReturnHistory Document="historyOrder" ShowCheque="CanSeeProfit" /> }
@@ -1021,6 +1026,19 @@
     private void RowKey(KeyboardEventArgs e, Order o) { if (e.Key is "Enter" or " ") View(o); }
 
     private void View(Order o) => viewing = o;
+
+    private PurchaseReturnFinder? purchaseReturnFinder;
+    private async Task OpenPurchaseReturnFinder() { if (purchaseReturnFinder is not null) await purchaseReturnFinder.OpenAsync(); }
+    private async Task OpenFinderReturn(PurchaseReturnLineCandidateDto row)
+    {
+        try
+        {
+            var order = await OrderSvc.GetAsync(row.OrderId);
+            if (order?.CanReturnGoods == true) await OpenReturn(order);
+            else Toast.Warning("این فاکتور دیگر قابل برگشت نیست.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
 
     private OrderReturnDialog? returnDialog;
     private Order? historyOrder;

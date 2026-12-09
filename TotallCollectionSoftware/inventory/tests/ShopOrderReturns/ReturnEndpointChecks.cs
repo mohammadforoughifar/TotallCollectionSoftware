@@ -26,7 +26,8 @@ internal static class ReturnEndpointChecks
         var user = new Db.User { Username = "returns-operator", Role = "Operator" };
         var role = new Role { Name = "returns-test" };
         var permissions = new[] { ("Orders", "Update"), ("Orders", "Create"), ("Orders", "ViewProfit"),
-            ("Shop", "OrderReports.View"), ("Shop", "Sale.Manage"), ("Shop", "Purchase.Manage") }
+            ("Shop", "OrderReports.View"), ("Shop", "Sale.Manage"), ("Shop", "Purchase.Manage"),
+            ("Shop", "Purchase.View"), ("Shop", "Sale.View"), ("Orders", "Read") }
             .Select(p => new Permission { Module = p.Item1, Action = p.Item2 }).ToDictionary(p => p.Module + "." + p.Action);
         db.AddRange(user, role); db.Permissions.AddRange(permissions.Values);
         await db.SaveChangesAsync();
@@ -69,6 +70,28 @@ internal static class ReturnEndpointChecks
                 if (!passed) throw new Exception("Unexpected action filter result");
             }
             return true;
+        }
+        async Task<bool> AdmitsFinder(string name)
+        {
+            var type = typeof(OrdersController);
+            var method = type.GetMethod(name)!;
+            var filters = new List<IFilterMetadata> { type.GetCustomAttribute<ModulePermissionAttribute>()!.CreateInstance(services) };
+            http.Request.Method = "GET";
+            var action = new ActionContext(http, new RouteData(), new ControllerActionDescriptor
+                { ControllerName = "Orders", ControllerTypeInfo = type.GetTypeInfo(), ActionName = name, MethodInfo = method });
+            var executing = new ActionExecutingContext(action, filters, new Dictionary<string, object?>(), orders);
+            bool passed = false;
+            await ((IAsyncActionFilter)filters[0]).OnActionExecutionAsync(executing, () => {
+                passed = true; return Task.FromResult(new ActionExecutedContext(action, filters, orders));
+            });
+            return passed;
+        }
+        foreach (var (grant, allowed) in new[] { ("Shop.Purchase.View", true), ("Shop.Purchase.Manage", true),
+            ("Orders.Read", true), ("Shop.Sale.View", false), ("Orders.Create", false) })
+        {
+            await Grant(grant);
+            check(await AdmitsFinder(nameof(orders.PurchaseReturnProducts)) == allowed && await AdmitsFinder(nameof(orders.PurchaseReturnLines)) == allowed,
+                $"purchase finder GET authorization: {grant} = {allowed}");
         }
         var supplier = new Db.Party { Type = PartyType.Supplier, Name = "return endpoint supplier" };
         var product = new Db.Product { Name = "goods", Code = "ENDPOINT", Unit = "عدد" };

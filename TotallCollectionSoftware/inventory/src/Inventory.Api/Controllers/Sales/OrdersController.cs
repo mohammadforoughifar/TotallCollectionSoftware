@@ -111,6 +111,24 @@ public class OrdersController : ApiControllerBase
         return Ok(result);
     }
 
+    /// <summary>
+    /// جستجوی کالا برای انتخاب در فرایند برگشت از خرید، بدون اطلاعات هزینه.
+    /// </summary>
+    [HttpGet("purchase-return-products")]
+    public async Task<ActionResult<PagedResult<PurchaseReturnProductDto>>> PurchaseReturnProducts([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        => Ok(await _service.SearchPurchaseReturnProductsAsync(search, page, pageSize));
+
+    /// <summary>فهرست ردیف‌های خرید نامزد برگشت؛ ثبت فقط از مسیر عادی برگشت انجام می‌شود.</summary>
+    [HttpGet("purchase-return-lines")]
+    public async Task<ActionResult<PagedResult<PurchaseReturnLineCandidateDto>>> PurchaseReturnLines(
+        [FromQuery] PurchaseReturnLineQuery query)
+    {
+        if (query.From.HasValue && query.To.HasValue && query.From.Value.Date > query.To.Value.Date)
+            return BadRequest(new { message = "تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد." });
+
+        return Ok(await _service.SearchPurchaseReturnLinesAsync(query));
+    }
+
     /// <summary>مجوز مؤثر فعلی برای نمایش سود، مستقل از claim قدیمی داخل توکن.</summary>
     [HttpGet("profit-access")]
     public async Task<ActionResult<bool>> ProfitAccess() => Ok(await CanSeeProfitAsync());

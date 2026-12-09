@@ -974,3 +974,67 @@ public class OpeningBalanceEditCommand
     public string? ChequeSayadId { get; set; }
     public int? ChequeAccountId { get; set; }
 }
+
+/// <summary>
+/// یک ردیف نامزد برای «برگشت از خرید»: ردیف فاکتور خرید کالا، به همراه
+/// ماندهٔ «قابل برگشت» محاسبه‌شده در سرور. این ردیف‌ها صرفاً فهرست‌اند؛ ثبت برگشت فقط
+/// از مسیر دیالوگ استاندارد برگشت انجام می‌شود.
+/// </summary>
+public class PurchaseReturnLineCandidateDto
+{
+    /// <summary>شناسهٔ سند خرید مبدأ (برای باز کردن دیالوگ برگشت).</summary>
+    public int OrderId { get; set; }
+    public string OrderNumber { get; set; } = "";
+    public DateTime OrderDate { get; set; }
+    public int? PartyId { get; set; }
+    public string PartyName { get; set; } = "";
+    public int WarehouseId { get; set; }
+    public string WarehouseName { get; set; } = "";
+    public PaymentMethod PaymentMethod { get; set; }
+    /// <summary>شناسهٔ ردیف خرید داخل سند مبدأ.</summary>
+    public int LineId { get; set; }
+    public int ProductId { get; set; }
+    public string ProductName { get; set; } = "";
+    public string ProductCode { get; set; } = "";
+    public string ProductBarcode { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public bool IsService { get; set; }
+    /// <summary>مقدار ثبت‌شده در فاکتور خرید.</summary>
+    public decimal Quantity { get; set; }
+    /// <summary>مجموع مقدار برگشتی ثبت‌شده برای همین ردیف (برگشت‌های عادی).</summary>
+    public decimal ReturnedQuantity { get; set; }
+    /// <summary>مقدار فاکتور منهای مجموع برگشت‌های قبلی.</summary>
+    public decimal RemainingQuantity { get; set; }
+    /// <summary>قیمت خرید واحد ثبت‌شده در ردیف (پیش از تخفیف).</summary>
+    public decimal Price { get; set; }
+}
+
+/// <summary>پارامترهای جستجوی «برگشت از خرید کالا محور» در فهرست ردیف‌های خرید.</summary>
+public class PurchaseReturnLineQuery
+{
+    /// <summary>کالای انتخاب‌شده؛ در صورت نبودن، <see cref="Search"/> روی نام/کد/بارکد اعمال می‌شود.</summary>
+    public int? ProductId { get; set; }
+    /// <summary>عبارت جستجوی کالا (نام، کد، بارکد) با پشتیبانی از ارقام فارسی/عربی.</summary>
+    public string? Search { get; set; }
+    public DateTime? From { get; set; }
+    public DateTime? To { get; set; }
+    public int? PartyId { get; set; }
+    public int? WarehouseId { get; set; }
+    public PaymentMethod? PaymentMethod { get; set; }
+    /// <summary>بخشی از شمارهٔ فاکتور خرید (بدون حساسیت به حروف بزرگ/کوچک).</summary>
+    public string? InvoiceNumber { get; set; }
+    /// <summary>نمایش ردیف‌های کاملاً برگشتی (مانده صفر) هم در فهرست.</summary>
+    public bool IncludeFullyReturned { get; set; }
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 50;
+}
+
+/// <summary>کالای قابل انتخاب در جستجوی برگشت خرید؛ بدون اطلاعات هزینه.</summary>
+public class PurchaseReturnProductDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Barcode { get; set; } = "";
+    public string Unit { get; set; } = "";
+}
