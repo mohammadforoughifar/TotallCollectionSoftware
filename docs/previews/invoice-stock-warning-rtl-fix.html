@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<title>پیش‌نمایش — رفع فاصله بین حروف کارت قرمز هشدار موجودی (OrderForm)</title>
+<title>پیش‌نمایش — کارت کوچک هشدار موجودی (OrderForm)</title>
 <style>
   :root { --font: 'Vazirmatn', 'Segoe UI', Tahoma, Arial, sans-serif; }
   body { font-family: var(--font); background: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
@@ -25,49 +25,55 @@
     border-radius: 8px;
     padding: 6px 7px;
     margin-bottom: 10px;
-    resize: horizontal;         /* drag the corner to test other widths */
-    overflow: auto;
   }
   .cell .unit-line {
     font-size: .75rem; color: #64748b; display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .25rem;
+    align-items: center;
   }
 
   /* ====== shared badge styles (from OrderForm.razor.css) ====== */
   .invoice-stock-asof { font-size: .68rem; font-weight: 600; opacity: .85; white-space: nowrap; }
   .num { font-variant-numeric: tabular-nums; }
-  .badge-icon { font-style: normal; font-size: .86rem; }
+  .badge-icon { font-style: normal; }
+  .visually-hidden {
+    position: absolute !important; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
 
   /* ---- BEFORE (bug): inline-flex + gap squeezes words into letter-columns ---- */
-  .old .invoice-stock-alert, .old .invoice-stock-inline-warning {
+  .old .invoice-stock-inline-warning {
     display: inline-flex; align-items: center; gap: .3rem;
     color: #991b1b; background: #fff1f2; border: 1px solid #fda4af;
     border-radius: 7px; padding: .15rem .45rem; font-size: .77rem;
     font-weight: 800; line-height: 1.5; opacity: 1;
   }
-  .old .invoice-stock-inline-warning { margin-top: .1rem; }
+  .old .invoice-stock-inline-warning i { font-size: .86rem; }
 
-  /* ---- AFTER (fix): normal inline text flow; words wrap only at spaces ---- */
-  .new .invoice-stock-alert, .new .invoice-stock-inline-warning {
+  /* ---- AFTER (final): compact one-line badge; details in tooltip ---- */
+  .new .invoice-stock-inline-warning {
     display: inline-block;
+    white-space: nowrap;
     color: #991b1b; background: #fff1f2; border: 1px solid #fda4af;
-    border-radius: 7px; padding: .15rem .45rem; font-size: .77rem;
-    font-weight: 800; line-height: 1.5; opacity: 1;
+    border-radius: 6px; padding: .05rem .35rem; font-size: .72rem;
+    font-weight: 800; line-height: 1.45; opacity: 1;
+    margin-top: .1rem;
   }
-  .new .invoice-stock-inline-warning { margin-top: .1rem; }
+  .new .invoice-stock-inline-warning i { font-size: .78rem; }
 </style>
 </head>
 <body>
 
-<h1>کارت قرمز هشدار «ناموجود» در ثبت فاکتور فروش</h1>
+<h1>کارت هشدار «ناموجود» در ثبت فاکتور فروش</h1>
 <p class="lead">
   همان ساختار DOM و CSS صفحهٔ OrderForm در عرض سلول حدود ۱۵۰ پیکسلی ستون «کالا».
-  کارت‌ها را با دستگیرهٔ گوشه می‌توانید عریض‌تر کنید.
+  روی نشان قرمز «ناموجود» در پنل «بعد» ماوس ببرید تا tooltip جزئیات موجودی را نشان دهد.
 </p>
 
 <div class="panes">
 
   <div class="pane old">
-    <h2><span class="tag bad">قبل</span> inline-flex + gap (باگ)</h2>
+    <h2><span class="tag bad">قبل</span> متن کامل داخل کارت (بزرگ و شکسته)</h2>
     <div class="cell">
       <div style="font-size:.85rem"><span style="color:#b91c1c">✕</span> P-2028 – روتول</div>
       <div class="unit-line">
@@ -80,25 +86,24 @@
       </div>
     </div>
     <p style="font-size:.72rem;color:#b91c1c;margin:6px 0 0">
-      آیتم‌های flex تا حداقل عرض جمع می‌شوند؛ کلمات فارسی بین حروف می‌شکنند و با gap از هم فاصله می‌گیرند.
+      کارت چند خطی و جاگیر؛ در حالت باگ اولیه حتی بین حروف هم می‌شکست.
     </p>
   </div>
 
   <div class="pane new">
-    <h2><span class="tag ok">بعد</span> inline-block (اصلاح‌شده)</h2>
+    <h2><span class="tag ok">بعد</span> نشان کوچک یک‌خطی + جزئیات در tooltip</h2>
     <div class="cell">
       <div style="font-size:.85rem"><span style="color:#b91c1c">✕</span> P-2028 – روتول</div>
       <div class="unit-line">
         <span>واحد: عدد</span>
-        <span class="invoice-stock-inline-warning" role="status">
-          <i class="badge-icon">⛔</i> <strong>ناموجود</strong> —
-          موجودی انبار: <b class="num"><bdi dir="ltr">0</bdi></b>
-          <span class="invoice-stock-asof">(تا ۱۴۰۴/۹/۱۳)</span>
+        <span class="invoice-stock-inline-warning" role="status" title="موجودی انبار: 0 (تا ۱۴۰۴/۹/۱۳)">
+          <i class="badge-icon">⛔</i><strong>ناموجود</strong>
+          <span class="visually-hidden">— موجودی انبار: 0 (تا ۱۴۰۴/۹/۱۳)</span>
         </span>
       </div>
     </div>
     <p style="font-size:.72rem;color:#15803d;margin:6px 0 0">
-      متن مثل یک جملهٔ معمولی فقط در فاصله‌ها می‌شکند؛ حروف کلمات به‌هم چسبیده می‌مانند.
+      فقط یک نشان کوچک «ناموجود»؛ کل خط «واحد + نشان» در یک ردیف جا می‌شود.
     </p>
   </div>
 

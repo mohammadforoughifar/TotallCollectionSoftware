@@ -10,15 +10,18 @@
 /* Explicit warning in the sale picker and in the selected row, not just a red zero.
    جریان متنی معمولی (نه flex): در سلول باریک جدول، آیتم‌های flex جمع می‌شوند و
    کلمات فارسی بین حروفشان می‌شکند (فاصله بین حروف). با inline-block کلمات فقط
-   در فاصله‌ها شکسته می‌خورند و متن یک‌دست می‌ماند. */
+   در فاصله‌ها شکسته می‌خورند و متن یک‌دست می‌ماند.
+   کارت کوچک و یک‌خطی نگه داشته می‌شود (nowrap + padding کم) تا زیر کالا جا نگیرد؛
+   جزئیات موجودی در tooltip و متن مخفی برای صفحه‌خوان‌ها می‌ماند. */
 .invoice-stock-alert, .invoice-stock-inline-warning {
     display: inline-block;
+    white-space: nowrap;
     color: #991b1b; background: #fff1f2; border: 1px solid #fda4af;
-    border-radius: 7px; padding: .15rem .45rem; font-size: .77rem;
-    font-weight: 800; line-height: 1.5; opacity: 1;
+    border-radius: 6px; padding: .05rem .35rem; font-size: .72rem;
+    font-weight: 800; line-height: 1.45; opacity: 1;
 }
 .invoice-stock-inline-warning { margin-top: .1rem; }
-.invoice-stock-alert i, .invoice-stock-inline-warning i { font-size: .86rem; }
+.invoice-stock-alert i, .invoice-stock-inline-warning i { font-size: .78rem; }
 
 /* استایل مشترک گردش دو مرحله‌ای خرید و فروش. */
 .purchase-steps {
