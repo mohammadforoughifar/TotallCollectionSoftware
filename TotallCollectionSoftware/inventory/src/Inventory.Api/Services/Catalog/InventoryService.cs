@@ -1163,7 +1163,7 @@ public class InventoryService : IInventoryService
             ["barcode"] = 9, ["desc"] = 10, ["vat"] = 0, ["status"] = 0, ["taxCode"] = 0,
             ["initialQty"] = 0
         };
-        // حداکثر ۲۰ ستون کافی است (قالب رسمی ۱۳ ستون دارد). خواندن سلول خالی
+        // حداکثر ۲۰ ستون کافی است (قالب رسمی ۱۴ ستون دارد). خواندن سلول خالی
         // در ClosedXML بیخطر است و وابستگی به LastCellUsed روی سطر خالی نداریم.
         var headers = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var c = 1; c <= 20; c++)
@@ -1228,8 +1228,16 @@ public class InventoryService : IInventoryService
         var isService = kind == ProductImportKind.Services;
 
         using var wb = new ClosedXML.Excel.XLWorkbook(excelStream);
-        var ws = wb.Worksheets.FirstOrDefault()
-            ?? throw new InvalidOperationException("فایل اکسل فاقد کاربرگ (Sheet) است.");
+        var expectedSheet = isService ? "خدمات" : "کالاها";
+        var oppositeSheet = isService ? "کالاها" : "خدمات";
+        var ws = wb.Worksheets.FirstOrDefault(x =>
+            x.Name.Equals(expectedSheet, StringComparison.OrdinalIgnoreCase));
+        if (ws is null && wb.Worksheets.Any(x =>
+                x.Name.Equals(oppositeSheet, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(
+                $"نوع ورود انتخاب‌شده با برگهٔ «{oppositeSheet}» سازگار نیست؛ نوع ورود درست را انتخاب کنید.");
+        ws ??= wb.Worksheets.FirstOrDefault()
+               ?? throw new InvalidOperationException("فایل اکسل فاقد کاربرگ (Sheet) است.");
 
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 0;
         if (lastRow < 2)
@@ -1481,7 +1489,7 @@ public class InventoryService : IInventoryService
             : throw new InvalidOperationException($"مقدار «{cell.GetString()}» عدد معتبری نیست.");
     }
 
-    private static string[] ProductTemplateHeaders(ProductImportKind kind)
+    internal static string[] ProductTemplateHeaders(ProductImportKind kind)
     {
         var isService = kind == ProductImportKind.Services;
         // ترتیب ۱۰ ستون اول با فایلهای قدیمی یکسان است؛ ستونهای تازه به انتها اضافه شدهاند.

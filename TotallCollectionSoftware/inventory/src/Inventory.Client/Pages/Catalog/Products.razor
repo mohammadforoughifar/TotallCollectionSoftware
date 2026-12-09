@@ -25,7 +25,7 @@
                        PdfLabel="چاپ فهرست"
                        PdfTitle="پیش‌نمایش و چاپ فهرست کالاها"
                        ExcelLabel="خروجی اکسل"
-                       ExcelTitle="خروجی اکسل از همه کالاهای فهرست"
+                       ExcelTitle="خروجی سازگار با قالب ورود اکسل؛ کالاها و خدمات در برگه‌های جداگانه"
                        ButtonClass="btn-sm btn-outline-secondary" />
         <button class="btn btn-outline-primary" @onclick="() => OpenImport(ProductImportKind.Goods)">
             <i class="bi bi-file-earmark-excel"></i> ورود کالا از اکسل
@@ -441,6 +441,7 @@
                 </button>
                 را دانلود کنید، @(importKind == ProductImportKind.Services ? "خدمات" : "کالاها") را مطابق آن وارد کرده و سپس فایل را بارگذاری نمایید.
                 فایل نمونه ستونهای «ارزش افزوده» و «@(importKind == ProductImportKind.Services ? "وضعیت خدمت" : "وضعیت کالا")» را هم دارد@(importKind == ProductImportKind.Goods ? "؛ ستون «تعداد اولیه» موجودی اول دوره هر کالا در انبار انتخابی است و همهٔ سطرهای دارای موجودی در یک سند خریدِ موجودی اولیه ثبت می‌شوند" : "").
+                فایل خروجی فهرست کالاها نیز همین قالب را دارد؛ برگهٔ کالا یا خدمات بر اساس نوع انتخاب‌شده خوانده می‌شود.
                 @if (importKind == ProductImportKind.Goods)
                 {
                     <span>گروه یا واحد جدید به‌صورت خودکار در اطلاعات پایه ساخته می‌شود.</span>

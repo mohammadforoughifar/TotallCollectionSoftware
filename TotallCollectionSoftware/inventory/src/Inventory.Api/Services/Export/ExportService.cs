@@ -294,6 +294,78 @@ public class ExportService : IExportService
         return spec;
     }
 
+    /// <summary>
+    /// برگه‌های کالا و خدمات را با سربرگ‌های قالب ورود می‌سازد تا خروجیِ همین صفحه
+    /// بتواند از مسیر ورود گروهی اکسل دوباره خوانده شود.
+    /// </summary>
+    public async Task<IReadOnlyList<ExportSpec>> BuildProductImportSheetsAsync(ExportQuery q)
+    {
+        var page = await _wh.GetProductsAsync(q.Search, q.CategoryId, q.WarehouseId,
+            q.Below, q.ActiveOnly, 1, q.MaxRows);
+        if (page.TotalCount > page.Items.Count)
+            throw new InvalidOperationException(
+                $"تعداد ردیف‌های منطبق ({page.TotalCount}) از سقف خروجی ({page.Items.Count}) بیشتر است؛ برای جلوگیری از فایل ناقص، فیلترها را محدودتر کنید.");
+
+        return new[]
+        {
+            ProductImportSheet(ProductImportKind.Goods, page.Items.Where(p => !p.IsService)),
+            ProductImportSheet(ProductImportKind.Services, page.Items.Where(p => p.IsService))
+        };
+    }
+
+    private static ExportSpec ProductImportSheet(ProductImportKind kind, IEnumerable<InvProduct> products)
+    {
+        var isService = kind == ProductImportKind.Services;
+        var headers = InventoryService.ProductTemplateHeaders(kind);
+        var formats = new (ExportValueKind Kind, double Width, bool Wrap, bool PreserveFractions)[]
+        {
+            (ExportValueKind.Text, 62, false, false),
+            (ExportValueKind.Text, 30, true, false),
+            (ExportValueKind.Text, 24, false, false),
+            (ExportValueKind.Text, 18, false, false),
+            (ExportValueKind.Money, 22, false, true),
+            (ExportValueKind.Money, 22, false, true),
+            (ExportValueKind.Number, 18, false, true),
+            (ExportValueKind.Number, 18, false, true),
+            (ExportValueKind.Text, 24, false, false),
+            (ExportValueKind.Text, 40, true, false),
+            (ExportValueKind.Number, 16, false, true),
+            (ExportValueKind.Text, 16, false, false),
+            (ExportValueKind.Text, 22, false, false),
+            (ExportValueKind.Number, 20, false, true)
+        };
+        if (headers.Length != formats.Length)
+            throw new InvalidOperationException("تعداد ستون‌های قالب ورود کالا با خروجی اکسل سازگار نیست.");
+
+        var spec = new ExportSpec
+        {
+            Title = isService ? "خدمات" : "کالاها",
+            FileBaseName = "Products-Import",
+            Landscape = true,
+            ShowRowNumbers = false
+        };
+        for (var i = 0; i < headers.Length; i++)
+        {
+            var format = formats[i];
+            spec.Columns.Add(new ExportColumn(headers[i], format.Kind, format.Width)
+            {
+                Wrap = format.Wrap,
+                PreserveFractionalDigits = format.PreserveFractions
+            });
+        }
+
+        foreach (var p in products)
+        {
+            spec.Rows.Add(new ExportRow(
+                p.Code, p.Name, p.CategoryName, p.Unit,
+                p.PurchasePrice, p.SalePrice, p.ReorderPoint, p.MaxStock,
+                p.Barcode, p.Description, p.InvoiceVatValue,
+                p.IsActive ? "فعال" : "غیرفعال", p.TaxCode,
+                isService ? 0m : p.TotalStock));
+        }
+        return spec;
+    }
+
     private async Task<ExportSpec> DocsAsync(ExportQuery q)
     {
         var nature = ParseEnum<StockNature>(q.Nature);
