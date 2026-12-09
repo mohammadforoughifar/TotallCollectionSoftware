@@ -1,0 +1,4 @@
+.history-summary{display:flex;gap:.75rem;flex-wrap:wrap;margin-bottom:1rem}
+.history-summary>div{flex:1;min-width:145px;padding:.7rem .85rem;background:#f8fafc;border:1px solid #e6eaf2;border-radius:10px}
+.history-summary small,.history-summary strong{display:block;color:#334155}.history-summary small{color:#59677b}
+.history-table{min-width:660px;font-size:.85rem}.history-table th{background:#f1f5f9;color:#334155}

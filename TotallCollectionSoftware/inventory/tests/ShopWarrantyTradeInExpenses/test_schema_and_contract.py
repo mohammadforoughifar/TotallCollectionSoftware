@@ -122,15 +122,12 @@ class SchemaTests(unittest.TestCase):
 
 class SourceContractTests(unittest.TestCase):
     def test_signed_chart_and_print_table(self):
-        s = source('src/Inventory.Client/Pages/Operations/OperationsOrderReport.razor')
-        for term in ('TrendZeroStyle', 'TrendBarStyle', 'point.Amount < 0', 'order-trend-negative', 'd-print-block', 'MoneyExact()'):
+        s = source('src/Inventory.Client/Pages/Operations/OrderReportTrend.razor')
+        for term in ('trend-zero-grid', 'Y(p.Amount)', 'p.Amount < 0', 'class="trend-data"', 'MoneyExact()'):
             self.assertIn(term, s)
-        # A negative return bucket extends below the zero baseline, never above it.
-        minimum, maximum, value = -40, 60, -20
-        zero = -minimum / (maximum - minimum)
-        bottom = zero - abs(value) / (maximum - minimum)
-        self.assertLess(bottom, zero)
-        self.assertAlmostEqual(bottom + abs(value) / (maximum - minimum), zero)
+        printer = source('src/Inventory.Client/wwwroot/js/shop-print-preview.js')
+        self.assertIn("mode === 'order-report'", printer)
+        self.assertIn("clone.querySelectorAll('details.trend-data')", printer)
 
     def test_warranty_zero_customer_no_sale_and_stock_out_consumers(self):
         s = source('src/Inventory.Api/Services/Catalog/InventoryService.cs')

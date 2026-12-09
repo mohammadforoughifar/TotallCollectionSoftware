@@ -173,12 +173,16 @@ public static class SaleChequeCancellationService
                 PaymentMethod = PaymentMethod.Credit,
                 Description = $"برگشت کامل بابت ابطال فاکتور {sale.Number}"
             };
-            foreach (var (orig, prod, remQty, amounts) in remainingLineItems)
+            var stock = await InventoryService.ReturnStockAtDateAsync(db, sale.WarehouseId, operationDate,
+                remainingLineItems.Where(i => !i.Prod.IsService).Select(i => i.Prod.Id));
+            foreach (var (orig, prod, remQty, amounts) in remainingLineItems.OrderBy(i => i.Orig.Id))
             {
+                decimal? before = prod.IsService ? null : stock.GetValueOrDefault(prod.Id);
+                if (before.HasValue) stock[prod.Id] = before.Value + remQty;
                 returnTxn.Lines.Add(new TransactionLine
                 {
                     CompanyId = sale.CompanyId,
-                    ProductId = prod.Id,
+                    ProductId = prod.Id, ReturnOfLineId = orig.Id, NonStockReturn = prod.IsService, StockBeforeReturn = before,
                     Quantity = remQty,
                     Price = decimal.Round(amounts.GoodsBeforeVat / remQty, 2, MidpointRounding.ToEven),
                     GrossAmount = amounts.GoodsBeforeVat,

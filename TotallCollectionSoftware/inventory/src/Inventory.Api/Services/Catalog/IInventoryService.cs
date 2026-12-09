@@ -102,6 +102,8 @@ public interface IInventoryService
     Task ReverseSaleChequeReceiptAsync(int chequeId, SaleChequeReceiptReversalCommand cmd, string? user);
     Task ChangeSaleChequeStatusAsync(int chequeId, SaleChequeStatusCommand cmd, string? user);
     Task<List<SaleChequeStatusHistoryItem>> GetSaleChequeStatusHistoryAsync(int chequeId);
+    Task<SaleChequeReturnPreviewDto> PreviewOrderReturnAsync(int id, SaleChequeReturnPreviewRequest request);
+    Task<SaleChequeReturnSummaryDto> PostOrderReturnAsync(int id, SaleChequeReturnCommand cmd, string? actor);
     Task<SaleChequeReturnPreviewDto> PreviewSaleChequeReturnAsync(int saleId, SaleChequeReturnPreviewRequest req);
     Task<SaleChequeReturnSummaryDto> ReturnSaleChequeOrderAsync(int saleId, SaleChequeReturnCommand cmd, string? user);
     Task ReplaceSaleChequeAsync(int chequeId, SaleChequeReplaceCommand cmd, string? user);
@@ -144,11 +146,19 @@ public interface IInventoryService
     /// <summary>کالاهای موجود برای پنل معرف (نیازمند دسترسی CanViewProducts).</summary>
     Task<List<ReferrerProductItem>> GetReferrerProductsAsync(int referrerId, string? search, bool bypassFlag = false, Paging.Request? pagination = null);
     Task<PagedResult<Order>> GetOrdersAsync(TransactionType type, DateTime? from, DateTime? to, int? partyId, int? warehouseId, int page, int pageSize, bool? hasChequeIncome = null, bool openingOnly = false);
+    Task<ScrapDocument> CreateScrapAsync(ScrapCommand command);
+    Task<PagedResult<ScrapDocument>> GetScrapAsync(int page, int pageSize);
     Task DeleteOrderAsync(int id, string? user = null, bool allowUntrackedRollback = false);
     Task<decimal> SuggestPriceAsync(int productId, TransactionType type);
 
     /// <summary>آخرین سند خریدی که شامل این کالاست (برای نمایش در فرم فروش).</summary>
     Task<Order?> GetLastPurchaseAsync(int productId);
+    /// <summary>
+    /// فهرست ردیف‌های خرید حاوی کالا/عبارت جستجو به ترتیب جدیدترین فاکتور، همراه با ماندهٔ
+    /// «قابل برگشت» هر ردیف. صرفاً فهرست نامزد است؛ ثبت برگشت از مسیر عادی دیالوگ انجام می‌شود.
+    /// </summary>
+    Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string? search, int page, int pageSize);
+    Task<PagedResult<PurchaseReturnLineCandidateDto>> SearchPurchaseReturnLinesAsync(PurchaseReturnLineQuery query);
 
     // ---------------- گزارش‌ها ----------------
     Task<List<KardexRow>> GetKardexAsync(int productId, int? warehouseId, DateTime? from, DateTime? to, Paging.Request? pagination = null);

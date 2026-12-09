@@ -1,0 +1,54 @@
+<div class="jalali-range-picker" @onkeydown="KeyDown">
+    <button type="button" class="filter-control date-range-button" aria-expanded="@open" @onclick="Toggle">
+        <i class="bi bi-calendar3"></i><span>@(From.HasValue || To.HasValue ? $"{Label(From)} — {Label(To)}" : "همهٔ تاریخ‌ها")</span><i class="bi bi-chevron-down"></i>
+    </button>
+    @if (open)
+    {
+        <div class="calendar-popover" role="dialog" aria-label="انتخاب بازه شمسی">
+            <div class="calendar-head"><button type="button" aria-label="ماه قبل" @onclick="() => Move(-1)"><i class="bi bi-chevron-right"></i></button>
+                <strong>@PersianDate.MonthName(month) @Fa.Digits(year)</strong>
+                <button type="button" aria-label="ماه بعد" @onclick="() => Move(1)"><i class="bi bi-chevron-left"></i></button></div>
+            <div class="calendar-selected"><span>از <b>@Label(start)</b></span><span>تا <b>@Label(end)</b></span></div>
+            <div class="calendar-weekdays">@foreach (var day in new[] { "ش", "ی", "د", "س", "چ", "پ", "ج" }) { <span>@day</span> }</div>
+            <div class="calendar-days">
+                @for (int i = 0; i < PersianDate.FirstDayColumn(year, month); i++) { <span></span> }
+                @for (int i = 1; i <= PersianDate.DaysInMonth(year, month); i++)
+                {
+                    var date = PersianDate.ToGregorian(year, month, i);
+                    <button type="button" aria-label="@PersianDate.ToLong(date)" class="@(date == start || date == end ? "range-edge" : date > start && date < end ? "in-range" : "")" @onclick="() => SelectDate(date)">@Fa.Digits(i)</button>
+                }
+            </div>
+            <div class="calendar-footer">
+                <button type="button" class="clear-calendar" @onclick="() => { start = end = null; }">پاک‌کردن</button>
+                <button type="button" class="cancel-calendar" @onclick="() => open = false">انصراف</button>
+                <button type="button" class="btn btn-sm btn-primary" @onclick="Apply">اعمال بازه</button>
+            </div>
+            @if (start.HasValue && !end.HasValue) { <small class="text-muted">روز پایان را انتخاب کنید، یا بازه را بدون پایان اعمال کنید.</small> }
+        </div>
+    }
+</div>
+@code {
+    [Parameter] public DateTime? From { get; set; }
+    [Parameter] public DateTime? To { get; set; }
+    [Parameter] public EventCallback<(DateTime? From, DateTime? To)> OnApply { get; set; }
+    private DateTime? start, end;
+    private int year, month;
+    private bool open;
+    private static string Label(DateTime? v) => v.HasValue ? PersianDate.ToLong(v.Value) : "—";
+    private void Toggle()
+    {
+        open = !open;
+        if (!open) return;
+        start = From; end = To;
+        (year, month, _) = PersianDate.FromGregorian(start ?? end ?? DateTime.Today);
+    }
+    private void Move(int delta) => (year, month) = PersianDate.AddMonths(year, month, delta);
+    private void SelectDate(DateTime value)
+    {
+        if (!start.HasValue || end.HasValue) { start = value; end = null; }
+        else if (value < start) { end = start; start = value; }
+        else end = value;
+    }
+    private void KeyDown(KeyboardEventArgs e) { if (e.Key == "Escape") open = false; }
+    private Task Apply() { open = false; return OnApply.InvokeAsync((start, end)); }
+}

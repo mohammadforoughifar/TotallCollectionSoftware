@@ -2026,12 +2026,12 @@ public class WarehousingService : IWarehousingService
 
         decimal qty = 0;
         foreach (var t in txns)
-            foreach (var l in t.Lines.Where(l => l.ProductId == productId))
+            foreach (var l in t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn))
                 qty = t.Type switch
                 {
                     TransactionType.Purchase => qty + l.Quantity,
                     TransactionType.SaleReturn => qty + l.Quantity,
-                    TransactionType.Sale or TransactionType.WarrantyOut => qty - l.Quantity,
+                    TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => qty - l.Quantity,
                     _ => l.Quantity
                 };
         return qty;
@@ -2124,7 +2124,7 @@ public class WarehousingService : IWarehousingService
             .Select(t => new
             {
                 t.Id, t.Date, t.Type, t.Number, t.Description, t.PartyId, t.WarehouseId,
-                Lines = t.Lines.Where(l => l.ProductId == productId)
+                Lines = t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn)
                     .Select(l => new { l.Id, l.Quantity, l.Price, l.UnitCostSnapshot, l.Description }).ToList()
             })
             .ToListAsync();
@@ -2159,7 +2159,9 @@ public class WarehousingService : IWarehousingService
                         ev.InValue = l.Quantity * unitCost;
                         break;
                     case TransactionType.Sale:
+                    case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         ev.Nature = StockNature.Decrease;
                         ev.OutQty = l.Quantity;
                         ev.OutValue = l.Quantity * unitCost;
@@ -2344,7 +2346,9 @@ public class WarehousingService : IWarehousingService
         TransactionType.Purchase => "رسید خرید",
         TransactionType.Sale => "حواله فروش",
         TransactionType.SaleReturn => "برگشت از فروش",
+        TransactionType.PurchaseReturn => "برگشت از خرید",
         TransactionType.WarrantyOut => "خروج گارانتی",
+        TransactionType.Scrap => "ضایعات",
         TransactionType.Adjustment => "تعدیل موجودی",
         _ => "سند انبار"
     };

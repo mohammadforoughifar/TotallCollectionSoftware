@@ -26,7 +26,13 @@ public enum TransactionType
     SaleReturn = 4,
 
     /// <summary>خروج واقعی قطعه یا دستگاه برای گارانتی، بدون فروش و درآمد مشتری.</summary>
-    WarrantyOut = 5
+    WarrantyOut = 5,
+
+    /// <summary>خروج کالا بابت برگشت خرید، مرتبط با ردیف‌های فاکتور مبدأ.</summary>
+    PurchaseReturn = 6,
+
+    /// <summary>خروج کالای غیرقابل استفاده در سند ضایعات.</summary>
+    Scrap = 7
 }
 
 /// <summary>وضعیت پذیرش تعمیر</summary>

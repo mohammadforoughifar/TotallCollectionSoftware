@@ -399,6 +399,9 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     {
         OperationId = Guid.NewGuid(), Date = new DateTime(2026, 6, 3), Reason = "تست ابطال کامل"
     }, "tester");
+    var cancelledItem = (await creationService.GetOrderAsync(fullSale.Id))!.ChequeReturns.Single(r => r.IsCancellation).Items.Single();
+    Check(cancelledItem.StockBefore.HasValue && cancelledItem.StockAfter == cancelledItem.StockBefore + 2m,
+        "new cancellation history records dated stock before and after without inventing legacy values");
     var stmtAfterCancel = await creationService.GetPartyStatementDetailAsync(e2eParty.Id);
     Check(stmtAfterCancel.ClosingBalance == 0 && stmtAfterCancel.SaleGoodsTotal == 0 && stmtAfterCancel.SaleChequeIncomeTotal == 0,
         "atomic cancellation zeroes customer statement, goods total and cheque income");
@@ -441,6 +444,19 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
         Lines = new() { new Inventory.Shared.Dtos.SaleChequeReturnLineDto { OriginalLineId = origLineId, Quantity = 1 } },
         Decision = SaleChequeReturnDecision.ReplaceCheque, ConfirmedTotalCredit = 125
     }, "tester");
+    var postedReturn = (await creationService.GetOrderAsync(sale250.Id))!.ChequeReturns.Single();
+    var returnedItem = postedReturn.Items.Single();
+    Check(returnedItem.OriginalLineId == origLineId && retPreview.Items.Single().StockBefore is decimal priorStock &&
+          returnedItem.StockBefore == priorStock && returnedItem.StockAfter == priorStock + 1,
+        "charged return history preserves the dated stock shown in the preview");
+    var returnOnly = await new OperationsReportsService(db).GetOrderReportAsync(TransactionType.Sale,
+        postedReturn.Date, postedReturn.Date, e2eParty.Id, wh.Id);
+    Check(returnOnly.Events.Count(e => e.SourceId == sale250.Id) == 1 && returnOnly.ReturnAmount == 125m &&
+          returnOnly.Trend.Single().Amount == -100m, "one charged return event includes VAT/goods and reversed cheque separately");
+    var restrictedReturn = await new OperationsReportsService(db).GetOrderReportAsync(TransactionType.Sale,
+        postedReturn.Date, postedReturn.Date, e2eParty.Id, wh.Id, includeChequeIncome: false);
+    Check(restrictedReturn.GoodsAmount == restrictedReturn.TotalAmount && restrictedReturn.Trend.Single().Amount == -125m &&
+          restrictedReturn.ChequeIncomeAmount == 0, "restricted reader receives combined amounts throughout the report");
     var stockAfterReturn = await db.Stocks.SingleAsync(s => s.WarehouseId == wh.Id && s.ProductId == costProduct.Id);
     Check(stockAfterReturn.AvgCost == 80, "returned item restores stock at frozen cost rather than sale price");
 
@@ -826,7 +842,7 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
         Cheques = new() { new Inventory.Shared.Dtos.ChequeDto { Number = "CHARGED-CREDIT-CHQ", Amount = 100, DueDate = new DateTime(2026, 7, 14) } },
         Installments = new() { new Inventory.Shared.Dtos.InstallmentDto { No = 1, Amount = 50, DueDate = new DateTime(2026, 7, 15) } },
         ChequeCharge = new Inventory.Shared.Dtos.SaleChequeChargeInput { CalculatorBaseAmount = 200, CalculatorRatePercent = 5,
-            CalculatorMonths = 5, AdjustmentRatePercent = 3, AdjustmentPeriodDays = 30 }
+            CalculatorMonths = 5, AdjustmentRatePercent = 3, AdjustmentPeriodDays = 30, ConfirmedCreditDueDate = new DateTime(2026, 8, 1) }
     }, "tester");
     Check((await creationService.GetOrderCreditStateAsync(chargedCreditSale.Id)).AvailableCredit == 100,
         "charged sale has only its unreserved credit remainder available");

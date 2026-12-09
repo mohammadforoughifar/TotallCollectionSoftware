@@ -1,0 +1,4 @@
+.purchase-finder { max-height: 70vh; overflow-y: auto; overflow-x: hidden; }
+.purchase-finder .form-label { font-size: .85rem; }
+.purchase-finder small { color: #64748b; }
+@media (max-width: 767px) { .purchase-finder { max-height: 68vh; } }

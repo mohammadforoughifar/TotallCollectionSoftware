@@ -26,7 +26,9 @@ public class OrderLine
     /// <summary>خدمات است؟</summary>
     public bool IsService { get; set; }
 
-    /// <summary>مقدار قبلاً برگشت‌داده‌شده از این سطر فروش.</summary>
+    public bool? AllowsFractionalQuantity { get; set; }
+
+    /// <summary>مقدار قبلاً برگشت‌داده‌شده از همین سطر خرید یا فروش.</summary>
     public decimal ReturnedQuantity { get; set; }
     public decimal RemainingQuantity => Math.Max(0, Quantity - ReturnedQuantity);
 
@@ -59,6 +61,8 @@ public class Order
     public decimal TotalAmount { get; set; }
     /// <summary>ردیف مستقل درآمد تاخیر تادیه چک؛ فاکتورهای قدیمی صفر دارند.</summary>
     public decimal ChequeIncomeAmount { get; set; }
+    public decimal IssuedChequeIncomeAmount { get; set; }
+    public decimal IssuedAmount => GoodsAmount + ReturnedGoodsAmount + IssuedChequeIncomeAmount;
     /// <summary>آیا ردیف تاخیر تادیه چک روی این سند وجود دارد (حتی اگر مبلغ جاری پس از اصلاح صفر شده باشد).</summary>
     public bool HasChequeCharge { get; set; }
     /// <summary>جمع کالا و مالیات برگشت‌داده‌شده از این فاکتور.</summary>
@@ -146,6 +150,10 @@ public class Order
 
     /// <summary>این سند از ماژول افتتاح حساب آمده است (رنگ و فیلتر ستون نوع).</summary>
     public bool IsOpeningDocument { get; set; }
+
+    public decimal ReturnedQuantity => Lines.Sum(l => l.ReturnedQuantity);
+    public bool IsFullyReturned => Lines.Count > 0 && Lines.All(l => l.RemainingQuantity == 0);
+    public bool CanReturnGoods => (IsPurchase || IsSale) && !IsOpeningDocument && !IsCancelled && Lines.Any(l => l.RemainingQuantity > 0);
 
     public bool IsPosted { get; set; } = true;
     public bool CanDelete { get; set; } = true;
@@ -340,8 +348,21 @@ public class SaleChequeReturnPreviewRequest
     public List<SaleChequeReturnLineDto> Lines { get; set; } = new();
 }
 
+public class OrderReturnItemDto
+{
+    public int OriginalLineId { get; set; }
+    public string ProductName { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public decimal Quantity { get; set; }
+    public decimal GoodsBeforeVat { get; set; }
+    public decimal Vat { get; set; }
+    public decimal? StockBefore { get; set; }
+    public decimal? StockAfter { get; set; }
+}
+
 public class SaleChequeReturnPreviewDto
 {
+    public List<OrderReturnItemDto> Items { get; set; } = new();
     public decimal GoodsBeforeVat { get; set; }
     public decimal Vat { get; set; }
     public decimal Income { get; set; }
@@ -362,6 +383,8 @@ public class SaleChequeReturnCommand
 
 public class SaleChequeReturnSummaryDto
 {
+    public List<OrderReturnItemDto> Items { get; set; } = new();
+    public bool IsCancellation { get; set; }
     public int Id { get; set; }
     public string ReturnNumber { get; set; } = "";
     public DateTime Date { get; set; }
@@ -369,7 +392,7 @@ public class SaleChequeReturnSummaryDto
     public decimal VatAmount { get; set; }
     public decimal IncomeAmount { get; set; }
     public decimal TotalCredit => GoodsAmount + VatAmount + IncomeAmount;
-    public decimal BalanceAfter { get; set; }
+    public decimal? BalanceAfter { get; set; }
     public decimal UncollectedChequeExcess { get; set; }
     public SaleChequeReturnDecision Decision { get; set; }
 }
@@ -950,4 +973,68 @@ public class OpeningBalanceEditCommand
     public string? ChequeBranchName { get; set; }
     public string? ChequeSayadId { get; set; }
     public int? ChequeAccountId { get; set; }
+}
+
+/// <summary>
+/// یک ردیف نامزد برای «برگشت از خرید»: ردیف فاکتور خرید کالا، به همراه
+/// ماندهٔ «قابل برگشت» محاسبه‌شده در سرور. این ردیف‌ها صرفاً فهرست‌اند؛ ثبت برگشت فقط
+/// از مسیر دیالوگ استاندارد برگشت انجام می‌شود.
+/// </summary>
+public class PurchaseReturnLineCandidateDto
+{
+    /// <summary>شناسهٔ سند خرید مبدأ (برای باز کردن دیالوگ برگشت).</summary>
+    public int OrderId { get; set; }
+    public string OrderNumber { get; set; } = "";
+    public DateTime OrderDate { get; set; }
+    public int? PartyId { get; set; }
+    public string PartyName { get; set; } = "";
+    public int WarehouseId { get; set; }
+    public string WarehouseName { get; set; } = "";
+    public PaymentMethod PaymentMethod { get; set; }
+    /// <summary>شناسهٔ ردیف خرید داخل سند مبدأ.</summary>
+    public int LineId { get; set; }
+    public int ProductId { get; set; }
+    public string ProductName { get; set; } = "";
+    public string ProductCode { get; set; } = "";
+    public string ProductBarcode { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public bool IsService { get; set; }
+    /// <summary>مقدار ثبت‌شده در فاکتور خرید.</summary>
+    public decimal Quantity { get; set; }
+    /// <summary>مجموع مقدار برگشتی ثبت‌شده برای همین ردیف (برگشت‌های عادی).</summary>
+    public decimal ReturnedQuantity { get; set; }
+    /// <summary>مقدار فاکتور منهای مجموع برگشت‌های قبلی.</summary>
+    public decimal RemainingQuantity { get; set; }
+    /// <summary>قیمت خرید واحد ثبت‌شده در ردیف (پیش از تخفیف).</summary>
+    public decimal Price { get; set; }
+}
+
+/// <summary>پارامترهای جستجوی «برگشت از خرید کالا محور» در فهرست ردیف‌های خرید.</summary>
+public class PurchaseReturnLineQuery
+{
+    /// <summary>کالای انتخاب‌شده؛ در صورت نبودن، <see cref="Search"/> روی نام/کد/بارکد اعمال می‌شود.</summary>
+    public int? ProductId { get; set; }
+    /// <summary>عبارت جستجوی کالا (نام، کد، بارکد) با پشتیبانی از ارقام فارسی/عربی.</summary>
+    public string? Search { get; set; }
+    public DateTime? From { get; set; }
+    public DateTime? To { get; set; }
+    public int? PartyId { get; set; }
+    public int? WarehouseId { get; set; }
+    public PaymentMethod? PaymentMethod { get; set; }
+    /// <summary>بخشی از شمارهٔ فاکتور خرید (بدون حساسیت به حروف بزرگ/کوچک).</summary>
+    public string? InvoiceNumber { get; set; }
+    /// <summary>نمایش ردیف‌های کاملاً برگشتی (مانده صفر) هم در فهرست.</summary>
+    public bool IncludeFullyReturned { get; set; }
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 50;
+}
+
+/// <summary>کالای قابل انتخاب در جستجوی برگشت خرید؛ بدون اطلاعات هزینه.</summary>
+public class PurchaseReturnProductDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Barcode { get; set; } = "";
+    public string Unit { get; set; } = "";
 }

@@ -3,6 +3,7 @@ using Inventory.Api.Services.Invoicing;
 using Inventory.Api.Services.Repairs;
 using Inventory.Shared;
 using Inventory.Shared.Dtos;
+using static Inventory.Api.Services.Reports.OrderReportProjection;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Api.Services.Reports;
@@ -21,98 +22,47 @@ public class OperationsReportsService : IOperationsReportsService
         EnsureOrderType(type);
         (from, to) = NormalizeRange(from, to);
 
-        var query = OrderQuery(type, from, to, partyId, warehouseId);
+        // Filter the source independently of its date: an invoice outside the range may be returned today.
+        var sources = OrderQuery(type, null, null, partyId, warehouseId);
         if (hasChequeIncome.HasValue)
-            query = query.Where(t => _db.SaleChequeCharges.Any(c => c.TransactionId == t.Id && c.Amount > 0) == hasChequeIncome.Value);
-        var documents = await query
-            .Include(t => t.Lines)
-            .OrderBy(t => t.Date).ThenBy(t => t.Id)
-            .ToListAsync();
+            sources = sources.Where(t => _db.SaleChequeCharges.Any(c => c.TransactionId == t.Id && (c.InitialAmount > 0 || c.Amount > 0)) == hasChequeIncome.Value);
+        var documents = await ApplyDateRange(sources, from, to)
+            .Select(t => new { t.Id, t.Number, t.Date, t.Amount, t.PartyId, t.WarehouseId, t.PaymentMethod,
+                Quantities = t.Lines.Select(l => l.Quantity).ToList() }).ToListAsync();
+        var ids = documents.Select(t => t.Id).ToList();
+        var charges = await _db.SaleChequeCharges.AsNoTracking().Where(c => ids.Contains(c.TransactionId))
+            .Select(c => new { c.TransactionId, c.Amount, c.InitialAmount }).ToDictionaryAsync(c => c.TransactionId);
+        var returnRows = await LoadPeriodReturnsAsync(type, sources, from, to);
+        var partyIds = documents.Select(t => t.PartyId ?? 0).Concat(returnRows.Select(r => r.PartyId)).Distinct().ToList();
+        var whIds = documents.Select(t => t.WarehouseId).Concat(returnRows.Select(r => r.WarehouseId)).Distinct().ToList();
+        var names = await _db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
+        var warehouses = await _db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var purchaseInterest = type == TransactionType.Purchase
+            ? (await _db.PurchaseChequeInterests.AsNoTracking().Where(x => ids.Contains(x.TransactionId)).Select(x => x.Amount).ToListAsync()).Sum() : 0m;
+        var entries = new List<OrderReportEntry>(documents.Count + returnRows.Count);
 
-        var partyIds = documents.Where(t => t.PartyId.HasValue).Select(t => t.PartyId!.Value).Distinct().ToList();
-        var partyNames = partyIds.Count == 0
-            ? new Dictionary<int, string>()
-            : await _db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id))
-                .ToDictionaryAsync(p => p.Id, p => p.Name);
-
-        var documentIds = documents.Select(t => t.Id).ToList();
-        var charges = await _db.SaleChequeCharges.AsNoTracking()
-            .Where(c => documentIds.Contains(c.TransactionId))
-            .Select(c => new { c.TransactionId, c.Amount }).ToListAsync();
-        var chargeById = charges.ToDictionary(c => c.TransactionId, c => c.Amount);
-        // سود چک خرید در مبلغ فاکتور جمع نشده است؛ گزارش باید آن را جدا و صریح نشان دهد.
-        var purchaseInterestRows = type == TransactionType.Purchase
-            ? await _db.PurchaseChequeInterests.AsNoTracking()
-                .Where(x => documentIds.Contains(x.TransactionId))
-                .Select(x => new { x.TransactionId, x.Amount }).ToListAsync()
-            : new();
-        var purchaseInterestTotal = purchaseInterestRows.Sum(x => x.Amount);
-        if (documents.Any(t => chargeById.TryGetValue(t.Id, out var charge) && (charge < 0 || charge > t.Amount)))
-            throw new InvalidOperationException("مبلغ تاخیر تادیه چک با مبلغ یکی از فاکتورها مطابقت ندارد.");
-        var chequeIncomeTotal = charges.Sum(c => c.Amount);
-
-        var returnRows = type == TransactionType.Sale
-            ? await LoadSaleReturnsInPeriodAsync(from, to, partyId, warehouseId, hasChequeIncome)
-            : new List<PeriodReturnRow>();
-        var returnedGoodsTotal = returnRows.Sum(r => r.GoodsWithVat);
-        var returnedQtyTotal = returnRows.Sum(r => r.Quantity);
-
-        var result = new OperationsOrderReportDto
+        // Charge.Amount is mutable (returns and due-date adjustments). Use the invoice's issued charge;
+        // a returned charge belongs on the return's date, not retroactively on the original invoice.
+        foreach (var t in documents)
         {
-            Type = type,
-            From = from,
-            To = to,
-            DocumentCount = documents.Count,
-            LineCount = documents.Sum(t => t.Lines.Count),
-            TotalQuantity = documents.Sum(t => t.Lines.Sum(l => l.Quantity)) - returnedQtyTotal,
-            TotalAmount = documents.Sum(t => t.Amount) - returnedGoodsTotal,
-            GoodsAmount = documents.Sum(t => t.Amount) - (includeChequeIncome ? chequeIncomeTotal : 0m) - returnedGoodsTotal,
-            ChequeIncomeAmount = includeChequeIncome ? chequeIncomeTotal : 0m,
-            PurchaseChequeInterestAmount = purchaseInterestTotal
-        };
-        result.AverageDocumentAmount = result.DocumentCount == 0
-            ? 0m
-            : result.GoodsAmount / result.DocumentCount;
-
-        var groupByDay = GroupByDay(from, to, documents.Select(t => t.Date).Concat(returnRows.Select(r => r.Date)));
-        var returnByBucket = returnRows.GroupBy(r => BucketStart(r.Date, groupByDay))
-            .ToDictionary(g => g.Key, g => g.Sum(x => x.GoodsWithVat));
-        var allBuckets = documents.Select(t => BucketStart(t.Date, groupByDay))
-            .Concat(returnByBucket.Keys).Distinct().OrderBy(d => d).ToList();
-        var docByBucket = documents.ToLookup(t => BucketStart(t.Date, groupByDay));
-        result.Trend = allBuckets
-            .Select(key =>
-            {
-                var g = docByBucket[key];
-                return new OperationsOrderTrendPoint
-                {
-                    PeriodStart = key,
-                    Label = PeriodLabel(key, groupByDay),
-                    DocumentCount = g.Count(),
-                    Amount = g.Sum(t => t.Amount - (includeChequeIncome ? chargeById.GetValueOrDefault(t.Id) : 0m)) - returnByBucket.GetValueOrDefault(key)
-                };
-            })
-            .ToList();
-
-        var returnByParty = returnRows.Where(r => r.PartyId.HasValue).GroupBy(r => r.PartyId!.Value)
-            .ToDictionary(g => g.Key, g => (Qty: g.Sum(x => x.Quantity), Amt: g.Sum(x => x.GoodsWithVat)));
-        result.TopParties = documents
-            .Where(t => t.PartyId.HasValue)
-            .GroupBy(t => t.PartyId!.Value)
-            .Select(g => new OperationsPartyReportRow
-            {
-                PartyId = g.Key,
-                PartyName = partyNames.TryGetValue(g.Key, out var name) ? name : "—",
-                DocumentCount = g.Count(),
-                TotalQuantity = g.Sum(t => t.Lines.Sum(l => l.Quantity)) - (returnByParty.TryGetValue(g.Key, out var rp) ? rp.Qty : 0m),
-                TotalAmount = g.Sum(t => t.Amount - (includeChequeIncome ? chargeById.GetValueOrDefault(t.Id) : 0m)) - (returnByParty.TryGetValue(g.Key, out var rp2) ? rp2.Amt : 0m)
-            })
-            .OrderByDescending(p => p.TotalAmount)
-            .ThenBy(p => p.PartyName)
-            .Take(10)
-            .ToList();
-
-        return result;
+            charges.TryGetValue(t.Id, out var charge);
+            if (charge is not null && (charge.Amount < 0 || charge.InitialAmount < 0 || charge.Amount > t.Amount))
+                throw new InvalidOperationException("درآمد چک با مبلغ فاکتور مطابقت ندارد.");
+            var goods = t.Amount - (charge?.Amount ?? 0m);
+            var issued = goods + (charge?.InitialAmount ?? 0m);
+            entries.Add(new(new OrderReportEvent { Id = t.Id, SourceId = t.Id, Number = t.Number, SourceNumber = t.Number,
+                PartyId = t.PartyId ?? 0, PartyName = names.GetValueOrDefault(t.PartyId ?? 0, "—"), Warehouse = warehouses.GetValueOrDefault(t.WarehouseId, "—"),
+                Date = t.Date, Amount = issued, Quantity = t.Quantities.Sum(), LineCount = t.Quantities.Count,
+                Status = PaymentMix.Fa(t.PaymentMethod) }, goods));
+        }
+        foreach (var r in returnRows)
+        {
+            var amount = r.Goods + r.Income;
+            entries.Add(new(new OrderReportEvent { Id = r.Id, Number = r.Number, SourceId = r.SourceId, SourceNumber = r.SourceNumber,
+                PartyId = r.PartyId, PartyName = names.GetValueOrDefault(r.PartyId, "—"), Warehouse = warehouses.GetValueOrDefault(r.WarehouseId, "—"),
+                Date = r.Date, Amount = -amount, Quantity = r.Qty, LineCount = r.Lines, Status = r.Cancelled ? "ابطال فاکتور" : "برگشت کالا" }, -r.Goods));
+        }
+        return OrderReportProjection.Build(type, from, to, entries, includeChequeIncome, purchaseInterest);
     }
 
     public async Task<ChequeIncomeReportDto> GetChequeIncomeReportAsync(DateTime? from, DateTime? to, int? partyId)
@@ -164,7 +114,7 @@ public class OperationsReportsService : IOperationsReportsService
         if (includeOrders)
         {
             var query = _db.Transactions.AsNoTracking()
-                .Where(t => t.Type == TransactionType.Purchase || t.Type == TransactionType.Sale || t.Type == TransactionType.SaleReturn);
+                .Where(t => t.Type == TransactionType.Purchase || t.Type == TransactionType.Sale || t.Type == TransactionType.SaleReturn || t.Type == TransactionType.PurchaseReturn);
             // اسناد افتتاحیه ([OPENING:...]، شرح‌های قدیمی یا کالای ساختگی OPN) خرید/فروش
             // واقعی نیستند؛ از جمع‌های داشبورد عملیاتی کنار گذاشته می‌شوند. قاعده:
             // OpeningBalanceEdit.StrictSectionOf (همان قاعدهٔ OrderQuery و فهرست اسناد).
@@ -199,7 +149,7 @@ public class OperationsReportsService : IOperationsReportsService
             var sales = transactions.Where(t => t.Type == TransactionType.Sale).ToList();
             var saleReturns = transactions.Where(t => t.Type == TransactionType.SaleReturn).ToList();
             result.PurchaseCount = purchases.Count;
-            result.PurchaseTotal = purchases.Sum(t => t.Amount);
+            result.PurchaseTotal = purchases.Sum(t => t.Amount) - transactions.Where(t => t.Type == TransactionType.PurchaseReturn).Sum(t => t.Amount);
             result.SaleCount = sales.Count;
             result.SaleTotal = sales.Sum(t => t.Amount) - saleReturns.Sum(t => t.Amount);
 
@@ -309,6 +259,7 @@ public class OperationsReportsService : IOperationsReportsService
         {
             var point = PointFor(transaction.Date);
             if (transaction.Type == TransactionType.Purchase) point.Purchase += transaction.Amount;
+            else if (transaction.Type == TransactionType.PurchaseReturn) point.Purchase -= transaction.Amount;
             else if (transaction.Type == TransactionType.Sale) point.Sale += transaction.Amount;
             else if (transaction.Type == TransactionType.SaleReturn) point.Sale -= transaction.Amount;
         }
@@ -408,68 +359,31 @@ public class OperationsReportsService : IOperationsReportsService
         return (from, to);
     }
 
-    private static bool GroupByDay(DateTime? from, DateTime? to, IEnumerable<DateTime> dates)
+    private sealed record PeriodReturnRow(int Id, string Number, int SourceId, string SourceNumber, int PartyId,
+        int WarehouseId, DateTime Date, int Lines, decimal Qty, decimal Goods, decimal Income, bool Cancelled);
+
+    private async Task<List<PeriodReturnRow>> LoadPeriodReturnsAsync(TransactionType type, IQueryable<Transaction> sources, DateTime? from, DateTime? to)
     {
-        var values = dates.Select(d => d.Date).ToList();
-        var start = from?.Date ?? (values.Count > 0 ? values.Min() : DateTime.Today.AddDays(-30));
-        var end = to?.Date ?? (values.Count > 0 ? values.Max() : DateTime.Today);
-        return Math.Abs((end - start).TotalDays) <= 45;
-    }
-
-    private static DateTime BucketStart(DateTime date, bool byDay)
-    {
-        if (byDay) return date.Date;
-        var (year, month, _) = PersianDate.FromGregorian(date);
-        return PersianDate.ToGregorian(year, month, 1);
-    }
-
-    private static string PeriodLabel(DateTime date, bool byDay)
-        => byDay ? PersianDate.ToShortFa(date) : PersianDate.MonthLabel(date);
-
-    private sealed record PeriodReturnRow(DateTime Date, int? PartyId, decimal Quantity, decimal GoodsWithVat);
-
-    private async Task<List<PeriodReturnRow>> LoadSaleReturnsInPeriodAsync(
-        DateTime? from, DateTime? to, int? partyId, int? warehouseId, bool? hasChequeIncome)
-    {
-        var q = _db.SaleChequeReturns.AsNoTracking()
-            .Include(r => r.SaleTransaction)
-            .Include(r => r.Lines)
-            .AsQueryable();
-        if (from.HasValue) q = q.Where(r => r.Date >= from.Value.Date);
-        if (to.HasValue)
-        {
-            var end = EndExclusive(to.Value);
-            q = q.Where(r => r.Date < end);
-        }
-        if (partyId is > 0) q = q.Where(r => r.SaleTransaction.PartyId == partyId.Value);
-        if (warehouseId is > 0) q = q.Where(r => r.SaleTransaction.WarehouseId == warehouseId.Value);
-        if (hasChequeIncome.HasValue)
-            q = q.Where(r => _db.SaleChequeCharges.Any(c => c.Id == r.SaleChequeChargeId && c.Amount > 0) == hasChequeIncome.Value);
-        var list = await q.ToListAsync();
-        var rows = list.Select(r => new PeriodReturnRow(
-            r.Date, r.SaleTransaction.PartyId, r.Lines.Sum(l => l.Quantity), r.GoodsAmount + r.VatAmount)).ToList();
-
-        var cancelQ = _db.SaleChequeCancellations.AsNoTracking()
-            .Include(c => c.SaleTransaction)
-            .Include(c => c.ReturnTransaction).ThenInclude(rt => rt!.Lines)
-            .Where(c => c.ReversedGoodsAmount + c.ReversedVatAmount > 0);
-        if (from.HasValue) cancelQ = cancelQ.Where(c => c.Date >= from.Value.Date);
-        if (to.HasValue)
-        {
-            var end = EndExclusive(to.Value);
-            cancelQ = cancelQ.Where(c => c.Date < end);
-        }
-        if (partyId is > 0) cancelQ = cancelQ.Where(c => c.SaleTransaction.PartyId == partyId.Value);
-        if (warehouseId is > 0) cancelQ = cancelQ.Where(c => c.SaleTransaction.WarehouseId == warehouseId.Value);
-        if (hasChequeIncome.HasValue)
-            cancelQ = cancelQ.Where(c => _db.SaleChequeCharges.Any(ch => ch.Id == c.SaleChequeChargeId && ch.Amount > 0) == hasChequeIncome.Value);
-        var cancels = await cancelQ.ToListAsync();
-        rows.AddRange(cancels.Select(c => new PeriodReturnRow(
-            c.Date,
-            c.SaleTransaction.PartyId,
-            c.ReturnTransaction?.Lines.Sum(l => l.Quantity) ?? 0m,
-            c.ReversedGoodsAmount + c.ReversedVatAmount)));
-        return rows;
+        var kind = type == TransactionType.Sale ? TransactionType.SaleReturn : TransactionType.PurchaseReturn;
+        var returns = ApplyDateRange(_db.Transactions.AsNoTracking().Where(t => t.Type == kind), from, to);
+        // There is exactly one source of truth for each kind of posting. Do not union the
+        // historical charge ledger with its stock document as if they were two returns.
+        var links = from r in returns
+                    select new { Doc = r, SourceId = r.ReturnOfOrderId
+                        ?? _db.SaleChequeReturns.Where(c => c.ReturnTransactionId == r.Id).Select(c => (int?)c.SaleTransactionId).FirstOrDefault()
+                        ?? _db.SaleChequeCancellations.Where(c => c.ReturnTransactionId == r.Id).Select(c => (int?)c.SaleTransactionId).FirstOrDefault() };
+        var rows = await (from link in links join source in sources on link.SourceId equals (int?)source.Id
+                          select new { link.Doc.Id, link.Doc.Number, link.Doc.Date, link.Doc.Amount,
+                              SourceId = source.Id, SourceNumber = source.Number, source.PartyId, source.WarehouseId,
+                              Income = _db.SaleChequeReturns.Where(r => r.ReturnTransactionId == link.Doc.Id).Select(r => (decimal?)r.IncomeAmount).FirstOrDefault(),
+                              Reversed = _db.SaleChequeCancellations.Where(c => c.ReturnTransactionId == link.Doc.Id).Select(c => (decimal?)c.ReversedIncomeDelta).FirstOrDefault() })
+            .ToListAsync();
+        var ids = rows.Select(r => r.Id).ToList();
+        var quantities = (await _db.TransactionLines.AsNoTracking().Where(l => ids.Contains(l.TransactionId))
+            .Select(l => new { l.TransactionId, l.Quantity }).ToListAsync()).ToLookup(l => l.TransactionId);
+        return rows.Select(r => new PeriodReturnRow(r.Id, r.Number, r.SourceId, r.SourceNumber, r.PartyId ?? 0,
+            r.WarehouseId, r.Date, quantities[r.Id].Count(), quantities[r.Id].Sum(l => l.Quantity), r.Amount,
+            r.Income ?? Math.Max(0m, -(r.Reversed ?? 0m)), r.Reversed.HasValue)).ToList();
     }
 
     private sealed class TransactionReportRow

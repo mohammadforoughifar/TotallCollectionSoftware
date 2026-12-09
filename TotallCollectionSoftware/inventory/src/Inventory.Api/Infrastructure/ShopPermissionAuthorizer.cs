@@ -21,7 +21,7 @@ public static class ShopPermissionAuthorizer
         {
             TransactionType.Sale or TransactionType.SaleReturn => Section(permissions, "Sale", write) ||
                 (!write && (Section(permissions, "OrderReports", false) || Section(permissions, "PartyStatements", false) || Section(permissions, "Dashboard", false))),
-            TransactionType.Purchase => Section(permissions, "Purchase", write) ||
+            TransactionType.Purchase or TransactionType.PurchaseReturn => Section(permissions, "Purchase", write) ||
                 (!write && (Section(permissions, "OrderReports", false) || Section(permissions, "PartyStatements", false) || Section(permissions, "Dashboard", false))),
             TransactionType.Initial or TransactionType.Adjustment => Section(permissions, "OpeningBalance", write),
             _ => false
@@ -32,6 +32,8 @@ public static class ShopPermissionAuthorizer
         IReadOnlySet<string> permissions, string module, string action)
     {
         if (permissions.Contains($"{module}.{action}")) return true;
+        if (module == "Shop" && action == "Scrap.View" && permissions.Contains("Shop.Scrap.Manage") &&
+            context.ActionDescriptor is ControllerActionDescriptor { ControllerName: "Scrap" }) return true;
         if (!module.Equals("Orders", StringComparison.OrdinalIgnoreCase))
         {
             // Main deliberately separates shop and ERP permissions. Never turn a shop
@@ -139,6 +141,8 @@ public static class ShopPermissionAuthorizer
         if (name == "ChequeStatusHistory") return !write && (Section(permissions, "Installments", false) || Section(permissions, "Sale", false));
         if (name is "PreviewChequeReturn" or "ReturnChequeOrder" or "RefundCredit" or "AllocateCredit" or "CancelChequeOrder" or "EditChequeOrder")
             return Section(permissions, "Sale", true);
+        if (name is "PurchaseReturnLines" or "PurchaseReturnProducts")
+            return !write && OrderType(permissions, TransactionType.Purchase, false);
         if (name is "GetAll" or "SuggestPrice" or "InvoiceProducts" or "InvoiceWarehouses" or "InvoiceParties")
             return context.ActionArguments.TryGetValue("type", out var typeArg) && typeArg is TransactionType requestedType && OrderType(permissions, requestedType, write);
         if (name == "Create")
@@ -150,7 +154,7 @@ public static class ShopPermissionAuthorizer
             var creditType = await db.Transactions.AsNoTracking().Where(t => t.Id == creditOrderId).Select(t => (TransactionType?)t.Type).FirstOrDefaultAsync();
             return (creditType is TransactionType.Sale or TransactionType.Purchase) && OrderType(permissions, creditType.Value, write);
         }
-        if (name is "GetById" or "Update" or "Delete" or "ReconcileCash")
+        if (name is "GetById" or "Update" or "Delete" or "ReconcileCash" or "PreviewReturn" or "PostReturn")
         {
             if (!context.ActionArguments.TryGetValue("id", out var orderArg) || orderArg is not int orderId || orderId <= 0) return false;
             var existing = await db.Transactions.AsNoTracking().Where(t => t.Id == orderId).Select(t => (TransactionType?)t.Type).FirstOrDefaultAsync();

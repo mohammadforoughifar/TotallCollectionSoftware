@@ -591,7 +591,9 @@ else
     {
         TransactionType.Sale => @<span class="badge badge-out">فروش</span>,
         TransactionType.WarrantyOut => @<span class="badge badge-out">گارانتی</span>,
+        TransactionType.Scrap => @<span class="badge badge-out">ضایعات</span>,
         TransactionType.Purchase => @<span class="badge badge-in">خرید</span>,
+        TransactionType.PurchaseReturn => @<span class="badge badge-out">برگشت خرید</span>,
         TransactionType.SaleReturn => @<span class="badge badge-in">برگشت فروش</span>,
         _ => @<span class="badge badge-adjust">اصلاح موجودی</span>
     };

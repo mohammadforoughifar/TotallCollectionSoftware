@@ -64,6 +64,8 @@ public static class ShopSections
         new("Sale",            "فروش (فاکتور فروش)",                       "bi-cart3",          true,
             Array.Empty<string>(), ["orders/sale"]),
 
+        new("Scrap", "ضایعات", "bi-trash3", true, Array.Empty<string>(), ["shop/scrap"]),
+
         new("GoodsIssue",      "بیجک (حوالهٔ تحویل کالا)",                 "bi-box-seam",       true,
             Array.Empty<string>(), ["goods-issues"]),
 

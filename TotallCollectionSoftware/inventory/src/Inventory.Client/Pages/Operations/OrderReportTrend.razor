@@ -1,0 +1,96 @@
+@using System.Globalization
+<article class="insight-card trend-card">
+    <div class="insight-head"><div><h2>روند @Side خالص</h2><p>@Basis · مبالغ به ریال؛ خط صفر مرز مثبت و منفی است.</p></div>
+        <span class="period-select">@Period @(Days > 0 ? $"· {Days.Num()} روز" : "")</span></div>
+    @if (Points.Count == 0)
+    { <p class="text-muted text-center py-4">داده‌ای برای رسم روند موجود نیست.</p> }
+    else
+    {
+        <div class="trend-column-chart">
+            <svg class="trend-svg" viewBox="0 0 900 320" role="group" aria-label="نمودار ستونی روند خالص @Side؛ مثبت و منفی نسبت به صفر">
+                @for (int i = -2; i <= 2; i++)
+                {
+                    var value = scale * i / 2; var y = Y(value);
+                    <g><line x1="110" x2="880" y1="@F(y)" y2="@F(y)" class="ops-line-grid @(i == 0 ? "trend-zero-grid" : "")" />
+                        <text x="100" y="@F(y + 4)" text-anchor="end" class="ops-line-label">@value.MoneyExact()</text></g>
+                }
+                @for (int i = 0; i < Points.Count; i++)
+                {
+                    var index = i; var p = Points[i];
+                    var x = PlotLeft + (Bucket(p.PeriodStart) - firstBucket + 0.5m) * slotWidth;
+                    var y = Y(p.Amount);
+                    <g class="trend-hit-group @(i == active ? "is-active" : "")" role="button" tabindex="0" aria-label="@Readout(p)"
+                       @onpointerenter="() => Select(index)" @onfocus="() => Select(index)" @onclick="() => Select(index)" @onkeydown="e => Key(e, index)">
+                        <title>@Readout(p)</title>
+                        <rect class="trend-slot" x="@F(x - slotWidth / 2)" y="15" width="@F(slotWidth)" height="270" />
+                        @if (p.Amount == 0)
+                        {
+                            <line class="trend-flat" x1="@F(x - barWidth / 2)" x2="@F(x + barWidth / 2)" y1="@F(ZeroY)" y2="@F(ZeroY)" />
+                        }
+                        else
+                        {
+                            <rect class="trend-bar @(p.Amount < 0 ? "bar-negative" : "")" x="@F(x - barWidth / 2)" y="@F(Math.Min(ZeroY, y))"
+                                  width="@F(barWidth)" height="@F(Math.Abs(y - ZeroY))" rx="2" />
+                        }
+                    </g>
+                    @if (i % Math.Max(1, (Points.Count + 8) / 9) == 0 || i == Points.Count - 1)
+                    {
+                        <g><text x="@F(x)" y="300" text-anchor="middle" class="ops-line-label">@(Report.DailyTrend ? Fa.Digits(PersianDate.FromGregorian(p.PeriodStart).Day) : PersianDate.MonthName(PersianDate.FromGregorian(p.PeriodStart).Month))</text></g>
+                    }
+                }
+            </svg>
+        </div>
+        <div class="trend-point-info" aria-live="polite">
+            @if (active < 0) { <span>برای دیدن مبلغ دقیق، یک ستون را انتخاب کنید.</span> }
+            else
+            {
+                var p = Points[active];
+                <strong class="ops-readout-date">@p.Label</strong><span>ناخالص: @p.Gross.MoneyExact() ریال</span>
+                <span>برگشتی: @p.Returned.MoneyExact() ریال</span><b class="@(p.Amount < 0 ? "text-danger" : "")">خالص: @p.Amount.MoneyExact() ریال</b>
+                <small>@p.DocumentCount.Num() فاکتور · @p.ReturnCount.Num() برگشت</small>
+            }
+        </div>
+        <div class="trend-range-summary">@(Report.From?.ToFa() ?? "ابتدا") — @(Report.To?.ToFa() ?? "انتها") · @Basis: <b>@Report.GoodsAmount.MoneyExact() ریال</b></div>
+        <div class="chart-legend"><span><i class="legend-net"></i> خالص مثبت</span><span><i class="legend-negative"></i> خالص منفی</span><span><i class="legend-zero"></i> خط مبنای صفر</span></div>
+        <details class="trend-data"><summary>جدول مبالغ @Period و تعداد اسناد</summary><div class="table-responsive"><table>
+            <thead><tr><th>دوره</th><th>فاکتور / برگشت</th><th>ناخالص</th><th>برگشتی</th><th>خالص (ریال)</th></tr></thead>
+            <tbody>@foreach (var p in Points) { <tr><td>@p.Label</td><td>@p.DocumentCount.Num() / @p.ReturnCount.Num()</td><td>@p.Gross.MoneyExact()</td><td>@((-p.Returned).MoneyExact())</td><td>@p.Amount.MoneyExact()</td></tr> }</tbody>
+        </table></div></details>
+    }
+</article>
+@code {
+    [Parameter, EditorRequired] public OperationsOrderReportDto Report { get; set; } = default!;
+    [Parameter] public bool ShowCheque { get; set; }
+    private List<OperationsOrderTrendPoint> Points => Report.Trend;
+    private bool Purchase => Report.Type == TransactionType.Purchase;
+    private string Side => Purchase ? "خرید" : "فروش";
+    private string Basis => Purchase ? "خرید منهای برگشتی، بدون سود چک" : ShowCheque ? "کالا و خدمات منهای برگشتی، بدون درآمد چک" : "جمع فاکتورها منهای برگشتی";
+    private string Period => Report.DailyTrend ? "روزانه" : "ماهانه";
+    private int Days => Report.From.HasValue && Report.To.HasValue ? (Report.To.Value - Report.From.Value).Days + 1 : 0;
+    private const decimal PlotLeft = 110m, PlotWidth = 770m, ZeroY = 147.5m;
+    private decimal scale, slotWidth, barWidth;
+    private int firstBucket, active = -1;
+
+    protected override void OnParametersSet()
+    {
+        active = -1;
+        if (Points.Count == 0) return;
+        scale = Math.Max(1, Points.Max(p => Math.Abs(p.Amount)));
+        firstBucket = Bucket(Report.From ?? Points[0].PeriodStart);
+        var lastBucket = Bucket(Report.To ?? Points[^1].PeriodStart);
+        slotWidth = PlotWidth / Math.Max(1, lastBucket - firstBucket + 1);
+        barWidth = Math.Min(44m, slotWidth * 0.72m);
+    }
+    // Give each calendar day (or Persian month) its own slot, including periods without entries.
+    private int Bucket(DateTime date)
+    {
+        if (Report.DailyTrend) return DateOnly.FromDateTime(date).DayNumber;
+        var (year, month, _) = PersianDate.FromGregorian(date);
+        return year * 12 + month - 1;
+    }
+    private decimal Y(decimal amount) => ZeroY - (amount / scale) * 122.5m;
+    private static string F(decimal n) => n.ToString("0.##", CultureInfo.InvariantCulture);
+    private static string Readout(OperationsOrderTrendPoint p) => $"{p.Label}؛ ناخالص {p.Gross.MoneyExact()}، برگشتی {p.Returned.MoneyExact()}، خالص {p.Amount.MoneyExact()} ریال";
+    private void Select(int index) => active = index;
+    private void Key(KeyboardEventArgs e, int index) { if (e.Key is "Enter" or " ") Select(index); }
+}

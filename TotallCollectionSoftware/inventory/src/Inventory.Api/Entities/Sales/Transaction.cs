@@ -63,6 +63,13 @@ public class Transaction : ICompanyOwned
     /// <summary>مبلغ تسویه‌شده تاکنون (نسیه/اقساط)</summary>
     public decimal SettledAmount { get; set; }
 
+    // Ordinary shop returns keep the invoice immutable. Charged sales retain their dedicated ledger.
+    public int? ReturnOfOrderId { get; set; }
+    public Guid? ReturnOperationId { get; set; }
+    /// <summary>ماندهٔ فاکتور پس از همین برگشت؛ تسویه‌های بعدی این سابقه را تغییر نمی‌دهند.</summary>
+    public decimal? ReturnBalanceAfter { get; set; }
+    [MaxLength(120)] public string? ReturnedBy { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
     public List<TransactionLine> Lines { get; set; } = new();

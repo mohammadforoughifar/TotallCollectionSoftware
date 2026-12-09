@@ -1,4 +1,5 @@
 @page "/orders/{Type}"
+@implements IDisposable
 @inject IApiClient ApiClient
 @inject IAuthState Auth
 @inject IOrderService OrderSvc
@@ -12,6 +13,7 @@
 
 <PageTitle>@(isPurchase ? "خرید" : "فروش")</PageTitle>
 
+<ShopOrderTabs />
 <div class="page-head">
     <div>
         <h1>@(isPurchase ? "اسناد خرید" : "اسناد فروش")</h1>
@@ -32,6 +34,10 @@
         <button class="btn btn-primary" @onclick="OpenNew">
             <i class="bi bi-plus-lg"></i> @(isPurchase ? "خرید جدید" : "فروش جدید")
         </button>
+        @if (isPurchase)
+        {
+            <button type="button" class="btn btn-outline-primary" @onclick="OpenPurchaseReturnFinder"><i class="bi bi-arrow-return-left"></i> برگشت از خرید</button>
+        }
     </div>
 </div>
 
@@ -120,9 +126,9 @@
                     <tbody>
                         @foreach (var o in items)
                         {
-                            <tr data-order-copy-context tabindex="0" title="برای کپی این فاکتور F7 را بزنید">
+                            <tr class="invoice-activator" data-order-copy-context tabindex="0" @onclick="() => View(o)" @onkeydown="e => RowKey(e, o)" title="برای کپی این فاکتور F7 را بزنید">
                                 <td class="doc-number fw-700 text-primary">
-                                    @o.Number
+                                    <div>@o.Number</div>@ReturnBadge(o)
                                     @if (o.IsCancelled)
                                     {
                                         <span class="badge badge-soft-muted fs-8 me-1">ابطال‌شده</span>
@@ -152,8 +158,9 @@
                                         }
                                     </td>
                                 }
-                                <td class="text-end">
+                                <td class="text-end text-nowrap" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
                                     <button class="btn btn-sm btn-light" title="مشاهده" @onclick="() => View(o)"><i class="bi bi-eye text-primary"></i></button>
+                                    <OrderReturnButton Document="o" OnClick="() => OpenReturn(o)" />
                                     <button type="button" class="btn btn-sm btn-light" data-order-copy title="کپی فاکتور (F7 روی ردیف)" aria-label="کپی فاکتور"
                                             @onclick="() => OpenCopy(o)" disabled="@(copyingId != 0)"><i class="bi bi-copy text-primary"></i></button>
                                     @if (!isPurchase)
@@ -187,7 +194,6 @@
                                     }
                                     @if (o.IsSale && o.HasChequeCharge && !o.IsCancelled)
                                     {
-                                        <button class="btn btn-sm btn-light" title="برگشت کالا" @onclick="() => OpenReturn(o)"><i class="bi bi-arrow-return-right text-warning"></i></button>
                                         @if (o.AvailableCustomerCredit > 0)
                                         {
                                             <button class="btn btn-sm btn-light" title="تعیین‌تکلیف بستانکاری مشتری" @onclick="() => OpenCreditSettlement(o)"><i class="bi bi-wallet2 text-success"></i></button>
@@ -197,8 +203,8 @@
                                             @onclick="() => OpenOrderCredit(o)" disabled="@orderCreditOpening"><i class="bi bi-cash-stack text-primary"></i></button>
                                     @if (!o.IsCancelled)
                                     {
-                                        <button class="btn btn-sm btn-light" title="ویرایش" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil text-primary"></i></button>
-                                        <button class="btn btn-sm btn-light" title="@(o.HasChequeCharge ? "ابطال فاکتور" : DeleteTitle(o))" @onclick="() => Delete(o)"><i class="bi bi-trash text-danger"></i></button>
+                                        <button class="btn btn-sm btn-light" title="@(o.ChequeReturns.Count == 0 ? "ویرایش" : HistoryLockText)" disabled="@(o.ChequeReturns.Count > 0)" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil text-primary"></i></button>
+                                        <button class="btn btn-sm btn-light" title="@DeleteTitle(o)" disabled="@DeleteLocked(o)" @onclick="() => Delete(o)"><i class="bi bi-trash text-danger"></i></button>
                                     }
                                 </td>
                             </tr>
@@ -211,7 +217,7 @@
             <div class="cards-mobile">
                 @foreach (var o in items)
                 {
-                    <div class="m-card @(isPurchase ? "st-received" : "st-ready")" data-order-copy-context tabindex="0" title="برای کپی این فاکتور F7 را بزنید">
+                    <div class="m-card invoice-activator @(isPurchase ? "st-received" : "st-ready")" data-order-copy-context tabindex="0" @onclick="() => View(o)" @onkeydown="e => RowKey(e, o)" title="برای کپی این فاکتور F7 را بزنید">
                         <div class="m-card-head">
                             <div class="m-card-icon"><i class="bi @(isPurchase ? "bi-bag-plus" : "bi-cart3")"></i></div>
                             <div class="flex-grow-1 min-w-0">
@@ -225,6 +231,7 @@
                             </div>
                         </div>
                         <div class="m-card-body">
+                            @ReturnBadge(o)
                             <div class="m-card-money">
                                 <div>
                                     <div class="fs-8 text-muted">مبلغ کل</div>
@@ -239,8 +246,9 @@
                                 }
                             </div>
                         </div>
-                        <div class="m-card-actions">
+                        <div class="m-card-actions" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
                             <button class="btn btn-light" @onclick="() => View(o)"><i class="bi bi-eye"></i> مشاهده</button>
+                            <OrderReturnButton Document="o" Text="برگشت" OnClick="() => OpenReturn(o)" />
                             <button type="button" class="btn btn-light text-primary" data-order-copy title="کپی فاکتور (F7 روی ردیف)"
                                     @onclick="() => OpenCopy(o)" disabled="@(copyingId != 0)"><i class="bi bi-copy"></i> کپی فاکتور</button>
                             <button class="btn btn-light text-primary" title="@(isPurchase ? "چاپ رسید خرید" : "چاپ فاکتور فروش")"
@@ -258,7 +266,6 @@
                             </button>
                             @if (o.IsSale && o.HasChequeCharge && !o.IsCancelled)
                             {
-                                <button class="btn btn-light text-warning" @onclick="() => OpenReturn(o)"><i class="bi bi-arrow-return-right"></i> برگشت</button>
                                 @if (o.AvailableCustomerCredit > 0)
                                 {
                                     <button class="btn btn-light text-success" @onclick="() => OpenCreditSettlement(o)"><i class="bi bi-wallet2"></i> بستانکاری</button>
@@ -267,8 +274,8 @@
                             <button type="button" class="btn btn-light text-primary" @onclick="() => OpenOrderCredit(o)" disabled="@orderCreditOpening"><i class="bi bi-cash-stack"></i> نسیه و سوابق</button>
                             @if (!o.IsCancelled)
                             {
-                                <button class="btn btn-light text-primary" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil"></i> ویرایش</button>
-                                <button class="btn btn-light text-danger" @onclick="() => Delete(o)"><i class="bi bi-trash"></i></button>
+                                <button class="btn btn-light text-primary" title="@(o.ChequeReturns.Count == 0 ? "ویرایش" : HistoryLockText)" disabled="@(o.ChequeReturns.Count > 0)" @onclick="() => OpenEdit(o)"><i class="bi bi-pencil"></i> ویرایش</button>
+                                <button class="btn btn-light text-danger" title="@DeleteTitle(o)" aria-label="@DeleteTitle(o)" disabled="@DeleteLocked(o)" @onclick="() => Delete(o)"><i class="bi bi-trash"></i></button>
                             }
                         </div>
                     </div>
@@ -441,7 +448,7 @@
                     <div class="text-muted mt-1">سود چک جدا از مبلغ کالا و بدون ارزش افزوده در جمع فاکتور منظور شده است.</div>
                 </div>
             }
-            <div class="d-flex justify-content-end align-items-center gap-3 mt-2">
+            <div class="d-flex flex-wrap justify-content-end align-items-center gap-3 mt-2">
                 @if (viewing.IsSale && CanSeeProfit && viewing.TotalProfit.HasValue)
                 {
                     <div>
@@ -470,7 +477,11 @@
                     }
                 }
                 <div>
-                    <span class="text-muted ms-2">مبلغ کل:</span>
+                    @if (viewing.ChequeReturns.Count > 0)
+                    {
+                        <span class="text-muted">هنگام صدور: <b>@viewing.IssuedAmount.MoneyExact()</b> · جمع برگشت: <b>@viewing.ChequeReturns.Sum(r => r.TotalCredit).MoneyExact()</b> ریال · </span>
+                    }
+                    <span class="text-muted ms-2">@(viewing.ChequeReturns.Count == 0 ? "مبلغ کل:" : "مبلغ فعلی:")</span>
                     <span class="fw-800 fs-5 text-primary num">@(UseExactAmounts(viewing) ? viewing.TotalAmount.MoneyExact() : viewing.TotalAmount.Money())</span>
                     <span class="fs-8 text-muted">ریال</span>
                 </div>
@@ -500,47 +511,14 @@
                     </div>
                 }
             </div>
-            @if (viewing.ChequeReturns.Count > 0)
-            {
-                <div class="mt-3">
-                    <div class="fw-700 fs-8 mb-2">سوابق برگشت کالا</div>
-                    <div class="table-responsive">
-                        <table class="table table-sm align-middle mb-0">
-                            <thead>
-                                <tr>
-                                    <th>سند برگشت</th>
-                                    <th>تاریخ</th>
-                                    <th class="text-start">کالا و مالیات</th>
-                                    <th class="text-start">کسر سود چک</th>
-                                    <th class="text-start">جمع بستانکاری</th>
-                                    <th>تصمیم چک</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var ret in viewing.ChequeReturns)
-                                {
-                                    <tr>
-                                        <td class="doc-number fw-700">@ret.ReturnNumber</td>
-                                        <td>@ret.Date.ToFa()</td>
-                                        <td class="text-start num">@((ret.GoodsAmount + ret.VatAmount).MoneyExact())</td>
-                                        <td class="text-start num">@ret.IncomeAmount.MoneyExact()</td>
-                                        <td class="text-start num fw-700">@ret.TotalCredit.MoneyExact()</td>
-                                        <td class="fs-8">@DecisionLabel(ret.Decision)</td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            }
         }
     </ChildContent>
     <Footer>
-        @if (viewing?.IsSale == true && viewing.HasChequeCharge)
+        @if (viewing is not null)
         {
-            <button class="btn btn-outline-warning" @onclick="() => OpenReturn(viewing!)">
-                <i class="bi bi-arrow-return-right"></i> برگشت کالا
-            </button>
+            <OrderReturnButton Document="viewing" Outline="true" Text="برگشت کالا" OnClick="() => OpenReturn(viewing)" />
+            @if (viewing.ChequeReturns.Count > 0)
+            { <button class="btn btn-outline-secondary" @onclick="() => OpenHistory(viewing)"><i class="bi bi-clock-history"></i> سوابق برگشت (@viewing.ChequeReturns.Count.Num())</button> }
         }
         <button type="button" class="btn btn-outline-secondary" data-hotkey="f7" @onclick="() => OpenCopy(viewing!)" disabled="@(viewing is null || copyingId != 0)">
             <i class="bi bi-copy"></i> کپی فاکتور (F7)
@@ -556,102 +534,10 @@
     </Footer>
 </Modal>
 
-<Modal Visible="returningOrder is not null" Title="@(returningOrder is null ? "" : $"برگشت کالا — فاکتور {returningOrder.Number}")" Size="modal-lg" OnClose="CloseReturn">
-    <ChildContent>
-        @if (returningOrder is not null)
-        {
-            <div class="row g-3 mb-3 align-items-end">
-                <div class="col-md-5">
-                    <label class="form-label fs-8">تاریخ برگشت</label>
-                    <DatePicker Value="returnDate" ValueChanged="OnReturnDateChanged" />
-                </div>
-                <div class="col-md-7 text-muted fs-8">
-                    مشتری: <strong class="text-dark">@returningOrder.PartyName</strong> |
-                    مانده کالای قابل برگشت را وارد کرده و پیش‌نمایش مبلغ برگشت را بررسی کنید.
-                </div>
-            </div>
-            <div class="table-responsive mb-3">
-                <table class="table table-sm align-middle">
-                    <thead>
-                        <tr>
-                            <th>کالا / خدمات</th>
-                            <th class="text-start">فروخته‌شده</th>
-                            <th class="text-start">قبلاً برگشتی</th>
-                            <th class="text-start">قابل برگشت</th>
-                            <th style="width:150px">مقدار برگشت</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var line in returningOrder.Lines)
-                        {
-                            var currentQty = returnQuantities.GetValueOrDefault(line.Id);
-                            <tr>
-                                <td>@line.ProductName <span class="text-muted fs-8">(@line.Unit)</span>@if (!string.IsNullOrWhiteSpace(line.Description)) { <div class="fs-8 text-muted">@line.Description</div> }</td>
-                                <td class="text-start num">@line.Quantity.Qty()</td>
-                                <td class="text-start num">@line.ReturnedQuantity.Qty()</td>
-                                <td class="text-start num fw-700">@line.RemainingQuantity.Qty()</td>
-                                <td>
-                                    <input type="number" step="0.01" min="0" max="@line.RemainingQuantity"
-                                           class="form-control form-control-sm num text-start"
-                                           disabled="@(line.RemainingQuantity <= 0 || returnSaving)"
-                                           value="@ReturnQuantityText(line.Id, currentQty)"
-                                           @onfocus="() => FocusReturnQuantity(line.Id)"
-                                           @onblur="() => BlurReturnQuantity(line.Id)"
-                                           @onchange="e => OnReturnQuantityChanged(line.Id, line.RemainingQuantity, e.Value?.ToString())" />
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-
-            @if (returnPreview is not null)
-            {
-                <div class="alert alert-light border py-2 px-3 mb-3">
-                    <div class="row g-2 fs-8">
-                        <div class="col-md-4">کالا بدون ارزش افزوده: <b class="num">@returnPreview.GoodsBeforeVat.MoneyExact()</b> ریال</div>
-                        <div class="col-md-4">ارزش افزوده برگشتی: <b class="num">@returnPreview.Vat.MoneyExact()</b> ریال</div>
-                        <div class="col-md-4">کسر نسبی تاخیر تادیه چک: <b class="num">@returnPreview.Income.MoneyExact()</b> ریال</div>
-                        <div class="col-md-4">جمع بستانکاری برگشت: <b class="num text-primary">@returnPreview.TotalCredit.MoneyExact()</b> ریال</div>
-                        <div class="col-md-4">مانده پیش از برگشت: <b class="num">@FormatSignedBalance(returnPreview.BalanceBefore)</b></div>
-                        <div class="col-md-4">مانده پس از برگشت: <b class="num">@FormatSignedBalance(returnPreview.BalanceAfter)</b></div>
-                    </div>
-                </div>
-                @if (returnPreview.UncollectedChequeExcess > 0)
-                {
-                    <div class="alert alert-warning py-2 px-3 mb-0">
-                        <div class="fw-700 fs-8 mb-2">
-                            مبلغ چک‌های وصول‌نشده به میزان <span class="num">@returnPreview.UncollectedChequeExcess.MoneyExact()</span> ریال بیشتر از مانده جدید فاکتور است. تصمیم مشتری را ثبت کنید (چک به صورت خودکار تغییر نمی‌کند):
-                        </div>
-                        <div class="d-flex flex-column gap-2 fs-8">
-                            <label class="d-flex align-items-center gap-2">
-                                <input type="radio" name="return-cheque-decision"
-                                       checked="@(returnDecision == SaleChequeReturnDecision.ReplaceCheque)"
-                                       @onchange="() => returnDecision = SaleChequeReturnDecision.ReplaceCheque" />
-                                <span>تعویض چک وصول‌نشده با چک متناسب با مانده</span>
-                            </label>
-                            <label class="d-flex align-items-center gap-2">
-                                <input type="radio" name="return-cheque-decision"
-                                       checked="@(returnDecision == SaleChequeReturnDecision.KeepChequeForGoods)"
-                                       @onchange="() => returnDecision = SaleChequeReturnDecision.KeepChequeForGoods" />
-                                <span>نگهداری چک فعلی نزد ما و دریافت کالای دیگر در قبال مازاد</span>
-                            </label>
-                        </div>
-                    </div>
-                }
-            }
-        }
-    </ChildContent>
-    <Footer>
-        <button class="btn btn-outline-secondary" @onclick="PreviewReturnAsync" disabled="@(returnSaving || !HasSelectedReturnLines)">
-            <i class="bi bi-calculator"></i> محاسبه پیش‌نمایش
-        </button>
-        <button class="btn btn-primary" data-hotkey="f1" @onclick="SubmitReturnAsync"
-                disabled="@(returnSaving || returnPreview is null || (returnPreview.UncollectedChequeExcess > 0 && returnDecision == SaleChequeReturnDecision.None))">
-            <i class="bi bi-check2"></i> ثبت قطعی برگشت
-        </button>
-        <button class="btn btn-light" @onclick="CloseReturn" disabled="@returnSaving">انصراف</button>
-    </Footer>
+<PurchaseReturnFinder @ref="purchaseReturnFinder" Parties="partyLookup" Warehouses="whLookup" OnSelect="OpenFinderReturn" />
+<OrderReturnDialog @key="txnType" @ref="returnDialog" OnSaved="ReturnSaved" />
+<Modal Visible="historyOrder is not null" Title="@($"سوابق برگشت — فاکتور {historyOrder?.Number}")" OnClose="() => historyOrder = null">
+    @if (historyOrder is not null) { <OrderReturnHistory Document="historyOrder" ShowCheque="CanSeeProfit" /> }
 </Modal>
 
 <Modal Visible="creditOrder is not null" Title="@(creditOrder is null ? "" : $"تعیین‌تکلیف بستانکاری مشتری — فاکتور {creditOrder.Number}")" Size="modal-lg" OnClose="CloseCreditModal">
@@ -884,7 +770,7 @@
 
     [Parameter] public string? Type { get; set; }
 
-    private bool isPurchase => Type == "purchase";
+    private bool isPurchase => string.Equals(Type, "purchase", StringComparison.OrdinalIgnoreCase);
     private TransactionType txnType => isPurchase ? TransactionType.Purchase : TransactionType.Sale;
 
     private List<Order> items = new();
@@ -904,55 +790,76 @@
         Layout.SetTitle(isPurchase ? "اسناد خرید" : "اسناد فروش");
     }
 
+    // One route generation per side change. A sale request still in flight after sale → purchase → sale is stale too.
+    private int routeVersion;
+    public void Dispose() { ++routeVersion; ++loadVersion; }
     private string? loadedTypeKey;
 
     protected override async Task OnParametersSetAsync()
     {
-        await LoadLookups();
         // این صفحه پس از هر رندر مجدد (مثلاً بازگشت به تب) دوباره اجرا می‌شود؛
         // شمارهٔ صفحه باید حفظ شود و فقط تغییر نوع سند (خرید/فروش) به صفحهٔ اول برگردد.
         var typeKey = txnType.ToString();
         if (!string.Equals(loadedTypeKey, typeKey, StringComparison.Ordinal))
         {
             loadedTypeKey = typeKey;
+            ++routeVersion; ++loadVersion;
+            CloseForm();
+            viewing = historyOrder = creditOrder = cancellingOrder = orderCreditOrder = null;
+            orderCreditState = null;
+            loading = true; canSeeProfit = false;
+            from = to = appliedFrom = appliedTo = null;
+            filterPartyId = appliedPartyId = filterWarehouseId = appliedWarehouseId = 0;
+            whLookup.Clear(); partyLookup.Clear(); items.Clear(); proformas.Clear();
             page = 1;
+            Layout.SetTitle(isPurchase ? "اسناد خرید" : "اسناد فروش");
         }
-        await Load();
+        var version = routeVersion;
+        await LoadLookups(version);
+        if (routeVersion == version) await Load();
     }
 
-    private async Task LoadLookups()
+    private async Task LoadLookups(int version)
     {
         try
         {
-            if (whLookup.Count == 0)
-                whLookup = await OrderSvc.GetInvoiceWarehousesAsync(txnType);
-            partyLookup = (await OrderSvc.GetInvoicePartiesAsync(txnType))
-                .Select(p => PartyService.ToLookup(p)).ToList();
+            var type = txnType;
+            var warehouses = whLookup.Count == 0 ? await OrderSvc.GetInvoiceWarehousesAsync(type) : whLookup;
+            var parties = await OrderSvc.GetInvoicePartiesAsync(type);
+            if (version != routeVersion) return;
+            whLookup = warehouses;
+            partyLookup = parties.Select(p => PartyService.ToLookup(p)).ToList();
         }
         catch { }
     }
 
+    private int loadVersion;
     private async Task Load()
     {
+        var type = txnType;
+        var version = ++loadVersion;
         loading = true;
         try
         {
             var profitTask = isPurchase ? Task.FromResult(false) : OrderSvc.CanViewProfitAsync();
             var ordersTask = OrderSvc.GetOrdersAsync(txnType, appliedFrom, appliedTo, appliedPartyId, appliedWarehouseId, page, PageSize);
-            try { canSeeProfit = await profitTask; }
-            catch { canSeeProfit = false; }
+            bool profit;
+            try { profit = await profitTask; } catch { profit = false; }
             var res = await ordersTask;
-            if (!isPurchase)
+            var quotes = new List<SalesProformaDto>();
+            if (type == TransactionType.Sale)
             {
-                try { proformas = await ApiClient.GetAsync<List<SalesProformaDto>>("api/orders/proformas") ?? new(); }
-                catch (Exception ex) { proformas = new(); Toast.Error(ex.Message); }
+                try { quotes = await ApiClient.GetAsync<List<SalesProformaDto>>("api/orders/proformas") ?? new(); }
+                catch (Exception ex) { if (version == loadVersion && type == txnType) Toast.Error(ex.Message); }
             }
+            if (version != loadVersion || type != txnType) return;
+            canSeeProfit = profit; proformas = quotes;
             items = res.Items;
             total = res.TotalCount;
             pageCount = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
-        finally { loading = false; }
+        catch (Exception ex) { if (version == loadVersion && type == txnType) { items.Clear(); proformas.Clear(); total = 0; pageCount = 1; Toast.Error(ex.Message); } }
+        finally { if (version == loadVersion && type == txnType) loading = false; }
     }
 
     private List<SalesProformaDto> proformas = new();
@@ -994,16 +901,18 @@
 
     private async Task PrintProforma(SalesProformaDto quote)
     {
+        var version = routeVersion;
         try
         {
             var paper = await JS.InvokeAsync<string?>("shopPrintPreview.choosePaper");
             if (paper is null) return;
             var profile = await ProfileSvc.GetAsync();
             var settings = await PrintSettingsClient.GetAsync();
+            if (version != routeVersion) return;
             var html = ShopSaleInvoicePrint.BuildProforma(ProformaOrder(quote), profile, paper, settings);
             if (!await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", html)) Toast.Error("پیش‌نمایش چاپ باز نشد.");
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
     }
 
     private Order? editingOrder;
@@ -1011,9 +920,6 @@
     private int copyingId;
     /// <summary>شناسهٔ سندی که همین حالا در حال آماده‌سازی چاپ است (برای نمایش اسپینر و جلوگیری از کلیک دوباره).</summary>
     private int printingId;
-    /// <summary>تنظیمات چاپ/سربرگ شرکت — یک‌بار خوانده و نگه داشته می‌شود.</summary>
-    private CompanyProfileDto? companyProfile;
-    private string printPaperSize = "default";
 
     /// <summary>
     /// چاپ سند فروش/خرید در قالب مستقل (A4 یا A5 بر اساس «تعریف شرکت»)؛
@@ -1025,18 +931,23 @@
     {
         if (printingId != 0) return;   // از کلیک‌های پشت‌سرهم جلوگیری می‌کند
         printingId = o.Id;
+        var version = routeVersion;
         try
         {
-            companyProfile = await ProfileSvc.GetAsync();
-            var order = await OrderSvc.GetAsync(o.Id) ?? o;   // سند کامل (اقلام/چک‌ها)
+            var companyProfile = await ProfileSvc.GetAsync();
+            var order = await OrderSvc.GetAsync(o.Id);
+            if (version != routeVersion) return;
+            if (order is null || order.Type != txnType) { Toast.Error("فاکتور برای چاپ یافت نشد."); return; }
             if (order.Lines.Count == 0)
                 Toast.Error("این سند قلمی ندارد؛ چاپ انجام نشد.");
             else
             {
                 var selectedPaper = await JS.InvokeAsync<string?>("shopPrintPreview.choosePaper");
                 if (selectedPaper is null) return;
-                printPaperSize = selectedPaper;
+                if (version != routeVersion) return;
+                var printPaperSize = selectedPaper;
                 var bankSettings = order.IsSale ? await PrintSettingsClient.GetAsync() : null;
+                if (version != routeVersion) return;
                 var html = order.IsSale
                     ? ShopSaleInvoicePrint.Build(order, companyProfile, printPaperSize, bankSettings)
                     : ShopPurchaseInvoicePrint.Build(order, companyProfile, printPaperSize);
@@ -1045,7 +956,7 @@
                     Toast.Error("پیش‌نمایش چاپ باز نشد؛ دوباره تلاش کنید.");
             }
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
         finally { printingId = 0; }
     }
 
@@ -1060,14 +971,19 @@
     private async Task OpenEdit(Order o)
     {
         isProformaForm = false; conversionQuote = null;
+        var version = routeVersion;
         try
         {
             // دریافت سند کامل (همراه اقلام) از سرور
-            editingOrder = await OrderSvc.GetAsync(o.Id) ?? o;
+            var full = await OrderSvc.GetAsync(o.Id);
+            if (version != routeVersion) return;
+            if (full is null || full.Type != txnType) return;
+            if (full.ChequeReturns.Count > 0) { Toast.Error(HistoryLockText); return; }
+            editingOrder = full;
             copyTemplate = null;
             showForm = true;
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
     }
 
     private async Task OpenCopy(Order source)
@@ -1075,11 +991,13 @@
         isProformaForm = false; conversionQuote = null;
         if (copyingId != 0) return;
         copyingId = source.Id;
+        var version = routeVersion;
         try
         {
             // Do not fall back to a possibly incomplete list row. The template is a
             // whitelist: it cannot carry old payment details, transaction IDs or history.
             var full = await OrderSvc.GetAsync(source.Id);
+            if (version != routeVersion) return;
             if (full is null || full.Type != txnType)
             {
                 Toast.ShowAtTopRight("فاکتور برای کپی یافت نشد.", "error");
@@ -1090,7 +1008,7 @@
             viewing = null;
             showForm = true;
         }
-        catch (Exception ex) { Toast.ShowAtTopRight(ex.Message, "error"); }
+        catch (Exception ex) { if (version == routeVersion) Toast.ShowAtTopRight(ex.Message, "error"); }
         finally { copyingId = 0; }
     }
 
@@ -1132,6 +1050,8 @@
         await Load();
     }
 
+    private void RowKey(KeyboardEventArgs e, Order o) { if (e.Key is "Enter" or " ") View(o); }
+
     private string openingStockLineSearch = "";
 
     private static bool IsOpeningStockPurchase(Order order)
@@ -1163,130 +1083,44 @@
         viewing = o;
     }
 
-    private Order? returningOrder;
-    private DateTime returnDate = DateTime.Today;
-    private Dictionary<int, decimal> returnQuantities = new();
-    private readonly HashSet<int> focusedReturnQuantityFields = new();
-    private SaleChequeReturnPreviewDto? returnPreview;
-    private SaleChequeReturnDecision returnDecision;
-    private Guid returnOperationId;
-    private bool returnSaving;
-    private bool HasSelectedReturnLines => returnQuantities.Values.Any(q => q > 0);
-
-    private string ReturnQuantityText(int lineId, decimal quantity)
-        => focusedReturnQuantityFields.Contains(lineId) && quantity == 0m
-            ? ""
-            : quantity.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-
-    private void FocusReturnQuantity(int lineId) => focusedReturnQuantityFields.Add(lineId);
-    private void BlurReturnQuantity(int lineId) => focusedReturnQuantityFields.Remove(lineId);
-
-    private async Task OpenReturn(Order summary)
+    private PurchaseReturnFinder? purchaseReturnFinder;
+    private async Task OpenPurchaseReturnFinder() { if (purchaseReturnFinder is not null) await purchaseReturnFinder.OpenAsync(); }
+    private async Task OpenFinderReturn(PurchaseReturnLineCandidateDto row)
     {
         try
         {
-            var fresh = await OrderSvc.GetAsync(summary.Id);
-            if (fresh is null) { Toast.Error("سند یافت نشد."); return; }
-            viewing = null;
-            returningOrder = fresh;
-            returnDate = DateTime.Today < fresh.Date.Date ? fresh.Date.Date : DateTime.Today;
-            focusedReturnQuantityFields.Clear();
-            returnQuantities = fresh.Lines.ToDictionary(l => l.Id, _ => 0m);
-            returnPreview = null;
-            returnDecision = SaleChequeReturnDecision.None;
-            returnOperationId = Guid.NewGuid();
+            var order = await OrderSvc.GetAsync(row.OrderId);
+            if (order?.CanReturnGoods == true) await OpenReturn(order);
+            else Toast.Warning("این فاکتور دیگر قابل برگشت نیست.");
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
     }
 
-    private void CloseReturn()
+    private OrderReturnDialog? returnDialog;
+    private Order? historyOrder;
+    private void OpenHistory(Order order) { viewing = null; historyOrder = order; }
+    private async Task OpenReturn(Order order)
     {
-        if (returnSaving) return;
-        returningOrder = null;
-        returnPreview = null;
-        focusedReturnQuantityFields.Clear();
+        if (!order.CanReturnGoods || returnDialog is null) return;
+        viewing = null;
+        await returnDialog.OpenAsync(order);
     }
-
-    private void OnReturnDateChanged(DateTime? value)
+    private async Task ReturnSaved(int id)
     {
-        if (!value.HasValue) return; // A return must keep a concrete date.
-        returnDate = value.Value;
-        returnPreview = null;
-        returnDecision = SaleChequeReturnDecision.None;
-        returnOperationId = Guid.NewGuid();
+        var version = routeVersion;
+        await Load();
+        if (version != routeVersion) return;
+        var fresh = items.FirstOrDefault(o => o.Id == id) ?? await OrderSvc.GetAsync(id);
+        if (version == routeVersion && fresh?.Type == txnType) historyOrder = fresh;
     }
-
-    private void OnReturnQuantityChanged(int lineId, decimal maxQty, string? raw)
-    {
-        if (!decimal.TryParse(raw, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var q) &&
-            !decimal.TryParse(raw, out q))
-            q = 0m;
-        q = Math.Clamp(decimal.Round(q, 2), 0m, maxQty);
-        returnQuantities[lineId] = q;
-        returnPreview = null;
-        returnDecision = SaleChequeReturnDecision.None;
-        returnOperationId = Guid.NewGuid();
-    }
-
-    private List<SaleChequeReturnLineDto> SelectedReturnLines()
-        => returnQuantities.Where(kv => kv.Value > 0)
-            .Select(kv => new SaleChequeReturnLineDto { OriginalLineId = kv.Key, Quantity = kv.Value })
-            .ToList();
-
-    private async Task PreviewReturnAsync()
-    {
-        if (returningOrder is null) return;
-        var lines = SelectedReturnLines();
-        if (lines.Count == 0) { Toast.Error("مقدار برگشتی حداقل یک سطر را وارد کنید."); return; }
-        try
+    private RenderFragment ReturnBadge(Order o) => @<span>
+        @if (o.ChequeReturns.Count > 0)
         {
-            returnPreview = await OrderSvc.PreviewChequeReturnAsync(returningOrder.Id, new SaleChequeReturnPreviewRequest
-            {
-                Date = returnDate,
-                Lines = lines
-            });
-            if (returnPreview.UncollectedChequeExcess == 0)
-                returnDecision = SaleChequeReturnDecision.None;
+            <button class="badge border-0 @(o.IsFullyReturned ? "badge-soft-success" : "badge-soft-warning")" @onclick="() => OpenHistory(o)" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true" title="سوابق برگشت همین فاکتور">
+                <i class="bi bi-clock-history"></i> @(o.IsFullyReturned ? "برگشت کامل" : "برگشت جزئی") · @o.ReturnedQuantity.Qty() از @o.Lines.Sum(l => l.Quantity).Qty()
+            </button>
         }
-        catch (Exception ex)
-        {
-            returnPreview = null;
-            Toast.Error(ex.Message);
-        }
-    }
-
-    private async Task SubmitReturnAsync()
-    {
-        if (returnSaving || returningOrder is null || returnPreview is null) return;
-        returnSaving = true;
-        try
-        {
-            var res = await OrderSvc.ReturnChequeOrderAsync(returningOrder.Id, new SaleChequeReturnCommand
-            {
-                OperationId = returnOperationId,
-                Date = returnDate,
-                Lines = SelectedReturnLines(),
-                Decision = returnPreview.UncollectedChequeExcess > 0 ? returnDecision : SaleChequeReturnDecision.None,
-                ConfirmedTotalCredit = returnPreview.TotalCredit
-            });
-            Toast.Success($"برگشت با شماره «{res.ReturnNumber}» ثبت شد.");
-            returningOrder = null;
-            returnPreview = null;
-            await Load();
-        }
-        catch (Exception ex) { Toast.Error(ex.Message); }
-        finally { returnSaving = false; }
-    }
-
-    private static string DecisionLabel(SaleChequeReturnDecision d) => d switch
-    {
-        SaleChequeReturnDecision.ReplaceCheque => "تعویض چک وصول‌نشده",
-        SaleChequeReturnDecision.KeepChequeForGoods => "نگهداری چک در قبال کالای دیگر",
-        _ => "—"
-    };
-
-    private static string FormatSignedBalance(decimal v)
-        => v < 0 ? $"{Math.Abs(v).MoneyExact()} ریال بستانکاری مشتری" : v > 0 ? $"{v.MoneyExact()} ریال بدهی مشتری" : "صفر (تسویه)";
+    </span>;
 
     private Order? creditOrder;
     private SaleChequeCreditSettlementKind creditMode = SaleChequeCreditSettlementKind.RefundPayment;
@@ -1302,16 +1136,20 @@
 
     private async Task OpenCreditSettlement(Order summary)
     {
+        var version = routeVersion;
         try
         {
             var fresh = await OrderSvc.GetAsync(summary.Id);
+            if (version != routeVersion) return;
             if (fresh is null || fresh.AvailableCustomerCredit <= 0)
             {
                 Toast.Info("بستانکاری فعالی روی این فاکتور وجود ندارد.");
                 return;
             }
-            creditAccounts = await OrderSvc.GetActiveTreasuryAccountsAsync();
+            var accounts = await OrderSvc.GetActiveTreasuryAccountsAsync();
             var partySales = await OrderSvc.GetOrdersAsync(TransactionType.Sale, partyId: fresh.PartyId, page: 1, pageSize: 200);
+            if (version != routeVersion) return;
+            creditAccounts = accounts;
             creditTargetOrders = partySales.Items
                 .Where(x => x.Id != fresh.Id && !x.IsCancelled && x.TotalAmount - x.SettledAmount > 0)
                 .ToList();
@@ -1324,7 +1162,7 @@
             creditNote = "";
             creditOperationId = Guid.NewGuid();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
     }
 
     private void CloseCreditModal()
@@ -1340,6 +1178,7 @@
         if (creditOrder is null || creditSaving) return;
         var amount = Fa.ParseDecimal(creditAmountText);
         if (amount <= 0) { Toast.Error("مبلغ بستانکاری را وارد کنید."); return; }
+        var version = routeVersion;
         creditSaving = true;
         try
         {
@@ -1354,6 +1193,7 @@
                     Date = creditDate,
                     Note = creditNote
                 });
+                if (version != routeVersion) return;
                 Toast.Success("پرداخت وجه بستانکاری مشتری ثبت شد.");
             }
             else
@@ -1367,12 +1207,13 @@
                     Date = creditDate,
                     Note = creditNote
                 });
+                if (version != routeVersion) return;
                 Toast.Success("بستانکاری مشتری به فاکتور انتخاب‌شده تخصیص یافت.");
             }
             creditOrder = null;
             await Load();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
         finally { creditSaving = false; }
     }
 
@@ -1394,10 +1235,12 @@
     {
         if (orderCreditOpening || orderCreditSaving) return;
         orderCreditOpening = true;
+        var version = routeVersion;
         try
         {
             var state = await OrderSvc.GetCreditStateAsync(order.Id);
             var accounts = state.AvailableCredit > 0 ? await OrderSvc.GetActiveTreasuryAccountsAsync() : new List<TrsAccount>();
+            if (version != routeVersion) return;
             orderCreditOrder = order;
             orderCreditState = state;
             orderCreditAccounts = accounts;
@@ -1408,7 +1251,7 @@
             orderCreditOperationId = Guid.NewGuid();
             orderCreditReversalOperations.Clear();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
         finally { orderCreditOpening = false; }
     }
 
@@ -1430,6 +1273,7 @@
         if (amount <= 0 || amount > orderCreditState.AvailableCredit)
         { Toast.Error("مبلغ باید بیشتر از صفر و حداکثر برابر مانده نسیه آزاد باشد."); return; }
         if (orderCreditAccountId <= 0) { Toast.Error("حساب صندوق یا بانک را انتخاب کنید."); return; }
+        var version = routeVersion;
         orderCreditSaving = true;
         try
         {
@@ -1437,34 +1281,37 @@
             {
                 OperationId = orderCreditOperationId, Amount = amount, Date = orderCreditDate, TrsAccountId = orderCreditAccountId
             });
+            if (version != routeVersion) return;
             Toast.Success(isPurchase ? "پرداخت نسیه خرید ثبت شد." : "دریافت نسیه فروش ثبت شد.");
             orderCreditOrder = null; orderCreditState = null;
             await Load();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
         finally { orderCreditSaving = false; }
     }
 
     private async Task ReverseOrderCreditAsync(ShopOrderCreditReceiptDto receipt)
     {
-        if (orderCreditOrder is null || orderCreditSaving) return;
+        if (orderCreditOrder is not { } order || orderCreditSaving) return;
+        var version = routeVersion;
         orderCreditSaving = true;
         try
         {
             var confirmed = await JS.InvokeAsync<bool>("confirm", "گردش انتخاب‌شده با ثبت رویداد معکوس لغو شود؟");
-            if (!confirmed) return;
+            if (!confirmed || version != routeVersion) return;
             if (!orderCreditReversalOperations.TryGetValue(receipt.Id, out var operationId))
             {
                 operationId = Guid.NewGuid();
                 orderCreditReversalOperations[receipt.Id] = operationId;
             }
-            await OrderSvc.ReverseCreditReceiptAsync(orderCreditOrder.Id, receipt.Id, new ShopOrderCreditReversalCommand
+            await OrderSvc.ReverseCreditReceiptAsync(order.Id, receipt.Id, new ShopOrderCreditReversalCommand
             { OperationId = operationId, Date = orderCreditReversalDate });
+            if (version != routeVersion) return;
             Toast.Success("لغو گردش نسیه با حفظ سابقه ثبت شد.");
             orderCreditOrder = null; orderCreditState = null;
             await Load();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
         finally { orderCreditSaving = false; }
     }
 
@@ -1481,21 +1328,23 @@
 
     private async Task SubmitCancelOrderAsync()
     {
-        if (cancellingOrder is null || cancelSaving) return;
+        if (cancellingOrder is not { } order || cancelSaving) return;
+        var version = routeVersion;
         cancelSaving = true;
         try
         {
-            await OrderSvc.CancelChequeOrderAsync(cancellingOrder.Id, new SaleChequeCancelCommand
+            await OrderSvc.CancelChequeOrderAsync(order.Id, new SaleChequeCancelCommand
             {
                 OperationId = cancelOperationId,
                 Date = cancelDate,
                 Reason = cancelReason
             });
-            Toast.Success($"فاکتور «{cancellingOrder.Number}» ابطال شد.");
+            if (version != routeVersion) return;
+            Toast.Success($"فاکتور «{order.Number}» ابطال شد.");
             cancellingOrder = null;
             await Load();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
         finally { cancelSaving = false; }
     }
 
@@ -1503,19 +1352,23 @@
     /// ردیف آمده از افتتاح حساب از همین ماژول ویرایش/حذف می‌شود؛ در فهرست فروش فقط
     /// راهنمایی نشان داده می‌شود تا کاربر بداند جای درست کجاست.
     /// </summary>
-    private static string DeleteTitle(Order o) => o.IsOpeningDocument
+    private const string HistoryLockText = "برای حفظ سابقهٔ برگشت، ویرایش و حذف مستقیم این فاکتور مجاز نیست.";
+    private static bool DeleteLocked(Order o) => !o.HasChequeCharge && o.ChequeReturns.Count > 0;
+    private static string DeleteTitle(Order o) => o.HasChequeCharge ? "ابطال فاکتور" : DeleteLocked(o) ? HistoryLockText : o.IsOpeningDocument
         ? "این ردیف از افتتاح حساب آمده است؛ ویرایش و حذفش در «افتتاح حساب و مانده‌های اولیه» انجام می‌شود."
         : "حذف";
 
     private async Task Delete(Order o)
     {
+        var version = routeVersion;
+        if (DeleteLocked(o)) { Toast.Error(HistoryLockText); return; }
         if (o.IsOpeningDocument)
         {
             var go = await JS.InvokeAsync<bool>("confirm",
                 $"این ردیف از ماژول «افتتاح حساب و مانده‌های اولیه» آمده است ({o.DocumentKind}).\n" +
                 "برای ویرایش یا حذف، از همان صفحه استفاده کنید تا سابقهٔ افتتاحیه سالم بماند.\n" +
                 "همین حالا به آن صفحه بروم؟");
-            if (go) await JS.InvokeVoidAsync("open", "/shop/opening-balance", "_self");
+            if (go && version == routeVersion) await JS.InvokeVoidAsync("open", "/shop/opening-balance", "_self");
             return;
         }
         if (o.HasChequeCharge)
@@ -1527,13 +1380,14 @@
             return;
         }
         var ok = await JS.InvokeAsync<bool>("confirm", $"آیا از حذف سند «{o.Number}» مطمئن هستید؟ موجودی انبار اصلاح خواهد شد.");
-        if (!ok) return;
+        if (!ok || version != routeVersion) return;
         try
         {
             await OrderSvc.DeleteAsync(o.Id);
+            if (version != routeVersion) return;
             Toast.Success("سند حذف شد.");
             await Load();
         }
-        catch (Exception ex) { Toast.Error(ex.Message); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
     }
 }

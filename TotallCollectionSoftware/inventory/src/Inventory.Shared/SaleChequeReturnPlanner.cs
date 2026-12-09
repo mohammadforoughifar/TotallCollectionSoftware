@@ -28,9 +28,9 @@ public static class SaleChequeReturnPlanner
     public static Line PlanLine(decimal originalQuantity, decimal previouslyReturnedQuantity,
         decimal quantity, decimal originalGoodsBeforeVat, decimal originalVat)
     {
-        if (originalQuantity <= 0 || decimal.Round(originalQuantity, 2) != originalQuantity ||
-            previouslyReturnedQuantity < 0 || decimal.Round(previouslyReturnedQuantity, 2) != previouslyReturnedQuantity ||
-            quantity <= 0 || decimal.Round(quantity, 2) != quantity ||
+        if (originalQuantity <= 0 || decimal.Round(originalQuantity, 3) != originalQuantity ||
+            previouslyReturnedQuantity < 0 || decimal.Round(previouslyReturnedQuantity, 3) != previouslyReturnedQuantity ||
+            quantity <= 0 || decimal.Round(quantity, 3) != quantity ||
             previouslyReturnedQuantity > originalQuantity || quantity > originalQuantity - previouslyReturnedQuantity)
             throw new ArgumentOutOfRangeException(nameof(quantity), "مقدار برگشتی از مانده ردیف بیشتر یا نامعتبر است.");
         ValidateMoney(originalGoodsBeforeVat, nameof(originalGoodsBeforeVat));

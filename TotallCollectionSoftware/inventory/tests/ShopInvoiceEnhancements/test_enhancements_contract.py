@@ -115,8 +115,9 @@ class InvoiceEnhancements(unittest.TestCase):
     def test_return_quantity_zero_clears_on_focus_for_sales_and_purchase_returns(self):
         orders = read('Inventory.Client/Pages/Orders/Orders.razor')
         invoices = read('Inventory.Client/Pages/Invoicing/FacInvoiceForm.razor')
-        self.assertIn('@onfocus="() => FocusReturnQuantity(line.Id)"', orders)
-        self.assertIn('focusedReturnQuantityFields.Contains(lineId) && quantity == 0m', orders)
+        returns = read('Inventory.Client/Shared/OrderReturnDialog.razor')
+        self.assertIn('@onfocus="() => FocusReturnQuantity(line.Id)"', returns)
+        self.assertIn('focusedReturnQuantityFields.Contains(lineId) && quantity == 0m', returns)
         self.assertIn('@onfocus="() => OnQtyFocus(idx)"', invoices)
         self.assertIn('InvoiceKind.PurchaseReturn or InvoiceKind.SaleReturn', invoices)
         self.assertIn('focusedReturnQuantityFields.Contains(index) && line.Quantity == 0m', invoices)
