@@ -51,7 +51,7 @@ class ShopWorkflows(unittest.TestCase):
         copy_branch = form.split('if (CopyTemplate is { } copy && copy.Type == Type)', 1)[1].split('catch (Exception ex)', 1)[0]
         for name in ('Id = l.Id', 'OriginalQty = l.Quantity', 'cashTrackingNumber', 'cheques =', 'installments =', 'saleChequeCharge ='):
             self.assertNotIn(name, copy_branch)
-        self.assertIn('date = DateTime.Now', form)
+        self.assertIn('date = IsEdit ? EditOrder!.Date : ConversionQuote?.Document.Date ?? DateTime.Now;', form)
         self.assertIn('saved = await OrderSvc.CreateAsync(cmd)', form)
         self.assertIn('activeWarehouseIds.Contains(warehouseId)', form)
         self.assertIn('activePartyIds.Contains(partyId)', form)

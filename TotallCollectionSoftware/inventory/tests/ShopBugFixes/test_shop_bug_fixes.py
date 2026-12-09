@@ -255,11 +255,11 @@ class Bug9DatedStock(unittest.TestCase):
         # تاریخ مبنا به‌صورت رشته خوانده می‌شود تا فرهنگ سیستم آن را به شمسی تفسیر نکند.
         self.assertIn('[FromQuery] string? asOf = null', ORDERS_CTRL)
         self.assertIn('DateQuery.Parse(asOf)', ORDERS_CTRL)
-        self.assertIn('GetStockQuantitiesAsOfAsync(asOfDate, warehouseId)', ORDERS_CTRL)
+        self.assertIn('GetInvoiceStockPageAsync(asOfDate, warehouseId,', ORDERS_CTRL)
         # نبودِ asOf یعنی امروز، نه موجودی تجمیعی بی‌تاریخ.
         self.assertIn('var asOfDate = parsedAsOf ?? DateTime.Today;', ORDERS_CTRL)
         self.assertNotIn('if (asOf.HasValue)', ORDERS_CTRL)
-        self.assertIn('GetStockAsync(warehouseId, null, false,', ORDERS_CTRL)
+        self.assertIn('e.WarehouseId == warehouseId', SERVICE)
         self.assertIn('(asOf ?? DateTime.Today).Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)', CLIENT_SVC)
         self.assertIn('&asOf={day}', CLIENT_SVC)
         self.assertIn('DateTime? asOf = null', I_CLIENT)
@@ -270,7 +270,7 @@ class Bug9DatedStock(unittest.TestCase):
         self.assertIn('getPage(warehouseId, page, PageSize, AsOf)', STOCK_SNAPSHOT)
         self.assertIn('@bind-Value:after="OnInvoiceDateChanged"', ORDER_FORM)
         self.assertIn('warehouseStock.LoadAsync(warehouseId, date ?? DateTime.Today,', ORDER_FORM)
-        self.assertIn('date = IsEdit ? EditOrder!.Date : DateTime.Now;', ORDER_FORM)
+        self.assertIn('date = IsEdit ? EditOrder!.Date : ConversionQuote?.Document.Date ?? DateTime.Now;', ORDER_FORM)
 
     def test_date_parser_is_culture_independent(self):
         helper = read(API / 'Helpers/DateQuery.cs')
@@ -288,7 +288,8 @@ class Bug9DatedStock(unittest.TestCase):
         # رسید/حوالهٔ انبارداری هم نباید از آینده در فاکتور دیروز دیده شود.
         self.assertIn('_db.InvLedger.AsNoTracking()', SERVICE)
         self.assertIn('UpToDate = g.Sum(e => e.Date < end ? e.QtyIn - e.QtyOut : 0m)', SERVICE)
-        self.assertIn('Math.Abs(ledgerQty.Total - s.Quantity) < 0.0005m', SERVICE)
+        self.assertIn('warehousing[key] = dated.UpToDate;', SERVICE)
+        self.assertIn('Math.Min(item.SellableQuantity, balance[key] - shortfall)', SERVICE)
 
     def test_invoice_menu_shows_the_as_of_day(self):
         self.assertIn('data-stock-asof="@StockAsOfKey"', ORDER_FORM)
@@ -302,9 +303,9 @@ class Bug9DatedStock(unittest.TestCase):
         self.assertRegex(index, r'Inventory\.Client\.styles\.css\?v=(?:1[6-9]|[2-9][0-9])')
 
     def test_create_edit_and_warranty_checks_use_document_date(self):
-        self.assertIn('GetStockQuantitiesAsOfAsync(date, cmd.WarehouseId, productIds)', SERVICE)
-        self.assertIn('GetStockQuantitiesAsOfAsync(editDate, cmd.WarehouseId, productIds, saleId)', SERVICE)
-        self.assertIn('GetStockQuantitiesAsOfAsync(updateAsOf, cmd.WarehouseId, updateIds, txn.Id)', SERVICE)
+        self.assertIn('EnsureSaleStockAsync(cmd, date, products)', SERVICE)
+        self.assertIn('EnsureSaleStockAsync(cmd, editDate, products)', SERVICE)
+        self.assertIn('EnsureSaleStockAsync(cmd, cmd.Date == default ? txn.Date : cmd.Date, products, txn.Id)', SERVICE)
         self.assertIn('GetStockQuantitiesAsOfAsync(at, warehouseId, ids)', SERVICE)
 
     def test_csharp_probe_exercises_future_receipt_and_dated_overload(self):

@@ -218,7 +218,7 @@ public static class Tests
         var stock = Probe.Get<InvoiceWarehouseStock>(page, "warehouseStock");
         h.Check(!stock.Quantities.ContainsKey(saved.Id) && stock.Quantities[1] == 10, type + ": quick entry does not fabricate inventory or change existing stock");
         if (type == TransactionType.Sale)
-            h.Check(Probe.Get<bool?>(page, "allowNegativeStock") == false && (await h.Html(root)).Contains("ناموجود"), "sale: existing zero-stock warning and negative-stock setting remain active");
+            h.Check(stock.IsLoaded && stock.SellableFor(saved.Id) == 0 && (await h.Html(root)).Contains("ناموجود"), "sale: a newly defined item with no opening has zero sellable quantity and a stock warning");
         if (type == TransactionType.Sale)
         {
             await h.Act(page, "OpenQuickProduct", target);

@@ -92,6 +92,19 @@ class BothStockSourcesAreRead(unittest.TestCase):
         self.assertIn("result.ClosingValue = runValue;", body)
 
 
+class OpeningBalanceCaption(unittest.TestCase):
+    def test_card_and_table_distinguish_the_carry_forward_from_a_receipt(self):
+        self.assertIn('OpeningBalanceLabel = "مانده قبل از شروع بازهٔ گزارش"', PAGE)
+        card = PAGE.split('fin-kpi-card border-slate', 1)[1].split('fin-kpi-card border-emerald', 1)[0]
+        row = PAGE.split('<tbody>', 1)[1].split('</tr>', 1)[0]
+        for block in (card, row):
+            self.assertIn('@OpeningBalanceLabel', block)
+            self.assertIn('result.OpeningQty', block)
+            self.assertIn('result.OpeningValue', block)
+        self.assertIn('نه سند ورود کالا', row)
+        self.assertIn('اگر «از تاریخ» خالی باشد، این مانده صفر است', card)
+
+
 class RowDocumentLink(unittest.TestCase):
     """ردیف‌های فروشگاهی شناسهٔ سند انبار ندارند؛ لینک مرده ساخته نشود."""
 

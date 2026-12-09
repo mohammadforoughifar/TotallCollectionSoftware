@@ -9,7 +9,6 @@
 @inject IToastService Toast
 @inject IShopPrintSettingsClient PrintSettingsClient
 @inject ICompanyProfileService ProfileSvc
-@inject ISettingsService SettingsSvc
 @inject IJSRuntime JS
 @using Inventory.Client.Pages.Orders
 
@@ -540,9 +539,9 @@
                                                     @if (Type == TransactionType.Sale && productOption.IsSellableShort)
                                                     {
                                                         @* بخشی از موجودی تاریخ سند بعد از آن فروش رفته؛ ثبت بیشتر از «قابل ثبت» دوبار فروش است. *@
-                                                        <strong class="invoice-stock-alert" data-sellable-short="@option.Id" title="بعد از تاریخ سند از این کالا فروش/خروج ثبت شده است">
+                                                        <strong class="invoice-stock-alert" data-sellable-short="@option.Id" title="سقف فروش با احتساب گردش‌های بعدی و ماندهٔ نهایی انبار">
                                                             <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                                                            قابل ثبت: @InvoiceProductOption.FormatStock(productOption.SellableQuantity ?? 0m)
+                                                            قابل ثبت: @InvoiceProductOption.FormatStock(Math.Max(0m, productOption.SellableQuantity ?? 0m))
                                                         </strong>
                                                     }
                                                     @if (Type == TransactionType.Sale && productOption.IsStockWarning)
@@ -586,15 +585,13 @@
                                                     </span>
                                                     @if (Type == TransactionType.Sale)
                                                     {
-                                                        var ownQty = OwnInvoiceQuantity(l.ProductId);
-                                                        var sellableHere = warehouseStock.SellableFor(l.ProductId) + ownQty;
-                                                        var atDateHere = avail + ownQty;
-                                                        if (sellableHere < atDateHere)
+                                                        var sellableHere = warehouseStock.SellableFor(l.ProductId);
+                                                        if (sellableHere < avail)
                                                         {
                                                             <span class="invoice-stock-inline-warning" data-sellable-stock="@l.ProductId" role="status"
-                                                                  title="بعد از تاریخ سند از این کالا فروش/خروج ثبت شده است؛ بیشتر از این مقدار، همان قلم را دوباره می‌فروشد">
+                                                                  title="سقف فروش با احتساب گردش‌های بعدی و ماندهٔ نهایی انبار">
                                                                 <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                                                                قابل ثبت با احتساب فروش بعد از @StockAsOfText: <b class="num"><bdi dir="ltr">@InvoiceProductOption.FormatStock(sellableHere)</bdi></b>
+                                                                قابل فروش برای این فاکتور: <b class="num"><bdi dir="ltr">@InvoiceProductOption.FormatStock(Math.Max(0m, sellableHere))</bdi></b>
                                                             </span>
                                                         }
                                                     }
@@ -2447,7 +2444,7 @@
         {
             // Independent requests start together; existing/copy warehouse stock can also load immediately.
             // تاریخ سند باید پیش از عکس فوری موجودی مشخص باشد: موجودی «تا همین تاریخ» خوانده میشود.
-            date = IsEdit ? EditOrder!.Date : DateTime.Now;
+            date = IsEdit ? EditOrder!.Date : ConversionQuote?.Document.Date ?? DateTime.Now;
             if (IsEdit) warehouseId = EditOrder!.WarehouseId;
             else if (CopyTemplate is not null) warehouseId = CopyTemplate.WarehouseId;
             var profitTask = Type == TransactionType.Sale ? OrderSvc.CanViewProfitAsync() : Task.FromResult(false);
@@ -2458,7 +2455,6 @@
             var bankTask = OrderSvc.GetActiveTreasuryAccountsAsync();
             var referrerTask = Type == TransactionType.Sale ? ReferrerSvc.GetAllAsync(activeOnly: true) : null;
             var stockTask = LoadWarehouseStocksAsync();
-            var stockGuardTask = Type == TransactionType.Sale ? LoadStockGuardAsync() : Task.CompletedTask;
             try
             {
                 var savedBanks = await JS.InvokeAsync<string?>("localStorage.getItem", "invoiceCheque.customBanks");
@@ -2489,7 +2485,6 @@
                 .Where(p => p.IsActive && (Type == TransactionType.Sale || !p.IsService))
                 .ToList();
             await stockTask;
-            await stockGuardTask;   // تنظیم «اجازهٔ موجودی منفی» برای اعتبارسنجی سمت کلاینت
             RebuildProductLookup();
             if (warehouseId > 0 && !warehouseStock.IsLoaded)
                 InvoiceError("دریافت موجودی انبار ناموفق بود؛ انبار را پاک و دوباره انتخاب کنید.");
@@ -2627,7 +2622,6 @@
             }
             else
             {
-                date = DateTime.Now;
                 var def = bankAccounts.FirstOrDefault(a => a.IsDefault) ?? bankAccounts.FirstOrDefault();
                 if (def != null) trsAccountId = def.Id;
 
@@ -2638,7 +2632,6 @@
                     description = copy.Description;
                     if (ConversionQuote is not null)
                     {
-                        date = ConversionQuote.Document.Date;
                         referrerId = ConversionQuote.Document.ReferrerId ?? 0;
                         invoiceStep = 2;
                     }
@@ -2681,35 +2674,20 @@
         }
     }
 
-    /// <summary>
-    /// تنظیم «اجازهٔ موجودی منفی»: اگر مجاز باشد، سخت‌گیری سمت کلاینت معنا ندارد.
-    /// null یعنی تنظیمات در دسترس نبود؛ در این حالت تصمیم نهایی با سرور است تا
-    /// خطای کاذب جلوی فروش سالم را نگیرد.
-    /// </summary>
-    private bool? allowNegativeStock;
-
-    private async Task LoadStockGuardAsync()
-    {
-        try { allowNegativeStock = (await SettingsSvc.GetAsync())?.AllowNegativeStock ?? false; }
-        catch { allowNegativeStock = null; }
-    }
-
-    /// <summary>مقدار همان کالا در سند در حال ویرایش؛ سرور سند جاری را از موجودی کنار می‌گذارد.</summary>
-    private decimal OwnInvoiceQuantity(int productId)
-        => IsEdit && EditOrder is not null
-            ? EditOrder.Lines.Where(l => l.ProductId == productId).Sum(l => l.Quantity)
-            : 0m;
-
     private string ProductLabel(int productId)
         => products.FirstOrDefault(p => p.Id == productId)?.Name
            ?? EditOrder?.Lines.FirstOrDefault(l => l.ProductId == productId)?.ProductName
            ?? CopyTemplate?.Lines.FirstOrDefault(l => l.ProductId == productId)?.ProductName
            ?? $"#{productId}";
 
+    // Document dates are local calendar values, not instants: JSON must not shift the
+    // selected day when the browser and the API server are in different time zones.
+    private DateTime InvoiceDocumentDate => DateTime.SpecifyKind(date!.Value, DateTimeKind.Unspecified);
+
     private Task<bool> LoadWarehouseStocksAsync()
         // موجودی فاکتور همیشه «تا تاریخ سند» است؛ نبودِ تاریخ یعنی امروز، نه تجمیع بی‌تاریخ.
         => warehouseStock.LoadAsync(warehouseId, date ?? DateTime.Today, (id, page, size, asOf) =>
-            OrderSvc.GetWarehouseStockAsync(id, page, size, asOf));
+            OrderSvc.GetWarehouseStockAsync(id, page, size, asOf, IsEdit && Type == TransactionType.Sale ? EditOrder!.Id : null));
 
     /// <summary>روزی که موجودی نمایش‌داده‌شده تا پایان آن شمارش شده است (تاریخ سند).</summary>
     private DateTime StockAsOf => warehouseStock.AsOf ?? date?.Date ?? DateTime.Today;
@@ -3331,32 +3309,23 @@
         return true;
     }
 
-    /// <summary>
-    /// موجودی «تا تاریخ سند» کافی نیست: اگر همان کالا بعد از این تاریخ فروش رفته باشد،
-    /// فاکتور عقب‌تاریخ‌خورده آن را دوبار می‌فروشد و موجودی آینده منفی می‌شود. حد مجاز،
-    /// کمینهٔ موجودی از تاریخ سند به بعد است (همان قاعده‌ای که سرور هنگام ثبت اعمال
-    /// می‌کند). مقدار سند در حال ویرایش به حد مجاز برگردانده می‌شود، چون سرور آن را
-    /// از موجودی کنار می‌گذارد.
-    /// </summary>
+    // The server repeats this check from the ledger inside the posting transaction.
     private bool ValidateSellableStock(List<LineVm> validLines)
     {
-        if (Type != TransactionType.Sale || IsProforma || warehouseId <= 0) return true;
-        if (!warehouseStock.IsLoaded || allowNegativeStock == true) return true;
-
-        foreach (var group in validLines.Where(l => !IsServiceProduct(l.ProductId)).GroupBy(l => l.ProductId))
+        if (Type != TransactionType.Sale || IsProforma) return true;
+        var goods = validLines.Where(l => !IsServiceProduct(l.ProductId)).GroupBy(l => l.ProductId).ToList();
+        if (goods.Count == 0) return true;
+        if (!warehouseStock.IsLoaded || warehouseStock.WarehouseId != warehouseId || warehouseStock.AsOf != date?.Date)
         {
-            var own = OwnInvoiceQuantity(group.Key);
-            var atDate = (warehouseStock.Quantities.TryGetValue(group.Key, out var dated) ? dated : 0m) + own;
-            var sellable = warehouseStock.SellableFor(group.Key) + own;
-            var requested = group.Sum(l => l.Qty);
-            if (requested <= sellable) continue;
-
-            var name = ProductLabel(group.Key);
-            var later = Math.Max(0m, atDate - sellable);
-            ShowFormError(later > 0
-                ? $"موجودی «{name}» تا {StockAsOfText} برابر {InvoiceProductOption.FormatStock(atDate)} است، ولی بعد از این تاریخ {InvoiceProductOption.FormatStock(later)} از آن فروش/خروج ثبت شده؛ حداکثر {InvoiceProductOption.FormatStock(sellable)} عدد قابل ثبت است."
-                : $"موجودی «{name}» کافی نیست (موجود: {InvoiceProductOption.FormatStock(sellable)}).");
+            ShowFormError(warehouseStock.IsLoading ? "در حال دریافت موجودی تاریخ فاکتور؛ لطفاً صبر کنید."
+                : "موجودی این انبار برای تاریخ فاکتور دریافت نشده است؛ تاریخ یا انبار را دوباره انتخاب کنید.");
             return false;
+        }
+        foreach (var group in goods)
+        {
+            var error = ShopQuantityRules.SaleStockError(ProductLabel(group.Key), StockAsOf, group.Sum(l => l.Qty),
+                warehouseStock.Quantities.GetValueOrDefault(group.Key), warehouseStock.SellableFor(group.Key));
+            if (error is not null) { ShowFormError(error); return false; }
         }
         return true;
     }
@@ -3366,7 +3335,7 @@
         if (saving || !IsProforma || !ValidateInvoice()) return;
         var cmd = new SalesProformaCommand
         {
-            WarehouseId = warehouseId, PartyId = partyId, Date = date!.Value,
+            WarehouseId = warehouseId, PartyId = partyId, Date = InvoiceDocumentDate,
             Description = description, ReferrerId = referrerId > 0 ? referrerId : null,
             Lines = lines.Where(l => l.ProductId > 0 && l.Qty > 0).Select(l => new SalesProformaLine
             {
@@ -3448,7 +3417,7 @@
             WarehouseId = warehouseId,
             PartyId = partyId,
             Type = Type,
-            Date = date.Value,
+            Date = InvoiceDocumentDate,
             Description = description,
             ReferrerId = Type == TransactionType.Sale && referrerId > 0 ? referrerId : null,
             // پورسانت دستی: null یعنی «مقدار فعلی سند را دست نزن / سیستمی حساب کن».

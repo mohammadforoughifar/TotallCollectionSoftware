@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Data;
 using Inventory.Api.Services.Invoicing;
 using Db = Inventory.Api.Data;
+using Quantities = System.Collections.Generic.Dictionary<(int WarehouseId, int ProductId), decimal>;
 using Inventory.Shared;
 using Inventory.Shared.Dtos;
 using Microsoft.EntityFrameworkCore;
@@ -2182,43 +2183,129 @@ public class InventoryService : IInventoryService
     public async Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetStockQuantitiesAsOfAsync(
         DateTime asOf, int? warehouseId = null, IReadOnlyCollection<int>? productIds = null,
         int? excludeTransactionId = null)
-    {
-        var asOfDay = Inventory.Api.Helpers.DateQuery.Normalize(asOf);
-        var end = asOfDay.AddDays(1); // تمام اسناد «روز asOf» هم شامل شوند
-        var query = _db.Transactions.Include(t => t.Lines).AsNoTracking()
-            .Where(t => t.Date < end);
-        if (warehouseId is > 0) query = query.Where(t => t.WarehouseId == warehouseId);
-        if (excludeTransactionId is > 0) query = query.Where(t => t.Id != excludeTransactionId.Value);
-        var filterIds = productIds is { Count: > 0 } ? productIds.ToArray() : null;
-        if (filterIds is not null)
-            query = query.Where(t => t.Lines.Any(l => filterIds.Contains(l.ProductId)));
-        var txns = await query.OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync();
-        var allowed = filterIds?.ToHashSet();
+        => (await ReadStockAvailabilityAsync(asOf, warehouseId, productIds, excludeTransactionId, includeFuture: false))
+            .ToDictionary(p => p.Key, p => p.Value.Quantity);
 
-        var result = new Dictionary<(int WarehouseId, int ProductId), decimal>();
-        foreach (var t in txns)
+    public async Task<PagedResult<InvoiceStockItem>> GetInvoiceStockPageAsync(
+        DateTime asOf, int warehouseId, int page, int pageSize, int? editingSaleId = null)
+    {
+        // Stocks is an all-time cache, not the ledger. Keep its known items in the menu,
+        // but do not hide a dated receipt just because its cache row is missing.
+        var shopIds = from t in _db.Transactions
+                      join l in _db.TransactionLines on t.Id equals l.TransactionId
+                      where t.WarehouseId == warehouseId select l.ProductId;
+        var keys = shopIds.Union(_db.Stocks.Where(s => s.WarehouseId == warehouseId).Select(s => s.ProductId))
+            .Union(_db.InvLedger.Where(e => e.WarehouseId == warehouseId).Select(e => e.ProductId));
+        var goods = _db.Products.AsNoTracking().Where(p => !p.IsService && keys.Contains(p.Id));
+        var total = await goods.CountAsync();
+        var productIds = await goods.OrderBy(p => p.Name).ThenBy(p => p.Id).Select(p => p.Id)
+            .Skip(Paging.Offset(page, pageSize)).Take(pageSize).ToListAsync();
+
+        // Preview only. A charged edit retains the original sale and posts a dated full
+        // return; an ordinary edit replaces the old movement. Posting never uses a forecast.
+        var sale = editingSaleId is > 0 ? await _db.Transactions.AsNoTracking()
+            .Where(t => t.Id == editingSaleId && t.Type == TransactionType.Sale && t.WarehouseId == warehouseId)
+            .Select(t => new {
+                t.Id, Charged = _db.SaleChequeCharges.Any(c => c.TransactionId == t.Id),
+                Returned = _db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id) ||
+                    _db.SaleChequeReturns.Any(r => r.SaleTransactionId == t.Id)
+            }).SingleOrDefaultAsync() : null;
+        var stock = await ReadStockAvailabilityAsync(asOf, warehouseId, productIds,
+            excludeTransactionId: sale is { Charged: false } ? sale.Id : null, includeFuture: true,
+            previewReturnForSaleId: sale is { Charged: true, Returned: false } ? sale.Id : null);
+        return new PagedResult<InvoiceStockItem>
         {
-            foreach (var l in t.Lines)
-            {
-                if (allowed is not null && !allowed.Contains(l.ProductId)) continue;
-                var key = (t.WarehouseId, l.ProductId);
-                result.TryGetValue(key, out var qty);
-                // Initial/Adjustment «تنظیم» موجودی است (reset)، نه افزایش/کاهش.
-                result[key] = t.Type switch
-                {
-                    TransactionType.Purchase or TransactionType.SaleReturn => qty + l.Quantity,
-                    TransactionType.Sale or TransactionType.WarrantyOut => qty - l.Quantity,
-                    _ => l.Quantity
-                };
-            }
+            Items = productIds.Select(id => stock.GetValueOrDefault((warehouseId, id))
+                ?? new InvoiceStockItem { WarehouseId = warehouseId, ProductId = id }).ToList(),
+            TotalCount = total, Page = page, PageSize = pageSize
+        };
+    }
+
+    private sealed record StockMove(DateTime Date, long DocId, int LineId, int WarehouseId, int ProductId,
+        TransactionType? ShopType, decimal Quantity)
+    {
+        // null = dated movement from the separate warehousing ledger (already signed).
+        public bool FromWarehouse => ShopType is null;
+        public (int WarehouseId, int ProductId) Key => (WarehouseId, ProductId);
+        public decimal Next(decimal balance, decimal warehouseBalance) => ShopType switch
+        {
+            TransactionType.Sale or TransactionType.WarrantyOut => balance - Quantity,
+            null or TransactionType.Purchase or TransactionType.SaleReturn => balance + Quantity,
+            _ => warehouseBalance + Quantity // Initial/Adjustment resets the shop balance only
+        };
+    }
+
+    private static DateTime ReplacementReturnDay(DateTime oldDate, DateTime newDate)
+        => oldDate.Date > newDate.Date ? oldDate.Date : newDate.Date;
+
+    private async Task<Dictionary<(int WarehouseId, int ProductId), InvoiceStockItem>> ReadStockAvailabilityAsync(
+        DateTime asOf, int? warehouseId, IReadOnlyCollection<int>? productIds, int? excludeTransactionId, bool includeFuture,
+        int? previewReturnForSaleId = null)
+    {
+        var day = Inventory.Api.Helpers.DateQuery.Normalize(asOf);
+        if (day == DateTime.MaxValue.Date) throw new InvalidOperationException("تاریخ مبنای موجودی معتبر نیست.");
+        var end = day.AddDays(1); // end-exclusive: all movements on the invoice day count
+        var ids = productIds?.ToArray();
+        if (ids is { Length: 0 }) return new();
+
+        var docs = _db.Transactions.AsNoTracking().AsQueryable();
+        if (warehouseId.HasValue) docs = docs.Where(t => t.WarehouseId == warehouseId);
+        if (!includeFuture) docs = docs.Where(t => t.Date < end);
+        if (excludeTransactionId is > 0) docs = docs.Where(t => t.Id != excludeTransactionId.Value);
+        var rows = from t in docs from l in t.Lines select new { t.Date, t.Id, LineId = l.Id, t.WarehouseId, l.ProductId, t.Type, l.Quantity };
+        if (ids is not null) rows = rows.Where(l => ids.Contains(l.ProductId));
+        var moves = await rows.Select(l => new StockMove(l.Date, l.Id, l.LineId, l.WarehouseId, l.ProductId, l.Type, l.Quantity)).ToListAsync();
+        if (previewReturnForSaleId is > 0)
+        {
+            var projectedReturn = moves.Where(m => m.DocId == previewReturnForSaleId && m.ShopType == TransactionType.Sale)
+                .Select(m => m with { Date = ReplacementReturnDay(m.Date, day), DocId = long.MaxValue, ShopType = TransactionType.SaleReturn }).ToList();
+            moves.AddRange(projectedReturn);
         }
 
-        // گردش ماژول انبارداری: جدول InvStocks فقط تجمیع کل زمان است و رسید آینده را هم
-        // در موجودی فاکتور دیروز نشان می‌دهد؛ پس مانده تا تاریخ از دفتر گردش انبار
-        // (که تاریخ سند را دارد) بازپخش می‌شود. اگر دفتر با ماندهٔ ثبت‌شده هم‌خوان نباشد
-        // (ماندهٔ دستی/قدیمی بدون گردش) همان تجمیع قبلی حفظ می‌شود تا موجودی واقعی کم نشود.
+        var (warehousing, finalShortfalls) = await ReadWarehouseLedgerAsOfAsync(end, warehouseId, ids);
+        var balance = new Quantities(warehousing);
+        foreach (var m in moves.Where(m => m.Date < end).OrderBy(m => m.Date).ThenBy(m => m.DocId).ThenBy(m => m.LineId))
+            balance[m.Key] = m.Next(balance.GetValueOrDefault(m.Key), warehousing.GetValueOrDefault(m.Key));
+        var availability = balance.ToDictionary(p => p.Key, p => new InvoiceStockItem
+        {
+            WarehouseId = p.Key.WarehouseId, ProductId = p.Key.ProductId,
+            Quantity = p.Value, SellableQuantity = p.Value
+        });
+        if (!includeFuture) return availability;
+
+        // Walk later shop and warehouse movements in order. The floor starts at the
+        // invoice day's quantity, *including zero when the first receipt is in the future*.
+        moves.RemoveAll(m => m.Date < end);
+        var ledgerQuery = _db.InvLedger.AsNoTracking().Where(e => e.Date >= end);
+        if (warehouseId.HasValue) ledgerQuery = ledgerQuery.Where(e => e.WarehouseId == warehouseId);
+        if (ids is not null) ledgerQuery = ledgerQuery.Where(e => ids.Contains(e.ProductId));
+        moves.AddRange(await ledgerQuery.Select(e => new StockMove(e.Date, e.Id, 0, e.WarehouseId, e.ProductId, null, e.QtyIn - e.QtyOut)).ToListAsync());
+        foreach (var m in moves.OrderBy(m => m.Date).ThenBy(m => m.FromWarehouse).ThenBy(m => m.DocId).ThenBy(m => m.LineId))
+        {
+            var warehouseBalance = warehousing.GetValueOrDefault(m.Key);
+            var next = m.Next(balance.GetValueOrDefault(m.Key), warehouseBalance);
+            if (m.FromWarehouse) warehousing[m.Key] = warehouseBalance + m.Quantity;
+            balance[m.Key] = next;
+            if (!availability.TryGetValue(m.Key, out var item))
+                availability[m.Key] = item = new InvoiceStockItem { WarehouseId = m.WarehouseId, ProductId = m.ProductId };
+            item.SellableQuantity = Math.Min(item.SellableQuantity, next);
+        }
+        // A lower all-time warehouse summary is a final cap, not a dated movement.
+        // Never backdate that discrepancy (or an undated surplus) into Quantity.
+        foreach (var (key, shortfall) in finalShortfalls)
+        {
+            var item = availability[key];
+            item.SellableQuantity = Math.Min(item.SellableQuantity, balance[key] - shortfall);
+        }
+        return availability;
+    }
+
+    private async Task<(Quantities OnDay, Quantities FinalShortfalls)> ReadWarehouseLedgerAsOfAsync(
+        DateTime end, int? warehouseId, int[]? filterIds)
+    {
         var ledgerQuery = _db.InvLedger.AsNoTracking().AsQueryable();
-        if (warehouseId is > 0) ledgerQuery = ledgerQuery.Where(e => e.WarehouseId == warehouseId);
+        if (warehouseId.HasValue) ledgerQuery = ledgerQuery.Where(e => e.WarehouseId == warehouseId);
+        if (filterIds is not null) ledgerQuery = ledgerQuery.Where(e => filterIds.Contains(e.ProductId));
         var ledger = new Dictionary<(int WarehouseId, int ProductId), (decimal Total, decimal UpToDate)>();
         if (_db.Database.IsSqlite())
         {
@@ -2246,102 +2333,41 @@ public class InventoryService : IInventoryService
         }
 
         var invQuery = _db.InvStocks.AsNoTracking().AsQueryable();
-        if (warehouseId is > 0) invQuery = invQuery.Where(s => s.WarehouseId == warehouseId);
-        foreach (var s in await invQuery.ToListAsync())
+        if (warehouseId.HasValue) invQuery = invQuery.Where(s => s.WarehouseId == warehouseId);
+        if (filterIds is not null) invQuery = invQuery.Where(s => filterIds.Contains(s.ProductId));
+        var aggregatesByKey = await invQuery.Select(s => new { s.WarehouseId, s.ProductId, s.Quantity })
+            .ToDictionaryAsync(s => (s.WarehouseId, s.ProductId), s => s.Quantity);
+        var warehousing = new Quantities();
+        var finalShortfalls = new Quantities();
+        foreach (var key in ledger.Keys.Union(aggregatesByKey.Keys))
         {
-            if (allowed is not null && !allowed.Contains(s.ProductId)) continue;
-            var key = (s.WarehouseId, s.ProductId);
-            result.TryGetValue(key, out var qty);
-            var warehousingQty = s.Quantity;
-            if (ledger.TryGetValue(key, out var ledgerQty) &&
-                Math.Abs(ledgerQty.Total - s.Quantity) < 0.0005m)
-                warehousingQty = ledgerQty.UpToDate;
-            result[key] = qty + warehousingQty;
+            var dated = ledger.GetValueOrDefault(key);
+            warehousing[key] = dated.UpToDate;
+            var shortfall = dated.Total - aggregatesByKey.GetValueOrDefault(key);
+            if (shortfall > 0) finalShortfalls[key] = shortfall;
         }
-        return result;
+        return (warehousing, finalShortfalls);
     }
 
-    /// <summary>
-    /// مقدار «قابل ثبت» در تاریخ asOf: کمینهٔ موجودی از پایان همان روز به بعد.
-    /// <para>
-    /// موجودی «تا تاریخ» فقط گذشته را می‌بیند. اگر کالا بعد از تاریخ سند فروش رفته
-    /// باشد، فاکتور عقب‌تاریخ‌خورده همان مقدار را «دوباره» می‌فروشد و موجودی آینده
-    /// منفی می‌شود (یک قلم، دو بار فروش). پس پس از محاسبهٔ ماندهٔ تاریخ سند، گردش
-    /// بعد از آن روز به ترتیب تاریخ بازپخش می‌شود و کمترین مانده در طول مسیر
-    /// برگردانده می‌شود؛ هر مقدار بیشتر از این عدد، در آینده کمبود می‌سازد.
-    /// </para>
-    /// </summary>
-    public async Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetSellableQuantitiesAsync(
-        DateTime asOf, int? warehouseId = null, IReadOnlyCollection<int>? productIds = null,
+    // Called inside the invoice's serializable transaction, never from the client stock snapshot.
+    private async Task EnsureSaleStockAsync(OrderCommand cmd, DateTime date, IReadOnlyDictionary<int, Db.Product> products,
         int? excludeTransactionId = null)
     {
-        var asOfDay = Inventory.Api.Helpers.DateQuery.Normalize(asOf);
-        var end = asOfDay.AddDays(1); // روز asOf کامل حساب می‌شود
-
-        // ماندهٔ پایان روز سند، نقطهٔ شروع بازپخش آینده است.
-        var lowest = await GetStockQuantitiesAsOfAsync(asOfDay, warehouseId, productIds, excludeTransactionId);
-
-        var filterIds = productIds is { Count: > 0 } ? productIds.ToArray() : null;
-        var allowed = filterIds?.ToHashSet();
-
-        // حرکت‌های بعد از روز سند: اسناد فروش/خرید و گردش ماژول انبارداری.
-        var moves = new List<(DateTime Date, int Source, long Id, (int WarehouseId, int ProductId) Key, decimal Delta, bool Reset)>();
-
-        var futureQuery = _db.Transactions.Include(t => t.Lines).AsNoTracking().Where(t => t.Date >= end);
-        if (warehouseId is > 0) futureQuery = futureQuery.Where(t => t.WarehouseId == warehouseId);
-        if (excludeTransactionId is > 0) futureQuery = futureQuery.Where(t => t.Id != excludeTransactionId.Value);
-        if (filterIds is not null) futureQuery = futureQuery.Where(t => t.Lines.Any(l => filterIds.Contains(l.ProductId)));
-        foreach (var t in await futureQuery.ToListAsync())
+        // DateQuery accepts Jalali text on the lookup endpoint. An OrderCommand carries a
+        // typed date: never validate one calendar day and persist a different one in Kardex.
+        if (date.Date != Inventory.Api.Helpers.DateQuery.Normalize(date) || date.Date == DateTime.MaxValue.Date)
+            throw new InvalidOperationException("تاریخ فاکتور فروش معتبر نیست؛ تاریخ سند را از تقویم انتخاب کنید.");
+        var requested = cmd.Lines.Where(l => !products[l.ProductId].IsService).GroupBy(l => l.ProductId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        if (requested.Count == 0) return;
+        var stock = await ReadStockAvailabilityAsync(date, cmd.WarehouseId, requested.Keys, excludeTransactionId, includeFuture: true);
+        foreach (var (id, quantity) in requested)
         {
-            foreach (var l in t.Lines)
-            {
-                if (allowed is not null && !allowed.Contains(l.ProductId)) continue;
-                // Initial/Adjustment «تنظیم» موجودی است (reset)، نه افزایش/کاهش.
-                var isReset = t.Type is not (TransactionType.Purchase or TransactionType.SaleReturn
-                    or TransactionType.Sale or TransactionType.WarrantyOut);
-                var delta = t.Type switch
-                {
-                    TransactionType.Purchase or TransactionType.SaleReturn => l.Quantity,
-                    TransactionType.Sale or TransactionType.WarrantyOut => -l.Quantity,
-                    _ => l.Quantity
-                };
-                moves.Add((t.Date, 0, t.Id, (t.WarehouseId, l.ProductId), delta, isReset));
-            }
+            var item = stock.GetValueOrDefault((cmd.WarehouseId, id));
+            var error = ShopQuantityRules.SaleStockError(products[id].Name, date, quantity,
+                item?.Quantity ?? 0m, item?.SellableQuantity ?? 0m);
+            if (error is not null) throw new InvalidOperationException(error);
         }
-
-        var ledgerQuery = _db.InvLedger.AsNoTracking().Where(e => e.Date >= end);
-        if (warehouseId is > 0) ledgerQuery = ledgerQuery.Where(e => e.WarehouseId == warehouseId);
-        var ledgerRows = await ledgerQuery
-            .Select(e => new { e.Id, e.WarehouseId, e.ProductId, e.Date, e.QtyIn, e.QtyOut })
-            .ToListAsync();
-        foreach (var e in ledgerRows)
-        {
-            if (allowed is not null && !allowed.Contains(e.ProductId)) continue;
-            moves.Add((e.Date, 1, e.Id, (e.WarehouseId, e.ProductId), e.QtyIn - e.QtyOut, false));
-        }
-
-        // ماندهٔ جاری از کمینه جدا نگه داشته می‌شود؛ کمینه فقط پایین‌ترین نقطهٔ مسیر است.
-        var balance = new Dictionary<(int WarehouseId, int ProductId), decimal>(lowest);
-        foreach (var m in moves.OrderBy(m => m.Date).ThenBy(m => m.Source).ThenBy(m => m.Id))
-        {
-            balance.TryGetValue(m.Key, out var running);
-            var next = m.Reset ? m.Delta : running + m.Delta;
-            balance[m.Key] = next;
-            if (!lowest.TryGetValue(m.Key, out var floor) || next < floor) lowest[m.Key] = next;
-        }
-        return lowest;
-    }
-
-    /// <summary>
-    /// پیام خطای موجودی با تفکیک «موجودی تاریخ سند» از «مصرف بعد از آن تاریخ»، تا
-    /// کاربر بفهمد چرا عدد منوی انتخاب کالا با خطای ثبت تفاوت دارد.
-    /// </summary>
-    private static string SellableStockMessage(string name, decimal atDate, decimal sellable)
-    {
-        var later = atDate - sellable;
-        if (later > 0)
-            return $"موجودی «{name}» در تاریخ سند {atDate:0.##} است، ولی بعد از این تاریخ {later:0.##} از آن فروش/خروج ثبت شده؛ حداکثر {sellable:0.##} عدد قابل ثبت است.";
-        return $"موجودی «{name}» کافی نیست (موجود: {sellable:0.##}).";
     }
 
     public async Task<PagedResult<StockItem>> GetStockAsync(int? warehouseId, string? search, bool belowOnly, int page, int pageSize)
@@ -2476,43 +2502,17 @@ public class InventoryService : IInventoryService
                 }
             }
 
-            // بررسی موجودی کافی برای فروش (خدمات موجودی ندارد — طبق تنظیمات)
-            if (cmd.Type == TransactionType.Sale && !settings.AllowNegativeStock)
+            if (cmd.Type == TransactionType.Sale)
             {
-                // موجودی «تا تاریخ فاکتور» ملاک است، نه تجمیع فعلی Stocks:
-                // رسید خریدِ آینده نباید به فاکتور فروش عقبدار موجودی بدهد.
-                var asOfStock = await GetStockQuantitiesAsOfAsync(date, cmd.WarehouseId, productIds);
-                if (cmd.IsWarrantyInvoice)
+                // Keep the warranty delivery's additional chronology restriction.
+                if (cmd.IsWarrantyInvoice && !settings.AllowNegativeStock)
                 {
                     var physicalIds = productIds.Where(id => !products[id].IsService).ToList();
-                    // Current Stock includes dated movements. A future receipt must not
-                    // make a part appear available at today's warranty delivery.
-                    if (await _db.Transactions.AnyAsync(t => t.WarehouseId == cmd.WarehouseId && t.Date > date &&
+                    if (physicalIds.Count > 0 && await _db.Transactions.AnyAsync(t => t.WarehouseId == cmd.WarehouseId && t.Date > date &&
                         t.Lines.Any(l => physicalIds.Contains(l.ProductId))))
                         throw new InvalidOperationException("برای کالای گارانتی گردش آینده ثبت شده است؛ پیش از خروج، ترتیب موجودی را بررسی کنید.");
-                    foreach (var group in cmd.Lines.Where(l => !products[l.ProductId].IsService).GroupBy(l => l.ProductId))
-                    {
-                        var available = asOfStock.TryGetValue((cmd.WarehouseId, group.Key), out var wq) ? wq : 0m;
-                        if (available < group.Sum(l => l.Quantity))
-                            throw new InvalidOperationException($"موجودی «{products[group.Key].Name}» برای خروج گارانتی کافی نیست.");
-                    }
                 }
-                // موجودی «تا تاریخ سند» به‌تنهایی کافی نیست: اگر همان کالا بعد از این
-                // تاریخ فروش رفته باشد، این فاکتور عقب‌تاریخ‌خورده همان قلم را دوبار
-                // می‌فروشد. ملاک، کمینهٔ موجودی از تاریخ سند به بعد است.
-                var sellableStock = await GetSellableQuantitiesAsync(date, cmd.WarehouseId, productIds);
-                foreach (var group in cmd.Lines.GroupBy(l => l.ProductId))
-                {
-                    if (products.TryGetValue(group.Key, out var prod) && prod.IsService) continue;
-                    var quantity = group.Sum(l => l.Quantity);
-                    var atDate = asOfStock.TryGetValue((cmd.WarehouseId, group.Key), out var aq) ? aq : 0m;
-                    var sellable = sellableStock.TryGetValue((cmd.WarehouseId, group.Key), out var sq) ? sq : 0m;
-                    if (sellable < quantity)
-                    {
-                        var name = products.TryGetValue(group.Key, out var pp) ? pp.Name : "";
-                        throw new InvalidOperationException(SellableStockMessage(name, atDate, sellable));
-                    }
-                }
+                await EnsureSaleStockAsync(cmd, date, products);
             }
 
             // معرف سند فروش: اگر از کلاینت نیامده باشد، خودکار از مشتری خوانده می‌شود (فاز ۹)
@@ -2763,6 +2763,12 @@ public class InventoryService : IInventoryService
             var blocked = OpeningBalanceEdit.BlockedReason(state.Settlement);
             if (blocked is not null) throw new InvalidOperationException(blocked);
             var txn = state.Transaction;
+            // Opening sales represent monetary balances (service lines). A description that
+            // looks like an opening must not route a goods sale around the invoice stock check.
+            if (txn.Type == TransactionType.Sale && (state.Section == OpeningBalanceSection.Stock ||
+                await _db.TransactionLines.Where(l => l.TransactionId == txn.Id)
+                    .AnyAsync(l => !_db.Products.Any(p => p.Id == l.ProductId && p.IsService))))
+                throw new InvalidOperationException("ویرایش فروش کالا فقط از فرم فاکتور فروش و با کنترل موجودی تاریخ فاکتور مجاز است.");
             if (cmd.Date == default) throw new InvalidOperationException("تاریخ سند افتتاحیه را وارد کنید.");
             if (cmd.Date.Date == DateTime.MaxValue.Date) throw new InvalidOperationException("تاریخ سند افتتاحیه معتبر نیست.");
             if ((cmd.Description ?? "").Trim().Length > 400)
@@ -3455,29 +3461,9 @@ public class InventoryService : IInventoryService
                 }
             }
 
-            // ویرایش فاکتور فروش: موجودی باید در «تاریخ همان سند» کافی باشد، نه
-            // تجمیع فعلی. سند در حال ویرایش حذف میشود تا دوبار مصرف نشود و رسید
-            // خرید آینده نمیتواند کمبود تاریخ گذشته را پوشش دهد.
-            if (txn.Type == TransactionType.Sale && !(await GetSettingsAsync()).AllowNegativeStock)
-            {
-                var updateAsOf = cmd.Date == default ? txn.Date : cmd.Date;
-                var updateIds = cmd.Lines.Select(l => l.ProductId).Distinct().ToList();
-                var updateStock = await GetStockQuantitiesAsOfAsync(updateAsOf, cmd.WarehouseId, updateIds, txn.Id);
-                // همان قاعدهٔ ثبت: کمینهٔ موجودی از تاریخ سند به بعد ملاک است تا فروش
-                // بعد از آن تاریخ دوبار حساب نشود.
-                var updateSellable = await GetSellableQuantitiesAsync(updateAsOf, cmd.WarehouseId, updateIds, txn.Id);
-                foreach (var group in cmd.Lines.GroupBy(l => l.ProductId))
-                {
-                    if (products.TryGetValue(group.Key, out var sp) && sp.IsService) continue;
-                    var atDate = updateStock.TryGetValue((cmd.WarehouseId, group.Key), out var q) ? q : 0m;
-                    var sellable = updateSellable.TryGetValue((cmd.WarehouseId, group.Key), out var sq) ? sq : 0m;
-                    if (sellable < group.Sum(l => l.Quantity))
-                    {
-                        var name = products.TryGetValue(group.Key, out var np) ? np.Name : "";
-                        throw new InvalidOperationException(SellableStockMessage(name, atDate, sellable));
-                    }
-                }
-            }
+            // An in-place edit replaces the old lines; do not count their consumption twice.
+            if (txn.Type == TransactionType.Sale)
+                await EnsureSaleStockAsync(cmd, cmd.Date == default ? txn.Date : cmd.Date, products, txn.Id);
 
             if (txn.Type == TransactionType.Purchase)
             {
@@ -4766,7 +4752,7 @@ public class InventoryService : IInventoryService
                 throw new InvalidOperationException("این فاکتور دارای گردش بعدی است؛ از گزینه‌های برگشت کالا، تغییر سررسید یا تعویض چک استفاده کنید.");
 
             var editDate = cmd.Date == default ? oldSale.Date : cmd.Date;
-            var voidDate = editDate.Date < oldSale.Date.Date ? oldSale.Date.Date : editDate.Date;
+            var voidDate = ReplacementReturnDay(oldSale.Date, editDate);
             await SaleChequeCancellationService.VoidInTransactionAsync(
                 _db, saleId, Guid.NewGuid(), voidDate, $"ابطال سیستمی جهت ویرایش فاکتور {oldSale.Number}", user);
 
@@ -4790,26 +4776,9 @@ public class InventoryService : IInventoryService
                     !prod.IsService && prod.WarehouseId is > 0 && prod.WarehouseId != cmd.WarehouseId)
                     throw new InvalidOperationException($"کالای «{prod.Name}» مخصوص انبار دیگری است.");
             }
-            if (!settings.AllowNegativeStock)
-            {
-                // ویرایش فاکتور فروش هم موجودی را در «تاریخ همان فاکتور» بررسی میکند؛
-                // سند در حال ویرایش از شمارش حذف میشود تا دوبار مصرف نشود.
-                var asOfStock = await GetStockQuantitiesAsOfAsync(editDate, cmd.WarehouseId, productIds, saleId);
-                // ویرایش هم باید فروش‌های بعد از تاریخ سند را در نظر بگیرد؛ وگرنه
-                // عقب‌بردن تاریخ یا زیادکردن مقدار، همان قلم را دوبار می‌فروشد.
-                var sellableStock = await GetSellableQuantitiesAsync(editDate, cmd.WarehouseId, productIds, saleId);
-                foreach (var group in cmd.Lines.GroupBy(l => l.ProductId))
-                {
-                    if (products.TryGetValue(group.Key, out var prod) && prod.IsService) continue;
-                    var atDate = asOfStock.TryGetValue((cmd.WarehouseId, group.Key), out var eq) ? eq : 0m;
-                    var sellable = sellableStock.TryGetValue((cmd.WarehouseId, group.Key), out var sq) ? sq : 0m;
-                    if (sellable < group.Sum(l => l.Quantity))
-                    {
-                        var name = products.TryGetValue(group.Key, out var pp) ? pp.Name : "";
-                        throw new InvalidOperationException(SellableStockMessage(name, atDate, sellable));
-                    }
-                }
-            }
+            // This edit posts a replacement after a dated stock return. The original sale
+            // remains in the ledger; excluding it here would credit the returned units twice.
+            await EnsureSaleStockAsync(cmd, editDate, products);
 
             int? saleReferrerId = cmd.ReferrerId is > 0 ? cmd.ReferrerId
                 : await _db.Parties.Where(p => p.Id == cmd.PartyId).Select(p => p.ReferrerId).FirstOrDefaultAsync();

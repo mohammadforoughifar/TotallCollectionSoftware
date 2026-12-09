@@ -81,11 +81,10 @@ public interface IInventoryService
     /// مقدار «قابل ثبت» در تاریخ asOf: کمینهٔ موجودی از پایان همان روز به بعد.
     /// موجودی «تا تاریخ» فقط گذشته را می‌بیند؛ اگر همان کالا بعد از این تاریخ فروش
     /// رفته باشد، فروش عقب‌تاریخ‌خورده آن را دوباره می‌فروشد و موجودی آینده منفی
-    /// می‌شود. پس اعتبارسنجی فاکتور به این مقدار نیاز دارد، نه به موجودی تاریخ سند.
+    /// می‌شود. هم ماندهٔ روز سند و هم سقف قابل‌فروش برای همان انبار برگردانده می‌شود.
     /// </summary>
-    Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetSellableQuantitiesAsync(
-        DateTime asOf, int? warehouseId = null, IReadOnlyCollection<int>? productIds = null,
-        int? excludeTransactionId = null);
+    Task<PagedResult<InvoiceStockItem>> GetInvoiceStockPageAsync(
+        DateTime asOf, int warehouseId, int page, int pageSize, int? editingSaleId = null);
     Task AdjustStockAsync(AdjustmentCommand cmd);
     /// <summary>خروج واقعی گارانتی؛ فقط داخل تراکنش سریال‌پذیر پذیرش گارانتی فراخوانی شود.</summary>
     Task<int?> ConsumeWarrantyStockAsync(int warehouseId, int partyId, string warrantyNumber, DateTime at, IReadOnlyCollection<ShopWarrantyItemDto> supplied);
