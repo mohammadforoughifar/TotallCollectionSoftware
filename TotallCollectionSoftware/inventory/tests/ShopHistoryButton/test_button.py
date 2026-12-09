@@ -21,6 +21,13 @@ class HistoryButtonTests(unittest.TestCase):
         self.assertIn('width: max-content', CSS)
         self.assertIn('white-space: nowrap', CSS)
         self.assertIn('overflow-wrap: normal', CSS)
+    def test_last_purchase_button_moved_into_each_product_row(self):
+        # «آخرین خرید کالاها» از نوار بالای اقلام برداشته شده و در هر ردیف کالا، برای همان کالا قرار دارد.
+        self.assertNotIn('data-order-all-last-purchases', PAGE)
+        self.assertNotIn('آخرین خرید همهٔ کالاها', PAGE)
+        self.assertNotIn('ShowLastPurchases()', PAGE)
+        self.assertIn('data-order-add-line data-hotkey="f2"', PAGE)
+        self.assertIn('@onclick="() => ShowLastPurchase(l.ProductId)"', PAGE)
     def test_keyboard_and_permissions(self):
         self.assertIn('Type == TransactionType.Sale && CanSeeProfit && l.ProductId > 0 && !IsServiceProduct(l.ProductId)', PAGE)
         js=(ROOT/'wwwroot/js/order-entry.js').read_text()

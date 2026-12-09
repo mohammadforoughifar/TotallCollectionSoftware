@@ -445,13 +445,7 @@
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                 <span class="fw-700 fs-7"><i class="bi bi-list-ul text-primary ms-1"></i>اقلام فاکتور</span>
                 <div class="d-flex flex-wrap gap-2">
-                    @if (Type == TransactionType.Sale && CanSeeProfit)
-                    {
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-order-all-last-purchases
-                                title="مشاهدهٔ آخرین خرید همهٔ کالاهای این فاکتور" @onclick="ShowLastPurchases">
-                            <i class="bi bi-clock-history"></i> آخرین خرید همهٔ کالاها
-                        </button>
-                    }
+                    @* «آخرین خرید کالاها» دیگر دکمهٔ سراسری نیست و در هر ردیف کالا، برای همان کالا قرار دارد (سطر اقدامات، F8). *@
                     <button class="btn btn-sm btn-outline-primary" data-order-add-line data-hotkey="f2" title="کلید میانبر: F2" @onclick="AddLine">
                         <i class="bi bi-plus-lg"></i> افزودن سطر (F2)
                     </button>
@@ -2390,15 +2384,6 @@
         await LoadLastPurchaseRowsAsync(new[] { productId });
     }
 
-    private async Task ShowLastPurchases()
-    {
-        if (Type != TransactionType.Sale || !CanSeeProfit) return;
-        lastPurchaseProductId = 0;
-        var productIds = lines.Where(l => l.ProductId > 0 && !IsServiceProduct(l.ProductId))
-            .Select(l => l.ProductId).Distinct().ToList();
-        await LoadLastPurchaseRowsAsync(productIds);
-    }
-
     private async Task LoadLastPurchaseRowsAsync(IEnumerable<int> productIds)
     {
         var version = ++lastPurchasesVersion;
@@ -2453,9 +2438,8 @@
     {
         purchaseFormOrder = null;
         // Refresh the purchase summary/basis without replacing any sale lines or payment data.
-        if (!showLastPurchasesModal) return;
-        if (lastPurchaseProductId > 0) await ShowLastPurchase(lastPurchaseProductId);
-        else await ShowLastPurchases();
+        if (!showLastPurchasesModal || lastPurchaseProductId <= 0) return;
+        await ShowLastPurchase(lastPurchaseProductId);
     }
 
     private void CloseLastPurchases()
