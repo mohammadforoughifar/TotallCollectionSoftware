@@ -33,3 +33,21 @@ foreach(var paper in new[]{"A4","A5"}) {
  File.WriteAllText(Path.Combine(AppContext.BaseDirectory,$"dispatch-{paper}.html"),note);
 }
 Console.WriteLine("PASS complete purchase and dispatch templates, headers, saved values and escaping");
+
+// The current purchase policy also applies to the presentation of historical
+// data. Amounts must not leak decimals via totals, notes or payment schedules.
+var historic = new Order { Type = TransactionType.Purchase, Number = "P-1", Date = order.Date,
+    TotalAmount = 1652.2m, Cheques = new() { new() { Amount = 1500.1m } },
+    Installments = new() { new() { No = 1, Amount = 152.1m } },
+    Lines = new() { new() { Quantity = 1.5m, Price = 1001m, GrossAmount = 1502m, VatAmount = 150.2m } } };
+foreach (var paper in new[] { "A4", "A5" })
+{
+    var html = ShopPurchaseInvoicePrint.Build(historic, profile, paper);
+    if (!html.Contains($"id=\"payable\">{Fa.Money(1652m)}<") || !html.Contains(1.5m.Qty()) ||
+        new[] { 1652.2m, 150.2m, 1500.1m, 152.1m }.Any(x => html.Contains(x.MoneyExact())))
+        throw new Exception("Purchase print must show whole rials and retain fractional quantities");
+}
+if (historic.TotalAmount != 1652.2m) throw new Exception("Printing changed the recorded total");
+historic.Type = TransactionType.Sale;
+if (!ShopSaleInvoicePrint.Build(historic, profile).Contains(1652.2m.MoneyExact())) throw new Exception("Sale history lost precision");
+Console.WriteLine("PASS: purchase amounts printed in whole rials without mutating history or rounding quantities");

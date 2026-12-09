@@ -70,18 +70,19 @@ using (var workbook = new XLWorkbook(new MemoryStream(ExcelWriter.Build(exportSp
 var original = new Db.TransactionLine { ProductId = 1, Quantity = 1.5m, Price = 10.5m,
     GrossAmount = 15.75m, DiscountAmount = 0m, VatValue = 10m, VatAmount = 1.58m };
 var unchanged = new OrderLineInput { ProductId = 1, Quantity = 1.5m, Price = 10.5m, VatValue = 10m };
-var oldAmounts = ShopInvoiceLineMath.Calculate(unchanged, true, original);
+var oldAmounts = ShopInvoiceLineMath.Calculate(unchanged, InvoiceLinePolicy.ShopSale, original);
 Check(oldAmounts.Gross == 15.75m && oldAmounts.VatAmount == 1.58m && oldAmounts.Total == 17.33m,
     "unchanged historical line preserves gross, VAT and total");
-var newer = ShopInvoiceLineMath.Calculate(new OrderLineInput { ProductId = 1, Quantity = 1.5m, Price = 1001m, VatValue = 10m }, true);
+var newer = ShopInvoiceLineMath.Calculate(new OrderLineInput { ProductId = 1, Quantity = 1.5m, Price = 1001m, VatValue = 10m }, InvoiceLinePolicy.ShopSale);
 Check(newer.Gross == 1502m && newer.VatAmount == 150.2m && newer.Total == 1652.2m,
-    "new gross is whole; VAT follows existing contract without changing percentage precision");
+    "shop sale keeps its existing VAT precision");
+PurchaseRialChecks.Run();
 try
 {
     ShopInvoiceLineMath.Total(new[] {
         new OrderLineInput { Quantity = 1m, Price = ShopInvoiceAmounts.MaximumPrice },
         new OrderLineInput { Quantity = 1m, Price = ShopInvoiceAmounts.MaximumPrice }
-    }, true);
+    }, InvoiceLinePolicy.ShopSale);
     throw new Exception("FAIL: oversized invoice must be rejected");
 }
 catch (InvalidOperationException) { Console.WriteLine("PASS: oversized invoice is rejected before persistence"); }
@@ -128,8 +129,9 @@ await Rejected(async () => { await inventory.CreateOrderAsync(Invoice(Transactio
 await Rejected(async () => { await inventory.CreateOrderAsync(Invoice(TransactionType.Purchase, weight.Id, 1m, 1000.5m)); }, "fractional purchase price rejected");
 await Rejected(async () => { await inventory.CreateOrderAsync(Invoice(TransactionType.Sale, weight.Id, 1m, 1000.5m)); }, "fractional sale price rejected");
 await Rejected(async () => { await inventory.CreateOrderAsync(Invoice(TransactionType.Purchase, custom.Id, 1m, 1000m)); }, "unknown custom unit needs classification");
-var wPurchase = await inventory.CreateOrderAsync(Invoice(TransactionType.Purchase, weight.Id, 1.5m, 1001m));
-Check(wPurchase.Lines.Single().Gross == 1502m && wPurchase.TotalAmount == 1502m, "purchase stores rounded gross and total");
+var wPurchase = await inventory.CreateOrderAsync(Invoice(TransactionType.Purchase, weight.Id, 1.5m, 1001m, 10m));
+Check(wPurchase.Lines.Single() is { Gross: 1502m, VatAmount: 150m, Total: 1652m } && wPurchase.TotalAmount == 1652m,
+    "purchase stores whole-rial gross, VAT and total");
 var wSale = await inventory.CreateOrderAsync(Invoice(TransactionType.Sale, weight.Id, 1.5m, 2001m));
 Check(wSale.Lines.Single().Gross == 3002m && wSale.TotalAmount == 3002m, "sale stores rounded gross and total");
 var customUnit = (await inventory.GetUnitsAsync()).Single(u => u.Name == "واحد اختصاصی");
@@ -138,8 +140,43 @@ await inventory.SaveUnitAsync(customUnit);
 var customPurchase = await inventory.CreateOrderAsync(Invoice(TransactionType.Purchase, custom.Id, .5m, 1001m));
 Check(customPurchase.TotalAmount == 501m, "explicit custom-unit decision is honored");
 
-// An old invoice with an integer-only unit, fractional price and fractional gross
-// must remain byte-for-byte numerically stable on an unrelated edit.
+// A real opening-stock import has no cash-ledger movement but still uses whole rials.
+var importRequest = new ExcelImportStockRequest { OperationId = Guid.NewGuid(), WarehouseId = warehouse.Id,
+    Lines = new() { new() { ProductId = weight.Id, Quantity = .5m, Price = 1001m } } };
+var importResult = await inventory.CreateOpeningStockImportAsync(importRequest);
+var opening = await inventory.GetOrderAsync(importResult.OrderId);
+Check(opening is { TotalAmount: 501m, CashAmount: 501m, SettledAmount: 501m, ShopCashLedgerEnabled: false } &&
+    opening.Lines.Single() is { Quantity: .5m, Gross: 501m, Total: 501m }, "opening purchase pays the same rounded gross it stores");
+Check((await inventory.CreateOpeningStockImportAsync(importRequest)).OrderId == importResult.OrderId, "opening import retry does not re-post");
+importRequest.OperationId = Guid.NewGuid();
+importRequest.Lines[0].Price = 1001.5m;
+await Rejected(() => inventory.CreateOpeningStockImportAsync(importRequest), "opening import cannot register a fractional price");
+
+var cashAccount = new Db.TrsAccount { Name = "صندوق آزمون", Code = "RIAL-CASH", OpeningBalance = 10_000m };
+db.TrsAccounts.Add(cashAccount);
+await db.SaveChangesAsync();
+var mixed = Invoice(TransactionType.Purchase, weight.Id, 1m, 1005m, 10m);
+mixed.TrsAccountId = cashAccount.Id;
+mixed.CashAmount = 106m;
+mixed.PaymentMethod = PaymentMethod.Mixed;
+mixed.Cheques.Add(new ChequeDto { Number = "P1", DueDate = day.AddMonths(1), Amount = 1000m });
+var paid = await inventory.CreateOrderAsync(mixed);
+Check(paid.TotalAmount == 1106m && paid.TotalAmount == paid.CashAmount + paid.Cheques.Single().Amount &&
+    await db.ShopOrderCashEntries.AnyAsync(e => e.TransactionId == paid.Id && e.Amount == 106m),
+    "cash posting and cheque agree exactly with half-rial VAT rounded on its line");
+mixed.Lines[0].Id = paid.Lines.Single().Id;
+mixed.CashAmount += .5m;
+mixed.Cheques[0].Amount -= .5m;
+await Rejected(() => inventory.UpdateOrderAsync(paid.Id, mixed), "fractional split rejected even when it sums to the exact total");
+Check((await inventory.GetOrderAsync(paid.Id)) is { TotalAmount: 1106m, CashAmount: 106m }, "rejected edit preserves the original");
+mixed.CashAmount = 106m;
+await Rejected(() => inventory.CreateOrderAsync(mixed, trackShopCash: false), "purchase cheque must itself be whole");
+mixed.Cheques.Clear();
+mixed.Installments.Add(new InstallmentDto { No = 1, DueDate = day.AddMonths(1), Amount = 1000.1m });
+await Rejected(() => inventory.CreateOrderAsync(mixed), "fractional purchase installment rejected");
+
+// Legacy amounts are never rewritten on read. A purchase must meet today's
+// whole-rial rule to be saved, even for an edit that reuses a persisted row ID.
 var old = new Db.Transaction { Type = TransactionType.Purchase, Date = day.AddDays(-2), Number = "LEGACY-1",
     WarehouseId = warehouse.Id, PartyId = supplier.Id, PaymentMethod = PaymentMethod.Credit, DueDate = day.AddDays(30), Amount = 17.33m,
     Lines = new() { new Db.TransactionLine { ProductId = whole.Id, Quantity = 1.5m, Price = 10.5m,
@@ -150,10 +187,13 @@ var oldCommand = Invoice(TransactionType.Purchase, whole.Id, 1.5m, 10.5m, 10m);
 oldCommand.Date = old.Date;
 oldCommand.Lines[0].Id = old.Lines.Single().Id;
 oldCommand.Description = "ویرایش توضیح";
-var preserved = await inventory.UpdateOrderAsync(old.Id, oldCommand);
-Check(preserved.TotalAmount == 17.33m && preserved.Lines.Single().Gross == 15.75m &&
-      preserved.Lines.Single().VatAmount == 1.58m && preserved.Lines.Single().Price == 10.5m,
-    "unrelated historical invoice edit retains saved amounts");
+await Rejected(() => inventory.UpdateOrderAsync(old.Id, oldCommand), "legacy fractional purchase price requires explicit correction");
+var preserved = await inventory.GetOrderAsync(old.Id);
+Check(preserved?.TotalAmount == 17.33m && preserved.Lines.Single().Price == 10.5m, "unposted historical data is not rewritten");
+oldCommand.Lines[0].Price = 11m;
+var correctedPurchase = await inventory.UpdateOrderAsync(old.Id, oldCommand);
+Check(correctedPurchase.TotalAmount == 19m && correctedPurchase.Lines.Single() is { Gross: 17m, VatAmount: 2m, Quantity: 1.5m },
+    "explicitly corrected purchase edit stores rounded components and retains the quantity");
 
 await inventory.CreateOrderAsync(Invoice(TransactionType.Purchase, whole.Id, 1m, 65_000_000m));
 await pricing.SavePolicyAsync(new ShopPricingPolicyDto { MinimumProfitEnabled = true, MinimumMarkupPercent = 20m }, "test");

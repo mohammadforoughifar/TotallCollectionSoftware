@@ -131,10 +131,10 @@ class RoundingIntegrationContracts(unittest.TestCase):
     def test_manual_payment_edits_and_past_cheques_are_not_auto_redistributed(self):
         form = read('Inventory.Client/Pages/Orders/OrderForm.razor')
         manual = form[form.index('private void OnChequeAmountInput('):form.index('// ---------------- فعال/غیرفعال کردن')]
-        self.assertIn('var value = Fa.FormatTyping(e.Value?.ToString());', manual)
+        self.assertIn('var value = FormatPaymentInput(e.Value?.ToString(), chequeAmounts[i]);', manual)
         self.assertIn('if (value != chequeAmounts[i]) calculatedChequeSchedule = null;', manual)
         self.assertIn('chequeAmounts[i] = value;', manual)
-        self.assertIn('instAmounts[i] = Fa.FormatTyping', manual)
+        self.assertIn('instAmounts[i] = FormatPaymentInput', manual)
         self.assertNotIn('RoundedInstallmentDistribution', manual)
         pay = form[form.index('private void GoToPayment()'):form.index('private void BackToInvoice()')]
         self.assertIn('!hasKnownHistory', pay)
@@ -158,8 +158,8 @@ class RoundingIntegrationContracts(unittest.TestCase):
                      'receiptTarget.Amount.MoneyExact()', 'instReceiptTarget.Amount.MoneyExact()'):
             self.assertIn(text, management)
         detail = read('Inventory.Client/Pages/Orders/Orders.razor')
-        self.assertIn('UseExactAmounts(viewing) ? viewing.TotalAmount.MoneyExact()', detail)
-        self.assertIn('order.TotalAmount % 1m != 0m', detail)
+        self.assertIn('viewing.TotalAmount.InvoiceMoney(viewing.IsPurchase)', detail)
+        self.assertIn('purchase ? Fa.Money(value) : Fa.MoneyExact(value)', read('Inventory.Client/Extensions/PersianExtensions.cs'))
         printed = read('Inventory.Client/Pages/Orders/SaleInvoicePrint.cs')
         self.assertIn('var exactPayments = order.HasChequeCharge || order.Cheques.Count > 0 ||', printed)
         self.assertIn('order.Installments.Count > 0 || order.TotalAmount % 1m != 0m', printed)

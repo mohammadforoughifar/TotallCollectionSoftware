@@ -31,6 +31,19 @@ public static class ShopInvoiceAmounts
         return percent > 0 ? decimal.Round(gross * Math.Clamp(percent, 0, 100) / 100m, 0) : 0m;
     }
 
+    // Purchase VAT is either a rate (0..100) or a fixed amount (>100), never a
+    // fractional rial. Round a percentage directly to rials, not via decimal(18,2).
+    public static bool IsValidPurchaseVat(decimal value) => value <= 100m
+        ? OrderLineAmounts.IsValidVatValue(value) : IsWholePrice(value);
+
+    public static decimal PurchaseVat(decimal afterDiscount, decimal value)
+    {
+        if (!IsValidPurchaseVat(value))
+            throw new InvalidOperationException("ارزش افزودهٔ خرید باید درصدی بین صفر و ۱۰۰ با حداکثر دو رقم اعشار، یا مبلغی به ریال صحیح باشد.");
+        return value > 100m ? value : decimal.Round(Math.Max(0m, afterDiscount) * value / 100m, 0, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>Sales/proforma total; purchase lines use PurchaseVat instead.</summary>
     public static decimal Total(decimal quantity, decimal price, decimal percent, decimal amount, bool isAmount, decimal vatValue)
     {
         var gross = Gross(quantity, price);

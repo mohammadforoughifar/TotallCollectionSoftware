@@ -108,7 +108,7 @@ internal static class PurchaseSalePriceInput
             ShopInvoiceAmounts.IsWholePrice(result);
     }
 
-    /// <summary>Used only to preserve an unchanged pre-existing price, never to register a new one.</summary>
+    /// <summary>Read a percentage or historical price to two decimals. Never use this alone to validate new money.</summary>
     public static bool TryParseLegacy(string? value, out decimal result)
     {
         result = 0m;

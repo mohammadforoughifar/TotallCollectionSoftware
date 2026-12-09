@@ -147,7 +147,7 @@ else
                                     @(isPurchase ? "جمع مبلغ کالا و ارزش افزودهٔ خرید" : "جمع کل مبلغ فروش")
                                 </span>
                                 <div class="fin-kpi-value num @(isPurchase ? "text-indigo" : "text-emerald") mt-1">
-                                    @summary.TotalAmount.MoneyExact()
+                                    @summary.TotalAmount.InvoiceMoney(isPurchase)
                                 </div>
                                 <div class="fin-kpi-unit">ریال</div>
                             </div>
@@ -173,7 +173,7 @@ else
                                 <div>
                                     <span class="fin-kpi-title text-amber">سود چک پرداختی (هزینهٔ مالی)</span>
                                     <div class="fin-kpi-value text-amber num mt-1">
-                                        @summary.PurchaseChequeInterestAmount.MoneyExact()
+                                        @summary.PurchaseChequeInterestAmount.Money()
                                     </div>
                                     <div class="fin-kpi-unit">ریال</div>
                                 </div>
@@ -184,7 +184,7 @@ else
                             <div class="fin-kpi-footer mt-3 pt-2">
                                 <span class="text-secondary fs-9">
                                     جدا از مبلغ کالا؛ در مبلغ فاکتور جمع نمی‌شود. جمع تعهد خرید
-                                    <b class="num">@((summary.TotalAmount + summary.PurchaseChequeInterestAmount).MoneyExact())</b> ریال
+                                    <b class="num">@((summary.TotalAmount + summary.PurchaseChequeInterestAmount).Money())</b> ریال
                                 </span>
                             </div>
                         </div>
@@ -283,8 +283,8 @@ else
                                         @foreach (var point in summary.Trend)
                                         {
                                             <div class="order-trend-column" tabindex="0"
-                                                 title="@($"{point.Label}: {point.Amount.MoneyExact()} ریال، {point.DocumentCount.Num()} سند")"
-                                                 aria-label="@($"{point.Label}: {point.Amount.MoneyExact()} ریال، {point.DocumentCount.Num()} سند")">
+                                                 title="@($"{point.Label}: {point.Amount.InvoiceMoney(isPurchase)} ریال، {point.DocumentCount.Num()} سند")"
+                                                 aria-label="@($"{point.Label}: {point.Amount.InvoiceMoney(isPurchase)} ریال، {point.DocumentCount.Num()} سند")">
                                                 <div class="order-trend-plot">
                                                     <span class="order-trend-zero" style="@TrendZeroStyle(minAmount, maxAmount)"></span>
                                                     <span class="order-trend-bar @(point.Amount < 0 ? "order-trend-negative" : isPurchase ? "order-trend-purchase" : "order-trend-sale")"
@@ -301,7 +301,7 @@ else
                                     <table class="table table-sm mt-2"><thead><tr><th>تاریخ</th><th>تعداد اسناد</th><th>مبلغ (ریال)</th></tr></thead><tbody>
                                     @foreach (var point in summary.Trend)
                                     {
-                                        <tr><td>@point.Label</td><td class="num">@point.DocumentCount.Num()</td><td class="num">@point.Amount.MoneyExact()</td></tr>
+                                        <tr><td>@point.Label</td><td class="num">@point.DocumentCount.Num()</td><td class="num">@point.Amount.InvoiceMoney(isPurchase)</td></tr>
                                     }
                                     </tbody></table>
                                 </details>
@@ -309,7 +309,7 @@ else
                                     <table class="table table-sm"><thead><tr><th>تاریخ</th><th>تعداد اسناد</th><th>مبلغ (ریال)</th></tr></thead><tbody>
                                     @foreach (var point in summary.Trend)
                                     {
-                                        <tr><td>@point.Label</td><td class="num">@point.DocumentCount.Num()</td><td class="num">@point.Amount.MoneyExact()</td></tr>
+                                        <tr><td>@point.Label</td><td class="num">@point.DocumentCount.Num()</td><td class="num">@point.Amount.InvoiceMoney(isPurchase)</td></tr>
                                     }
                                     </tbody></table>
                                 </div>
@@ -462,12 +462,12 @@ else
                                         }
                                         @if (isPurchase)
                                         {
-                                            <td class="text-start num fs-8">@order.TotalAmount.MoneyExact()</td>
+                                            <td class="text-start num fs-8">@order.TotalAmount.Money()</td>
                                             <td class="text-start num fs-8 @(order.PurchaseChequeInterestAmount > 0 ? "text-amber fw-700" : "text-muted")">
-                                                @(order.PurchaseChequeInterestAmount > 0 ? order.PurchaseChequeInterestAmount.MoneyExact() : "—")
+                                                @(order.PurchaseChequeInterestAmount > 0 ? order.PurchaseChequeInterestAmount.Money() : "—")
                                             </td>
                                             <td class="text-start num fw-800 fs-7.5 text-indigo">
-                                                @((order.TotalAmount + order.PurchaseChequeInterestAmount).MoneyExact())
+                                                @((order.TotalAmount + order.PurchaseChequeInterestAmount).Money())
                                             </td>
                                         }
                                         else

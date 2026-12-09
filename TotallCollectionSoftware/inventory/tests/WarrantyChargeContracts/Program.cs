@@ -36,7 +36,7 @@ class Program {
     Check(performed.CustomerUnitPrice == 150 && performed.EffectiveUnitCost == 40, "performed rejected service has separate customer price and cost");
     Check(Inventory.Shared.PaymentMix.Derive(0, 0, 0, 1) == Inventory.Shared.PaymentMethod.Credit, "one-rial credit is classified as credit");
     var line = new Inventory.Shared.Dtos.OrderLineInput { ProductId = 2, Quantity = 1.5m, Price = 1001, SourceDescription = "private", UnitCostSnapshot = 123 };
-    var amounts = Inventory.Api.Services.ShopInvoiceLineMath.Calculate(line, true);
+    var amounts = Inventory.Api.Services.ShopInvoiceLineMath.Calculate(line, Inventory.Api.Services.InvoiceLinePolicy.ShopSale);
     Check(amounts.Gross == 1502 && amounts.Total == 1502, "invoice calculation matches warranty price rounding");
     var command = new Inventory.Shared.Dtos.OrderCommand { IsWarrantyInvoice = true, Lines = new() { line } };
     var serialized = System.Text.Json.JsonSerializer.Serialize(command);

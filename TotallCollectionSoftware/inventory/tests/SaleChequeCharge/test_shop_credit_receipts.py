@@ -175,7 +175,7 @@ class ShopCreditSourceContracts(unittest.TestCase):
         self.assertIn('@bind:event="oninput"', amount_input)
         self.assertIn('@onblur="FormatOrderCreditAmount"', amount_input)
         self.assertIn('private void FormatOrderCreditAmount()', ui)
-        self.assertIn('=> orderCreditAmountText = Fa.FormatTyping(orderCreditAmountText);', ui)
+        self.assertIn('? PurchaseSalePriceInput.Format(orderCreditAmountText) : Fa.FormatTyping(orderCreditAmountText);', ui)
         self.assertIn('var amount = Fa.ParseDecimal(orderCreditAmountText);', ui)
 
 

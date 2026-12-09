@@ -30,7 +30,7 @@ class ShopSaleLayoutTests(unittest.TestCase):
             self.assertIn(text,source)
     def test_no_financial_recomputation_or_fixed_tax(self):
         source=read('Inventory.Client/Pages/Orders/ShopSaleInvoicePrint.cs')
-        for text in ['order.TotalAmount','line.Gross','line.AfterDiscount','l.VatAmount','MoneyExact()','ReturnedGoodsAmount','ChequeIncomeAmount','order.IsCancelled']:
+        for text in ['order.TotalAmount','line.Gross','line.AfterDiscount','l.VatAmount','InvoiceMoney(purchase)','ReturnedGoodsAmount','ChequeIncomeAmount','order.IsCancelled']:
             self.assertIn(text,source)
         self.assertNotIn('0.1m',source)
         self.assertNotIn('378840000',source)

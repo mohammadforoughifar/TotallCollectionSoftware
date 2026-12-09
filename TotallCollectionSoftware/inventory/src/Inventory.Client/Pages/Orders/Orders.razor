@@ -137,7 +137,7 @@
                                 <td>@o.PartyName</td>
                                 <td class="text-muted">@o.WarehouseName</td>
                                 <td><span class="badge badge-soft-primary">@o.Lines.Count.Num() قلم</span></td>
-                                <td class="text-start num fw-700">@o.TotalAmount.MoneyExact()</td>
+                                <td class="text-start num fw-700">@o.TotalAmount.InvoiceMoney(o.IsPurchase)</td>
                                 <td>@PayBadge(o)</td>
                                 @if (!isPurchase && CanSeeProfit)
                                 {
@@ -228,7 +228,7 @@
                             <div class="m-card-money">
                                 <div>
                                     <div class="fs-8 text-muted">مبلغ کل</div>
-                                    <div class="num fw-700">@o.TotalAmount.MoneyExact()</div>
+                                    <div class="num fw-700">@o.TotalAmount.InvoiceMoney(o.IsPurchase)</div>
                                 </div>
                                 @if (!isPurchase && CanSeeProfit && o.TotalProfit.HasValue)
                                 {
@@ -365,11 +365,11 @@
                                         <span class="badge badge-soft-warning fs-8 me-1">برگشتی: @l.ReturnedQuantity.Qty()</span>
                                     }
                                 </td>
-                                <td class="text-start num">@(UseExactAmounts(viewing) ? l.Price.MoneyExact() : l.Price.Money())</td>
-                                <td class="text-start num">@(UseExactAmounts(viewing) ? l.DiscountAmount.MoneyExact() : l.DiscountAmount.Money())</td>
-                                <td class="text-start num">@(UseExactAmounts(viewing) ? l.AfterDiscount.MoneyExact() : l.AfterDiscount.Money())</td>
-                                <td class="text-start num">@(UseExactAmounts(viewing) ? l.VatAmount.MoneyExact() : l.VatAmount.Money())</td>
-                                <td class="text-start num fw-700">@(UseExactAmounts(viewing) ? l.Total.MoneyExact() : l.Total.Money())</td>
+                                <td class="text-start num">@l.Price.InvoiceMoney(viewing.IsPurchase)</td>
+                                <td class="text-start num">@l.DiscountAmount.InvoiceMoney(viewing.IsPurchase)</td>
+                                <td class="text-start num">@l.AfterDiscount.InvoiceMoney(viewing.IsPurchase)</td>
+                                <td class="text-start num">@l.VatAmount.InvoiceMoney(viewing.IsPurchase)</td>
+                                <td class="text-start num fw-700">@l.Total.InvoiceMoney(viewing.IsPurchase)</td>
                                 @if (viewing.IsSale)
                                 {
                                     @if (CanSeeProfit)
@@ -446,7 +446,7 @@
                 }
                 <div>
                     <span class="text-muted ms-2">مبلغ کل:</span>
-                    <span class="fw-800 fs-5 text-primary num">@(UseExactAmounts(viewing) ? viewing.TotalAmount.MoneyExact() : viewing.TotalAmount.Money())</span>
+                    <span class="fw-800 fs-5 text-primary num">@viewing.TotalAmount.InvoiceMoney(viewing.IsPurchase)</span>
                     <span class="fs-8 text-muted">ریال</span>
                 </div>
             </div>
@@ -705,6 +705,10 @@
                 <div><span class="text-muted fs-8">مانده کل فاکتور</span><div class="num fw-700">@CreditMoney(orderCreditState.Outstanding) ریال</div></div>
                 <div><span class="text-muted fs-8">مانده نسیه آزاد</span><div class="num fw-700 text-primary">@CreditMoney(orderCreditState.AvailableCredit) ریال</div></div>
             </div>
+            @if (orderCreditOrder.IsPurchase && orderCreditState.AvailableCredit % 1m != 0m)
+            {
+                <div class="alert alert-warning py-2 fs-8" role="status">ماندهٔ نسیهٔ این خرید قدیمی کسری از ریال دارد. عدد بالا گرد شده است؛ پیش از تسویهٔ کامل، سابقهٔ فاکتور و پرداخت‌ها را بررسی کنید.</div>
+            }
             @if (orderCreditState.ReservedForCheques > 0 || orderCreditState.ReservedForInstallments > 0)
             {
                 <div class="alert alert-light border py-2 fs-8">
@@ -718,7 +722,7 @@
                 <div class="row g-2 align-items-end mb-3">
                     <div class="col-12 col-md-4">
                         <label class="form-label fs-8">@(isPurchase ? "مبلغ پرداخت نسیه (ریال)" : "مبلغ دریافت نسیه (ریال)")</label>
-                        <input class="form-control form-control-sm num text-start" type="text" inputmode="decimal" dir="ltr" autocomplete="off"
+                        <input class="form-control form-control-sm num text-start" type="text" inputmode="@(isPurchase ? "numeric" : "decimal")" dir="ltr" autocomplete="off"
                                @bind="orderCreditAmountText" @bind:event="oninput" @onblur="FormatOrderCreditAmount" />
                     </div>
                     <div class="col-12 col-md-4">
@@ -829,11 +833,6 @@
     /// <summary>مجوز مؤثر سمت سرور؛ claim ذخیره‌شده در مرورگر ممکن است قدیمی باشد.</summary>
     private bool canSeeProfit;
     private bool CanSeeProfit => canSeeProfit;
-
-    private static bool UseExactAmounts(Order order) => order.HasChequeCharge || order.Cheques.Count > 0 ||
-        order.Installments.Count > 0 || order.TotalAmount % 1m != 0m ||
-        order.Lines.Any(l => l.Price % 1m != 0m || l.Gross % 1m != 0m || l.DiscountAmount % 1m != 0m ||
-            l.AfterDiscount % 1m != 0m || l.VatAmount % 1m != 0m || l.Total % 1m != 0m);
 
     /// <summary>
     /// ستون «نوع»: فاکتور واقعی یا ردیفی که از ماژول افتتاح حساب آمده است. متن از سرور
@@ -1305,8 +1304,7 @@
         finally { creditSaving = false; }
     }
 
-    private static string CreditMoney(decimal value)
-        => Fa.Digits(value.ToString("#,##0.##", System.Globalization.CultureInfo.InvariantCulture));
+    private string CreditMoney(decimal value) => value.InvoiceMoney(orderCreditOrder?.IsPurchase == true);
 
     private Order? orderCreditOrder;
     private ShopOrderCreditState? orderCreditState;
@@ -1330,7 +1328,8 @@
             orderCreditOrder = order;
             orderCreditState = state;
             orderCreditAccounts = accounts;
-            orderCreditAmountText = Fa.FormatTyping(state.AvailableCredit.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            orderCreditAmountText = order.IsPurchase && state.AvailableCredit % 1m != 0m ? ""
+                : Fa.FormatTyping(state.AvailableCredit.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
             orderCreditAccountId = 0;
             orderCreditDate = DateTime.Today < order.Date.Date ? order.Date.Date : DateTime.Today;
             orderCreditReversalDate = orderCreditDate;
@@ -1347,11 +1346,14 @@
     }
 
     private void FormatOrderCreditAmount()
-        => orderCreditAmountText = Fa.FormatTyping(orderCreditAmountText);
+        => orderCreditAmountText = orderCreditOrder?.IsPurchase == true
+            ? PurchaseSalePriceInput.Format(orderCreditAmountText) : Fa.FormatTyping(orderCreditAmountText);
 
     private async Task SubmitOrderCreditAsync()
     {
         if (orderCreditOrder is null || orderCreditState is null || orderCreditSaving) return;
+        if (orderCreditOrder.IsPurchase && !PurchaseSalePriceInput.TryParse(orderCreditAmountText, out _))
+        { Toast.Error("مبلغ پرداخت نسیهٔ خرید باید به ریال صحیح باشد."); return; }
         var amount = Fa.ParseDecimal(orderCreditAmountText);
         if (amount <= 0 || amount > orderCreditState.AvailableCredit)
         { Toast.Error("مبلغ باید بیشتر از صفر و حداکثر برابر مانده نسیه آزاد باشد."); return; }

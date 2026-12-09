@@ -120,6 +120,9 @@ public static class ShopOrderCreditPosting
             throw new InvalidOperationException("شناسه عملیات قبلاً برای لغو استفاده شده است.");
 
         var order = await LoadOrderAsync(db, orderId);
+        // Validate new payments, not a replay of an already-posted historical receipt.
+        if (order.Type == TransactionType.Purchase && !ShopInvoiceAmounts.IsWholePrice(cmd.Amount))
+            throw new InvalidOperationException("مبلغ پرداخت نسیهٔ خرید باید به ریال صحیح باشد.");
         if (date < order.Date.Date || await HasLaterEventsAsync(db, order.Id, date))
             throw new InvalidOperationException("تاریخ نسیه نمی‌تواند پیش از فاکتور یا آخرین گردش ثبت‌شده آن باشد.");
         if (await db.SaleChequeCancellations.AnyAsync(c => c.SaleTransactionId == order.Id))

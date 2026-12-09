@@ -129,6 +129,22 @@ class WholeRialContract(unittest.TestCase):
         self.assertIn("مبلغ سطر یا ارزش افزوده خارج از محدوده", math)
         self.assertIn("جمع فاکتور خارج از محدوده", math)
 
+    def test_purchase_policy_covers_every_posting_and_the_form(self):
+        service = read("Inventory.Api/Services/Catalog/InventoryService.cs")
+        for kind in ("cmd.Type", "txn.Type"):
+            self.assertIn(f"var linePolicy = {kind} == TransactionType.Purchase ? InvoiceLinePolicy.Purchase", service)
+        for original in ("", ", oldLine"):
+            self.assertIn(f"ShopInvoiceLineMath.Calculate(l, linePolicy{original})", service)
+        math = read("Inventory.Api/Services/Catalog/ShopInvoiceLineMath.cs")
+        form = read("Inventory.Client/Pages/Orders/OrderForm.razor")
+        for source in (math, form):
+            self.assertIn("ShopInvoiceAmounts.PurchaseVat(", source)
+        self.assertIn("if (InvalidPurchasePaymentInputs)", form)
+        for amount in ("cmd.CashAmount", "c.Amount", "i.Amount"):
+            self.assertIn(f"!ShopInvoiceAmounts.IsWholePrice({amount})", service)
+        credit = read("Inventory.Api/Services/Invoicing/ShopOrderCreditPosting.cs")
+        self.assertIn("order.Type == TransactionType.Purchase && !ShopInvoiceAmounts.IsWholePrice(cmd.Amount)", credit)
+
     def test_form_never_silently_repairs_price_or_bad_quantity(self):
         form = read("Inventory.Client/Pages/Orders/OrderForm.razor")
         quantity = read("Inventory.Client/Pages/Orders/ShopQuantityInput.cs")
@@ -177,10 +193,10 @@ class WholeRialContract(unittest.TestCase):
         self.assertIn("مبنای کنترل سود در تاریخ فاکتور", ui)
         self.assertIn("آخرین خرید کلی", ui)
         self.assertIn("basis.PurchaseQuantity.Value.Qty()", ui)
-        self.assertIn("@l.Price.MoneyExact()", ui)
+        self.assertIn("@line.Price.Money()", ui)
         orders = read("Inventory.Client/Pages/Orders/Orders.razor")
         self.assertIn("@line.RemainingQuantity.Qty()", orders)
-        self.assertIn("l.Price % 1m != 0m", orders)
+        self.assertIn("l.Price.InvoiceMoney(viewing.IsPurchase)", orders)
         self.assertIn("returnPreview.TotalCredit.MoneyExact()", orders)
         pdf = read("Inventory.Api/Services/Export/PdfWriter.cs")
         self.assertIn('n.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture) : Fa.Number(n)', pdf)

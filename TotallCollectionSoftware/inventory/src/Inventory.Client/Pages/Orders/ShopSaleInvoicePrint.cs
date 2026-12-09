@@ -34,19 +34,22 @@ public static class ShopSaleInvoicePrint
             items.Append("</td><td>").Append(line.Quantity.Qty()).Append("</td>");
             foreach (var (amount, isDiscount) in new[] { (line.Price, false), (line.Gross, false), (line.DiscountAmount, true), (line.AfterDiscount, false) })
             {
-                var formatted = isDiscount && amount == 0 ? "-" : amount.MoneyExact();
+                var formatted = isDiscount && amount == 0 ? "-" : amount.InvoiceMoney(purchase);
                 items.Append("<td class=\"money").Append(formatted.Length > 16 ? " long-number" : "").Append("\">").Append(formatted).Append("</td>");
             }
             items.Append("</tr>");
         }
         var totals = new StringBuilder();
-        Total(totals, purchase ? "جمع بهای خرید" : "جمع بهای کالاها", lines.Sum(l => l.Gross), "gross");
-        Total(totals, "جمع تخفیف", lines.Sum(l => l.DiscountAmount), "discount");
-        Total(totals, "پس از تخفیف", lines.Sum(l => l.AfterDiscount), "net");
-        Total(totals, "مالیات و عوارض", lines.Sum(l => l.VatAmount), "vat");
-        if (order.ReturnedGoodsAmount > 0) Total(totals, "برگشت کالا و مالیات", -order.ReturnedGoodsAmount, "returned");
-        if (order.ChequeIncomeAmount != 0) Total(totals, "تاخیر تادیه چک (بدون مالیات)", order.ChequeIncomeAmount, "cheque-charge");
-        Total(totals, purchase ? "مبلغ نهایی خرید · ریال" : "مبلغ نهایی فاکتور · ریال", order.TotalAmount, "payable", true);
+        void Total(string label, decimal amount, string id, bool final = false)
+            => totals.Append(final ? "<div class=\"payable\">" : "<div>").Append("<dt>").Append(Text(label)).Append("</dt><dd id=\"").Append(id).Append("\">").Append(amount.InvoiceMoney(purchase)).Append("</dd></div>");
+
+        Total(purchase ? "جمع بهای خرید" : "جمع بهای کالاها", lines.Sum(l => l.Gross), "gross");
+        Total("جمع تخفیف", lines.Sum(l => l.DiscountAmount), "discount");
+        Total("پس از تخفیف", lines.Sum(l => l.AfterDiscount), "net");
+        Total("مالیات و عوارض", lines.Sum(l => l.VatAmount), "vat");
+        if (order.ReturnedGoodsAmount > 0) Total("برگشت کالا و مالیات", -order.ReturnedGoodsAmount, "returned");
+        if (order.ChequeIncomeAmount != 0) Total("تاخیر تادیه چک (بدون مالیات)", order.ChequeIncomeAmount, "cheque-charge");
+        Total(purchase ? "مبلغ نهایی خرید · ریال" : "مبلغ نهایی فاکتور · ریال", order.TotalAmount, "payable", true);
         var banks = new StringBuilder();
         foreach (var bank in ShopPrintBankRules.Validate(settings ?? new()).Banks)
         {
@@ -54,7 +57,8 @@ public static class ShopSaleInvoicePrint
             Bank(banks, "شماره کارت", bank.Card); Bank(banks, "شماره شبا", bank.Iban);
             banks.Append("</div>");
         }
-        var notes = $"{(proforma ? "پیش‌فاکتور فروش" : purchase ? "فاکتور خرید" : "فاکتور فروش")} {order.Number} مورخ {order.Date.ToFa()} {(purchase ? "از تأمین‌کننده" : "برای")} «{Plain(order.PartyName)}»؛ {lines.Count.Num()} ردیف، مجموع مقدار {lines.Sum(l => l.Quantity).Qty()} و مبلغ نهایی {order.TotalAmount.MoneyExact()} ریال.";
+        var notes = $"{(proforma ? "پیش‌فاکتور فروش" : purchase ? "فاکتور خرید" : "فاکتور فروش")} {order.Number} مورخ {order.Date.ToFa()} {(purchase ? "از تأمین‌کننده" : "برای")} «{Plain(order.PartyName)}»؛ {lines.Count.Num()} ردیف، مجموع مقدار {lines.Sum(l => l.Quantity).Qty()} و مبلغ نهایی {order.TotalAmount.InvoiceMoney(purchase)} ریال.";
+        if (purchase) notes += "\nمبالغ به نزدیک‌ترین ریال نمایش داده شده‌اند.";
         if (!string.IsNullOrWhiteSpace(order.Description)) notes += "\n" + order.Description.Trim();
         var values = new Dictionary<string, string>
         {
@@ -91,8 +95,6 @@ public static class ShopSaleInvoicePrint
 
     private static string Plain(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value.Trim();
     private static string Text(string? value) => WebUtility.HtmlEncode(Plain(value));
-    private static void Total(StringBuilder sb, string label, decimal amount, string id, bool final = false)
-        => sb.Append(final ? "<div class=\"payable\">" : "<div>").Append("<dt>").Append(Text(label)).Append("</dt><dd id=\"").Append(id).Append("\">").Append(amount.MoneyExact()).Append("</dd></div>");
     private static void Bank(StringBuilder sb, string label, string number)
     {
         if (number.Length == 0) return;
@@ -123,7 +125,7 @@ public static class ShopSaleInvoicePrint
         sb.Append("<div id=\"settlement-breakdown\" style=\"--parts:").Append(Math.Max(1, parts.Count)).Append("\">");
         foreach (var part in parts)
         {
-            sb.Append("<div><span>").Append(Text(part.Label)).Append("</span><strong>").Append(part.Amount.MoneyExact()).Append(" ریال</strong>");
+            sb.Append("<div><span>").Append(Text(part.Label)).Append("</span><strong>").Append(part.Amount.InvoiceMoney(purchase)).Append(" ریال</strong>");
             if (part.Detail.Length > 0) sb.Append("<small>").Append(Text(part.Detail)).Append("</small>");
             sb.Append("</div>");
         }
@@ -142,14 +144,14 @@ public static class ShopSaleInvoicePrint
         {
             sb.Append("<section class=\"cheque-details\" id=\"cheque-details\"><div class=\"cheque-caption\">").Append(purchase ? "چک‌های پرداختی به تأمین‌کننده" : "مشخصات چک‌های ثبت‌شده").Append("</div><table class=\"cheque-table\"><thead><tr><th>بانک</th><th>شماره چک</th><th>سررسید</th><th>مبلغ · ریال</th><th>وضعیت</th></tr></thead><tbody>");
             foreach (var cheque in order.Cheques.OrderBy(c => c.DueDate))
-                sb.Append("<tr><td>").Append(Text(cheque.BankName)).Append("</td><td><bdi>").Append(Text(cheque.Number)).Append("</bdi></td><td>").Append(cheque.DueDate == default ? "-" : cheque.DueDate.ToFa().FaDigits()).Append("</td><td>").Append(cheque.Amount.MoneyExact()).Append("</td><td>").Append(Status(cheque, purchase)).Append("</td></tr>");
+                sb.Append("<tr><td>").Append(Text(cheque.BankName)).Append("</td><td><bdi>").Append(Text(cheque.Number)).Append("</bdi></td><td>").Append(cheque.DueDate == default ? "-" : cheque.DueDate.ToFa().FaDigits()).Append("</td><td>").Append(cheque.Amount.InvoiceMoney(purchase)).Append("</td><td>").Append(Status(cheque, purchase)).Append("</td></tr>");
             sb.Append("</tbody></table></section>");
         }
         if (order.Installments.Count > 0)
         {
             sb.Append("<section class=\"installment-details\"><h3>اقساط ثبت‌شده</h3><table class=\"cheque-table\"><thead><tr><th>قسط</th><th>سررسید</th><th>مبلغ · ریال</th><th>وضعیت</th></tr></thead><tbody>");
             foreach (var installment in order.Installments.OrderBy(i => i.No))
-                sb.Append("<tr><td>").Append(installment.No.Num()).Append("</td><td>").Append(installment.DueDate == default ? "-" : installment.DueDate.ToFa().FaDigits()).Append("</td><td>").Append(installment.Amount.MoneyExact()).Append("</td><td>").Append(installment.IsPaid ? "پرداخت‌شده" : "در انتظار").Append("</td></tr>");
+                sb.Append("<tr><td>").Append(installment.No.Num()).Append("</td><td>").Append(installment.DueDate == default ? "-" : installment.DueDate.ToFa().FaDigits()).Append("</td><td>").Append(installment.Amount.InvoiceMoney(purchase)).Append("</td><td>").Append(installment.IsPaid ? "پرداخت‌شده" : "در انتظار").Append("</td></tr>");
             sb.Append("</tbody></table></section>");
         }
         return sb.ToString();

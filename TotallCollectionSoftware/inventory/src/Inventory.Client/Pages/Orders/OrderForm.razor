@@ -36,6 +36,10 @@
                     <button type="button" class="btn btn-sm btn-outline-dark flex-shrink-0" @onclick="OpenLegacyCashReconciliation">تطبیق نقد</button>
                 </div>
             }
+            @if (EditOrder?.IsPurchase == true && EditOrder.TotalAmount != goodsTotal)
+            {
+                <div class="alert alert-info py-2 fs-8" role="status">جمع خرید با مبلغ ثبت‌شده تفاوت دارد. مبالغ سطرها به ریال صحیح محاسبه می‌شوند؛ پیش از ذخیره، اقلام و پرداخت‌ها را بررسی کنید.</div>
+            }
             @if (UseInvoiceWizard)
             {
                 @if (!IsProforma)
@@ -63,10 +67,16 @@
                         <span>این فاکتور جدید است؛ اقلام را بازبینی کنید. اطلاعات پرداخت و گردش فاکتور قبلی کپی نشده است.
                             @if (CopyTemplate.Lines.Any(l => l.DiscountIsAmount && l.DiscountAmount != Math.Round(l.DiscountAmount, 0)))
                             {
-                                <br /><strong>تخفیف ریالی اعشاری طبق قواعد ثبت جدید به ریال کامل گرد شده است؛ مبلغ را بررسی کنید.</strong>
+                                <br /><strong>@(Type == TransactionType.Purchase
+                                    ? "تخفیف ریالی اعشاری است؛ پیش از ثبت خرید مبلغ صحیح را وارد کنید."
+                                    : "تخفیف ریالی اعشاری طبق قواعد ثبت جدید به ریال کامل گرد شده است؛ مبلغ را بررسی کنید.")</strong>
                             }
                         </span>
                     </div>
+                }
+                @if (invoiceStep == 2 && InvalidPurchasePaymentInputs)
+                {
+                    <div class="text-danger fs-8" role="alert">مبلغ نقد، چک و اقساط خرید را به ریال صحیح وارد کنید.</div>
                 }
                 <div class="purchase-section-heading">
                     <h3>@(IsProforma ? "اطلاعات پیش‌فاکتور" : invoiceStep == 1 ? "اطلاعات فاکتور" : "پرداخت و تأیید نهایی")</h3>
@@ -633,14 +643,14 @@
                                                @onfocus="() => OnLineDiscountFocus(l)"
                                                @oninput="e => OnLineDiscountInput(l, e.Value?.ToString())"
                                                @onblur="() => OnLineDiscountBlur(l)"
-                                               placeholder="0" inputmode="numeric" dir="ltr" />
+                                               placeholder="0" inputmode="decimal" dir="ltr" />
                                         <span class="input-group-text order-line-unit @(l.DiscountIsAmount ? "text-primary" : "")"
                                               title="@(l.DiscountIsAmount ? "مبلغ ریالی" : "درصد")">
                                             @(l.DiscountIsAmount ? "ریال" : "٪")
                                         </span>
                                     </div>
                                     <div class="fs-9 mt-1 text-danger num order-line-sub">
-                                        @l.DiscountAmount.Money() ریال
+                                        @(l.IsPurchase && !l.ValidPurchaseDiscount ? "درصد تا دو رقم اعشار؛ مبلغ ثابت به ریال صحیح" : $"{l.DiscountAmount.Money()} ریال")
                                     </div>
                                 </td>
                                 <td data-label="پس از تخفیف (ریال)" class="num fw-500"><span class="order-line-value">@l.AfterDiscount.MoneyExact()</span></td>
@@ -656,7 +666,14 @@
                                                placeholder="0" inputmode="decimal" maxlength="24" dir="ltr" />
                                         <span class="input-group-text order-line-unit" title="@(l.VatValue > 100 ? "مبلغ ریالی" : "درصد")">@(l.VatValue > 100 ? "ریال" : "٪")</span>
                                     </div>
-                                    <div class="fs-9 mt-1 text-primary num order-line-sub">@l.VatAmount.MoneyExact() ریال</div>
+                                    @if (l.IsPurchase && !l.ValidPurchaseVat)
+                                    {
+                                        <div class="fs-9 text-danger">درصد تا دو رقم اعشار؛ مبلغ ثابت به ریال صحیح</div>
+                                    }
+                                    else
+                                    {
+                                        <div class="fs-9 mt-1 text-primary num order-line-sub">@l.VatAmount.MoneyExact() ریال</div>
+                                    }
                                 </td>
                                 <td data-label="کل پس از ارزش افزوده (ریال)" class="num fw-700"><span class="order-line-value">@l.Total.MoneyExact()</span></td>
                                 @if (Type == TransactionType.Sale)
@@ -772,7 +789,7 @@
                         <div><span>تخفیف اقلام</span><strong class="num">@ExactMoney(totalLineDiscount) <small>ریال</small></strong></div>
                         <div><span>مبلغ پس از تخفیف</span><strong class="num">@TotalLines.Sum(l => l.AfterDiscount).MoneyExact() <small>ریال</small></strong></div>
                         <div><span>ارزش افزوده</span><strong class="num">@TotalLines.Sum(l => l.VatAmount).MoneyExact() <small>ریال</small></strong></div>
-                        <div class="purchase-totals-final"><span>مبلغ نهایی پس از ارزش افزوده</span><strong class="num">@ExactMoney(goodsTotal) <small>ریال</small></strong></div>
+                        <div class="purchase-totals-final" title="@(Type == TransactionType.Purchase ? "جمع مبالغ سطرها پس از تخفیف و گرد کردن مالیات هر سطر به ریال صحیح" : null)"><span>مبلغ نهایی پس از ارزش افزوده</span><strong class="num">@ExactMoney(goodsTotal) <small>ریال</small></strong></div>
                     </div>
                 </div>
             }
@@ -986,7 +1003,7 @@
                                     <td class="fw-500">@row.ProductName</td>
                                     <td class="text-start num fw-700">
                                         @if (!row.Done) { <span class="spinner-border spinner-border-sm text-primary" role="status"></span> }
-                                        else if (row.Line is { } line) { @line.Price.MoneyExact() }
+                                        else if (row.Line is { } line) { @line.Price.Money() }
                                         else { <span class="text-muted">—</span> }
                                     </td>
                                     <td class="num">@(row.Purchase is { } purchase ? purchase.Date.ToFa() : "—")</td>
@@ -1031,7 +1048,7 @@
             <div class="col-md-6">
                 <label class="form-label">مبلغ پایه (ریال)</label>
                 <input class="form-control num" value="@calcBaseText"
-                       @oninput="@(e => calcBaseText = Fa.FormatTyping(e.Value?.ToString()))" inputmode="numeric" dir="ltr" />
+                       @oninput="@(e => calcBaseText = FormatPaymentInput(e.Value?.ToString(), calcBaseText))" inputmode="numeric" dir="ltr" />
                 <div class="fs-8 text-muted mt-1">@CalculatorBaseHint (@ExactMoney(CalculatorSuggestedBase) ریال)</div>
             </div>
             <div class="col-md-6">
@@ -1159,9 +1176,9 @@
                     </div>
                 </div>
             }
-            else if (CalcBase > 0)
+            else if (!string.IsNullOrWhiteSpace(calcBaseText))
             {
-                <div class="col-12 fs-8 text-danger">@(calcInterestOnly ? "مبلغ، نرخ یا تعداد ماه معتبر نیست." : "مبلغ، نرخ یا تعداد معتبر نیست، یا مبلغ برای ساخت این تعداد ردیف مثبت با رند ۱۰٬۰۰۰ ریالی کافی نیست.") مبلغ حداکثر دو رقم اعشار و نرخ حداکثر شش رقم اعشار دارد.</div>
+                <div class="col-12 fs-8 text-danger">@(calcInterestOnly ? "مبلغ، نرخ یا تعداد ماه معتبر نیست." : "مبلغ، نرخ یا تعداد معتبر نیست، یا مبلغ برای ساخت این تعداد ردیف مثبت با رند ۱۰٬۰۰۰ ریالی کافی نیست.") @(Type == TransactionType.Purchase ? "مبلغ خرید باید به ریال صحیح باشد." : "مبلغ حداکثر دو رقم اعشار دارد.") نرخ حداکثر شش رقم اعشار دارد.</div>
             }
         </div>
     </ChildContent>
@@ -1367,8 +1384,9 @@
         ? (Type == TransactionType.Sale ? $"ویرایش فاکتور فروش {EditOrder!.Number}" : $"ویرایش فاکتور خرید {EditOrder!.Number}")
         : (Type == TransactionType.Sale ? "صدور فاکتور فروش" : "ثبت فاکتور خرید");
 
-    private class LineVm
+    private sealed class LineVm(TransactionType type)
     {
+        public bool IsPurchase { get; } = type == TransactionType.Purchase;
         public Guid Key { get; } = Guid.NewGuid();
         public int Id { get; set; }
         public int ProductId { get; set; }
@@ -1399,7 +1417,7 @@
         public bool DiscountIsAmount { get; set; }
         public decimal Qty => ShopQuantityInput.TryParse(QtyText, out var quantity) ? quantity : 0m;
         public decimal Price => PurchaseSalePriceInput.TryParseLegacy(PriceText, out var price) ? price : 0m;
-        public bool SameOriginalBasis => Id > 0 && OriginalProductId == ProductId && OriginalQty == Qty && OriginalPrice == Price;
+        public bool SameOriginalBasis => !IsPurchase && Id > 0 && OriginalProductId == ProductId && OriginalQty == Qty && OriginalPrice == Price;
         public bool SameOriginalDiscount => SameOriginalBasis && OriginalDiscountIsAmount == DiscountIsAmount &&
             (DiscountIsAmount ? OriginalDiscountAmount == DiscountAmount : OriginalDiscountPercent == DiscountPercent && OriginalDiscountAmount == DiscountAmount);
         public decimal Gross => SameOriginalBasis && OriginalGross.HasValue ? OriginalGross.Value :
@@ -1407,12 +1425,24 @@
         public string VatText { get; set; } = InvoiceRateInput.Text(0);
         public decimal VatValue => Math.Max(0, Fa.ParseDecimal(VatText));
         public decimal AfterDiscount => Math.Max(0, Gross - DiscountAmount);
-        public decimal VatAmount => SameOriginalDiscount && OriginalVatValue == VatValue && OriginalVatAmount.HasValue
-            ? OriginalVatAmount.Value : OrderLineAmounts.Vat(AfterDiscount, VatValue);
+        public bool ValidPurchaseDiscount => string.IsNullOrWhiteSpace(DiscountText) ||
+            (PurchaseSalePriceInput.TryParseLegacy(DiscountText, out var value) &&
+             (DiscountIsAmount ? ShopInvoiceAmounts.IsWholePrice(value) : value <= 100m));
+        public bool ValidPurchaseVat => string.IsNullOrWhiteSpace(VatText) ||
+            (PurchaseSalePriceInput.TryParseLegacy(VatText, out var value) && ShopInvoiceAmounts.IsValidPurchaseVat(value));
+        public decimal VatAmount
+        {
+            get
+            {
+                if (IsPurchase) return ValidPurchaseVat ? ShopInvoiceAmounts.PurchaseVat(AfterDiscount, VatValue) : 0m;
+                return SameOriginalDiscount && OriginalVatValue == VatValue && OriginalVatAmount.HasValue
+                    ? OriginalVatAmount.Value : OrderLineAmounts.Vat(AfterDiscount, VatValue);
+            }
+        }
         public decimal Total => AfterDiscount + VatAmount;
     }
 
-    private List<LineVm> lines = new() { new LineVm() };
+    private List<LineVm> lines = new();
     private List<LookupItem> productLookup = new();
     private List<LookupItem> whLookup = new();
     private List<LookupItem> partyLookup = new();
@@ -1659,7 +1689,7 @@
     /// <summary>جزء نقدی: اگر تنها جزء فعال باشد تمام مبلغ سند است، وگرنه مبلغی که کاربر وارد می‌کند.</summary>
     private decimal CashPart => UseInvoiceWizard && !useCash
         ? 0m
-        : !HasNonCash ? PayableTotal : Fa.ParseDecimal(cashAmountText);
+        : !HasNonCash ? PayableTotal : PaymentAmount(cashAmountText);
 
     /// <summary>
     /// باقی‌ماندهٔ نهایی (می‌تواند منفی باشد = مازاد پرداخت). مبنای مقایسه، مجموع تعهد
@@ -1683,7 +1713,7 @@
         if (cheques.Count == 0) return RemainingAfterCash;
         var upto = Math.Min(i, chequeAmounts.Count - 1);
         decimal s = CashPart;
-        for (var k = 0; k <= upto; k++) s += Fa.ParseDecimal(chequeAmounts[k]);
+        for (var k = 0; k <= upto; k++) s += PaymentAmount(chequeAmounts[k]);
         return PayableTotal - s;
     }
 
@@ -1693,22 +1723,33 @@
         if (installments.Count == 0) return RemainingAfterCash - ChequeSum();
         var upto = Math.Min(i, instAmounts.Count - 1);
         decimal s = CashPart + ChequeSum();
-        for (var k = 0; k <= upto; k++) s += Fa.ParseDecimal(instAmounts[k]);
+        for (var k = 0; k <= upto; k++) s += PaymentAmount(instAmounts[k]);
         return PayableTotal - s;
     }
 
+    private string FormatPaymentInput(string? raw, string previous) => Type == TransactionType.Purchase
+        ? PurchaseSalePriceInput.Format(raw, previous) : Fa.FormatTyping(raw);
+
+    private decimal PaymentAmount(string text) => Type == TransactionType.Purchase
+        ? (PurchaseSalePriceInput.TryParse(text, out var amount) ? amount : 0m) : Fa.ParseDecimal(text);
+
+    private static bool InvalidRialInput(string text) => !string.IsNullOrWhiteSpace(text) && !PurchaseSalePriceInput.TryParse(text, out _);
+    private bool InvalidPurchasePaymentInputs => Type == TransactionType.Purchase &&
+        ((useCash && HasNonCash && InvalidRialInput(cashAmountText)) ||
+         (useCheque && chequeAmounts.Any(InvalidRialInput)) || (useInstallment && instAmounts.Any(InvalidRialInput)));
+
     private void OnCashAmountInput(ChangeEventArgs e)
-        => cashAmountText = Fa.FormatTyping(e.Value?.ToString());
+        => cashAmountText = FormatPaymentInput(e.Value?.ToString(), cashAmountText);
 
     private void OnChequeAmountInput(int i, ChangeEventArgs e)
     {
-        var value = Fa.FormatTyping(e.Value?.ToString());
+        var value = FormatPaymentInput(e.Value?.ToString(), chequeAmounts[i]);
         if (value != chequeAmounts[i]) calculatedChequeSchedule = null;
         chequeAmounts[i] = value;
     }
 
     private void OnInstAmountInput(int i, ChangeEventArgs e)
-        => instAmounts[i] = Fa.FormatTyping(e.Value?.ToString());
+        => instAmounts[i] = FormatPaymentInput(e.Value?.ToString(), instAmounts[i]);
 
     // ---------------- فعال/غیرفعال کردن اجزای پرداخت ----------------
     private void ToggleCash()
@@ -1797,7 +1838,7 @@
     private int calcMonths = 3, calcIntervalDays = 30, calcAdjustmentDays = 30;
     private DateTime? calcStart;
 
-    private decimal CalcBase => Fa.ParseDecimal(calcBaseText);
+    private decimal CalcBase => PaymentAmount(calcBaseText);
 
     private static bool TryCalculatorPercent(string? value, out decimal result)
     {
@@ -1811,7 +1852,7 @@
     {
         get
         {
-            if (!TryCalculatorPercent(calcRateText, out var rate)) return null;
+            if (!TryCalculatorPercent(calcRateText, out var rate) || InvalidPurchasePaymentInputs) return null;
             try
             {
                 return calcInterestOnly
@@ -2102,12 +2143,14 @@
     {
         if (!useCheque) return 0;
         decimal s = 0;
-        foreach (var a in chequeAmounts) s += Fa.ParseDecimal(a);
+        foreach (var a in chequeAmounts) s += PaymentAmount(a);
         return s;
     }
 
     private void BuildInstallments(bool silent = false)
     {
+        if (InvalidPurchasePaymentInputs)
+        { if (!silent) InvoiceError("مبالغ پرداخت خرید باید به ریال صحیح باشند."); return; }
         if (instCount < 1 || instCount > RoundedInstallmentDistribution.MaximumCount)
         { if (!silent) InvoiceError("تعداد قسط باید بین ۱ و ۶۰ باشد."); return; }
         if (!instFirstDue.HasValue) { if (!silent) InvoiceError("تاریخ اولین قسط را وارد کنید."); return; }
@@ -2124,7 +2167,7 @@
         try { amounts = RoundedInstallmentDistribution.Split(totalDue, instCount); }
         catch (ArgumentOutOfRangeException)
         {
-            if (!silent) InvoiceError("مبلغ باید حداکثر دو رقم اعشار داشته باشد و برای این تعداد قسط مثبت با رند ۱۰٬۰۰۰ ریالی کافی باشد.");
+            if (!silent) InvoiceError("مبلغ برای ساخت این تعداد قسط مثبت با رند ۱۰٬۰۰۰ ریالی معتبر نیست.");
             return;
         }
 
@@ -2160,7 +2203,7 @@
     {
         if (!useInstallment) return 0;
         decimal s = 0;
-        foreach (var a in instAmounts) s += Fa.ParseDecimal(a);
+        foreach (var a in instAmounts) s += PaymentAmount(a);
         return s;
     }
     private decimal totalProfit => lines.Where(l => l.ProductId > 0 && l.Qty > 0).Sum(LineProfit);
@@ -2440,6 +2483,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        lines.Add(new LineVm(Type));
         try
         {
             // Independent requests start together; existing/copy warehouse stock can also load immediately.
@@ -2582,7 +2626,7 @@
                 instCount = Math.Max(1, installments.Count);
                 lines = o.Lines.Select(l =>
                 {
-                    var vm = new LineVm
+                    var vm = new LineVm(Type)
                     {
                         Id = l.Id,
                         ProductId = l.ProductId,
@@ -2604,10 +2648,11 @@
                         VatText = VatTextOf(l.VatValue)
                     };
                     vm.DiscountText = DiscountTextOf(vm);
+                    if (vm.IsPurchase) RecalcDiscount(vm);
                     return vm;
                 }).ToList();
-                if (lines.Count == 0) lines.Add(new LineVm());
-                paymentStepGoodsTotal = goodsTotal;
+                if (lines.Count == 0) lines.Add(new LineVm(Type));
+                paymentStepGoodsTotal = o.IsPurchase ? o.TotalAmount : goodsTotal;
 
                 // فیلتر کالاها بر اساس انبار سند
                 RebuildProductLookup();
@@ -2637,7 +2682,7 @@
                     }
                     lines = copy.Lines.Select(l =>
                     {
-                        var vm = new LineVm
+                        var vm = new LineVm(Type)
                         {
                             ProductId = l.ProductId,
                             QtyText = FormatQuantity(ExactDecimal(l.Quantity)),
@@ -2648,11 +2693,12 @@
                             DiscountIsAmount = l.DiscountIsAmount,
                             VatText = l.VatValue > 0 ? FormatNum(ExactDecimal(l.VatValue)) : InvoiceRateInput.Text(0)
                         };
-                        RecalcDiscount(vm);
                         vm.DiscountText = DiscountTextOf(vm);
+                        RecalcDiscount(vm);
+                        if (!vm.IsPurchase) vm.DiscountText = DiscountTextOf(vm);
                         return vm;
                     }).ToList();
-                    if (lines.Count == 0) lines.Add(new LineVm());
+                    if (lines.Count == 0) lines.Add(new LineVm(Type));
 
                     // Keep old names visible for review, but validation requires active selections on a new copy.
                     if (warehouseId > 0 && !whLookup.Any(w => w.Id == warehouseId))
@@ -2808,13 +2854,14 @@
         }
         if (l.DiscountIsAmount)
         {
-            l.DiscountAmount = Math.Clamp(Math.Round(l.DiscountAmount, 0), 0, Math.Max(0, gross));
+            var entered = l.IsPurchase ? Fa.ParseDecimal(l.DiscountText) : l.DiscountAmount;
+            l.DiscountAmount = ShopInvoiceAmounts.Discount(gross, 0m, entered, true);
             l.DiscountPercent = gross > 0 ? Math.Round(l.DiscountAmount * 100m / gross, 2) : 0;
         }
         else
         {
             l.DiscountPercent = Math.Clamp(l.DiscountPercent, 0, 100);
-            l.DiscountAmount = Math.Round(gross * l.DiscountPercent / 100m, 0);
+            l.DiscountAmount = ShopInvoiceAmounts.Discount(gross, l.DiscountPercent, 0m, false);
         }
     }
 
@@ -2825,13 +2872,14 @@
     private void OnLineDiscountFocus(LineVm l)
     {
         if (l.DiscountPercent > 0 || l.DiscountAmount > 0) return;
+        if (l.IsPurchase && !l.ValidPurchaseDiscount) return;
         l.DiscountText = InvoiceRateInput.Focused(0);
     }
 
     private void OnLineDiscountInput(LineVm l, string? raw)
     {
-        l.DiscountText = raw ?? "";
-        var val = Math.Max(0, Fa.ParseDecimal(raw));
+        l.DiscountText = l.IsPurchase ? PurchaseSalePriceInput.Format(raw, l.DiscountText) : raw ?? "";
+        var val = Math.Max(0, Fa.ParseDecimal(l.DiscountText));
         if (val <= 100)
         {
             l.DiscountIsAmount = false;
@@ -2849,6 +2897,7 @@
     /// <summary>خروج از فیلد تخفیف: اگر چیزی تایپ نشده باشد، مقدار صفر و فیلد دوباره «0» می‌شود.</summary>
     private void OnLineDiscountBlur(LineVm l)
     {
+        if (l.IsPurchase && !l.ValidPurchaseDiscount) return; // keep the entered amount visible for correction
         if (string.IsNullOrWhiteSpace(l.DiscountText))
         {
             l.DiscountIsAmount = false;
@@ -2866,19 +2915,22 @@
     private void OnVatFocus(LineVm l)
     {
         if (l.VatValue > 0) return;
+        if (l.IsPurchase && !l.ValidPurchaseVat) return;
         l.VatText = InvoiceRateInput.Focused(0);
     }
 
     private void OnVatInput(LineVm l, object? raw)
     {
         // عدد جدید بدون پیشوند صفر و با جداکنندهٔ سه‌رقمی تایپ می‌شود.
-        l.VatText = InvoiceRateInput.Typing(raw?.ToString(), grouped: true);
+        l.VatText = l.IsPurchase ? PurchaseSalePriceInput.Format(raw?.ToString(), l.VatText)
+            : InvoiceRateInput.Typing(raw?.ToString(), grouped: true);
         RecalcDiscount(l);
     }
 
     /// <summary>خروج از فیلد ارزش افزوده: خروج بدون تایپ یعنی صفر، پس فیلد دوباره «0» می‌شود.</summary>
     private void OnVatBlur(LineVm l)
     {
+        if (l.IsPurchase && !l.ValidPurchaseVat) return;
         l.VatText = VatTextOf(l.VatValue);
         RecalcDiscount(l);
     }
@@ -2896,7 +2948,7 @@
 
     private void AddLine()
     {
-        var line = new LineVm();
+        var line = new LineVm(Type);
         lines.Add(line);
         if (UseInvoiceWizard) pendingLineFocus = line.Key;
     }
@@ -3300,11 +3352,18 @@
             ShowFormError("در سطر مشمول ارزش افزوده، قیمت و درصد تخفیف حداکثر دو رقم اعشار دارند.");
             return false;
         }
+        if (Type == TransactionType.Purchase && validLines.Any(l => !l.ValidPurchaseDiscount || !l.ValidPurchaseVat))
+        {
+            ShowFormError("در خرید، نرخ تخفیف و ارزش افزوده حداکثر دو رقم اعشار دارد؛ مبلغ ثابت ریالی باید صحیح و بدون اعشار باشد.");
+            return false;
+        }
         if (validLines.Any(l => !OrderLineAmounts.IsValidVatValue(l.VatValue)))
         {
             ShowFormError("ارزش افزوده هر سطر باید عددی غیرمنفی با حداکثر دو رقم اعشار باشد.");
             return false;
         }
+        if (Type == TransactionType.Purchase && !ShopInvoiceAmounts.IsWholePrice(goodsTotal))
+        { ShowFormError("جمع فاکتور خرید خارج از محدودهٔ قابل ثبت است."); return false; }
         if (!ValidateSellableStock(validLines)) return false;
         return true;
     }
@@ -3388,11 +3447,21 @@
                 ShowFormError("سود چک خرید بدون جزء چک قابل ثبت نیست؛ یا چک را فعال کنید یا سود چک را حذف کنید.");
                 return;
             }
+            if (purchaseChequeInterestTerms is not null && !ShopInvoiceAmounts.IsWholePrice(purchaseChequeInterestTerms.CalculatorBaseAmount))
+            {
+                ShowFormError("مبنای سود چک خرید باید به ریال صحیح باشد؛ سود چک را دوباره محاسبه یا حذف کنید.");
+                return;
+            }
             if (purchaseChequeInterestTerms is null || purchaseChequeInterestTerms.CalculatorBaseAmount > goodsTotal)
             {
                 ShowFormError("مبلغ کالا از مبنای محاسبهٔ سود چک کمتر شده است؛ سود چک را دوباره از «محاسبه سود چک‌های دستی» محاسبه کنید.");
                 return;
             }
+        }
+        if (InvalidPurchasePaymentInputs)
+        {
+            ShowFormError("مبلغ نقد، هر چک و هر قسط خرید باید به ریال صحیح و بدون اعشار باشد.");
+            return;
         }
         if (CashPart > 0 && trsAccountId is not > 0 &&
             (!IsEdit || EditOrder?.ShopCashLedgerEnabled == true || saleChequeCharge is not null))
@@ -3469,7 +3538,7 @@
                 {
                     if (string.IsNullOrWhiteSpace(cheques[i].Number)) { ShowFormError($"شماره چک ردیف {i + 1} را وارد کنید."); return; }
                     if (!chequeDates[i].HasValue) { ShowFormError($"سررسید چک ردیف {i + 1} را وارد کنید."); return; }
-                    cheques[i].Amount = Fa.ParseDecimal(chequeAmounts[i]);
+                    cheques[i].Amount = PaymentAmount(chequeAmounts[i]);
                     cheques[i].DueDate = chequeDates[i]!.Value;
                     if (cheques[i].Amount <= 0) { ShowFormError($"مبلغ چک ردیف {i + 1} را وارد کنید."); return; }
                 }
@@ -3489,7 +3558,7 @@
                 for (var i = 0; i < installments.Count; i++)
                 {
                     if (!instDates[i].HasValue) { ShowFormError($"سررسید قسط {i + 1} را وارد کنید."); return; }
-                    installments[i].Amount = Fa.ParseDecimal(instAmounts[i]);
+                    installments[i].Amount = PaymentAmount(instAmounts[i]);
                     installments[i].DueDate = instDates[i]!.Value;
                     if (installments[i].Amount <= 0) { ShowFormError($"مبلغ قسط {i + 1} را وارد کنید."); return; }
                 }

@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Inventory.Api/Inventory.Api.csproj" />
     <Compile Include="../../src/Inventory.Api/Services/Catalog/ShopInvoiceLineMath.cs" Link="ShopInvoiceLineMath.cs" />
+    <Compile Include="../../src/Inventory.Client/Pages/Orders/ShopInputEdit.cs" Link="ShopInputEdit.cs" />
     <Compile Include="../../src/Inventory.Client/Pages/Orders/PurchaseSalePriceInput.cs" Link="PurchaseSalePriceInput.cs" />
   </ItemGroup>
 </Project>

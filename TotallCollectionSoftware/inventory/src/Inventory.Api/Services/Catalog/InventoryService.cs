@@ -2525,8 +2525,10 @@ public class InventoryService : IInventoryService
                         .Select(p => p.ReferrerId).FirstOrDefaultAsync();
             }
 
-            var wholeRials = (trackShopCash || cmd.ChequeCharge is not null) && (cmd.Type is TransactionType.Sale or TransactionType.Purchase);
-            if (wholeRials) await ValidateShopLineRulesAsync(cmd, products);
+            var shopPosting = (trackShopCash || cmd.ChequeCharge is not null) && (cmd.Type is TransactionType.Sale or TransactionType.Purchase);
+            var linePolicy = cmd.Type == TransactionType.Purchase ? InvoiceLinePolicy.Purchase
+                : shopPosting ? InvoiceLinePolicy.ShopSale : InvoiceLinePolicy.Legacy;
+            if (shopPosting) await ValidateShopLineRulesAsync(cmd, products);
             var txn = new Db.Transaction
             {
                 ShopCashLedgerEnabled = trackShopCash && cmd.ChequeCharge is null && (cmd.Type is TransactionType.Sale or TransactionType.Purchase),
@@ -2545,6 +2547,7 @@ public class InventoryService : IInventoryService
 
             // در این مسیر، کل قابل پرداخت شامل سود محاسبه‌شده در سرور است؛
             // مبلغ چک‌ها را تغییر نمی‌دهیم و ثبت نهایی دوباره کنترل می‌شود.
+            var goodsOnlyTotal = ShopInvoiceLineMath.Total(cmd.Lines, linePolicy);
             decimal? paymentTotal = null;
             if (cmd.ChequeCharge is { } chargeInput)
             {
@@ -2558,18 +2561,16 @@ public class InventoryService : IInventoryService
                 {
                     throw new InvalidOperationException("ورودی‌های ماشین‌حساب اولیه تاخیر تادیه چک معتبر نیست.");
                 }
-                var goodsTotal = ShopInvoiceLineMath.Total(cmd.Lines, wholeRials);
-                if (income <= 0 || chargeInput.CalculatorBaseAmount > goodsTotal)
+                if (income <= 0 || chargeInput.CalculatorBaseAmount > goodsOnlyTotal)
                     throw new InvalidOperationException("مبنای ماشین‌حساب یا سود اولیه معتبر نیست.");
                 if (chargeInput.ConfirmedCreditDueDate?.Date != cmd.DueDate?.Date)
                     throw new InvalidOperationException("تأیید سررسید نسیه با اجزای پرداخت مطابقت ندارد.");
-                paymentTotal = SaleChequeVoucherAmounts.Create(goodsTotal, 0, income).CustomerDebit;
+                paymentTotal = SaleChequeVoucherAmounts.Create(goodsOnlyTotal, 0, income).CustomerDebit;
             }
 
             // سود (هزینهٔ مالی) چک دستی در خرید: مبلغ از همان ورودی‌های ماشین‌حساب
             // دوباره در سرور محاسبه می‌شود، مبلغ فاکتور را بالا نمی‌برد و در ردیف
             // مستقل خودش ذخیره می‌شود تا گزارش خرید آن را جدا نشان دهد.
-            var goodsOnlyTotal = ShopInvoiceLineMath.Total(cmd.Lines, wholeRials);
             var purchaseInterest = cmd.Type == TransactionType.Purchase
                 ? PurchaseChequeInterestMath.Validate(cmd.PurchaseChequeInterest, goodsOnlyTotal)
                 : 0m;
@@ -2581,7 +2582,7 @@ public class InventoryService : IInventoryService
 
             // پرداخت سند (خرید و فروش): نقدی / نسیه / چک / اقساط
             if (cmd.Type is TransactionType.Sale or TransactionType.Purchase)
-                ApplyPayment(txn, cmd, paymentTotal ?? ShopInvoiceLineMath.Total(cmd.Lines, wholeRials));
+                ApplyPayment(txn, cmd, paymentTotal ?? goodsOnlyTotal);
             if (purchaseInterest > 0)
             {
                 // بیش از «مبلغ کالا + سود» دیگر سود نیست، مازاد پرداخت واقعی است.
@@ -2592,7 +2593,7 @@ public class InventoryService : IInventoryService
 
             foreach (var l in cmd.Lines)
             {
-                var amounts = ShopInvoiceLineMath.Calculate(l, wholeRials);
+                var amounts = ShopInvoiceLineMath.Calculate(l, linePolicy);
                 txn.Lines.Add(new Db.TransactionLine
                 {
                     ProductId = l.ProductId, Quantity = l.Quantity, Price = l.Price,
@@ -2939,6 +2940,8 @@ public class InventoryService : IInventoryService
     private void ApplyOpeningInstallmentEdit(Db.Transaction txn, OpeningBalanceEditCommand cmd)
     {
         if (cmd.Amount <= 0) throw new InvalidOperationException("مبلغ بدهی اقساطی باید بزرگ‌تر از صفر باشد.");
+        if (txn.Type == TransactionType.Purchase && !ShopInvoiceAmounts.IsWholePrice(cmd.Amount))
+            throw new InvalidOperationException("مبلغ بدهی اقساطی خرید باید به ریال صحیح باشد.");
         if (cmd.InstallmentCount < 1 || cmd.InstallmentCount > RoundedInstallmentDistribution.MaximumCount)
             throw new InvalidOperationException("تعداد اقساط باید بین ۱ و ۶۰ باشد.");
         if (cmd.IntervalMonths is < 1 or > 12)
@@ -3397,7 +3400,8 @@ public class InventoryService : IInventoryService
 
             // سود چک خرید روی مبلغ فاکتور نمی‌نشیند؛ اجزای پرداخت با «مبلغ کالا + سود»
             // مقایسه می‌شوند تا سود به‌اشتباه مازاد/ماندهٔ نسیه دیده نشود.
-            var goodsOnlyTotal = ShopInvoiceLineMath.Total(cmd.Lines, true, originalLines);
+            var linePolicy = txn.Type == TransactionType.Purchase ? InvoiceLinePolicy.Purchase : InvoiceLinePolicy.ShopSale;
+            var goodsOnlyTotal = ShopInvoiceLineMath.Total(cmd.Lines, linePolicy, originalLines);
             // سکوت دربارهٔ سود یعنی «همان مقدار ثبت‌شده حفظ شود»؛ حذف باید صریح باشد.
             var storedInterestRow = txn.Type == TransactionType.Purchase
                 ? await _db.PurchaseChequeInterests.FirstOrDefaultAsync(x => x.TransactionId == txn.Id)
@@ -3419,6 +3423,9 @@ public class InventoryService : IInventoryService
                 PurchaseChequeInterestMath.EnsurePaymentsWithinPayable(goodsOnlyTotal, purchaseInterest, interestPayments);
                 // سود ثبت‌شده باید مبنایش با مبلغ کالای جدید بخواند.
                 var storedBase = cmd.PurchaseChequeInterest?.CalculatorBaseAmount ?? storedInterestRow?.CalculatorBaseAmount ?? 0m;
+                if (!ShopInvoiceAmounts.IsWholePrice(storedBase) ||
+                    (cmd.PurchaseChequeInterest is null && storedInterestRow is not null && !ShopInvoiceAmounts.IsWholePrice(storedInterestRow.BaseAmount)))
+                    throw new InvalidOperationException("مبنای سود چک خرید باید به ریال صحیح باشد؛ سود چک را دوباره محاسبه یا حذف کنید.");
                 if (storedBase > goodsOnlyTotal)
                     throw new InvalidOperationException("مبلغ کالا از مبنای محاسبهٔ سود چک کمتر است؛ سود چک را دوباره محاسبه کنید.");
             }
@@ -3479,7 +3486,7 @@ public class InventoryService : IInventoryService
                         var newLines = cmd.Lines.Where(l => l.ProductId == productId).ToList();
                         if (oldLines.Count != newLines.Count || oldLines.Any(old => !newLines.Any(line => line.Id == old.Id &&
                             line.Quantity == old.Quantity && line.Price == old.Price &&
-                            ShopInvoiceLineMath.Calculate(line, true, old).DiscountAmount == old.DiscountAmount)))
+                            ShopInvoiceLineMath.Calculate(line, linePolicy, old).DiscountAmount == old.DiscountAmount)))
                             throw new InvalidOperationException("سطر خریدی که منبع سابقه قیمت فروش است قابل تغییر مستقیم نیست؛ سابقه باید حفظ شود.");
                     }
                 }
@@ -3531,7 +3538,7 @@ public class InventoryService : IInventoryService
                     unitCostSnapshot = null;
 
                 var oldLine = originalLines.TryGetValue(l.Id, out var existingLine) ? existingLine : null;
-                var amounts = ShopInvoiceLineMath.Calculate(l, true, oldLine);
+                var amounts = ShopInvoiceLineMath.Calculate(l, linePolicy, oldLine);
                 txn.Lines.Add(new Db.TransactionLine
                 {
                     ProductId = l.ProductId, Quantity = l.Quantity, Price = l.Price,
@@ -4017,9 +4024,16 @@ public class InventoryService : IInventoryService
         => !string.IsNullOrWhiteSpace(description)
            && description.TrimStart().StartsWith("[OPENING:", StringComparison.Ordinal);
 
-    private static void ApplyPayment(Db.Transaction txn, OrderCommand cmd, decimal? paymentTotal = null)
+    private static void ApplyPayment(Db.Transaction txn, OrderCommand cmd, decimal total)
     {
-        var total = paymentTotal ?? cmd.Lines.Sum(l => OrderLineAmounts.Total(l.Quantity, l.Price, l.DiscountPercent, l.DiscountAmount, l.DiscountIsAmount, l.VatValue ?? 0));
+        if (txn.Type == TransactionType.Purchase)
+        {
+            if (!ShopInvoiceAmounts.IsWholePrice(total))
+                throw new InvalidOperationException("مبلغ قابل پرداخت خرید باید به ریال صحیح و در محدودهٔ مجاز باشد.");
+            if (!ShopInvoiceAmounts.IsWholePrice(cmd.CashAmount) || cmd.Cheques.Any(c => !ShopInvoiceAmounts.IsWholePrice(c.Amount)) ||
+                cmd.Installments.Any(i => !ShopInvoiceAmounts.IsWholePrice(i.Amount)))
+                throw new InvalidOperationException("مبلغ نقد، هر چک و هر قسط خرید باید به ریال صحیح و بدون اعشار باشد.");
+        }
 
         txn.TrsAccountId = cmd.TrsAccountId > 0 ? cmd.TrsAccountId : null;
         txn.CashType = null;
@@ -4787,7 +4801,7 @@ public class InventoryService : IInventoryService
             var chargeInput = cmd.ChequeCharge;
             decimal income = SaleChequeInitialCalculation.Calculate(
                 chargeInput.CalculatorBaseAmount, chargeInput.CalculatorRatePercent, chargeInput.CalculatorMonths);
-            var goodsTotal = ShopInvoiceLineMath.Total(cmd.Lines, true, originalLines);
+            var goodsTotal = ShopInvoiceLineMath.Total(cmd.Lines, InvoiceLinePolicy.ShopSale, originalLines);
             if (income <= 0 || chargeInput.CalculatorBaseAmount > goodsTotal)
                 throw new InvalidOperationException("مبنای ماشین‌حساب یا سود اولیه معتبر نیست.");
             if (chargeInput.ConfirmedCreditDueDate?.Date != cmd.DueDate?.Date)
@@ -4818,7 +4832,7 @@ public class InventoryService : IInventoryService
             foreach (var l in cmd.Lines)
             {
                 var oldLine = originalLines.TryGetValue(l.Id, out var existingLine) ? existingLine : null;
-                var amounts = ShopInvoiceLineMath.Calculate(l, true, oldLine);
+                var amounts = ShopInvoiceLineMath.Calculate(l, InvoiceLinePolicy.ShopSale, oldLine);
                 newTxn.Lines.Add(new Db.TransactionLine
                 {
                     ProductId = l.ProductId, Quantity = l.Quantity, Price = l.Price,
