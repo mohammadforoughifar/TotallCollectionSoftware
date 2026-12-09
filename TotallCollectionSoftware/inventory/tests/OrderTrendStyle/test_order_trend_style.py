@@ -1,30 +1,43 @@
-"""Contracts for the signed SVG chart in the shop reports, not the retired column chart."""
+"""Contracts for the signed vertical columns on both shop order reports."""
 from pathlib import Path
 import unittest
 
-CLIENT = Path(__file__).resolve().parents[2] / 'src/Inventory.Client'
+ROOT = Path(__file__).resolve().parents[2]
+CLIENT = ROOT / 'src/Inventory.Client'
 CHART = (CLIENT / 'Pages/Operations/OrderReportTrend.razor').read_text()
 CSS = (CLIENT / 'wwwroot/css/shop-order-report.css').read_text()
+PREVIEW = (ROOT / 'docs/prototypes/invoice-returns-preview.html').read_text()
+
 
 class OrderTrendStyleTests(unittest.TestCase):
-    def test_plot_places_signed_values_above_and_below_zero(self):
-        self.assertIn('147.5m - (amount / scale) * 122.5m', CHART)
+    def test_signed_column_geometry_not_a_line_chart(self):
         self.assertIn('Points.Max(p => Math.Abs(p.Amount))', CHART)
-        self.assertIn('cy="@F(Y(p.Amount))"', CHART)
-        self.assertIn('i == 0 ? "trend-zero-grid"', CHART)
-        self.assertIn('Points.Select((p, i) => $"{F(X(i))},{F(Y(p.Amount))}")', CHART)
+        self.assertIn('var y = Y(p.Amount)', CHART)
+        self.assertIn('y="@F(Math.Min(ZeroY, y))"', CHART)
+        self.assertIn('height="@F(Math.Abs(y - ZeroY))"', CHART)
+        for view in (CHART, PREVIEW):
+            self.assertIn('<rect class="trend-bar', view)
+            self.assertIn('<line class="trend-flat"', view)  # real zero, not a fake sliver
+            self.assertNotIn('<polyline', view)
+            self.assertIn('trend-zero-grid', view)
 
-    def test_palette_singleton_and_dense_plot(self):
-        self.assertIn('if (End <= Start) return 495m', CHART)
-        self.assertIn('Points.Count + 8) / 9', CHART)
-        self.assertIn('.ops-line-sale { color:#059669 }', CSS)
-        self.assertIn('.ops-line-purchase { color:#818cf8 }', CSS)
-        self.assertIn('.trend-line-chart{overflow-x:auto', CSS)
-
-    def test_exact_readout_accessible_without_a_mouse(self):
-        for term in ('tabindex="0"', '@onpointerenter', '@onfocus', '@onclick', '@onkeydown',
-                     'p.Amount.MoneyExact()', 'aria-live="polite"', 'class="trend-data"'):
+    def test_calendar_slots_respect_missing_days_and_persian_months(self):
+        self.assertIn('lastBucket - firstBucket + 1', CHART)
+        self.assertIn('(Bucket(p.PeriodStart) - firstBucket + 0.5m) * slotWidth', CHART)
+        for term in ('DateOnly.FromDateTime(date).DayNumber', 'PersianDate.FromGregorian(date)',
+                     'year * 12 + month - 1', 'Points.Count + 8) / 9'):
             self.assertIn(term, CHART)
-        self.assertIn('width="@F(right-left)"', CHART)  # hit region, not just the 4px dot
+        self.assertIn('Math.Min(44m, slotWidth * 0.72m)', CHART)  # singleton cap + space between adjacent bars
+
+    def test_exact_readout_keyboard_touch_and_print(self):
+        for term in ('tabindex="0"', '@onpointerenter', '@onfocus', '@onclick', '@onkeydown',
+                     'p.Amount.MoneyExact()', 'aria-live="polite"', 'class="trend-data"', 'width="@F(slotWidth)"'):
+            self.assertIn(term, CHART)
+        self.assertIn('.trend-hit-group:focus-visible .trend-slot', CSS)
+        self.assertIn('.trend-column-chart{overflow-x:auto', CSS)
+        self.assertIn('@media print{.shop-order-report .trend-svg{min-width:0}', CSS)
+        for term in ('--bar-ink:#059669', '--bar-ink:#818cf8', 'fill:var(--negative-ink)'):
+            self.assertIn(term, CSS)
+
 
 if __name__ == '__main__': unittest.main()

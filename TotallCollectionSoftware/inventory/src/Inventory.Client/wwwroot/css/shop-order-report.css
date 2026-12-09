@@ -125,27 +125,26 @@
 .shop-order-report .qty-cell { font-weight:700;color:#56647a!important;font-size:.66rem }
 .shop-order-report .qty-cell small { display:block;font-weight:500;font-size:.58rem;color:#9ba5b4 }
 .shop-order-report .report-actions { flex-wrap:wrap }
-.shop-order-report .trend-svg { display:block;width:100%;min-width:680px;height:auto;direction:ltr;overflow:visible }
-.shop-order-report .ops-line-stroke { fill:none;stroke:currentColor;stroke-width:3;stroke-linejoin:round;stroke-linecap:round }
-.shop-order-report .ops-line-sale { color:#059669 }
-.shop-order-report .ops-line-purchase { color:#818cf8 }
-.shop-order-report .ops-line-dot { fill:#fff;stroke:currentColor;stroke-width:2 }
+.shop-order-report .trend-svg { display:block;width:100%;min-width:560px;height:auto;direction:ltr;overflow:visible }
+.shop-order-report .trend-card { --bar-ink:#059669; --negative-ink:#b5474d; min-width:0 }
+.shop-order-report#purchaseReportPage .trend-card { --bar-ink:#818cf8 }
 .shop-order-report .ops-line-grid { stroke:#e2e8f0;stroke-width:1 }
-.shop-order-report .ops-line-label { fill:#64748b;font-size:12px;font-family:inherit }
-.shop-order-report .trend-zero-grid { stroke:#94a3b8;stroke-width:1.6;stroke-dasharray:none }
-.shop-order-report .trend-hit-group { cursor:crosshair;outline:none }
-.shop-order-report .ops-line-crosshair { stroke:#94a3b8;stroke-width:1;stroke-dasharray:4 4;visibility:hidden }
-.shop-order-report .trend-hit-group.is-active .ops-line-crosshair { visibility:visible }
-.shop-order-report .ops-line-hit { fill:transparent;pointer-events:all;cursor:crosshair }
-.shop-order-report .trend-hit-group:focus-visible .ops-line-hit { stroke:#6366f1;stroke-width:1;fill:#6366f108 }
-.shop-order-report .trend-hit-group.is-active .trend-point-mark { fill:currentColor;stroke:#fff;stroke-width:2.5 }
+.shop-order-report .ops-line-label { fill:#64748b;font-size:15px;font-family:inherit }
+.shop-order-report .trend-zero-grid { stroke:#94a3b8;stroke-width:1.6 }
+.shop-order-report .trend-hit-group { cursor:pointer;outline:none }
+.shop-order-report .trend-slot { fill:transparent;pointer-events:all }
+.shop-order-report .trend-hit-group.is-active .trend-slot { fill:#64748b0b }
+.shop-order-report .trend-hit-group:focus-visible .trend-slot { stroke:#4f46e5;stroke-width:1.5 }
+.shop-order-report .trend-bar { fill:var(--bar-ink) }
+.shop-order-report .trend-bar.bar-negative { fill:var(--negative-ink) }
+.shop-order-report .trend-flat { stroke:#64748b;stroke-width:2 }
 .shop-order-report .trend-point-info { display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.1rem;min-height:56px;padding:.8rem 1.1rem;margin:.55rem 0 .85rem;background:#f8fafc;border:1px solid #eef2f7;border-radius:12px;font-size:.8rem;line-height:1.6;color:#64748b }
 .shop-order-report .trend-point-info .ops-readout-date { color:#0f172a;font-weight:800;padding-inline-end:.9rem;border-inline-end:1px solid #e2e8f0 }
 .shop-order-report .chart-legend { gap:1.25rem;margin:.25rem 0 .5rem;color:#475569;font-size:.75rem }
-.shop-order-report .chart-legend i { width:9px;height:3px;border-radius:3px }
-.shop-order-report .legend-net { background:#059669 }
-.shop-order-report .legend-zero { height:0!important;border-top:2px dashed #94a3b8;border-radius:0!important }
-.shop-order-report#purchaseReportPage .legend-net { background:#818cf8 }
+.shop-order-report .chart-legend i { width:8px;height:12px;border-radius:2px }
+.shop-order-report .legend-net { background:var(--bar-ink) }
+.shop-order-report .legend-negative { background:var(--negative-ink) }
+.shop-order-report .chart-legend .legend-zero { width:14px;height:0;border-top:2px solid #94a3b8;border-radius:0 }
 .shop-order-report .report-kpi { box-shadow:0 5px 15px #2534540b;transition:transform .18s ease,box-shadow .18s ease }
 .shop-order-report .report-kpi:hover { transform:translateY(-2px);box-shadow:0 9px 20px #25345416 }
 .shop-order-report .kpi-net { background:linear-gradient(125deg,#dce7ff 0%,#e9edff 100%);border-color:#a7b8f2 }
@@ -234,8 +233,7 @@
 .shop-order-report .party-rank:hover,.shop-order-report .clickable-ledger-row:hover{background:#f7f8ff}
 .shop-order-report .clickable-ledger-row{cursor:pointer}.shop-order-report .clickable-ledger-row:focus-visible{outline:2px solid #6475dc;outline-offset:-2px}
 .shop-order-report .sort-control,.shop-order-report .source-doc{border:0;background:none;color:inherit;font:inherit;padding:0}.shop-order-report .source-doc{display:block;color:#4359b4;text-decoration:underline}
-.shop-order-report .ledger-table-wrap{overflow:auto}.shop-order-report .trend-line-chart{overflow-x:auto;background:#fff;display:block;height:auto;padding:.25rem 0}
-.shop-order-report .trend-svg{display:block;width:100%;min-width:680px;height:auto;direction:ltr}
+.shop-order-report .ledger-table-wrap{overflow:auto}.shop-order-report .trend-column-chart{overflow-x:auto;direction:ltr;background:#fff;display:block;height:auto;padding:.25rem 0}
 .shop-order-report .trend-range-summary{font-size:.67rem;color:#64748b}.shop-order-report .trend-data summary{font-size:.72rem}
 .shop-order-report .party-name small,.shop-order-report .sub-cell,.shop-order-report .qty-cell small{color:#64748b}
 .shop-order-report .kpi-value{overflow-wrap:anywhere;white-space:normal;direction:rtl}
@@ -251,7 +249,7 @@
 @media(max-width:1100px){.shop-order-report .report-insights{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.shop-order-report .composition-note{width:100%}}
 @media(max-width:767px){.shop-order-report .report-heading{align-items:flex-start}.shop-order-report .report-filterbar{align-items:flex-end}.shop-order-report .filter-field{flex:1;min-width:calc(50% - 10px)}.shop-order-report .date-filter{min-width:100%}.shop-order-report .report-kpis{grid-template-columns:1fr 1fr}.shop-order-report .kpi-net{grid-column:1/-1}.shop-order-report .report-insights{grid-template-columns:minmax(0,1fr)}.shop-order-report .ledger-heading,.shop-order-report .ledger-footer{flex-wrap:wrap;gap:8px}.shop-order-report .report-actions .btn span{display:none}.shop-order-report .calendar-popover{max-width:calc(100vw - 42px)}.order-detail-body .order-detail-facts,.order-detail-body .order-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:575px){.modal-dialog.return-modal{margin:.5rem;width:calc(100% - 1rem)}.return-modal .return-effect-grid{grid-template-columns:1fr}.return-modal .modal-footer .btn{flex:auto}.shop-order-report .report-context{gap:6px}}
-@media print{.shop-order-report .trend-svg{min-width:0}.shop-order-report .report-insights{display:block}.shop-order-report .trend-line-chart,.shop-order-report .ledger-table-wrap{overflow:visible}.shop-order-report .ledger-table th,.shop-order-report .ledger-table td{padding:4px;white-space:normal}.shop-order-report .ledger-table tr{break-inside:avoid}.shop-order-report .trend-point-info,.shop-order-report .ledger-footer{display:none}}
+@media print{.shop-order-report .trend-svg{min-width:0}.shop-order-report .report-insights{display:block}.shop-order-report .trend-column-chart,.shop-order-report .ledger-table-wrap{overflow:visible}.shop-order-report .ledger-table th,.shop-order-report .ledger-table td{padding:4px;white-space:normal}.shop-order-report .ledger-table tr{break-inside:avoid}.shop-order-report .trend-point-info,.shop-order-report .ledger-footer{display:none}}
 
 .invoice-activator { cursor:pointer }
 .invoice-activator:focus-visible { outline:2px solid #4f46e5;outline-offset:-2px }
