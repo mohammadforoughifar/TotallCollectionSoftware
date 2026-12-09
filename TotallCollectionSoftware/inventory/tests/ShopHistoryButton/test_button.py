@@ -8,7 +8,7 @@ class HistoryButtonTests(unittest.TestCase):
         actions = PAGE.split('<div class="order-line-actions">')[1].split('</div>')[0]
         self.assertIn('data-order-last-purchase', actions)
         self.assertIn('RemoveLine(l)', actions)
-        self.assertIn('SaleActionsColumnRem = 11m', PAGE)
+        self.assertIn('SaleActionsColumnRem = 6m', PAGE)
         self.assertIn('flex-wrap: nowrap', CSS)
     def test_footer_is_compact_and_local(self):
         self.assertIn('class="invoice-footer-actions"', PAGE)
@@ -16,11 +16,15 @@ class HistoryButtonTests(unittest.TestCase):
         self.assertNotIn('me-auto', footer)
         self.assertIn('.invoice-footer-actions > .btn { flex: 0 0 auto; width: auto;', CSS)
         self.assertIn('min-height: 40px', CSS)
-    def test_label_and_shortcut_are_separate_and_readable(self):
-        self.assertIn('<span>آخرین خرید</span><kbd dir="ltr">F8</kbd>', PAGE)
-        self.assertIn('width: max-content', CSS)
-        self.assertIn('white-space: nowrap', CSS)
-        self.assertIn('overflow-wrap: normal', CSS)
+    def test_button_is_a_minimal_icon_only(self):
+        # دکمه فقط یک آیکون مینیمال است؛ نه برچسب متنی، نه نشان F8.
+        button = PAGE.split('data-order-last-purchase', 1)[1].split('</button>', 1)[0]
+        self.assertIn('<i class="bi bi-clock-history text-primary" aria-hidden="true"></i>', button)
+        self.assertNotIn('<kbd', button)
+        self.assertNotIn('<span', button)
+        self.assertNotIn('F8', button)
+        self.assertIn('title="آخرین فاکتور خرید این کالا"', button)
+        self.assertIn('aria-label="آخرین خرید این کالا"', button)
     def test_last_purchase_button_moved_into_each_product_row(self):
         # «آخرین خرید کالاها» از نوار بالای اقلام برداشته شده و در هر ردیف کالا، برای همان کالا قرار دارد.
         self.assertNotIn('data-order-all-last-purchases', PAGE)

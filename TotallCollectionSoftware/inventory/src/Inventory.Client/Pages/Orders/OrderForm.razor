@@ -702,10 +702,10 @@
                                     <div class="order-line-actions">
                                         @if (Type == TransactionType.Sale && CanSeeProfit && l.ProductId > 0 && !IsServiceProduct(l.ProductId))
                                         {
-                                            <button type="button" class="btn btn-sm btn-outline-primary order-line-last-purchase"
-                                                    data-order-last-purchase title="آخرین فاکتور خرید این کالا (F8)"
-                                                    aria-label="آخرین خرید این کالا (F8)" @onclick="() => ShowLastPurchase(l.ProductId)">
-                                                <span>آخرین خرید</span><kbd dir="ltr">F8</kbd>
+                                            <button type="button" class="btn btn-sm btn-light order-line-last-purchase"
+                                                    data-order-last-purchase title="آخرین فاکتور خرید این کالا"
+                                                    aria-label="آخرین خرید این کالا" @onclick="() => ShowLastPurchase(l.ProductId)">
+                                                <i class="bi bi-clock-history text-primary" aria-hidden="true"></i>
                                             </button>
                                         }
                                         <button class="btn btn-sm btn-light" tabindex="-1" title="حذف سطر" aria-label="حذف سطر" @onclick="() => RemoveLine(l)">
@@ -1468,7 +1468,7 @@
     // Sale rows can carry the permission-scoped last-purchase action and the delete button.
     // In the fixed-layout table, percentage columns share the remaining width proportionally.
     // The eight base sale weights in the colgroup add up to SaleBaseColumnWeight.
-    private const decimal SaleActionsColumnRem = 11m;
+    private const decimal SaleActionsColumnRem = 6m;
     private const int SaleBaseColumnWeight = 95;
     private const int SaleExtraColumnWeight = 11;
     private string InvoiceActionsColumnWidth => Type == TransactionType.Sale

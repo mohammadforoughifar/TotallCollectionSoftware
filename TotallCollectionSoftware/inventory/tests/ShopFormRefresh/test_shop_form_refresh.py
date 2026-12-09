@@ -158,9 +158,10 @@ class PriceAndDeclutterContracts(unittest.TestCase):
         self.assertNotIn("event.key === 'F7' && isInvoice", JS)
         self.assertIn("event.key === 'F7' && !modal", JS)
         self.assertIn("target.closest('[data-order-line]')", JS)
-        self.assertIn("row.querySelector('[data-order-last-purchase]')", JS)
+        self.assertIn('row.querySelector(\'[data-order-last-purchase]\')', JS)
         self.assertIn('Type == TransactionType.Sale && CanSeeProfit && l.ProductId > 0 && !IsServiceProduct(l.ProductId)', FORM)
-        self.assertIn('<span>آخرین خرید</span><kbd dir="ltr">F8</kbd>', FORM)
+        self.assertIn('<i class="bi bi-clock-history text-primary" aria-hidden="true"></i>', FORM)
+        self.assertNotIn('<kbd dir="ltr">F8</kbd>', FORM)
         self.assertIn('data-order-copy-context', ORDERS)
         self.assertIn('data-hotkey="f7"', ORDERS)
 
