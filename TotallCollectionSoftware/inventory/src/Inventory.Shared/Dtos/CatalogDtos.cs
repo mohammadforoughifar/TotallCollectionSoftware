@@ -452,6 +452,9 @@ public class LookupItem
     public int Id { get; set; }
     public string Name { get; set; } = "";
 
+    /// <summary>آیا این گروه زیرگروه مستقیمی دارد؟</summary>
+    public bool HasChildren { get; set; }
+
     /// <summary>آدرس آواتار (اختیاری) — نمایش تصویر دایره‌ای در جستجو/انتخاب</summary>
     public string? AvatarUrl { get; set; }
 
