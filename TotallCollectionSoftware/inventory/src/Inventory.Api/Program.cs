@@ -349,6 +349,8 @@ builder.Services.AddScoped<Inventory.Api.Services.HrReports.IHrReportService, In
 builder.Services.AddScoped<Inventory.Api.Services.HrTalent.IHrTalentService, Inventory.Api.Services.HrTalent.HrTalentService>(); // HrTalent
 builder.Services.AddScoped<Inventory.Api.Services.HrCore.IHrRecruitmentService, Inventory.Api.Services.HrCore.HrRecruitmentService>(); // HrCore-Recruitment
 builder.Services.AddScoped<Inventory.Api.Services.HrMain.IHrMainService, Inventory.Api.Services.HrMain.HrMainService>(); // HrMain — منابع انسانی اصلی
+// فاز ۱۷ — سابقهٔ بیمهٔ ماه‌به‌ماه (Hrm_INS_*)
+builder.Services.AddScoped<Inventory.Api.Modules.Hrm.Services.IHrInsuranceService, Inventory.Api.Modules.Hrm.Services.HrInsuranceService>();
 builder.Services.AddScoped<Inventory.Api.Services.FaAtt.IFaAttService, Inventory.Api.Services.FaAtt.FaAttService>(); // FaAtt — حضور و غیاب فروغ آریا
 builder.Services.AddScoped<Inventory.Api.Services.FaCom.IFaComService, Inventory.Api.Services.FaCom.FaComService>(); // FaCom — ارتباطات داخلی
 builder.Services.AddScoped<Inventory.Api.Services.FaCom.ISmsSender, Inventory.Api.Services.FaCom.ConfigSmsSender>(); // پیامک وب‌هوکی

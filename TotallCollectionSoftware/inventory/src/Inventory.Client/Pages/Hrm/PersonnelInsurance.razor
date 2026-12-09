@@ -1,0 +1,925 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/personnel/insurance"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IJSRuntime JS
+@inject IToastService Toast
+
+<PageTitle>سابقهٔ بیمهٔ ماه‌به‌ماه</PageTitle>
+
+<div class="ins-root" dir="rtl">
+
+    <div class="ins-hero">
+        <div class="ins-hero-main">
+            <h1><i class="bi bi-shield-fill-check"></i> سابقهٔ بیمهٔ ماه‌به‌ماه</h1>
+            <p>دستمزد مبنای بیمه، سهم کارمند/کارفرما/دولت، لیست تأمین اجتماعی، تطبیق با فیش حقوقی و شکاف سابقه.</p>
+        </div>
+        <div class="ins-hero-side">
+            <div class="ins-year">
+                <span>سال</span>
+                <select @bind="year">
+                    @foreach (var y in Years()) { <option value="@y">@Fa.Digits(y)</option> }
+                </select>
+            </div>
+            <div class="ins-year">
+                <span>شرکت</span>
+                <select @bind="companyId">
+                    <option value="0">همه</option>
+                    @foreach (var c in options?.Companies ?? new()) { <option value="@c.Id">@c.Name</option> }
+                </select>
+            </div>
+            <button class="ins-btn ghost" @onclick="LoadAll" disabled="@loading">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+        </div>
+    </div>
+
+    @if (error != null)
+    {
+        <div class="ins-alert"><i class="bi bi-exclamation-triangle-fill"></i> @error</div>
+    }
+
+    @* ───────────── کارت‌های آماری ───────────── *@
+    @if (summary != null)
+    {
+        <div class="ins-cards">
+            <div class="ins-card">
+                <div class="ins-card-ico blue"><i class="bi bi-people-fill"></i></div>
+                <div>
+                    <div class="ins-card-lbl">پرسنل فعال</div>
+                    <div class="ins-card-val">@Fa.Digits(summary.ActivePeople)</div>
+                    <div class="ins-card-sub">بیمه‌شده: @Fa.Digits(summary.InsuredPeople)</div>
+                </div>
+            </div>
+            <div class="ins-card">
+                <div class="ins-card-ico teal"><i class="bi bi-file-earmark-text-fill"></i></div>
+                <div>
+                    <div class="ins-card-lbl">رکورد بیمه</div>
+                    <div class="ins-card-val">@Fa.Digits(summary.Records)</div>
+                    <div class="ins-card-sub">در سال @Fa.Digits(year)</div>
+                </div>
+            </div>
+            <div class="ins-card">
+                <div class="ins-card-ico amber"><i class="bi bi-person-badge-fill"></i></div>
+                <div>
+                    <div class="ins-card-lbl">سهم کارمند</div>
+                    <div class="ins-card-val sm">@Money(summary.Employee)</div>
+                    <div class="ins-card-sub">کارفرما: @Money(summary.Employer)</div>
+                </div>
+            </div>
+            <div class="ins-card">
+                <div class="ins-card-ico purple"><i class="bi bi-wallet2"></i></div>
+                <div>
+                    <div class="ins-card-lbl">جمع کل حق بیمه</div>
+                    <div class="ins-card-val sm">@Money(summary.Total)</div>
+                    <div class="ins-card-sub">سهم دولت: @Money(summary.Gov)</div>
+                </div>
+            </div>
+        </div>
+
+        @* نمودار ستونی ۱۲ ماه *@
+        <div class="ins-panel">
+            <div class="ins-panel-head">
+                <h2><i class="bi bi-bar-chart-fill"></i> توزیع ماهانهٔ حق بیمه — @Fa.Digits(year)</h2>
+                <span class="ins-hint">ارتفاع ستون = جمع سه سهم</span>
+            </div>
+            @{
+                var maxTotal = summary.ByMonth.Count == 0 ? 0m : summary.ByMonth.Max(m => m.Total);
+            }
+            <div class="ins-chart">
+                @foreach (var m in summary.ByMonth)
+                {
+                    var h = maxTotal <= 0 ? 0 : (double)(m.Total / maxTotal) * 100;
+                    <div class="ins-bar-wrap" title="@m.MonthName — @Money(m.Total)">
+                        <div class="ins-bar-val">@(m.Count == 0 ? "—" : Fa.Digits(m.Count))</div>
+                        <div class="ins-bar-track">
+                            <div class="ins-bar @(m.Count == 0 ? "empty" : "")" style="height:@(h.ToString("0.#"))%"></div>
+                        </div>
+                        <div class="ins-bar-lbl">@m.MonthName</div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @* ───────────── تب‌ها ───────────── *@
+    <div class="ins-tabs">
+        <button class="ins-tab @(tab == "records" ? "on" : "")" @onclick='() => SetTab("records")'>
+            <i class="bi bi-list-ul"></i> رکوردهای ماهانه
+        </button>
+        <button class="ins-tab @(tab == "match" ? "on" : "")" @onclick='() => SetTab("match")'>
+            <i class="bi bi-arrow-left-right"></i> تطبیق با حقوق
+            @if (match != null && (match.Less + match.More) > 0)
+            {
+                <span class="ins-badge warn">@Fa.Digits(match.Less + match.More)</span>
+            }
+        </button>
+        <button class="ins-tab @(tab == "person" ? "on" : "")" @onclick='() => SetTab("person")'>
+            <i class="bi bi-person-lines-fill"></i> کارت بیمهٔ پرسنل
+        </button>
+        <button class="ins-tab @(tab == "settings" ? "on" : "")" @onclick='() => SetTab("settings")'>
+            <i class="bi bi-sliders"></i> نرخ و سقف
+        </button>
+    </div>
+
+    @if (loading)
+    {
+        <div class="ins-loading"><span class="ins-spin"></span> در حال بارگذاری…</div>
+    }
+
+    @* ───────────── تب ۱: رکوردها ───────────── *@
+    @if (tab == "records" && !loading)
+    {
+        <div class="ins-panel">
+            <div class="ins-panel-head">
+                <h2><i class="bi bi-list-ul"></i> رکوردهای بیمه — @Fa.Digits(year)</h2>
+                <div class="ins-actions">
+                    <select @bind="filterMonth" @bind:after="LoadRecords" class="ins-sel">
+                        <option value="0">همهٔ ماه‌ها</option>
+                        @foreach (var m in options?.Months ?? new()) { <option value="@m.No">@m.Name</option> }
+                    </select>
+                    <button class="ins-btn teal" @onclick="() => Generate(false)" disabled="@busy">
+                        <i class="bi bi-magic"></i> تولید خودکار ماه
+                    </button>
+                    <button class="ins-btn ghost" @onclick="() => Generate(true)" disabled="@busy">
+                        <i class="bi bi-arrow-repeat"></i> تولید + بازنویسی
+                    </button>
+                    <button class="ins-btn ghost" @onclick="ExportExcel" disabled="@busy">
+                        <i class="bi bi-file-earmark-excel"></i> اکسل
+                    </button>
+                    <button class="ins-btn ghost" @onclick="ExportCsv" disabled="@busy">
+                        <i class="bi bi-filetype-csv"></i> CSV
+                    </button>
+                </div>
+            </div>
+
+            @if (records == null || records.Rows.Count == 0)
+            {
+                <div class="ins-empty">
+                    <i class="bi bi-inbox"></i>
+                    <div>برای این ماه رکوردی ثبت نشده است.</div>
+                    <div class="ins-empty-hint">با «تولید خودکار ماه» به‌صورت گروهی از فیش حقوقی، حکم یا حقوق پایه ساخته می‌شود.</div>
+                </div>
+            }
+            else
+            {
+                <div class="ins-table-wrap">
+                    <table class="ins-table">
+                        <thead>
+                            <tr>
+                                <th>کد پرسنلی</th>
+                                <th>نام</th>
+                                <th class="c">ماه</th>
+                                <th class="c">روز</th>
+                                <th class="n">دستمزد مبنا</th>
+                                <th class="n">سهم کارمند</th>
+                                <th class="n">سهم کارفرما</th>
+                                <th class="n">سهم دولت</th>
+                                <th class="n">جمع</th>
+                                <th class="c">منبع</th>
+                                <th class="c">وضعیت</th>
+                                <th class="c"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in records.Rows)
+                            {
+                                <tr>
+                                    <td class="mono" dir="ltr">@r.PersonnelCode</td>
+                                    <td>@r.PersonName</td>
+                                    <td class="c">@r.MonthName</td>
+                                    <td class="c">@Fa.Digits(r.Days)</td>
+                                    <td class="n">@Money(r.WageBase)</td>
+                                    <td class="n">@Money(r.EmployeeShare)</td>
+                                    <td class="n">@Money(r.EmployerShare)</td>
+                                    <td class="n">@Money(r.GovShare)</td>
+                                    <td class="n strong">@Money(r.Total)</td>
+                                    <td class="c"><span class="ins-pill src">@r.Source</span></td>
+                                    <td class="c"><span class="ins-pill @StatusClass(r.Status)">@r.Status</span></td>
+                                    <td class="c">
+                                        <button class="ins-icon danger" title="حذف" @onclick="() => DeleteRecord(r.Id)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="4">جمع @Fa.Digits(records.Rows.Count) ردیف</td>
+                                <td class="n">@Money(records.Rows.Sum(x => x.WageBase))</td>
+                                <td class="n">@Money(records.Rows.Sum(x => x.EmployeeShare))</td>
+                                <td class="n">@Money(records.Rows.Sum(x => x.EmployerShare))</td>
+                                <td class="n">@Money(records.Rows.Sum(x => x.GovShare))</td>
+                                <td class="n strong">@Money(records.Rows.Sum(x => x.Total))</td>
+                                <td colspan="3"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+
+    @* ───────────── تب ۲: تطبیق ───────────── *@
+    @if (tab == "match" && !loading)
+    {
+        <div class="ins-panel">
+            <div class="ins-panel-head">
+                <h2><i class="bi bi-arrow-left-right"></i> تطبیق دستمزد مبنا با فیش حقوقی</h2>
+                <span class="ins-hint">آستانهٔ اختلاف مجاز: ۵٪</span>
+            </div>
+
+            @if (match == null)
+            {
+                <div class="ins-empty"><i class="bi bi-arrow-repeat"></i><div>داده‌ای نیست.</div></div>
+            }
+            else
+            {
+                <div class="ins-mini">
+                    <div class="ins-mini-card ok"><span>منطبق</span><b>@Fa.Digits(match.Matched)</b></div>
+                    <div class="ins-mini-card bad"><span>بیمه کمتر</span><b>@Fa.Digits(match.Less)</b></div>
+                    <div class="ins-mini-card bad"><span>بیمه بیشتر</span><b>@Fa.Digits(match.More)</b></div>
+                    <div class="ins-mini-card muted"><span>بدون فیش</span><b>@Fa.Digits(match.NoPayroll)</b></div>
+                </div>
+
+                <div class="ins-table-wrap">
+                    <table class="ins-table">
+                        <thead>
+                            <tr>
+                                <th>کد</th><th>نام</th><th class="c">ماه</th>
+                                <th class="n">دستمزد مبنا</th><th class="n">حقوق فیش</th>
+                                <th class="n">اختلاف</th><th class="c">درصد</th><th class="c">نتیجه</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in match.Rows.Where(x => x.Verdict != "منطبق"))
+                            {
+                                <tr>
+                                    <td class="mono" dir="ltr">@m.PersonnelCode</td>
+                                    <td>@m.PersonName</td>
+                                    <td class="c">@m.MonthName</td>
+                                    <td class="n">@Money(m.WageBase)</td>
+                                    <td class="n">@Money(m.PayrollGross)</td>
+                                    <td class="n @(m.Diff < 0 ? "neg" : "pos")">@Money(m.Diff)</td>
+                                    <td class="c">@(m.DiffPct == null ? "—" : Fa.Digits(m.DiffPct.Value.ToString("0.#")) + "٪")</td>
+                                    <td class="c"><span class="ins-pill bad">@m.Verdict</span></td>
+                                </tr>
+                            }
+                            @if (!match.Rows.Any(x => x.Verdict != "منطبق"))
+                            {
+                                <tr><td colspan="8" class="ins-all-ok"><i class="bi bi-check-circle-fill"></i> همهٔ رکوردها منطبق‌اند.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+
+    @* ───────────── تب ۳: کارت پرسنل ───────────── *@
+    @if (tab == "person" && !loading)
+    {
+        <div class="ins-panel">
+            <div class="ins-panel-head">
+                <h2><i class="bi bi-person-lines-fill"></i> کارت بیمهٔ یک پرسنل</h2>
+            </div>
+            <div class="ins-search-row">
+                <input class="ins-input" placeholder="کد پرسنلی یا نام را بنویسید…" @bind="personQuery" @bind:event="oninput" />
+                <button class="ins-btn teal" @onclick="SearchPeople" disabled="@busy"><i class="bi bi-search"></i> جست‌وجو</button>
+            </div>
+
+            @if (people.Count > 0)
+            {
+                <div class="ins-people">
+                    @foreach (var p in people.Take(10))
+                    {
+                        <button class="ins-person-chip" @onclick="() => OpenPerson(p.Id)">
+                            <span class="mono">@p.PersonnelCode</span>
+                            <span>@p.FirstName @p.LastName</span>
+                        </button>
+                    }
+                </div>
+            }
+
+            @if (person != null)
+            {
+                <div class="ins-person-head">
+                    <div>
+                        <div class="ins-person-name">@person.Person.FullName</div>
+                        <div class="ins-person-meta">
+                            <span class="mono" dir="ltr">@person.Person.PersonnelCode</span>
+                            @if (person.Employment != null)
+                            {
+                                <span>· استخدام @person.Employment.HireDate</span>
+                                <span>· @person.Employment.EmploymentType</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="ins-person-totals">
+                        <div><b>@Fa.Digits(person.Totals.Months)</b><span>ماه بیمه</span></div>
+                        <div><b>@Fa.Digits(person.Totals.DeclaredMonths)</b><span>ماه کارگزینی</span></div>
+                        <div class="@(person.Totals.Difference == 0 ? "ok" : "warn")">
+                            <b>@Fa.Digits(Math.Abs(person.Totals.Difference))</b>
+                            <span>@(person.Totals.Difference == 0 ? "تطبیق" : person.Totals.Difference > 0 ? "کمبود بیمه" : "بیمهٔ بیشتر")</span>
+                        </div>
+                        <div><b>@Money(person.Totals.Total)</b><span>جمع حق بیمه</span></div>
+                    </div>
+                </div>
+
+                <div class="ins-person-meta" style="margin:8px 0 2px">
+                    تطبیق: <b>@Fa.Digits(person.Totals.Matched)</b> منطبق ·
+                    <b class="@(person.Totals.Mismatched > 0 ? "warnb" : "")">@Fa.Digits(person.Totals.Mismatched)</b> مغایر ·
+                    <b>@Fa.Digits(person.Totals.MissingPayroll)</b> بدون فیش
+                </div>
+
+                @if (person.Gaps.Count > 0)
+                {
+                    <div class="ins-gap-box">
+                        <div class="ins-gap-title"><i class="bi bi-exclamation-triangle-fill"></i> @Fa.Digits(person.Gaps.Count) بازهٔ بدون بیمه</div>
+                        <div class="ins-gap-list">
+                            @foreach (var g in person.Gaps) { <span class="ins-gap">@g</span> }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="ins-clean"><i class="bi bi-check-circle-fill"></i> شکاف سابقه‌ای ندارد — از تاریخ استخدام تا امروز پیوسته بیمه شده است.</div>
+                }
+
+                @if (person.ByYear.Count > 0)
+                {
+                    <div class="ins-table-wrap">
+                        <table class="ins-table">
+                            <thead>
+                                <tr><th class="c">سال</th><th class="c">ماه</th><th class="n">دستمزد مبنا</th>
+                                    <th class="n">سهم کارمند</th><th class="n">سهم کارفرما</th><th class="n">سهم دولت</th><th class="n">جمع</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var y in person.ByYear)
+                                {
+                                    <tr>
+                                        <td class="c">@Fa.Digits(y.Year)</td>
+                                        <td class="c">@Fa.Digits(y.Months)</td>
+                                        <td class="n">@Money(y.WageBase)</td>
+                                        <td class="n">@Money(y.Employee)</td>
+                                        <td class="n">@Money(y.Employer)</td>
+                                        <td class="n">@Money(y.Gov)</td>
+                                        <td class="n strong">@Money(y.Total)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="ins-empty"><i class="bi bi-search"></i><div>یک پرسنل را جست‌وجو و انتخاب کنید.</div></div>
+            }
+        </div>
+    }
+
+    @* ───────────── تب ۴: تنظیمات ───────────── *@
+    @if (tab == "settings" && !loading)
+    {
+        <div class="ins-panel">
+            <div class="ins-panel-head">
+                <h2><i class="bi bi-sliders"></i> نرخ‌ها و سقف بیمه — @Fa.Digits(year)</h2>
+                <span class="ins-hint">پیش‌فرض قانونی: کارمند ۷٪ · کارفرما ۲۳٪ · دولت ۳٪</span>
+            </div>
+
+            @if (settings != null && settings.Rows.Count > 0)
+            {
+                <div class="ins-table-wrap">
+                    <table class="ins-table">
+                        <thead>
+                            <tr><th class="c">سال</th><th class="c">کارمند٪</th><th class="c">کارفرما٪</th><th class="c">دولت٪</th>
+                                <th class="n">حداقل مبنا</th><th class="n">سقف مبنا</th><th class="c">روز ماه</th><th>یادداشت</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in settings.Rows)
+                            {
+                                <tr>
+                                    <td class="c">@Fa.Digits(s.Year)</td>
+                                    <td class="c">@Fa.Digits(s.EmployeeRate.ToString("0.#"))</td>
+                                    <td class="c">@Fa.Digits(s.EmployerRate.ToString("0.#"))</td>
+                                    <td class="c">@Fa.Digits(s.GovRate.ToString("0.#"))</td>
+                                    <td class="n">@Money(s.MinWageBase)</td>
+                                    <td class="n">@Money(s.CeilingWageBase)</td>
+                                    <td class="c">@Fa.Digits(s.DaysPerMonth)</td>
+                                    <td class="muted">@s.Note</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="ins-empty"><i class="bi bi-sliders"></i><div>برای این شرکت نرخی تعریف نشده — فرم زیر را پر کنید.</div></div>
+            }
+
+            <div class="ins-form">
+                <div class="ins-field"><label>سال</label><input type="number" @bind="setYear" /></div>
+                <div class="ins-field"><label>سهم کارمند ٪</label><input type="number" step="0.1" @bind="setEmp" /></div>
+                <div class="ins-field"><label>سهم کارفرما ٪</label><input type="number" step="0.1" @bind="setEmpr" /></div>
+                <div class="ins-field"><label>سهم دولت ٪</label><input type="number" step="0.1" @bind="setGov" /></div>
+                <div class="ins-field"><label>حداقل مبنا (ریال)</label><input type="number" @bind="setMin" /></div>
+                <div class="ins-field"><label>سقف مبنا (ریال)</label><input type="number" @bind="setCeil" /></div>
+                <div class="ins-field"><label>روز ماه</label><input type="number" @bind="setDays" /></div>
+                <div class="ins-field wide"><label>یادداشت</label><input @bind="setNote" /></div>
+            </div>
+            <div class="ins-form-actions">
+                <button class="ins-btn teal" @onclick="SaveSettings" disabled="@busy"><i class="bi bi-check2"></i> ذخیرهٔ نرخ‌های سال</button>
+                <button class="ins-btn ghost" @onclick="Recalc" disabled="@busy"><i class="bi bi-calculator"></i> بازمحاسبهٔ رکوردهای سال</button>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .ins-root { --navy:#1e3a5f; --teal:#0f6e64; --amber:#b06a00; --red:#8a2b2b; --line:#dde5ee; --soft:#f5f8fb;
+               max-width:1240px; margin:0 auto; padding:0 6px 40px; font-size:.92rem; }
+
+    /* سربرگ */
+    .ins-hero { display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between;
+                background:linear-gradient(120deg,#1e3a5f 0%,#25608f 55%,#0f6e64 100%);
+                color:#fff; border-radius:16px; padding:20px 24px; margin-bottom:16px;
+                box-shadow:0 10px 26px rgba(30,58,95,.22); }
+    .ins-hero h1 { margin:0 0 4px; font-size:1.28rem; font-weight:800; }
+    .ins-hero p { margin:0; opacity:.86; font-size:.84rem; max-width:640px; }
+    .ins-hero-side { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
+    .ins-year { display:flex; flex-direction:column; gap:3px; }
+    .ins-year span { font-size:.72rem; opacity:.8; }
+    .ins-year select { background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.3);
+                       border-radius:9px; padding:6px 10px; font-size:.86rem; min-width:96px; }
+    .ins-year select option { color:#123; }
+
+    .ins-btn { border:0; border-radius:10px; padding:8px 14px; font-size:.85rem; font-weight:600;
+               display:inline-flex; align-items:center; gap:6px; cursor:pointer; transition:.15s; }
+    .ins-btn.teal { background:#0f6e64; color:#fff; }
+    .ins-btn.teal:hover { background:#0b5a52; }
+    .ins-btn.ghost { background:rgba(255,255,255,.15); color:#fff; border:1px solid rgba(255,255,255,.35); }
+    .ins-panel .ins-btn.ghost { background:#fff; color:#1e3a5f; border:1px solid #cfdced; }
+    .ins-panel .ins-btn.ghost:hover { background:#eef3f9; }
+    .ins-btn:disabled { opacity:.55; cursor:not-allowed; }
+
+    /* کارت‌ها */
+    .ins-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; margin-bottom:16px; }
+    .ins-card { display:flex; gap:12px; align-items:center; background:#fff; border:1px solid var(--line);
+                border-radius:14px; padding:14px 16px; box-shadow:0 2px 8px rgba(30,58,95,.05); }
+    .ins-card-ico { width:44px; height:44px; border-radius:12px; display:grid; place-items:center;
+                    color:#fff; font-size:1.25rem; flex:0 0 44px; }
+    .ins-card-ico.blue { background:linear-gradient(135deg,#25608f,#1e3a5f); }
+    .ins-card-ico.teal { background:linear-gradient(135deg,#0f9b8e,#0f6e64); }
+    .ins-card-ico.amber { background:linear-gradient(135deg,#e0a03c,#b06a00); }
+    .ins-card-ico.purple { background:linear-gradient(135deg,#7a5bd6,#4a3f8f); }
+    .ins-card-lbl { font-size:.76rem; color:#6b7785; }
+    .ins-card-val { font-size:1.3rem; font-weight:800; color:var(--navy); line-height:1.25; }
+    .ins-card-val.sm { font-size:1rem; }
+    .ins-card-sub { font-size:.72rem; color:#8794a3; }
+
+    /* پنل */
+    .ins-panel { background:#fff; border:1px solid var(--line); border-radius:16px; padding:16px 18px;
+                 margin-bottom:16px; box-shadow:0 2px 10px rgba(30,58,95,.05); }
+    .ins-panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px;
+                      flex-wrap:wrap; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+    .ins-panel-head h2 { margin:0; font-size:.98rem; font-weight:700; color:var(--navy); }
+    .ins-hint { font-size:.74rem; color:#8794a3; }
+    .ins-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+    .ins-sel { border:1px solid #cfdced; border-radius:9px; padding:7px 10px; font-size:.83rem; background:#fff; }
+
+    /* نمودار */
+    .ins-chart { display:flex; gap:6px; align-items:flex-end; height:170px; padding-top:8px; }
+    .ins-bar-wrap { flex:1; display:flex; flex-direction:column; align-items:center; height:100%; }
+    .ins-bar-val { font-size:.68rem; color:#6b7785; margin-bottom:3px; }
+    .ins-bar-track { flex:1; width:100%; display:flex; align-items:flex-end; }
+    .ins-bar { width:100%; border-radius:6px 6px 0 0;
+               background:linear-gradient(180deg,#2f7fbf,#1e3a5f); min-height:2px; transition:height .3s; }
+    .ins-bar.empty { background:#e8eef5; }
+    .ins-bar-lbl { font-size:.68rem; color:#6b7785; margin-top:5px; white-space:nowrap; }
+
+    /* تب‌ها */
+    .ins-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+    .ins-tab { background:#fff; border:1px solid var(--line); border-radius:11px; padding:9px 15px;
+               font-size:.85rem; color:#46525f; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+    .ins-tab.on { background:var(--navy); color:#fff; border-color:var(--navy); font-weight:700; }
+    .ins-badge { background:#c0392b; color:#fff; border-radius:9px; padding:0 6px; font-size:.68rem; }
+    .ins-badge.warn { background:var(--amber); }
+
+    /* جدول */
+    .ins-table-wrap { overflow-x:auto; border-radius:11px; border:1px solid var(--line); }
+    .ins-table { width:100%; border-collapse:collapse; font-size:.82rem; }
+    .ins-table th { background:#eef3f9; color:var(--navy); font-weight:700; padding:9px 10px;
+                    text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); }
+    .ins-table td { padding:8px 10px; border-bottom:1px solid #edf2f7; }
+    .ins-table tbody tr:hover { background:#f8fbfe; }
+    .ins-table tfoot td { background:#f5f8fb; font-weight:700; color:var(--navy); }
+    .ins-table .c { text-align:center; }
+    .ins-table .n { text-align:left; font-variant-numeric:tabular-nums; }
+    .ins-table .strong { font-weight:800; color:var(--navy); }
+    .ins-table .neg { color:var(--red); }
+    .ins-table .pos { color:var(--teal); }
+    .mono { font-family:ui-monospace,Consolas,monospace; }
+    .muted { color:#8794a3; }
+
+    .ins-pill { border-radius:999px; padding:2px 9px; font-size:.72rem; font-weight:600; display:inline-block; }
+    .ins-pill.src { background:#eaf1fb; color:#1e3a5f; }
+    .ins-pill.ok { background:#e2f5f1; color:#0f6e64; }
+    .ins-pill.bad { background:#fbeaea; color:#8a2b2b; }
+    .ins-pill.warn { background:#fdf1dd; color:#b06a00; }
+    .ins-pill.muted { background:#eef1f4; color:#6b7785; }
+
+    .ins-icon { border:1px solid #e3eaf2; background:#fff; border-radius:8px; padding:3px 7px; cursor:pointer; }
+    .ins-icon.danger { color:#b23b3b; border-color:#f0d5d5; }
+    .ins-icon.danger:hover { background:#fbeaea; }
+
+    .ins-mini { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:14px; }
+    .ins-mini-card { border-radius:12px; padding:11px 14px; display:flex; flex-direction:column; gap:3px; }
+    .ins-mini-card span { font-size:.74rem; opacity:.85; }
+    .ins-mini-card b { font-size:1.25rem; }
+    .ins-mini-card.ok { background:#e2f5f1; color:#0f6e64; }
+    .ins-mini-card.bad { background:#fbeaea; color:#8a2b2b; }
+    .ins-mini-card.muted { background:#eef1f4; color:#5b6673; }
+
+    .ins-empty { text-align:center; padding:34px 10px; color:#8794a3; }
+    .ins-empty i { font-size:2rem; display:block; margin-bottom:8px; opacity:.5; }
+    .ins-empty-hint { font-size:.76rem; margin-top:6px; }
+    .ins-all-ok { text-align:center; color:var(--teal); padding:18px; font-weight:600; }
+    .ins-clean { background:#e2f5f1; color:#0f6e64; border-radius:11px; padding:11px 14px;
+                 font-size:.85rem; margin:12px 0; display:flex; gap:8px; align-items:center; }
+
+    .ins-search-row { display:flex; gap:8px; margin-bottom:12px; }
+    .ins-input { flex:1; border:1px solid #cfdced; border-radius:10px; padding:9px 12px; font-size:.86rem; }
+    .ins-people { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+    .ins-person-chip { background:#fff; border:1px solid #cfdced; border-radius:10px; padding:7px 12px;
+                       font-size:.82rem; display:flex; gap:8px; cursor:pointer; }
+    .ins-person-chip:hover { background:#eef3f9; border-color:#9db9d6; }
+
+    .ins-person-head { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap;
+                       background:var(--soft); border-radius:12px; padding:14px 16px; }
+    .ins-person-head > div:first-child { display:flex; flex-direction:column; }
+    .ins-person-name { font-size:1.06rem; font-weight:800; color:var(--navy); }
+    .ins-person-meta { font-size:.76rem; color:#6b7785; display:flex; gap:6px; flex-wrap:wrap; margin-top:3px; }
+    .ins-person-totals { display:flex; gap:18px; flex-wrap:wrap; }
+    .ins-person-totals div { display:flex; flex-direction:column; align-items:center; }
+    .ins-person-totals b { font-size:1rem; color:var(--navy); }
+    .ins-person-totals span { font-size:.7rem; color:#8794a3; }
+    .ins-person-totals .warn b { color:var(--amber); }
+    .ins-person-totals .ok b { color:var(--teal); }
+    .warnb { color:var(--amber); }
+    .ins-panel-head h2 i, .ins-hero h1 i { margin-inline-end:4px; }
+
+    .ins-gap-box { background:#fdf1dd; border:1px solid #f0dcb8; border-radius:12px; padding:12px 14px; margin:12px 0; }
+    .ins-gap-title { color:#8a5a00; font-weight:700; font-size:.85rem; margin-bottom:8px; }
+    .ins-gap-list { display:flex; gap:6px; flex-wrap:wrap; }
+    .ins-gap { background:#fff; border:1px solid #ecd9b4; border-radius:8px; padding:3px 9px;
+              font-size:.76rem; color:#7a5200; }
+
+    .ins-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:10px; margin-top:16px; }
+    .ins-field { display:flex; flex-direction:column; gap:4px; }
+    .ins-field.wide { grid-column:1 / -1; }
+    .ins-field label { font-size:.75rem; color:#6b7785; }
+    .ins-field input { border:1px solid #cfdced; border-radius:9px; padding:8px 10px; font-size:.86rem; }
+    .ins-form-actions { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+
+    .ins-alert { background:#fbeaea; color:#8a2b2b; border-radius:11px; padding:11px 14px;
+                 margin-bottom:14px; font-size:.86rem; }
+    .ins-loading { text-align:center; color:#6b7785; padding:26px; font-size:.88rem; }
+    .ins-spin { display:inline-block; width:15px; height:15px; border:2px solid #c8d6e5;
+                border-top-color:#1e3a5f; border-radius:50%; animation:insspin .8s linear infinite; margin-left:6px; }
+    @@keyframes insspin { to { transform:rotate(360deg); } }
+</style>
+
+@code {
+    private string tab = "records";
+    private bool loading, busy;
+    private string? error;
+
+    private short year = (short)DateTime.Now.Year;
+    private int companyId;
+    private int filterMonth;
+
+    private Options? options;
+    private Summary? summary;
+    private RecordsPage? records;
+    private MatchPage? match;
+    private SettingsPage? settings;
+
+    private string personQuery = "";
+    private List<PersonLite> people = new();
+    private PersonCard? person;
+
+    // فرم تنظیمات
+    private short setYear;
+    private decimal setEmp = 7, setEmpr = 23, setGov = 3, setMin, setCeil;
+    private int setDays = 30;
+    private string? setNote;
+
+    protected override async Task OnInitializedAsync()
+    {
+        year = HrmPersianYear();
+        setYear = year;
+        await LoadOptions();
+        await LoadAll();
+    }
+
+    private static short HrmPersianYear()
+    {
+        var pc = new System.Globalization.PersianCalendar();
+        return (short)pc.GetYear(DateTime.Now);
+    }
+
+    private IEnumerable<short> Years()
+    {
+        var now = HrmPersianYear();
+        for (var y = (short)(now + 1); y >= (short)(now - 8); y--) yield return y;
+    }
+
+    private async Task LoadOptions()
+    {
+        try { options = await Http.GetFromJsonAsync<Options>("/api/hrm/insurance/options"); }
+        catch { options = null; }
+    }
+
+    private async Task LoadAll()
+    {
+        loading = true; error = null;
+        try
+        {
+            var q = companyId > 0 ? $"&companyId={companyId}" : "";
+            var t1 = Http.GetFromJsonAsync<Summary>($"/api/hrm/insurance/summary?year={year}{q}");
+            var t2 = Http.GetFromJsonAsync<RecordsPage>($"/api/hrm/insurance/records?year={year}{(filterMonth > 0 ? $"&month={filterMonth}" : "")}{q}");
+            var t3 = Http.GetFromJsonAsync<MatchPage>($"/api/hrm/insurance/match?year={year}{q}");
+            var t4 = Http.GetFromJsonAsync<SettingsPage>($"/api/hrm/insurance/settings?companyId={(companyId > 0 ? companyId : 1)}");
+            await Task.WhenAll(t1, t2, t3, t4);
+            summary = t1.Result; records = t2.Result; match = t3.Result; settings = t4.Result;
+            var cur = settings?.Rows.FirstOrDefault(r => r.Year == year) ?? settings?.Rows.FirstOrDefault();
+            if (cur != null)
+            {
+                setYear = cur.Year; setEmp = cur.EmployeeRate; setEmpr = cur.EmployerRate; setGov = cur.GovRate;
+                setMin = cur.MinWageBase; setCeil = cur.CeilingWageBase; setDays = cur.DaysPerMonth; setNote = cur.Note;
+            }
+        }
+        catch (Exception ex) { error = "خطا در بارگذاری: " + ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task SetTab(string t)
+    {
+        tab = t;
+        if (t == "settings" && settings == null) await LoadAll();
+    }
+
+    private async Task LoadRecords()
+    {
+        try
+        {
+            var q = companyId > 0 ? $"&companyId={companyId}" : "";
+            records = await Http.GetFromJsonAsync<RecordsPage>(
+                $"/api/hrm/insurance/records?year={year}{(filterMonth > 0 ? $"&month={filterMonth}" : "")}{q}");
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task Generate(bool overwrite)
+    {
+        if (filterMonth == 0) { error = "برای تولید خودکار، ابتدا ماه را از فهرست بالا انتخاب کنید."; return; }
+        busy = true; error = null;
+        try
+        {
+            var body = new
+            {
+                companyId = companyId > 0 ? companyId : 1,
+                year, monthNo = filterMonth,
+                employmentStatus = "فعال",
+                useDecreeGross = true, usePayrollGross = true, overwrite
+            };
+            var resp = await Http.PostAsJsonAsync("/api/hrm/insurance/generate", body);
+            if (!resp.IsSuccessStatusCode) { error = await resp.Content.ReadAsStringAsync(); return; }
+            var res = await resp.Content.ReadFromJsonAsync<GenResult>();
+            Toast.Success(res?.Message ?? "تولید انجام شد.");
+            await LoadAll();
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteRecord(int id)
+    {
+        try
+        {
+            var resp = await Http.DeleteAsync($"/api/hrm/insurance/records/{id}");
+            if (!resp.IsSuccessStatusCode) { error = await resp.Content.ReadAsStringAsync(); return; }
+            Toast.Success("رکورد حذف شد.");
+            await LoadAll();
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SearchPeople()
+    {
+        busy = true;
+        try
+        {
+            var res = await Http.GetFromJsonAsync<SearchRes>(
+                $"/api/hrm/HrPersonnel/list?search={Uri.EscapeDataString(personQuery)}&page=1&pageSize=10");
+            people = res?.Rows ?? new();
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task OpenPerson(int id)
+    {
+        busy = true;
+        try { person = await Http.GetFromJsonAsync<PersonCard>($"/api/hrm/insurance/person/{id}"); }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task SaveSettings()
+    {
+        busy = true; error = null;
+        try
+        {
+            var body = new
+            {
+                companyId = companyId > 0 ? companyId : 1,
+                year = setYear, employeeRate = setEmp, employerRate = setEmpr, govRate = setGov,
+                minWageBase = setMin, ceilingWageBase = setCeil, daysPerMonth = setDays, note = setNote
+            };
+            var resp = await Http.PostAsJsonAsync("/api/hrm/insurance/settings", body);
+            if (!resp.IsSuccessStatusCode) { error = await resp.Content.ReadAsStringAsync(); return; }
+            Toast.Success("نرخ‌های سال ذخیره شد.");
+            await LoadAll();
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task Recalc()
+    {
+        busy = true; error = null;
+        try
+        {
+            var body = new { companyId = companyId > 0 ? companyId : 1, year, monthNo = (byte?)null, overwrite = true };
+            var resp = await Http.PostAsJsonAsync("/api/hrm/insurance/recalc", body);
+            if (!resp.IsSuccessStatusCode) { error = await resp.Content.ReadAsStringAsync(); return; }
+            var res = await resp.Content.ReadFromJsonAsync<RecalcRes>();
+            Toast.Success($"بازمحاسبه: {res?.Changed} رکورد تغییر کرد از {res?.Scanned}.");
+            await LoadAll();
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task ExportExcel() => await Export(false);
+    private async Task ExportCsv() => await Export(true);
+
+    private async Task Export(bool asCsv)
+    {
+        try
+        {
+            var q = companyId > 0 ? $"&companyId={companyId}" : "";
+            var url = $"/api/hrm/insurance/export?year={year}{q}&asCsv={asCsv.ToString().ToLowerInvariant()}";
+            var bytes = await Http.GetByteArrayAsync(url);
+            var ext = asCsv ? "csv" : "xlsx";
+            await JS.InvokeVoidAsync("hrmPrint.downloadBase64",
+                $"لیست-بیمه-{year}.{ext}",
+                asCsv ? "text/csv; charset=utf-8"
+                      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+            Toast.Success($"فایل {ext.ToUpperInvariant()} دانلود شد.");
+        }
+        catch (Exception ex) { error = "خطا در خروجی: " + ex.Message; }
+    }
+
+    private static string Money(decimal v) => Fa.Digits(v.ToString("N0"));
+    private static string Money(decimal? v) => v is null ? "—" : Money(v.Value);
+    private static string StatusClass(string? s) => s switch
+    {
+        "ثبت‌شده" => "ok",
+        "ارسال‌شده" => "src",
+        "پرداخت‌شده" => "ok",
+        "اصلاحی" => "warn",
+        "رد‌شده" => "bad",
+        _ => "muted"
+    };
+
+    // ─────────── DTO
+    public class Options
+    {
+        public List<Company> Companies { get; set; } = new();
+        public List<string> Statuses { get; set; } = new();
+        public List<string> InsuranceTypes { get; set; } = new();
+        public List<MonthOpt> Months { get; set; } = new();
+        public List<string> EmploymentStatuses { get; set; } = new();
+    }
+    public class Company { public int Id { get; set; } public string Name { get; set; } = ""; }
+    public class MonthOpt { public int No { get; set; } public string Name { get; set; } = ""; }
+
+    public class Summary
+    {
+        public short Year { get; set; }
+        public int ActivePeople { get; set; }
+        public int InsuredPeople { get; set; }
+        public int Records { get; set; }
+        public decimal WageBase { get; set; }
+        public decimal Employee { get; set; }
+        public decimal Employer { get; set; }
+        public decimal Gov { get; set; }
+        public decimal Total { get; set; }
+        public List<MonthRow> ByMonth { get; set; } = new();
+    }
+    public class MonthRow
+    {
+        public int MonthNo { get; set; } public string MonthName { get; set; } = "";
+        public int Count { get; set; } public decimal WageBase { get; set; }
+        public decimal Employee { get; set; } public decimal Employer { get; set; }
+        public decimal Gov { get; set; } public decimal Total { get; set; }
+    }
+
+    public class RecordsPage { public int Total { get; set; } public List<RecordRow> Rows { get; set; } = new(); }
+    public class RecordRow
+    {
+        public int Id { get; set; } public int PersonId { get; set; }
+        public short Year { get; set; } public byte MonthNo { get; set; }
+        public string MonthName { get; set; } = "";
+        public string PersonName { get; set; } = ""; public string PersonnelCode { get; set; } = "";
+        public string InsuranceType { get; set; } = ""; public string? InsuranceNo { get; set; }
+        public int Days { get; set; } public decimal WageBase { get; set; }
+        public decimal EmployeeShare { get; set; } public decimal EmployerShare { get; set; }
+        public decimal GovShare { get; set; } public decimal Total { get; set; }
+        public decimal? PayrollGross { get; set; }
+        public string? ListNo { get; set; } public string? Status { get; set; }
+        public string? Source { get; set; } public string? Note { get; set; }
+    }
+
+    public class MatchPage
+    {
+        public short Year { get; set; } public int Total { get; set; }
+        public int Matched { get; set; } public int Less { get; set; }
+        public int More { get; set; } public int NoPayroll { get; set; }
+        public List<MatchRow> Rows { get; set; } = new();
+    }
+    public class MatchRow
+    {
+        public int PersonId { get; set; } public string PersonName { get; set; } = "";
+        public string PersonnelCode { get; set; } = "";
+        public short Year { get; set; } public byte MonthNo { get; set; }
+        public string MonthName { get; set; } = "";
+        public decimal? WageBase { get; set; } public decimal? PayrollGross { get; set; }
+        public decimal? Diff { get; set; } public decimal? DiffPct { get; set; }
+        public string Verdict { get; set; } = "";
+    }
+
+    public class SettingsPage { public int CompanyId { get; set; } public List<SettingRow> Rows { get; set; } = new(); }
+    public class SettingRow
+    {
+        public int Id { get; set; } public int CompanyId { get; set; } public short Year { get; set; }
+        public decimal EmployeeRate { get; set; } public decimal EmployerRate { get; set; } public decimal GovRate { get; set; }
+        public decimal MinWageBase { get; set; } public decimal CeilingWageBase { get; set; }
+        public int DaysPerMonth { get; set; } public string? Note { get; set; }
+    }
+
+    public class PersonLite { public int Id { get; set; } public string PersonnelCode { get; set; } = "";
+                             public string FirstName { get; set; } = ""; public string LastName { get; set; } = ""; }
+    public class SearchRes { public int Total { get; set; } public List<PersonLite> Rows { get; set; } = new(); }
+
+    public class PersonCard
+    {
+        public PersonHead Person { get; set; } = new();
+        public EmpHead? Employment { get; set; }
+        public Totals Totals { get; set; } = new();
+        public List<string> Gaps { get; set; } = new();
+        public List<YearRow> ByYear { get; set; } = new();
+        public List<MatchRow> Matches { get; set; } = new();
+    }
+    public class PersonHead { public int Id { get; set; } public string PersonnelCode { get; set; } = "";
+                              public string FullName { get; set; } = ""; public string NationalId { get; set; } = ""; }
+    public class EmpHead { public string? HireDate { get; set; } public string? Status { get; set; }
+                           public string? EmploymentType { get; set; } public int? TenureMonths { get; set; }
+                           public decimal? BaseSalary { get; set; } }
+    public class Totals
+    {
+        public int Months { get; set; } public int DeclaredMonths { get; set; } public int Difference { get; set; }
+        public decimal WageBase { get; set; } public decimal Employee { get; set; }
+        public decimal Employer { get; set; } public decimal Gov { get; set; } public decimal Total { get; set; }
+        public int Matched { get; set; } public int Mismatched { get; set; }
+        public int MissingPayroll { get; set; } public int GapRanges { get; set; }
+    }
+    public class YearRow
+    {
+        public short Year { get; set; } public int Months { get; set; }
+        public decimal WageBase { get; set; } public decimal Employee { get; set; }
+        public decimal Employer { get; set; } public decimal Gov { get; set; } public decimal Total { get; set; }
+    }
+    public class GenResult
+    {
+        public bool Ok { get; set; } public int Created { get; set; } public int Updated { get; set; }
+        public int Skipped { get; set; } public int Total { get; set; } public string? Message { get; set; }
+    }
+    public class RecalcRes { public bool Ok { get; set; } public int Scanned { get; set; } public int Changed { get; set; } }
+}
