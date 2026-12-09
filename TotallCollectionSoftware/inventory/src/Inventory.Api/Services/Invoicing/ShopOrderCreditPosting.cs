@@ -40,7 +40,8 @@ public static class ShopOrderCreditPosting
     }
 
     public static async Task<bool> HasLaterEventsAsync(AppDbContext db, int id, DateTime date)
-        => await db.SaleChequeChargeEvents.AnyAsync(e => e.SaleChequeCharge.TransactionId == id && e.Date > date) ||
+        => await db.Transactions.AnyAsync(t => t.ReturnOfOrderId == id && t.Date > date) ||
+           await db.SaleChequeChargeEvents.AnyAsync(e => e.SaleChequeCharge.TransactionId == id && e.Date > date) ||
            await db.SaleChequeReturns.AnyAsync(r => r.SaleTransactionId == id && r.Date > date) ||
            await db.SaleChequeCancellations.AnyAsync(r => r.SaleTransactionId == id && r.Date > date) ||
            await db.SaleChequeReplacements.AnyAsync(r => r.TransactionId == id && r.Date > date) ||

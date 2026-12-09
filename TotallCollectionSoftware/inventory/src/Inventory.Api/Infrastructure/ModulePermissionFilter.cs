@@ -61,6 +61,8 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
             ["Orders.ReconcileCash"] = new("Orders", "Update"),
             ["Orders.ReceiveCredit"] = new("Orders", "Update"),
             ["Orders.ReverseCreditReceipt"] = new("Orders", "Update"),
+            ["Orders.PreviewReturn"] = new("Orders", "Update"),
+            ["Orders.PostReturn"] = new("Orders", "Update"),
             ["Orders.PreviewChequeReturn"] = new("Orders", "Update"),
             ["Orders.ReturnChequeOrder"] = new("Orders", "Update"),
             ["Orders.RefundCredit"] = new("Orders", "Update"),

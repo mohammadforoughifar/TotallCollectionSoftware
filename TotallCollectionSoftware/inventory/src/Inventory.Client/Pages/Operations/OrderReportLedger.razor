@@ -1,0 +1,77 @@
+<article class="ledger-card">
+    <header class="ledger-heading"><div><h2>ریز @Side و برگشت‌ها</h2><p>برای دیدن جزئیات فاکتور یا سوابق برگشت، روی همان ردیف بزنید.</p></div>
+        <div class="ledger-tools d-print-none"><label class="search-mini"><i class="bi bi-search"></i><input aria-label="جست‌وجوی اسناد" placeholder="جست‌وجوی طرف حساب یا شماره" @bind="search" @bind:event="oninput" @bind:after="Refresh" /></label>
+            <button class="btn btn-sm btn-light" aria-pressed="@compact" @onclick="() => compact = !compact"><i class="bi bi-columns-gap"></i> ستون‌ها</button></div></header>
+    <div class="ledger-table-wrap"><table class="ledger-table">
+        <thead><tr><th><button class="sort-control" @onclick="() => Sort(false)">تاریخ <i class="bi bi-arrow-down-up"></i></button></th><th>نوع / شماره سند</th>
+            @if (!compact) { <th>@(Purchase ? "تأمین‌کننده" : "مشتری") / انبار</th> }<th>ردیف / مقدار</th>@if (!compact) { <th>وضعیت</th> }
+            <th class="amount-col"><button class="sort-control" @onclick="() => Sort(true)">مبلغ ردیف <i class="bi bi-arrow-down-up"></i></button></th><th></th></tr></thead>
+        <tbody>
+        @foreach (var row in VisibleRows)
+        {
+            <tr @key="row.Id" class="clickable-ledger-row @(row.IsReturn ? "return-ledger-row" : "")" role="button" tabindex="0"
+                aria-label="@(row.IsReturn ? "سوابق برگشت" : "جزئیات فاکتور") @row.SourceNumber" @onclick="() => Open(row, row.IsReturn)" @onkeydown="e => RowKey(e, row)">
+                <td class="date-cell">@row.Date.ToFa()</td>
+                <td><span class="doc-type @(row.IsReturn ? "return-type" : "sale-type")">@(row.IsReturn ? "برگشت" : Side)</span>
+                    @if (row.IsReturn)
+                    { <b>@row.Number</b><button class="source-doc" @onclick="() => Open(row, false)" @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">از فاکتور @row.SourceNumber</button> }
+                    else { <b class="doc-number">@row.Number</b> }</td>
+                @if (!compact) { <td class="customer-cell">@row.PartyName<small class="sub-cell">@row.Warehouse</small></td> }
+                <td class="qty-cell">@row.LineCount.Num() ردیف<small>@((row.IsReturn ? -row.Quantity : row.Quantity).Qty()) واحد
+                    @if (!row.IsReturn && returnedQty.TryGetValue(row.Id, out var qty)) { <span> · @qty.Qty() برگشتی در بازه</span> }</small></td>
+                @if (!compact) { <td><span class="status-pill @(row.IsReturn ? "returned" : "")"><i></i>@row.Status</span></td> }
+                <td class="amount-col @(row.IsReturn ? "amount-negative" : "amount-positive")">@row.Amount.MoneyExact() <small>ریال</small></td>
+                <td>@if (row.IsReturn) { <i class="bi bi-clock-history" title="سوابق برگشت"></i> }</td>
+            </tr>
+        }
+        @if (filtered.Count == 0) { <tr><td colspan="7" class="text-center text-muted py-4">سندی با این فیلتر پیدا نشد.</td></tr> }
+        </tbody>
+    </table></div>
+    <footer class="ledger-footer"><span>نمایش @Start.Num() تا @End.Num() از @filtered.Count.Num() رویداد</span>
+        @if (!ShowingAll && Pages > 1)
+        {
+            <div class="mini-pager d-print-none"><button aria-label="صفحه قبل" disabled="@(page == 1)" @onclick="() => page--"><i class="bi bi-chevron-right"></i></button>
+                @for (var i = Math.Max(1, page-2); i <= Math.Min(Pages,page+2); i++) { var n=i; <button class="ledger-page-button @(page == n ? "active" : "")" @onclick="() => page = n">@n.Num()</button> }
+                <button aria-label="صفحه بعد" disabled="@(page >= Pages)" @onclick="() => page++"><i class="bi bi-chevron-left"></i></button></div>
+        }
+        <button class="all-rows d-print-none" @onclick="() => { all = !all; page = 1; }">@(all ? "نمایش صفحه‌بندی‌شده" : "نمایش همه‌ی رویدادها") <i class="bi bi-arrow-left"></i></button>
+    </footer>
+</article>
+@code {
+    [Parameter, EditorRequired] public List<OrderReportEvent> Events { get; set; } = new();
+    [Parameter] public bool PrintAll { get; set; }
+    [Parameter] public bool Purchase { get; set; }
+    [Parameter] public EventCallback<(int Id, bool History)> OnOpen { get; set; }
+    private string Side => Purchase ? "خرید" : "فروش";
+    private const int Size = 10;
+    private int page = 1;
+    private bool all, compact, amountSort;
+    private bool descending = true;
+    private string search = "";
+    private List<OrderReportEvent> filtered = new();
+    private List<OrderReportEvent>? previous;
+    private Dictionary<int, decimal> returnedQty = new();
+    private int Pages => (filtered.Count + Size - 1) / Size;
+    private bool ShowingAll => all || PrintAll;
+    private int Start => filtered.Count == 0 ? 0 : ShowingAll ? 1 : (page-1)*Size + 1;
+    private int End => ShowingAll ? filtered.Count : Math.Min(page*Size, filtered.Count);
+    private IEnumerable<OrderReportEvent> VisibleRows => ShowingAll ? filtered : filtered.Skip((page-1)*Size).Take(Size);
+    protected override void OnParametersSet()
+    {
+        if (Events == previous) return;
+        previous = Events;
+        returnedQty = Events.Where(e => e.IsReturn).GroupBy(e => e.SourceId).ToDictionary(g => g.Key, g => g.Sum(e => e.Quantity));
+        Refresh();
+    }
+    private void Refresh()
+    {
+        page = 1;
+        var term = Fa.ToEn(search.Trim());
+        var rows = Events.Where(r => term.Length == 0 || Fa.ToEn($"{r.Number} {r.SourceNumber} {r.PartyName} {r.Warehouse}").Contains(term, StringComparison.OrdinalIgnoreCase));
+        filtered = (amountSort ? (descending ? rows.OrderByDescending(r => r.Amount) : rows.OrderBy(r => r.Amount))
+            : descending ? rows.OrderByDescending(r => r.Date) : rows.OrderBy(r => r.Date)).ThenBy(r => r.Id).ToList();
+    }
+    private void Sort(bool amount) { descending = amountSort == amount && !descending; amountSort = amount; Refresh(); }
+    private Task Open(OrderReportEvent row, bool history) => OnOpen.InvokeAsync((row.SourceId, history));
+    private Task RowKey(KeyboardEventArgs e, OrderReportEvent row) => e.Key is "Enter" or " " ? Open(row, row.IsReturn) : Task.CompletedTask;
+}

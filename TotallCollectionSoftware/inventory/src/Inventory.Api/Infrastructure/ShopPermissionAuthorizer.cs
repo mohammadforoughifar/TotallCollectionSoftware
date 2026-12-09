@@ -21,7 +21,7 @@ public static class ShopPermissionAuthorizer
         {
             TransactionType.Sale or TransactionType.SaleReturn => Section(permissions, "Sale", write) ||
                 (!write && (Section(permissions, "OrderReports", false) || Section(permissions, "PartyStatements", false) || Section(permissions, "Dashboard", false))),
-            TransactionType.Purchase => Section(permissions, "Purchase", write) ||
+            TransactionType.Purchase or TransactionType.PurchaseReturn => Section(permissions, "Purchase", write) ||
                 (!write && (Section(permissions, "OrderReports", false) || Section(permissions, "PartyStatements", false) || Section(permissions, "Dashboard", false))),
             TransactionType.Initial or TransactionType.Adjustment => Section(permissions, "OpeningBalance", write),
             _ => false
@@ -150,7 +150,7 @@ public static class ShopPermissionAuthorizer
             var creditType = await db.Transactions.AsNoTracking().Where(t => t.Id == creditOrderId).Select(t => (TransactionType?)t.Type).FirstOrDefaultAsync();
             return (creditType is TransactionType.Sale or TransactionType.Purchase) && OrderType(permissions, creditType.Value, write);
         }
-        if (name is "GetById" or "Update" or "Delete" or "ReconcileCash")
+        if (name is "GetById" or "Update" or "Delete" or "ReconcileCash" or "PreviewReturn" or "PostReturn")
         {
             if (!context.ActionArguments.TryGetValue("id", out var orderArg) || orderArg is not int orderId || orderId <= 0) return false;
             var existing = await db.Transactions.AsNoTracking().Where(t => t.Id == orderId).Select(t => (TransactionType?)t.Type).FirstOrDefaultAsync();

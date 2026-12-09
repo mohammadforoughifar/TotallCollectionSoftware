@@ -67,6 +67,9 @@ public class OrdersController : ApiControllerBase
         order.TotalProfit = null;
         order.NetProfit = null;
         order.CommissionAmount = null;
+        order.CommissionOverrideAmount = null;
+        order.CommissionIsManual = false;
+        order.CommissionClamped = false;
         order.ReferrerGoodsCommissionPercent = null;
         order.ReferrerServiceCommissionPercent = null;
         order.CommissionRatesAreHistorical = false;
@@ -438,6 +441,16 @@ public class OrdersController : ApiControllerBase
         await _service.ChangeSaleChequeStatusAsync(chequeId, cmd, CurrentActor);
         return Ok(new { ok = true });
     }
+
+    [HttpPost("{id:int}/return-preview")]
+    [Inventory.Api.Infrastructure.RequirePermission("Orders", "Update")]
+    public async Task<ActionResult<SaleChequeReturnPreviewDto>> PreviewReturn(int id, [FromBody] SaleChequeReturnPreviewRequest request)
+        => Ok(await _service.PreviewOrderReturnAsync(id, request));
+
+    [HttpPost("{id:int}/returns")]
+    [Inventory.Api.Infrastructure.RequirePermission("Orders", "Update")]
+    public async Task<ActionResult<SaleChequeReturnSummaryDto>> PostReturn(int id, [FromBody] SaleChequeReturnCommand cmd)
+        => Ok(await _service.PostOrderReturnAsync(id, cmd, CurrentActor));
 
     /// <summary>پیش‌نمایش برگشت کالای فاکتور دارای تاخیر تادیه چک بدون تغییر داده.</summary>
     [HttpPost("{id:int}/cheque-return-preview")]

@@ -392,6 +392,12 @@ public class OrderService : IOrderService
     public Task<List<SaleChequeStatusHistoryItem>> GetChequeStatusHistoryAsync(int chequeId)
         => _api.GetAsync<List<SaleChequeStatusHistoryItem>>($"api/orders/cheques/{chequeId}/status-history");
 
+    public Task<SaleChequeReturnPreviewDto> PreviewOrderReturnAsync(int id, SaleChequeReturnPreviewRequest request)
+        => _api.PostAsync<SaleChequeReturnPreviewDto>($"api/orders/{id}/return-preview", request);
+
+    public Task<SaleChequeReturnSummaryDto> PostOrderReturnAsync(int id, SaleChequeReturnCommand cmd)
+        => _api.PostAsync<SaleChequeReturnSummaryDto>($"api/orders/{id}/returns", cmd);
+
     public Task<SaleChequeReturnPreviewDto> PreviewChequeReturnAsync(int saleId, SaleChequeReturnPreviewRequest req)
         => _api.PostAsync<SaleChequeReturnPreviewDto>($"api/orders/{saleId}/cheque-return-preview", req);
 

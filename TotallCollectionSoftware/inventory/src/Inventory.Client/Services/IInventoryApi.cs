@@ -158,6 +158,8 @@ public interface IOrderService
     Task ReverseChequeReceiptAsync(int chequeId, SaleChequeReceiptReversalCommand cmd);
     Task ChangeChequeStatusAsync(int chequeId, SaleChequeStatusCommand cmd);
     Task<List<SaleChequeStatusHistoryItem>> GetChequeStatusHistoryAsync(int chequeId);
+    Task<SaleChequeReturnPreviewDto> PreviewOrderReturnAsync(int id, SaleChequeReturnPreviewRequest request);
+    Task<SaleChequeReturnSummaryDto> PostOrderReturnAsync(int id, SaleChequeReturnCommand cmd);
     Task<SaleChequeReturnPreviewDto> PreviewChequeReturnAsync(int saleId, SaleChequeReturnPreviewRequest req);
     Task<SaleChequeReturnSummaryDto> ReturnChequeOrderAsync(int saleId, SaleChequeReturnCommand cmd);
     Task ReplaceChequeAsync(int chequeId, SaleChequeReplaceCommand cmd);

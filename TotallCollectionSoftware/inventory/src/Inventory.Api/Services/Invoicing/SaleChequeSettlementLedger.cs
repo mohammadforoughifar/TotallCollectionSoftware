@@ -163,6 +163,9 @@ public static class SaleChequeSettlementLedger
             var signed = await SignedChargedSaleBalanceAsync(db, sale, charge);
             return Math.Max(0m, signed);
         }
-        return Math.Max(0m, sale.Amount - Math.Max(0m, sale.SettledAmount));
+        var returns = await db.Transactions.AsNoTracking().Where(t => t.ReturnOfOrderId == sale.Id).Select(t => t.Amount).ToListAsync();
+        var purchaseInterest = sale.Type == TransactionType.Purchase
+            ? await db.PurchaseChequeInterests.Where(c => c.TransactionId == sale.Id).Select(c => c.Amount).FirstOrDefaultAsync() : 0m;
+        return Math.Max(0m, sale.Amount + purchaseInterest - returns.Sum() - Math.Max(0m, sale.SettledAmount));
     }
 }

@@ -20,9 +20,32 @@ public class OperationsOrderReportDto
     /// نمی‌شود؛ جمع تعهد خرید = <see cref="TotalAmount"/> + این مقدار.
     /// </summary>
     public decimal PurchaseChequeInterestAmount { get; set; }
+    public decimal GrossAmount { get; set; }
+    public decimal ReturnAmount { get; set; }
+    public int ReturnCount { get; set; }
+    public bool DailyTrend { get; set; }
+    public List<OrderReportEvent> Events { get; set; } = new();
     public decimal AverageDocumentAmount { get; set; }
     public List<OperationsOrderTrendPoint> Trend { get; set; } = new();
     public List<OperationsPartyReportRow> TopParties { get; set; } = new();
+}
+
+/// <summary>Lightweight ledger row. Load the authorized invoice (including its lines) only on activation.</summary>
+public class OrderReportEvent
+{
+    public int Id { get; set; }
+    public int SourceId { get; set; }
+    public bool IsReturn => Id != SourceId;
+    public string Number { get; set; } = "";
+    public string SourceNumber { get; set; } = "";
+    public DateTime Date { get; set; }
+    public int PartyId { get; set; }
+    public string PartyName { get; set; } = "";
+    public string Warehouse { get; set; } = "";
+    public int LineCount { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal Amount { get; set; }
+    public string Status { get; set; } = "";
 }
 
 /// <summary>یک بازه از روند گزارش خرید/فروش.</summary>
@@ -31,12 +54,17 @@ public class OperationsOrderTrendPoint
     public DateTime PeriodStart { get; set; }
     public string Label { get; set; } = "";
     public int DocumentCount { get; set; }
+    public decimal Gross { get; set; }
+    public decimal Returned { get; set; }
+    public int ReturnCount { get; set; }
     public decimal Amount { get; set; }
 }
 
 /// <summary>تجمیع خرید/فروش به تفکیک طرف حساب.</summary>
 public class OperationsPartyReportRow
 {
+    public int ReturnCount { get; set; }
+    public int LineCount { get; set; }
     public int PartyId { get; set; }
     public string PartyName { get; set; } = "";
     public int DocumentCount { get; set; }

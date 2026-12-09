@@ -728,6 +728,12 @@ public partial class AppDbContext : DbContext
         mb.Entity<Product>().HasIndex(p => new { p.CompanyId, p.Code }).IsUnique();
         mb.Entity<Transaction>().HasIndex(t => t.Type);
         mb.Entity<Transaction>().HasIndex(t => t.Date);
+        mb.Entity<Transaction>().HasOne<Transaction>().WithMany().HasForeignKey(t => t.ReturnOfOrderId).OnDelete(DeleteBehavior.Restrict);
+        mb.Entity<Transaction>().Property(t => t.ReturnBalanceAfter).HasPrecision(19, 2);
+        mb.Entity<Transaction>().HasIndex(t => t.ReturnOperationId).IsUnique().HasFilter("[ReturnOperationId] IS NOT NULL");
+        mb.Entity<TransactionLine>().HasOne<TransactionLine>().WithMany().HasForeignKey(l => l.ReturnOfLineId).OnDelete(DeleteBehavior.Restrict);
+        mb.Entity<TransactionLine>().Property(l => l.NonStockReturn).HasDefaultValue(false);
+        mb.Entity<TransactionLine>().Property(l => l.StockBeforeReturn).HasPrecision(18, 3);
         mb.Entity<TransactionLine>().HasIndex(l => l.ProductId);
 
         // ==================== حواله تحویل کالا (بدون قیمت) ====================
@@ -992,7 +998,7 @@ public partial class AppDbContext : DbContext
         mb.Entity<SaleChequeReturnLine>().HasOne(x => x.SaleChequeReturn).WithMany(x => x.Lines).HasForeignKey(x => x.SaleChequeReturnId).OnDelete(DeleteBehavior.Restrict);
         mb.Entity<SaleChequeReturnLine>().HasOne(x => x.OriginalLine).WithMany().HasForeignKey(x => x.OriginalLineId).OnDelete(DeleteBehavior.Restrict);
         mb.Entity<SaleChequeReturnLine>().HasOne(x => x.ReturnLine).WithMany().HasForeignKey(x => x.ReturnLineId).OnDelete(DeleteBehavior.Restrict);
-        mb.Entity<SaleChequeReturnLine>().Property(x => x.Quantity).HasPrecision(18, 2);
+        mb.Entity<SaleChequeReturnLine>().Property(x => x.Quantity).HasPrecision(19, 3);
         mb.Entity<SaleChequeReturnLine>().Property(x => x.GoodsAmount).HasPrecision(18, 2);
         mb.Entity<SaleChequeReturnLine>().Property(x => x.VatAmount).HasPrecision(18, 2);
         mb.Entity<TrsAccount>().HasIndex(x => x.CompanyId).HasDatabaseName("IX_TrsAccounts_CompanyId");

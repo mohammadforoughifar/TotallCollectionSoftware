@@ -1,0 +1,18 @@
+@inject IAuthState Auth
+@if (!Document.IsOpeningDocument)
+{
+    <button type="button" class="btn @Style" disabled="@(!Document.CanReturnGoods || !Allowed)" title="@Title" aria-label="@Title" @onclick="OnClick">
+        <i class="bi @(Document.IsPurchase ? "bi-arrow-return-left" : "bi-arrow-return-right")"></i> @Text
+    </button>
+}
+@code {
+    [Parameter, EditorRequired] public Order Document { get; set; } = default!;
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public bool Outline { get; set; }
+    [Parameter] public EventCallback OnClick { get; set; }
+    private bool Allowed => Auth.IsAdmin || Auth.HasDirect("Orders.Update") || Auth.HasDirect(Document.IsPurchase ? "Shop.Purchase.Manage" : "Shop.Sale.Manage");
+    private string Style => Outline ? (Document.CanReturnGoods && Allowed ? "btn-outline-warning" : "btn-outline-secondary") :
+        $"btn-light {(Text is null ? "btn-sm" : "")} {(Document.CanReturnGoods && Allowed ? "text-warning" : "text-secondary")}";
+    private string Title => Document.IsFullyReturned ? "این فاکتور به‌طور کامل برگشت شده است" : Document.IsCancelled ? "فاکتور ابطال شده است" :
+        !Allowed ? "مجوز ثبت برگشت ندارید" : Document.IsPurchase ? "برگشت از خرید" : "برگشت از فروش";
+}

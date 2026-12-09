@@ -1,0 +1,235 @@
+@implements IDisposable
+@inject IOrderService OrderSvc
+@inject IToastService Toast
+
+<Modal Visible="returningOrder is not null" Title="@(returningOrder is null ? "" : $"برگشت کالا — فاکتور {returningOrder.Number}")" Size="modal-lg return-modal" OnClose="CloseReturn">
+    <ChildContent>
+        @if (returningOrder is not null)
+        {
+            <fieldset disabled="@returnSaving">
+            <div class="row g-3 mb-3 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label fs-8">تاریخ برگشت</label>
+                    <DatePicker Value="returnDate" ValueChanged="OnReturnDateChanged" />
+                </div>
+                <div class="col-md-7 return-instruction">
+                    @(returningOrder.IsPurchase ? "تأمین‌کننده" : "مشتری"): <strong>@returningOrder.PartyName</strong> · @returningOrder.WarehouseName<br />
+                    حداکثر برگشت هر ردیف: مقدار فاکتور منهای مجموع برگشت‌های قبلی همان ردیف.
+                </div>
+            </div>
+            <div class="table-responsive mb-3">
+                <table class="table table-sm align-middle return-lines">
+                    <thead>
+                        <tr>
+                            <th>کالا / خدمات</th>
+                            <th class="text-start">مقدار اصلی</th>
+                            <th class="text-start">قبلاً برگشتی</th>
+                            <th class="text-start">قابل برگشت</th>
+                            <th style="width:150px">مقدار برگشت</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in returningOrder.Lines)
+                        {
+                            var currentQty = returnQuantities.GetValueOrDefault(line.Id);
+                            <tr>
+                                <td class="return-product">@line.ProductName <span class="text-muted fs-8">(@line.Unit)</span>@if (!string.IsNullOrWhiteSpace(line.Description)) { <div class="fs-8 text-muted">@line.Description</div> }</td>
+                                <td data-label="مقدار اصلی" class="text-start num">@line.Quantity.Qty()</td>
+                                <td data-label="قبلاً برگشتی" class="text-start num">@line.ReturnedQuantity.Qty()</td>
+                                <td data-label="قابل برگشت" class="text-start num fw-700">@line.RemainingQuantity.Qty()</td>
+                                <td class="return-entry" data-label="مقدار برگشت">
+                                    <input type="number" step="@(line.AllowsFractionalQuantity == false && ShopQuantityRules.IsWhole(line.RemainingQuantity) ? "1" : "0.001")" min="0" max="@line.RemainingQuantity.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                           class="form-control form-control-sm num text-start"
+                                           disabled="@(line.RemainingQuantity <= 0 || returnSaving)"
+                                           @bind:get="currentQty" @bind:set="(decimal v) => SetQuantity(line, v)" @bind:event="oninput" aria-label="مقدار برگشت @line.ProductName" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (returnPreview is not null)
+            {
+                <div class="return-effect">
+                    <div class="return-effect-head">نتیجه محاسبه <span class="badge badge-soft-primary">پیش‌نمایش</span></div>
+                    <div class="return-effect-grid">
+                        <article class="effect-item total"><small>مبلغ برگشت</small><strong>@returnPreview.TotalCredit.MoneyExact() ریال</strong>
+                            <span>کالا: @returnPreview.GoodsBeforeVat.MoneyExact() · مالیات: @returnPreview.Vat.MoneyExact()</span>
+                            @if (returningOrder.HasChequeCharge) { <span>کسر نسبی سود چک: @returnPreview.Income.MoneyExact()</span> }
+                        </article>
+                        <article class="effect-item @(returningOrder.IsPurchase ? "debt" : "credit")"><small>@(returningOrder.IsPurchase ? "کاهش بدهی به تأمین‌کننده" : "بستانکار شدن حساب مشتری")</small>
+                            <strong>@returnPreview.TotalCredit.MoneyExact() ریال</strong><span>مانده فاکتور قبل: @Balance(returnPreview.BalanceBefore)<br />مانده بعد: @Balance(returnPreview.BalanceAfter)</span>
+                        </article>
+                        <article class="effect-item"><small>تغییر موجودی · @returningOrder.WarehouseName</small>
+                            @foreach (var l in returnPreview.Items)
+                            {
+                                <span>@l.ProductName: @if (l.StockBefore.HasValue) { <b dir="ltr">@l.StockBefore.Value.Qty() → @(l.StockAfter?.Qty())</b> <small>@l.Unit</small> } else { <b>بدون گردش انبار</b> }</span>
+                            }
+                        </article>
+                    </div>
+                </div>
+                @if (returnPreview.UncollectedChequeExcess > 0)
+                {
+                    <div class="alert alert-warning py-2 px-3 mb-0">
+                        <div class="fw-700 fs-8 mb-2">
+                            مبلغ چک‌های وصول‌نشده به میزان <span class="num">@returnPreview.UncollectedChequeExcess.MoneyExact()</span> ریال بیشتر از مانده جدید فاکتور است. تصمیم مشتری را ثبت کنید (چک به صورت خودکار تغییر نمی‌کند):
+                        </div>
+                        <div class="d-flex flex-column gap-2 fs-8">
+                            <label class="d-flex align-items-center gap-2">
+                                <input type="radio" name="return-cheque-decision"
+                                       checked="@(returnDecision == SaleChequeReturnDecision.ReplaceCheque)"
+                                       @onchange="() => returnDecision = SaleChequeReturnDecision.ReplaceCheque" />
+                                <span>تعویض چک وصول‌نشده با چک متناسب با مانده</span>
+                            </label>
+                            <label class="d-flex align-items-center gap-2">
+                                <input type="radio" name="return-cheque-decision"
+                                       checked="@(returnDecision == SaleChequeReturnDecision.KeepChequeForGoods)"
+                                       @onchange="() => returnDecision = SaleChequeReturnDecision.KeepChequeForGoods" />
+                                <span>نگهداری چک فعلی نزد ما و دریافت کالای دیگر در قبال مازاد</span>
+                            </label>
+                        </div>
+                    </div>
+                }
+            }
+            <div class="alert alert-light return-note">@(returningOrder.IsPurchase ? "برگشت خرید از موجودی کالا کم می‌کند و حساب تأمین‌کننده را بدهکار می‌کند." : "برگشت فروش به موجودی کالا اضافه می‌کند و حساب مشتری را بستانکار می‌کند.") وجه نقد یا چک خودکار جابه‌جا نمی‌شود.</div>
+            </fieldset>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-outline-secondary" @onclick="PreviewReturnAsync" disabled="@(returnSaving || !HasSelectedReturnLines)">
+            <i class="bi bi-calculator"></i> محاسبه پیش‌نمایش
+        </button>
+        <button class="btn btn-primary" data-hotkey="f1" @onclick="SubmitReturnAsync"
+                disabled="@(returnSaving || returnPreview is null || (returnPreview.UncollectedChequeExcess > 0 && returnDecision == SaleChequeReturnDecision.None))">
+            <i class="bi bi-check2"></i> ثبت قطعی برگشت
+        </button>
+        <button class="btn btn-light" @onclick="CloseReturn" disabled="@returnSaving">انصراف</button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public EventCallback<int> OnSaved { get; set; }
+    private Order? returningOrder;
+    private DateTime returnDate = DateTime.Today;
+    private Dictionary<int, decimal> returnQuantities = new();
+    private SaleChequeReturnPreviewDto? returnPreview;
+    private SaleChequeReturnDecision returnDecision;
+    private Guid returnOperationId;
+    private int opening;
+    private bool disposed;
+    public void Dispose() { disposed = true; opening++; }
+    private bool returnSaving;
+    private bool HasSelectedReturnLines => returnQuantities.Values.Any(q => q > 0);
+
+    public async Task OpenAsync(Order summary)
+    {
+        if (returnSaving) return;
+        var request = ++opening;
+        try
+        {
+            var fresh = await OrderSvc.GetAsync(summary.Id);
+            if (request != opening) return;
+            if (fresh is null) { Toast.Error("سند یافت نشد."); return; }
+            if (!fresh.CanReturnGoods) { Toast.Error("کالای قابل برگشت باقی نمانده است."); return; }
+            returningOrder = fresh;
+            returnDate = DateTime.Today < fresh.Date.Date ? fresh.Date.Date : DateTime.Today;
+            returnQuantities = fresh.Lines.ToDictionary(l => l.Id, _ => 0m);
+            returnPreview = null;
+            returnDecision = SaleChequeReturnDecision.None;
+            returnOperationId = Guid.NewGuid();
+            StateHasChanged();
+        }
+        catch (Exception ex) { if (request == opening) Toast.Error(ex.Message); }
+    }
+
+    private void CloseReturn()
+    {
+        if (returnSaving) return;
+        opening++;
+        returningOrder = null;
+        returnPreview = null;
+    }
+
+    private void OnReturnDateChanged(DateTime? value)
+    {
+        if (!value.HasValue) return; // A return must keep a concrete date.
+        returnDate = value.Value;
+        returnPreview = null;
+        returnDecision = SaleChequeReturnDecision.None;
+        returnOperationId = Guid.NewGuid();
+    }
+
+    private void SetQuantity(OrderLine line, decimal quantity)
+    {
+        returnQuantities[line.Id] = quantity;
+        returnPreview = null;
+        returnDecision = SaleChequeReturnDecision.None;
+        returnOperationId = Guid.NewGuid();
+    }
+
+    private List<SaleChequeReturnLineDto> SelectedReturnLines()
+        => returnQuantities.Where(kv => kv.Value > 0)
+            .Select(kv => new SaleChequeReturnLineDto { OriginalLineId = kv.Key, Quantity = kv.Value })
+            .ToList();
+
+    private async Task PreviewReturnAsync()
+    {
+        if (returningOrder is null || returnSaving) return;
+        foreach (var line in returningOrder.Lines)
+        {
+            var q = returnQuantities.GetValueOrDefault(line.Id);
+            if (q == 0) continue;
+            if (q < 0 || q > line.RemainingQuantity || decimal.Round(q, 3) != q ||
+                !ShopQuantityRules.CanReturnPartial(line.AllowsFractionalQuantity, q, line.RemainingQuantity))
+            { Toast.Error($"مقدار برگشتی «{line.ProductName}» با واحد یا ماندهٔ ردیف سازگار نیست."); return; }
+        }
+        var lines = SelectedReturnLines();
+        if (lines.Count == 0) { Toast.Error("مقدار برگشتی حداقل یک سطر را وارد کنید."); return; }
+        returnSaving = true;
+        try
+        {
+            var request = new SaleChequeReturnPreviewRequest { Date = returnDate, Lines = lines };
+            returnPreview = returningOrder.HasChequeCharge
+                ? await OrderSvc.PreviewChequeReturnAsync(returningOrder.Id, request)
+                : await OrderSvc.PreviewOrderReturnAsync(returningOrder.Id, request);
+            if (returnPreview.UncollectedChequeExcess == 0)
+                returnDecision = SaleChequeReturnDecision.None;
+        }
+        catch (Exception ex)
+        {
+            returnPreview = null;
+            if (!disposed) Toast.Error(ex.Message);
+        }
+        finally { returnSaving = false; }
+    }
+
+    private async Task SubmitReturnAsync()
+    {
+        if (returnSaving || returningOrder is null || returnPreview is null) return;
+        returnSaving = true;
+        try
+        {
+            var id = returningOrder.Id;
+            var command = new SaleChequeReturnCommand
+            {
+                OperationId = returnOperationId,
+                Date = returnDate,
+                Lines = SelectedReturnLines(),
+                Decision = returnPreview.UncollectedChequeExcess > 0 ? returnDecision : SaleChequeReturnDecision.None,
+                ConfirmedTotalCredit = returnPreview.TotalCredit
+            };
+            var res = returningOrder.HasChequeCharge ? await OrderSvc.ReturnChequeOrderAsync(id, command) : await OrderSvc.PostOrderReturnAsync(id, command);
+            if (disposed) return;
+            Toast.Success($"برگشت با شماره «{res.ReturnNumber}» ثبت شد.");
+            returningOrder = null;
+            returnPreview = null;
+            await OnSaved.InvokeAsync(id);
+        }
+        catch (Exception ex) { if (!disposed) Toast.Error(ex.Message); }
+        finally { returnSaving = false; }
+    }
+
+    private string Balance(decimal value) => value == 0 ? "تسویه" : $"{Math.Abs(value).MoneyExact()} ریال " +
+        (returningOrder!.IsPurchase ? (value > 0 ? "بدهی ما" : "طلب ما") : (value > 0 ? "بدهی مشتری" : "بستانکاری مشتری"));
+}

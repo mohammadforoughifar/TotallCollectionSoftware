@@ -1,0 +1,28 @@
+<div class="history-summary">
+    <div><small>@(Document.IsPurchase ? "تأمین‌کننده" : "مشتری")</small><strong>@Document.PartyName</strong></div>
+    <div><small>مقدار برگشتی / اصلی</small><strong>@Document.ReturnedQuantity.Qty() از @Document.Lines.Sum(l => l.Quantity).Qty() · @(Document.IsFullyReturned ? "برگشت کامل" : "برگشت جزئی")</strong></div>
+    <div><small>جمع اثر در حساب</small><strong>@Document.ChequeReturns.Sum(r => r.TotalCredit).MoneyExact() ریال</strong></div>
+</div>
+<div class="table-responsive"><table class="table table-sm align-middle history-table">
+    <thead><tr><th>سند / تاریخ برگشت</th><th>کالا / خدمت</th><th>مقدار</th><th>موجودی قبل</th><th>موجودی بعد</th><th>کالا و مالیات (ریال)</th></tr></thead>
+    <tbody>
+        @foreach (var r in Document.ChequeReturns)
+        {
+            @foreach (var l in r.Items)
+            {
+                <tr><td><b>@r.ReturnNumber</b><small class="d-block text-muted">@r.Date.ToFa()</small></td><td>@l.ProductName</td><td>@l.Quantity.Qty() @l.Unit</td>
+                    <td>@(l.StockBefore?.Qty() ?? "—")</td><td>@(l.StockAfter?.Qty() ?? "—")</td><td>@((l.GoodsBeforeVat + l.Vat).MoneyExact())</td></tr>
+            }
+            <tr class="table-light"><td>@r.ReturnNumber @(r.IsCancellation ? "· ابطال" : "")</td><td colspan="5">
+                @(Document.IsPurchase ? "بدهکار شدن حساب تأمین‌کننده" : "بستانکار شدن حساب مشتری"): <b>@r.TotalCredit.MoneyExact() ریال</b>
+                @if (ShowCheque && r.IncomeAmount > 0) { <span> · شامل کسر سود چک @r.IncomeAmount.MoneyExact() ریال</span> }
+                @if (r.BalanceAfter is decimal balance) { <span> · ماندهٔ فاکتور پس از این برگشت: @balance.MoneyExact() ریال</span> }
+                @if (r.Decision != SaleChequeReturnDecision.None) { <span> · @(r.Decision == SaleChequeReturnDecision.ReplaceCheque ? "تعویض چک وصول‌نشده" : "نگهداری چک در قبال کالای دیگر")</span> }
+            </td></tr>
+        }
+    </tbody>
+</table></div>
+@code {
+    [Parameter, EditorRequired] public Order Document { get; set; } = default!;
+    [Parameter] public bool ShowCheque { get; set; }
+}

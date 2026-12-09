@@ -13843,7 +13843,7 @@ namespace Inventory.Api.Migrations
                     b.Property<int>("SaleChequeReturnId").HasColumnType("int");
                     b.Property<int>("OriginalLineId").HasColumnType("int");
                     b.Property<int>("ReturnLineId").HasColumnType("int");
-                    b.Property<decimal>("Quantity").HasPrecision(18, 2).HasColumnType("decimal(18,2)");
+                    b.Property<decimal>("Quantity").HasPrecision(19, 3).HasColumnType("decimal(19,3)");
                     b.Property<decimal>("GoodsAmount").HasPrecision(18, 2).HasColumnType("decimal(18,2)");
                     b.Property<decimal>("VatAmount").HasPrecision(18, 2).HasColumnType("decimal(18,2)");
                     b.HasKey("Id");
@@ -14063,7 +14063,15 @@ namespace Inventory.Api.Migrations
                     b.Property<int>("WarehouseId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ReturnOfOrderId").HasColumnType("int");
+                    b.Property<decimal?>("ReturnBalanceAfter").HasPrecision(19, 2).HasColumnType("decimal(19,2)");
+                    b.Property<Guid?>("ReturnOperationId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("ReturnedBy").HasMaxLength(120).HasColumnType("nvarchar(120)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("ReturnOfOrderId");
+                    b.HasIndex("ReturnOperationId").IsUnique().HasFilter("[ReturnOperationId] IS NOT NULL");
 
                     b.HasIndex("Date");
 
@@ -14180,7 +14188,13 @@ namespace Inventory.Api.Migrations
                     b.Property<int>("TransactionId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ReturnOfLineId").HasColumnType("int");
+                    b.Property<decimal?>("StockBeforeReturn").HasPrecision(18, 3).HasColumnType("decimal(18,3)");
+                    b.Property<bool>("NonStockReturn").ValueGeneratedOnAdd().HasColumnType("bit").HasDefaultValue(false);
+
                     b.HasKey("Id");
+
+                    b.HasIndex("ReturnOfLineId");
 
                     b.HasIndex("ProductId");
 
@@ -16925,6 +16939,8 @@ namespace Inventory.Api.Migrations
 
             modelBuilder.Entity("Inventory.Api.Data.TransactionLine", b =>
                 {
+                    b.HasOne("Inventory.Api.Data.TransactionLine", null).WithMany().HasForeignKey("ReturnOfLineId").OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Inventory.Api.Data.Transaction", null)
                         .WithMany("Lines")
                         .HasForeignKey("TransactionId")
@@ -17302,6 +17318,8 @@ namespace Inventory.Api.Migrations
 
             modelBuilder.Entity("Inventory.Api.Data.Transaction", b =>
                 {
+                    b.HasOne("Inventory.Api.Data.Transaction", null).WithMany().HasForeignKey("ReturnOfOrderId").OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Cheques");
 
                     b.Navigation("Installments");

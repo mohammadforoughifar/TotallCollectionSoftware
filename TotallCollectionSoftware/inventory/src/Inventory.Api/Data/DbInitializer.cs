@@ -54,6 +54,7 @@ public static class DbInitializer
                     await SaleChequeReceiptReversalSchemaV1.EnsureAsync(db);
                     await SaleChequeStatusEventSchemaV1.EnsureAsync(db);
                     await SaleChequeReturnSchemaV1.EnsureAsync(db);
+                    await ShopOrderReturnSchemaV1.EnsureAsync(db);
                     await SaleChequeReplacementSchemaV1.EnsureAsync(db);
                     await TreasuryAccountCompanySchemaV1.EnsureAsync(db);
                     await SaleChequeCreditSettlementSchemaV1.EnsureAsync(db);
@@ -152,6 +153,7 @@ public static class DbInitializer
                     await SaleChequeReceiptReversalSchemaV1.EnsureAsync(db);
                     await SaleChequeStatusEventSchemaV1.EnsureAsync(db);
                     await SaleChequeReturnSchemaV1.EnsureAsync(db);
+                    await ShopOrderReturnSchemaV1.EnsureAsync(db);
                     await SaleChequeReplacementSchemaV1.EnsureAsync(db);
                     await TreasuryAccountCompanySchemaV1.EnsureAsync(db);
                     await SaleChequeCreditSettlementSchemaV1.EnsureAsync(db);

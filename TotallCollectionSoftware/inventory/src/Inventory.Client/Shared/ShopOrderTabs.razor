@@ -1,0 +1,12 @@
+@inject IAuthState Auth
+<nav class="order-tabs d-flex flex-wrap gap-2 mb-3 d-print-none" aria-label="فهرست و گزارش فاکتورها">
+    @if (ShopAccess.CanSee(Auth, "Sale"))
+    { <NavLink class="btn btn-sm btn-light" href="orders/sale"><i class="bi bi-cart3"></i> فهرست فروش</NavLink> }
+    @if (ShopAccess.CanSee(Auth, "Purchase"))
+    { <NavLink class="btn btn-sm btn-light" href="orders/purchase"><i class="bi bi-bag-plus"></i> فهرست خرید</NavLink> }
+    @if (ShopAccess.CanSee(Auth, "OrderReports"))
+    {
+        <NavLink class="btn btn-sm btn-light" href="operations/reports/orders/sale"><i class="bi bi-graph-up-arrow"></i> گزارش فروش</NavLink>
+        <NavLink class="btn btn-sm btn-light" href="operations/reports/orders/purchase"><i class="bi bi-bar-chart"></i> گزارش خرید</NavLink>
+    }
+</nav>

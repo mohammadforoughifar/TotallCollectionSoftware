@@ -1,0 +1,88 @@
+@using System.Globalization
+<article class="insight-card trend-card">
+    <div class="insight-head"><div><h2>روند @Side خالص</h2><p>@Basis · مبالغ به ریال؛ خط صفر مرز مثبت و منفی است.</p></div>
+        <span class="period-select">@Period @(Days > 0 ? $"· {Days.Num()} روز" : "")</span></div>
+    @if (Points.Count == 0)
+    { <p class="text-muted text-center py-4">داده‌ای برای رسم روند موجود نیست.</p> }
+    else
+    {
+        <div class="trend-line-chart">
+            <svg class="trend-svg" viewBox="0 0 900 320" role="group" aria-label="روند خالص @Side؛ مثبت و منفی نسبت به صفر">
+                @for (int i = -2; i <= 2; i++)
+                {
+                    var value = scale * i / 2; var y = Y(value);
+                    <g><line x1="110" x2="880" y1="@F(y)" y2="@F(y)" class="ops-line-grid @(i == 0 ? "trend-zero-grid" : "")" />
+                        <text x="100" y="@F(y + 4)" text-anchor="end" class="ops-line-label">@value.MoneyExact()</text></g>
+                }
+                <polyline points="@Polyline" class="ops-line-stroke @Color" />
+                @for (int i = 0; i < Points.Count; i++)
+                {
+                    var index = i; var p = Points[i]; var x = X(i);
+                    var left = i == 0 ? 110 : (X(i - 1) + x) / 2;
+                    var right = i == Points.Count - 1 ? 880 : (x + X(i + 1)) / 2;
+                    <g class="trend-hit-group @(i == active ? "is-active" : "")" role="button" tabindex="0" aria-label="@Readout(p)"
+                       @onpointerenter="() => Select(index)" @onfocus="() => Select(index)" @onclick="() => Select(index)" @onkeydown="e => Key(e, index)">
+                        <title>@Readout(p)</title>
+                        <line x1="@F(x)" x2="@F(x)" y1="25" y2="270" class="ops-line-crosshair" />
+                        <rect x="@F(left)" y="15" width="@F(right-left)" height="270" class="ops-line-hit" />
+                        <circle cx="@F(x)" cy="@F(Y(p.Amount))" r="4" class="ops-line-dot trend-point-mark @Color" />
+                    </g>
+                    @if (i % Math.Max(1, (Points.Count + 8) / 9) == 0 || i == Points.Count - 1)
+                    {
+                        <g><text x="@F(x)" y="300" text-anchor="middle" class="ops-line-label">@(Report.DailyTrend ? Fa.Digits(PersianDate.FromGregorian(p.PeriodStart).Day) : PersianDate.MonthName(PersianDate.FromGregorian(p.PeriodStart).Month))</text></g>
+                    }
+                }
+            </svg>
+        </div>
+        <div class="trend-point-info" aria-live="polite">
+            @if (active < 0) { <span>برای مشاهدهٔ مبلغ دقیق، نشانگر را روی تاریخ ببرید یا آن را لمس کنید.</span> }
+            else
+            {
+                var p = Points[active];
+                <strong class="ops-readout-date">@p.Label</strong><span>ناخالص: @p.Gross.MoneyExact() ریال</span>
+                <span>برگشتی: @p.Returned.MoneyExact() ریال</span><b class="@(p.Amount < 0 ? "text-danger" : "")">خالص: @p.Amount.MoneyExact() ریال</b>
+                <small>@p.DocumentCount.Num() فاکتور · @p.ReturnCount.Num() برگشت</small>
+            }
+        </div>
+        <div class="trend-range-summary">@(Report.From?.ToFa() ?? "ابتدا") — @(Report.To?.ToFa() ?? "انتها") · @Basis: <b>@Report.GoodsAmount.MoneyExact() ریال</b></div>
+        <div class="chart-legend"><span><i class="legend-net"></i> خالص @Period</span><span><i class="legend-zero"></i> خط مبنای صفر</span></div>
+        <details class="trend-data"><summary>جدول مبالغ @Period و تعداد اسناد</summary><div class="table-responsive"><table>
+            <thead><tr><th>دوره</th><th>فاکتور / برگشت</th><th>ناخالص</th><th>برگشتی</th><th>خالص (ریال)</th></tr></thead>
+            <tbody>@foreach (var p in Points) { <tr><td>@p.Label</td><td>@p.DocumentCount.Num() / @p.ReturnCount.Num()</td><td>@p.Gross.MoneyExact()</td><td>@((-p.Returned).MoneyExact())</td><td>@p.Amount.MoneyExact()</td></tr> }</tbody>
+        </table></div></details>
+    }
+</article>
+@code {
+    [Parameter, EditorRequired] public OperationsOrderReportDto Report { get; set; } = default!;
+    [Parameter] public bool ShowCheque { get; set; }
+    private List<OperationsOrderTrendPoint> Points => Report.Trend;
+    private bool Purchase => Report.Type == TransactionType.Purchase;
+    private string Side => Purchase ? "خرید" : "فروش";
+    private string Basis => Purchase ? "خرید منهای برگشتی، بدون سود چک" : ShowCheque ? "کالا و خدمات منهای برگشتی، بدون درآمد چک" : "جمع فاکتورها منهای برگشتی";
+    private string Period => Report.DailyTrend ? "روزانه" : "ماهانه";
+    private string Color => Purchase ? "ops-line-purchase" : "ops-line-sale";
+    private DateTime Start => Report.From ?? Points[0].PeriodStart;
+    private DateTime End => Report.To ?? Points[^1].PeriodStart;
+    private int Days => Report.From.HasValue && Report.To.HasValue ? (Report.To.Value - Report.From.Value).Days + 1 : 0;
+    private decimal scale = 1;
+    private int active = -1;
+    private string Polyline { get; set; } = "";
+    protected override void OnParametersSet()
+    {
+        active = -1;
+        scale = Points.Count == 0 ? 1 : Math.Max(1, Points.Max(p => Math.Abs(p.Amount)));
+        Polyline = string.Join(" ", Points.Select((p, i) => $"{F(X(i))},{F(Y(p.Amount))}"));
+    }
+    private decimal X(int i)
+    {
+        if (End <= Start) return 495m;
+        var day = Points[i].PeriodStart;
+        if (!Report.DailyTrend) day = day.AddDays(14);
+        return 110m + 770m * Math.Clamp((decimal)(day - Start).Days / (End - Start).Days, 0m, 1m);
+    }
+    private decimal Y(decimal amount) => 147.5m - (amount / scale) * 122.5m;
+    private static string F(decimal n) => n.ToString("0.##", CultureInfo.InvariantCulture);
+    private static string Readout(OperationsOrderTrendPoint p) => $"{p.Label}؛ ناخالص {p.Gross.MoneyExact()}، برگشتی {p.Returned.MoneyExact()}، خالص {p.Amount.MoneyExact()} ریال";
+    private void Select(int index) => active = index;
+    private void Key(KeyboardEventArgs e, int index) { if (e.Key is "Enter" or " ") Select(index); }
+}

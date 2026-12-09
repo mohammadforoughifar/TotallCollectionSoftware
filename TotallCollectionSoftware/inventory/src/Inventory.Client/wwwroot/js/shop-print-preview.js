@@ -375,6 +375,7 @@
         clone.querySelectorAll('script, iframe, object, embed, style').forEach(function (node) { node.remove(); });
         // A guide prints every FAQ, without changing the open/closed state on the original page.
         if (mode === 'guide') clone.querySelectorAll('details').forEach(function (details) { details.open = true; });
+        if (mode === 'order-report') clone.querySelectorAll('details.trend-data').forEach(function (table) { table.open = true; });
         clone.setAttribute('inert', '');
         return clone;
     }

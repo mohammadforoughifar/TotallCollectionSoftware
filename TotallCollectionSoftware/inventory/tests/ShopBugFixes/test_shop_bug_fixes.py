@@ -249,7 +249,8 @@ class Bug9DatedStock(unittest.TestCase):
 
     def test_api_and_service_expose_as_of_quantities(self):
         self.assertIn('GetStockQuantitiesAsOfAsync(', I_SERVICE)
-        self.assertIn('public async Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetStockQuantitiesAsOfAsync(', SERVICE)
+        self.assertRegex(SERVICE, r'public (?:async )?Task<Dictionary<\(int WarehouseId, int ProductId\), decimal>> GetStockQuantitiesAsOfAsync\(')
+        self.assertIn('ReadStockAtDateAsync(_db, asOf, warehouseId, productIds, excludeTransactionId)', SERVICE)
         self.assertIn('t.Date < end', SERVICE)
         self.assertIn('excludeTransactionId', SERVICE)
         # تاریخ مبنا به‌صورت رشته خوانده می‌شود تا فرهنگ سیستم آن را به شمسی تفسیر نکند.
@@ -473,7 +474,7 @@ class Bug11PageAutoRefresh(unittest.TestCase):
     def test_orders_page_keeps_its_page_number_on_return(self):
         orders_page = read(CLIENT / 'Pages/Orders/Orders.razor')
         on_params = orders_page.split('protected override async Task OnParametersSetAsync()', 1)[1] \
-                               .split('private async Task LoadLookups()', 1)[0]
+                               .split('private async Task LoadLookups(', 1)[0]
         self.assertIn('var typeKey = txnType.ToString();', on_params)
         self.assertIn('if (!string.Equals(loadedTypeKey, typeKey, StringComparison.Ordinal))', on_params)
         self.assertIn('page = 1;', on_params)

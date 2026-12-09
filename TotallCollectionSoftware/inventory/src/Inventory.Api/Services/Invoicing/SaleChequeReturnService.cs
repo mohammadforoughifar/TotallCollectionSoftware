@@ -128,13 +128,15 @@ public static class SaleChequeReturnService
         };
 
         var linePairs = new List<(SaleChequeReturnItemComputation Item, TransactionLine ReturnLine)>();
-        foreach (var item in computed.Items)
+        var stockBalances = await InventoryService.ReturnStockAtDateAsync(db, sale.WarehouseId, operationDate,
+            computed.Items.Where(i => !i.Product.IsService).Select(i => i.Product.Id));
+        foreach (var item in computed.Items.OrderBy(l => l.OriginalLine.Id))
         {
             var unitGoods = decimal.Round(item.Amounts.GoodsBeforeVat / item.Quantity, 2, MidpointRounding.ToEven);
             var retLine = new TransactionLine
             {
                 CompanyId = sale.CompanyId,
-                ProductId = item.Product.Id,
+                ProductId = item.Product.Id, ReturnOfLineId = item.OriginalLine.Id, NonStockReturn = item.Product.IsService,
                 Quantity = item.Quantity,
                 Price = unitGoods,
                 GrossAmount = item.Amounts.GoodsBeforeVat,
@@ -146,6 +148,11 @@ public static class SaleChequeReturnService
                 UnitCostSnapshot = item.Product.IsService ? item.OriginalLine.UnitCostSnapshot : item.OriginalLine.UnitCostSnapshot!.Value
             };
             if (retLine.VatAmount > 0) retLine.VatValue = retLine.VatAmount > 100m ? retLine.VatAmount : 0m;
+            if (!item.Product.IsService)
+            {
+                retLine.StockBeforeReturn = stockBalances.GetValueOrDefault(item.Product.Id);
+                stockBalances[item.Product.Id] = retLine.StockBeforeReturn.Value + item.Quantity;
+            }
             returnTxn.Lines.Add(retLine);
             linePairs.Add((item, retLine));
         }
@@ -221,7 +228,7 @@ public static class SaleChequeReturnService
         var items = lines.Where(l => l.Quantity != 0).ToList();
         if (items.Count == 0)
             throw new InvalidOperationException("حداقل یک سطر با مقدار برگشتی مثبت انتخاب کنید.");
-        if (items.Any(l => l.OriginalLineId <= 0 || l.Quantity <= 0 || decimal.Round(l.Quantity, 2) != l.Quantity))
+        if (items.Any(l => l.OriginalLineId <= 0 || l.Quantity <= 0 || decimal.Round(l.Quantity, 3) != l.Quantity))
             throw new InvalidOperationException("ردیف یا مقدار برگشتی معتبر نیست.");
         if (items.Select(l => l.OriginalLineId).Distinct().Count() != items.Count)
             throw new InvalidOperationException("هر سطر فاکتور فقط یک‌بار باید در برگشت ارسال شود.");
@@ -300,6 +307,7 @@ public static class SaleChequeReturnService
 
         var productIds = sale.Lines.Select(l => l.ProductId).Distinct().ToList();
         var products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var unitRules = await InventoryService.ResolveUnitRulesAsync(db, products.Values);
         var prevQtyByLine = priorReturns.SelectMany(r => r.Lines)
             .GroupBy(l => l.OriginalLineId)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
@@ -320,6 +328,8 @@ public static class SaleChequeReturnService
                     throw new InvalidOperationException($"کالای «{product.Name}» در دفتر انبارداری مجزا گردش دارد؛ برگشت خودکار بدون ارزیابی واحد مجاز نیست.");
             }
             var prevQty = prevQtyByLine.GetValueOrDefault(origLine.Id);
+            if (!ShopQuantityRules.CanReturnPartial(InventoryService.UnitRule(product, unitRules), req.Quantity, origLine.Quantity - prevQty))
+                throw new InvalidOperationException($"مقدار برگشت جزئی «{product.Name}» با واحد «{product.Unit}» سازگار نیست؛ نوع مقدار واحد را بررسی کنید.");
             SaleChequeReturnPlanner.Line linePlan;
             try
             {
@@ -406,7 +416,7 @@ public static class SaleChequeReturnService
 
         foreach (var t in txns)
         {
-            foreach (var l in t.Lines.Where(l => l.ProductId == productId))
+            foreach (var l in t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn))
             {
                 switch (t.Type)
                 {
@@ -416,6 +426,7 @@ public static class SaleChequeReturnService
                         qty = newQty;
                         break;
                     case TransactionType.Sale:
+                    case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
                         qty -= l.Quantity;
                         break;
