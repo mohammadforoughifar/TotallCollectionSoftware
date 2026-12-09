@@ -36,8 +36,16 @@ class OrderTrendStyleTests(unittest.TestCase):
         self.assertIn('.trend-hit-group:focus-visible .trend-slot', CSS)
         self.assertIn('.trend-column-chart{overflow-x:auto', CSS)
         self.assertIn('@media print{.shop-order-report .trend-svg{min-width:0}', CSS)
-        for term in ('--bar-ink:#059669', '--bar-ink:#818cf8', 'fill:var(--negative-ink)'):
-            self.assertIn(term, CSS)
+
+    def test_sales_bars_and_legend_use_the_net_card_accent(self):
+        for theme in (CSS, PREVIEW):
+            self.assertIn('--net-accent:#3949ab', theme)
+            self.assertRegex(theme, r'\.kpi-net:before\s*\{[^}]*background:var\(--net-accent\)')
+            self.assertRegex(theme, r'\.trend-card\s*\{\s*--bar-ink:var\(--net-accent\)')
+            self.assertRegex(theme, r'\.trend-bar\s*\{\s*fill:var\(--bar-ink\)')
+            self.assertRegex(theme, r'\.legend-net\s*\{\s*background:var\(--bar-ink\)')
+            self.assertRegex(theme, r'#purchaseReportPage\s+\.trend-card\s*\{\s*--bar-ink:#818cf8')
+            self.assertIn('fill:var(--negative-ink)', theme)
 
 
 if __name__ == '__main__': unittest.main()

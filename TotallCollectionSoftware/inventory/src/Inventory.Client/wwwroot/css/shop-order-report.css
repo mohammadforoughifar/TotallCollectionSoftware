@@ -1,5 +1,5 @@
 /* Live order reports — styles from the approved invoice/return preview. */
-.shop-order-report { --ink:#17233b;--muted:#718096;--line:#e7ebf2;--surface:#fff;--canvas:#f6f8fc;color:var(--ink);font-family:inherit }
+.shop-order-report { --ink:#17233b;--muted:#718096;--line:#e7ebf2;--surface:#fff;--canvas:#f6f8fc;--net-accent:#3949ab;color:var(--ink);font-family:inherit }
 .shop-order-report .report-heading { display:flex;align-items:center;justify-content:space-between;margin:0 0 15px }
 .shop-order-report .report-eyebrow { font-size:.75rem;color:#78859a;margin-bottom:5px }
 .shop-order-report .report-eyebrow i { color:#4f46e5;margin-left:5px }
@@ -126,7 +126,7 @@
 .shop-order-report .qty-cell small { display:block;font-weight:500;font-size:.58rem;color:#9ba5b4 }
 .shop-order-report .report-actions { flex-wrap:wrap }
 .shop-order-report .trend-svg { display:block;width:100%;min-width:560px;height:auto;direction:ltr;overflow:visible }
-.shop-order-report .trend-card { --bar-ink:#059669; --negative-ink:#b5474d; min-width:0 }
+.shop-order-report .trend-card { --bar-ink:var(--net-accent); --negative-ink:#b5474d; min-width:0 }
 .shop-order-report#purchaseReportPage .trend-card { --bar-ink:#818cf8 }
 .shop-order-report .ops-line-grid { stroke:#e2e8f0;stroke-width:1 }
 .shop-order-report .ops-line-label { fill:#64748b;font-size:15px;font-family:inherit }
@@ -148,7 +148,7 @@
 .shop-order-report .report-kpi { box-shadow:0 5px 15px #2534540b;transition:transform .18s ease,box-shadow .18s ease }
 .shop-order-report .report-kpi:hover { transform:translateY(-2px);box-shadow:0 9px 20px #25345416 }
 .shop-order-report .kpi-net { background:linear-gradient(125deg,#dce7ff 0%,#e9edff 100%);border-color:#a7b8f2 }
-.shop-order-report .kpi-net:before { width:4px;background:#3949ab }
+.shop-order-report .kpi-net:before { width:4px;background:var(--net-accent) }
 .shop-order-report .kpi-net .kpi-label, .shop-order-report .kpi-net .kpi-value { color:#263b83 }
 .shop-order-report .kpi-net .kpi-label i { color:#3f51b5 }
 .shop-order-report .kpi-net .kpi-value small { color:#53689b }
