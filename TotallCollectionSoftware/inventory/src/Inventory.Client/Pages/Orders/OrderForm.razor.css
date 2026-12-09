@@ -7,9 +7,12 @@
     border-radius: 5px; padding: 0 .3rem; line-height: 1.35;
 }
 .invoice-stock-quantity.is-warning i { font-size: .68rem; line-height: 1; }
-/* Explicit warning in the sale picker and in the selected row, not just a red zero. */
+/* Explicit warning in the sale picker and in the selected row, not just a red zero.
+   جریان متنی معمولی (نه flex): در سلول باریک جدول، آیتم‌های flex جمع می‌شوند و
+   کلمات فارسی بین حروفشان می‌شکند (فاصله بین حروف). با inline-block کلمات فقط
+   در فاصله‌ها شکسته می‌خورند و متن یک‌دست می‌ماند. */
 .invoice-stock-alert, .invoice-stock-inline-warning {
-    display: inline-flex; align-items: center; gap: .3rem;
+    display: inline-block;
     color: #991b1b; background: #fff1f2; border: 1px solid #fda4af;
     border-radius: 7px; padding: .15rem .45rem; font-size: .77rem;
     font-weight: 800; line-height: 1.5; opacity: 1;
