@@ -454,13 +454,7 @@
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                 <span class="fw-700 fs-7"><i class="bi bi-list-ul text-primary ms-1"></i>اقلام فاکتور</span>
                 <div class="d-flex flex-wrap gap-2">
-                    @if (Type == TransactionType.Sale && CanSeeProfit)
-                    {
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-order-all-last-purchases
-                                title="مشاهدهٔ آخرین خرید همهٔ کالاهای این فاکتور" @onclick="ShowLastPurchases">
-                            <i class="bi bi-clock-history"></i> آخرین خرید همهٔ کالاها
-                        </button>
-                    }
+                    @* «آخرین خرید کالاها» دیگر دکمهٔ سراسری نیست و در هر ردیف کالا، برای همان کالا قرار دارد (سطر اقدامات، F8). *@
                     <button class="btn btn-sm btn-outline-primary" data-order-add-line data-hotkey="f2" title="کلید میانبر: F2" @onclick="AddLine">
                         <i class="bi bi-plus-lg"></i> افزودن سطر (F2)
                     </button>
@@ -722,10 +716,10 @@
                                     <div class="order-line-actions">
                                         @if (Type == TransactionType.Sale && CanSeeProfit && l.ProductId > 0 && !IsServiceProduct(l.ProductId))
                                         {
-                                            <button type="button" class="btn btn-sm btn-outline-primary order-line-last-purchase"
-                                                    data-order-last-purchase title="آخرین فاکتور خرید این کالا (F8)"
-                                                    aria-label="آخرین خرید این کالا (F8)" @onclick="() => ShowLastPurchase(l.ProductId)">
-                                                <span>آخرین خرید</span><kbd dir="ltr">F8</kbd>
+                                            <button type="button" class="btn btn-sm btn-light order-line-last-purchase"
+                                                    data-order-last-purchase title="آخرین فاکتور خرید این کالا"
+                                                    aria-label="آخرین خرید این کالا" @onclick="() => ShowLastPurchase(l.ProductId)">
+                                                <i class="bi bi-clock-history text-primary" aria-hidden="true"></i>
                                             </button>
                                         }
                                         <button class="btn btn-sm btn-light" tabindex="-1" title="حذف سطر" aria-label="حذف سطر" @onclick="() => RemoveLine(l)">
@@ -1501,7 +1495,7 @@
     // Sale rows can carry the permission-scoped last-purchase action and the delete button.
     // In the fixed-layout table, percentage columns share the remaining width proportionally.
     // The eight base sale weights in the colgroup add up to SaleBaseColumnWeight.
-    private const decimal SaleActionsColumnRem = 11m;
+    private const decimal SaleActionsColumnRem = 6m;
     private const int SaleBaseColumnWeight = 95;
     private const int SaleExtraColumnWeight = 11;
     private string InvoiceActionsColumnWidth => Type == TransactionType.Sale
@@ -2430,15 +2424,6 @@
         await LoadLastPurchaseRowsAsync(new[] { productId });
     }
 
-    private async Task ShowLastPurchases()
-    {
-        if (Type != TransactionType.Sale || !CanSeeProfit) return;
-        lastPurchaseProductId = 0;
-        var productIds = lines.Where(l => l.ProductId > 0 && !IsServiceProduct(l.ProductId))
-            .Select(l => l.ProductId).Distinct().ToList();
-        await LoadLastPurchaseRowsAsync(productIds);
-    }
-
     private async Task LoadLastPurchaseRowsAsync(IEnumerable<int> productIds)
     {
         var version = ++lastPurchasesVersion;
@@ -2493,9 +2478,8 @@
     {
         purchaseFormOrder = null;
         // Refresh the purchase summary/basis without replacing any sale lines or payment data.
-        if (!showLastPurchasesModal) return;
-        if (lastPurchaseProductId > 0) await ShowLastPurchase(lastPurchaseProductId);
-        else await ShowLastPurchases();
+        if (!showLastPurchasesModal || lastPurchaseProductId <= 0) return;
+        await ShowLastPurchase(lastPurchaseProductId);
     }
 
     private void CloseLastPurchases()
