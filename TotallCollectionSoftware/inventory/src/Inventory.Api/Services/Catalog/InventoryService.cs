@@ -474,6 +474,7 @@ public partial class InventoryService : IInventoryService
                     case TransactionType.Sale:
                     case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         decimal unitCost;
                         if (method == "FIFO" || method == "LIFO")
                         {
@@ -596,6 +597,7 @@ public partial class InventoryService : IInventoryService
                     case TransactionType.Sale:
                     case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         if (line.Quantity > available) reliable = false;
                         if (txn.Id == saleId && reliable) result.Add(line.Id);
                         available -= line.Quantity;
@@ -2216,7 +2218,7 @@ public partial class InventoryService : IInventoryService
                 result[key] = t.Type switch
                 {
                     TransactionType.Purchase or TransactionType.SaleReturn => qty + l.Quantity,
-                    TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut => qty - l.Quantity,
+                    TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => qty - l.Quantity,
                     _ => l.Quantity
                 };
             }
@@ -2309,11 +2311,11 @@ public partial class InventoryService : IInventoryService
                 if (allowed is not null && !allowed.Contains(l.ProductId)) continue;
                 // Initial/Adjustment «تنظیم» موجودی است (reset)، نه افزایش/کاهش.
                 var isReset = t.Type is not (TransactionType.Purchase or TransactionType.SaleReturn
-                    or TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut);
+                    or TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap);
                 var delta = t.Type switch
                 {
                     TransactionType.Purchase or TransactionType.SaleReturn => l.Quantity,
-                    TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut => -l.Quantity,
+                    TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => -l.Quantity,
                     _ => l.Quantity
                 };
                 moves.Add((t.Date, 0, t.Id, (t.WarehouseId, l.ProductId), delta, isReset));
@@ -2439,6 +2441,8 @@ public partial class InventoryService : IInventoryService
                 throw new InvalidOperationException("برگشت کالا فقط از گردش ویژه فاکتور قابل ثبت است.");
             if (cmd.Type == TransactionType.WarrantyOut)
                 throw new InvalidOperationException("خروج گارانتی فقط از پذیرش گارانتی قابل ثبت است.");
+            if (cmd.Type == TransactionType.Scrap)
+                throw new InvalidOperationException("ضایعات فقط از بخش ضایعات قابل ثبت است.");
             if (cmd.ChequeCharge is not null && cmd.Type != TransactionType.Sale)
                 throw new InvalidOperationException("تاخیر تادیه چک فقط برای فاکتور فروش مجاز است.");
             if (cmd.PurchaseChequeInterest is not null && cmd.Type != TransactionType.Purchase)
@@ -3656,8 +3660,8 @@ public partial class InventoryService : IInventoryService
             var t = await _db.Transactions.Include(x => x.Lines).Include(x => x.Cheques).Include(x => x.Installments).FirstOrDefaultAsync(x => x.Id == id)
                 ?? throw new InvalidOperationException("سند یافت نشد.");
 
-            if (t.Type == TransactionType.WarrantyOut)
-                throw new InvalidOperationException("خروج انبار گارانتی از مسیر فاکتور قابل حذف نیست.");
+            if (t.Type is TransactionType.WarrantyOut or TransactionType.Scrap)
+                throw new InvalidOperationException("این سند خروج انبار از مسیر فاکتور قابل حذف نیست.");
             await RejectLinkedWarrantyInvoiceMutationAsync(t.Id);
             await RejectUnimplementedChequeChargeMutationAsync(t.Id);
             if (await _db.ShopExpenseCheques.AnyAsync(c => c.SourceTransactionId == t.Id))
@@ -3772,15 +3776,15 @@ public partial class InventoryService : IInventoryService
         var first = selected[0];
         var preceding = source.Where(r => r.Date < first.Date || (r.Date == first.Date &&
             (r.TransactionId < first.TransactionId || (r.TransactionId == first.TransactionId && r.LineId < first.LineId))));
-        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn)
+        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Scrap && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn)
             .OrderByDescending(r => r.Date).ThenByDescending(r => r.TransactionId).ThenByDescending(r => r.LineId)
             .FirstOrDefaultAsync();
         decimal balance = reset?.Quantity ?? 0;
         if (reset != null)
             preceding = preceding.Where(r => r.Date > reset.Date || (r.Date == reset.Date &&
                 (r.TransactionId > reset.TransactionId || (r.TransactionId == reset.TransactionId && r.LineId > reset.LineId))));
-        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn)
-            .Select(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.PurchaseReturn ? -r.Quantity : r.Quantity);
+        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn)
+            .Select(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn ? -r.Quantity : r.Quantity);
         balance += _db.Database.IsSqlite()
             ? (decimal)Math.Round(await deltas.SumAsync(q => (double?)q) ?? 0, 3)
             : await deltas.SumAsync(q => (decimal?)q) ?? 0m;
@@ -3791,7 +3795,7 @@ public partial class InventoryService : IInventoryService
         foreach (var r in selected)
         {
             decimal inQty = 0, outQty = 0;
-            if (r.Type is TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut) { outQty = r.Quantity; balance -= r.Quantity; }
+            if (r.Type is TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap) { outQty = r.Quantity; balance -= r.Quantity; }
             else if (r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn) { inQty = r.Quantity; balance += r.Quantity; }
             else
             {
@@ -3804,7 +3808,7 @@ public partial class InventoryService : IInventoryService
                 Date = r.Date, Type = r.Type, DocumentNo = r.Number,
                 PartyName = r.PartyId.HasValue && parties.TryGetValue(r.PartyId.Value, out var name) ? name : "",
                 Description = r.Description ?? "", InQty = inQty, OutQty = outQty,
-                Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn ? (r.UnitCostSnapshot ?? r.Price) : r.Price
+                Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn or TransactionType.Scrap ? (r.UnitCostSnapshot ?? r.Price) : r.Price
             });
         }
         return rows;
@@ -5088,6 +5092,7 @@ public partial class InventoryService : IInventoryService
                     case TransactionType.Sale:
                     case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         qty -= l.Quantity;
                         break;
                     case TransactionType.SaleReturn:

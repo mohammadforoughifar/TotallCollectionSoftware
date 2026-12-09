@@ -22,6 +22,7 @@ static async Task Reject(Func<Task> action, string name)
 
 await UpgradeChecks.RunAsync(Check);
 await PurchaseReturnFinderChecks.RunAsync(Check);
+await ScrapChecks.RunAsync(Check);
 
 await using var connection = new SqliteConnection("Data Source=:memory:");
 await connection.OpenAsync();

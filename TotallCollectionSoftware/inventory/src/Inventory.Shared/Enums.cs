@@ -29,7 +29,10 @@ public enum TransactionType
     WarrantyOut = 5,
 
     /// <summary>خروج کالا بابت برگشت خرید، مرتبط با ردیف‌های فاکتور مبدأ.</summary>
-    PurchaseReturn = 6
+    PurchaseReturn = 6,
+
+    /// <summary>خروج کالای غیرقابل استفاده در سند ضایعات.</summary>
+    Scrap = 7
 }
 
 /// <summary>وضعیت پذیرش تعمیر</summary>

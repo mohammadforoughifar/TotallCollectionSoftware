@@ -1,0 +1,112 @@
+@page "/shop/scrap"
+@inject IApiClient Api
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject IJSRuntime JS
+
+<PageTitle>ضایعات</PageTitle>
+<div class="page-head">
+    <div><h1>ضایعات</h1><p class="lead">ثبت کالای غیرقابل استفاده و کاهش موجودی انبار</p></div>
+    @if (CanManage) { <button class="btn btn-primary me-auto" @onclick="OpenNew"><i class="bi bi-plus-lg"></i> سند ضایعات جدید</button> }
+</div>
+<div class="card"><div class="card-header"><strong>اسناد ضایعات</strong><span class="badge badge-soft-primary me-auto">@total.Num() سند</span></div><div class="card-body">
+@if (loading) { <div class="text-center py-4">در حال دریافت…</div> }
+else if (items.Count == 0) { <div class="empty-state"><i class="bi bi-trash3"></i><h5>سند ضایعاتی ثبت نشده است</h5></div> }
+else {
+<div class="table-responsive grid-desktop"><table class="table align-middle"><thead><tr><th>شماره سند</th><th>تاریخ</th><th>انبار</th><th>کالا</th><th>مقدار</th><th>شرح</th><th>عملیات</th></tr></thead><tbody>
+@foreach (var item in items) { <tr><td>@item.Number</td><td>@item.Date.ToFa()</td><td>@item.WarehouseName</td><td>@item.ProductName</td><td>@item.Quantity.Qty() @item.Unit</td><td>@item.Description</td><td class="text-nowrap"><button type="button" class="btn btn-sm btn-light" @onclick="() => View(item)" title="مشاهده سند"><i class="bi bi-eye"></i> مشاهده</button> <button type="button" class="btn btn-sm btn-light text-primary" @onclick="() => Print(item)" disabled="@printing" title="چاپ سند"><i class="bi bi-printer"></i> چاپ</button></td></tr> }
+</tbody></table></div>
+<div class="d-lg-none">@foreach (var item in items) { <div class="border rounded p-3 mb-2"><strong>@item.Number · @item.ProductName</strong><div>@item.Date.ToFa() · @item.WarehouseName</div><div>مقدار: @item.Quantity.Qty() @item.Unit</div><div class="text-muted">@item.Description</div><div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-light btn-sm" @onclick="() => View(item)"><i class="bi bi-eye"></i> مشاهده</button><button type="button" class="btn btn-light btn-sm text-primary" disabled="@printing" @onclick="() => Print(item)"><i class="bi bi-printer"></i> چاپ</button></div></div> }</div>
+<Pager Page="page" PageCount="PageCount" OnPageChanged="OnPage" />
+}
+</div></div>
+<Modal Visible="viewing is not null" Title="سند ضایعات" OnClose="CloseView">
+    <ChildContent>
+        @if (viewing is not null)
+        {
+            <div class="row g-3">
+                <div class="col-6"><span class="text-muted">شماره سند</span><div class="fw-bold">@viewing.Number</div></div>
+                <div class="col-6"><span class="text-muted">تاریخ</span><div>@viewing.Date.ToFa()</div></div>
+                <div class="col-6"><span class="text-muted">انبار</span><div>@viewing.WarehouseName</div></div>
+                <div class="col-6"><span class="text-muted">کالا</span><div>@viewing.ProductName</div></div>
+                <div class="col-12"><span class="text-muted">مقدار ضایعات</span><div class="fw-bold">@viewing.Quantity.Qty() @viewing.Unit</div></div>
+                <div class="col-12"><span class="text-muted">شرح</span><div>@(string.IsNullOrWhiteSpace(viewing.Description) ? "—" : viewing.Description)</div></div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button type="button" class="btn btn-light" @onclick="CloseView">بستن</button>@if (viewing is not null) { <button type="button" class="btn btn-outline-primary" disabled="@printing" @onclick="() => Print(viewing)"><i class="bi bi-printer"></i> چاپ سند</button> }</Footer>
+</Modal>
+<Modal Visible="showForm" Title="ثبت سند ضایعات" OnClose="Close">
+<ChildContent>
+    <fieldset disabled="@saving">
+    <div class="row g-3">
+        <div class="col-12 col-md-6"><label class="form-label">انبار</label><select class="form-select" value="@form.WarehouseId" @onchange="WarehouseChanged"><option value="0">انتخاب انبار</option>@foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }</select></div>
+        <div class="col-12 col-md-6"><label class="form-label">تاریخ سند</label><div class="form-control">@DateTime.Today.ToFa() (امروز)</div></div>
+        <div class="col-12"><label class="form-label">جست‌وجوی کالا</label><div class="input-group"><input class="form-control" placeholder="نام، کد یا بارکد" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKey" /><button type="button" class="btn btn-outline-primary" @onclick="SearchProducts" disabled="@searching">جست‌وجو</button></div></div>
+        @if (productResults.Count > 0) { <div class="col-12"><label class="form-label">انتخاب کالا</label><select class="form-select" @bind="form.ProductId"><option value="0">انتخاب کالا</option>@foreach (var p in productResults) { <option value="@p.Id">@p.Name — @p.InfoText</option> }</select></div> }
+        else if (searched) { <div class="col-12 text-muted">کالایی پیدا نشد.</div> }
+        <div class="col-12 col-md-6"><label class="form-label">مقدار ضایعات</label><input type="number" min="0" step="0.01" class="form-control" @bind="form.Quantity" /></div>
+        <div class="col-12"><label class="form-label">شرح (اختیاری)</label><textarea class="form-control" maxlength="300" @bind="form.Description"></textarea></div>
+    </div>
+    <p class="text-muted small mt-3 mb-0">پس از ثبت، مقدار ضایعات از موجودی انبار کسر می‌شود.</p>
+    </fieldset>
+</ChildContent>
+<Footer><button class="btn btn-light" disabled="@saving" @onclick="Close">انصراف</button><button class="btn btn-primary" disabled="@saving" @onclick="Save">@(saving ? "در حال ثبت…" : "ثبت سند")</button></Footer>
+</Modal>
+
+@code {
+    private List<ScrapDocument> items = new();
+    private List<LookupItem> warehouses = new(), productResults = new();
+    private ScrapCommand form = new();
+    private ScrapDocument? viewing;
+    private string search = "";
+    private int page = 1, total;
+    private bool loading, saving, searching, searched, showForm, printing;
+    private bool CanManage => Auth.IsAdmin || Auth.HasDirect("Shop.Scrap.Manage");
+    private int PageCount => Math.Max(1, (total + 19) / 20);
+    protected override async Task OnInitializedAsync() { Layout.SetTitle("ضایعات"); await Load(); }
+    private async Task Load()
+    {
+        loading = true;
+        try { var result = await Api.GetAsync<PagedResult<ScrapDocument>>($"api/shop/scrap?page={page}&pageSize=20"); items = result.Items; total = result.TotalCount; }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+    private async Task OnPage(int p) { page = p; await Load(); }
+    private async Task OpenNew()
+    {
+        try { warehouses = await Api.GetAsync<List<LookupItem>>("api/shop/scrap/warehouses"); form = new(); search = ""; searched = false; productResults.Clear(); showForm = true; }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+    private void Close() { if (!saving) showForm = false; }
+    private void WarehouseChanged(ChangeEventArgs e) { int.TryParse(e.Value?.ToString(), out var id); form.WarehouseId = id; form.ProductId = 0; productResults.Clear(); searched = false; }
+    private async Task OnSearchKey(KeyboardEventArgs e) { if (e.Key == "Enter") await SearchProducts(); }
+    private async Task SearchProducts()
+    {
+        if (form.WarehouseId <= 0 || string.IsNullOrWhiteSpace(search)) { Toast.Warning("ابتدا انبار و عبارت جست‌وجوی کالا را وارد کنید."); return; }
+        searching = true; form.ProductId = 0;
+        try { productResults = await Api.GetAsync<List<LookupItem>>($"api/shop/scrap/products?warehouseId={form.WarehouseId}&search={Uri.EscapeDataString(search.Trim())}"); searched = true; }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { searching = false; }
+    }
+    private void View(ScrapDocument document) => viewing = document;
+    private void CloseView() => viewing = null;
+    private async Task Print(ScrapDocument document)
+    {
+        if (printing) return;
+        printing = true;
+        try { if (!await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", ScrapPrint.Build(document))) Toast.Error("پیش‌نمایش چاپ باز نشد."); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { printing = false; }
+    }
+    private async Task Save()
+    {
+        if (saving) return;
+        if (form.WarehouseId <= 0 || form.ProductId <= 0 || form.Quantity <= 0) { Toast.Warning("انبار، کالا، تاریخ و مقدار معتبر را وارد کنید."); return; }
+        saving = true; form.Date = DateTime.Today;
+        try { var doc = await Api.PostAsync<ScrapDocument>("api/shop/scrap", form); showForm = false; viewing = doc; Toast.Success($"سند {doc.Number} ثبت شد."); page = 1; await Load(); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+}

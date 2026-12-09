@@ -977,6 +977,7 @@ public sealed class RsRowSource : IRsRowSource
         TransactionType.SaleReturn => "برگشت از فروش",
         TransactionType.PurchaseReturn => "برگشت از خرید",
         TransactionType.WarrantyOut => "خروج گارانتی",
+        TransactionType.Scrap => "ضایعات",
         TransactionType.Adjustment => "تعدیل",
         _ => "نامشخص"
     };

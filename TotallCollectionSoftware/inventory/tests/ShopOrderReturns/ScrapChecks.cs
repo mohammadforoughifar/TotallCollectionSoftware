@@ -1,0 +1,79 @@
+using Inventory.Api.Services;
+using Inventory.Shared;
+using Inventory.Shared.Dtos;
+using Microsoft.Data.Sqlite;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Db = Inventory.Api.Data;
+
+internal static class ScrapChecks
+{
+    public static async Task RunAsync(Action<bool, string> check)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new Db.AppDbContext(new DbContextOptionsBuilder<Db.AppDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var service = new InventoryService(db, NullLogger<InventoryService>.Instance);
+        var warehouse = new Db.Warehouse { Name = "انبار" };
+        var product = new Db.Product { Name = "کالا", Code = "A", Unit = "عدد" };
+        db.AddRange(warehouse, product); await db.SaveChangesAsync();
+        var today = DateTime.Today;
+        db.Transactions.Add(new Db.Transaction { Type = TransactionType.Purchase, Number = "BUY", Date = today.AddDays(-2), WarehouseId = warehouse.Id,
+            Lines = new() { new() { ProductId = product.Id, Quantity = 10, Price = 20 } } });
+        db.Transactions.Add(new Db.Transaction { Type = TransactionType.Sale, Number = "SELL", Date = today.AddDays(-1), WarehouseId = warehouse.Id,
+            Lines = new() { new() { ProductId = product.Id, Quantity = 3, Price = 25 } } });
+        db.Stocks.Add(new Db.Stock { ProductId = product.Id, WarehouseId = warehouse.Id, Quantity = 7, AvgCost = 20 });
+        await db.SaveChangesAsync();
+        var doc = await service.CreateScrapAsync(new ScrapCommand { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today, Quantity = 2, Description = "خرابی" });
+        var stock = await service.GetStockQuantitiesAsOfAsync(today, warehouse.Id, new[] { product.Id });
+        check(stock[(warehouse.Id, product.Id)] == 5 && (await db.Stocks.SingleAsync()).Quantity == 5 && doc.Quantity == 2,
+            "scrap posts a distinct document and reduces physical and displayed stock");
+        var kardex = await service.GetKardexAsync(product.Id, warehouse.Id, null, null);
+        check(kardex.Last().Type == TransactionType.Scrap && kardex.Last().OutQty == 2 && kardex.Last().Balance == 5,
+            "scrap appears as an outgoing movement in quantity kardex");
+        try { await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today, Quantity = 6 }); throw new Exception("overstock allowed"); }
+        catch (InvalidOperationException) { check((await db.Transactions.CountAsync(t => t.Type == TransactionType.Scrap)) == 1, "scrap rejects insufficient stock without posting"); }
+        try { await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today, Quantity = 0.5m }); throw new Exception("fraction allowed"); }
+        catch (InvalidOperationException) { check(true, "scrap validates count-unit quantity"); }
+        check(doc.Number.StartsWith("SCR-") && (await service.GetScrapAsync(1, 20)).Items.Single().Id == doc.Id &&
+              !(await db.Transactions.SingleAsync(t => t.Id == doc.Id)).ShopCashLedgerEnabled,
+            "scrap is listed and does not create an invoice payment");
+        try { await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today.AddDays(-1), Quantity = 1 }); throw new Exception("backdate allowed"); }
+        catch (InvalidOperationException) { check(true, "scrap refuses backdating without historical costing"); }
+        try { await service.DeleteOrderAsync(doc.Id); throw new Exception("deleted"); }
+        catch (InvalidOperationException) { check(true, "scrap cannot be deleted via invoice API"); }
+        // Two purchase layers prove the selected valuation method is used for the outgoing document.
+        foreach (var (method, expected) in new[] { ("FIFO", 10m), ("LIFO", 30m), ("Average", 20m) })
+        {
+            var layered = new Db.Product { Name = method, Code = method, Unit = "عدد" };
+            db.Products.Add(layered); await db.SaveChangesAsync();
+            db.Transactions.AddRange(
+                new Db.Transaction { Type = TransactionType.Purchase, Number = $"{method}-1", Date = today.AddDays(-2), WarehouseId = warehouse.Id,
+                    Lines = new() { new() { ProductId = layered.Id, Quantity = 2, Price = 10 } } },
+                new Db.Transaction { Type = TransactionType.Purchase, Number = $"{method}-2", Date = today.AddDays(-1), WarehouseId = warehouse.Id,
+                    Lines = new() { new() { ProductId = layered.Id, Quantity = 2, Price = 30 } } });
+            var setting = await db.AppSettings.FirstOrDefaultAsync();
+            if (setting == null) { setting = new Db.AppSetting(); db.AppSettings.Add(setting); }
+            setting.CostingMethod = method;
+            await db.SaveChangesAsync();
+            var posted = await service.CreateScrapAsync(new() { ProductId = layered.Id, WarehouseId = warehouse.Id, Date = today, Quantity = 1 });
+            var saved = await db.TransactionLines.AsNoTracking().SingleAsync(l => l.TransactionId == posted.Id);
+            check(saved.UnitCostSnapshot == expected, $"scrap locks the {method} cost of the consumed layer");
+        }
+        db.SystemCompanies.AddRange(new Db.SystemCompany { Id = 71, Name = "A" }, new Db.SystemCompany { Id = 72, Name = "B" });
+        await db.SaveChangesAsync();
+        var w1 = new Db.Warehouse { CompanyId = 71, Name = "A" }; var w2 = new Db.Warehouse { CompanyId = 72, Name = "B" };
+        var p1 = new Db.Product { CompanyId = 71, Name = "A", Code = "A", Unit = "عدد" }; var p2 = new Db.Product { CompanyId = 72, Name = "B", Code = "B", Unit = "عدد" };
+        db.AddRange(w1, w2, p1, p2); await db.SaveChangesAsync();
+        var http = new DefaultHttpContext(); http.Items["ActiveCompanyId"] = 71;
+        await using var scoped = new Db.AppDbContext(new DbContextOptionsBuilder<Db.AppDbContext>().UseSqlite(connection).Options, new HttpContextAccessor { HttpContext = http });
+        var scopedService = new InventoryService(scoped, NullLogger<InventoryService>.Instance);
+        try { await scopedService.CreateScrapAsync(new() { WarehouseId = w2.Id, ProductId = p2.Id, Date = today, Quantity = 1 }); throw new Exception("foreign allowed"); }
+        catch (InvalidOperationException) { check((await scopedService.GetScrapAsync(1, 20)).TotalCount == 0, "scrap rejects foreign company references and scopes history"); }
+        http.Items["ActiveCompanyId"] = 0;
+        try { await scopedService.CreateScrapAsync(new() { WarehouseId = w1.Id, ProductId = p1.Id, Date = today, Quantity = 1 }); throw new Exception("no company allowed"); }
+        catch (InvalidOperationException) { check(true, "scrap cannot post without an active company"); }
+    }
+}

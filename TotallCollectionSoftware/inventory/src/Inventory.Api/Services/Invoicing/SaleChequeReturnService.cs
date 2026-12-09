@@ -428,6 +428,7 @@ public static class SaleChequeReturnService
                     case TransactionType.Sale:
                     case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         qty -= l.Quantity;
                         break;
                     case TransactionType.SaleReturn:

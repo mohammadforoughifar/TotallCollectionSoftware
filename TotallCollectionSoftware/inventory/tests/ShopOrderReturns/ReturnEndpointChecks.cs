@@ -27,7 +27,8 @@ internal static class ReturnEndpointChecks
         var role = new Role { Name = "returns-test" };
         var permissions = new[] { ("Orders", "Update"), ("Orders", "Create"), ("Orders", "ViewProfit"),
             ("Shop", "OrderReports.View"), ("Shop", "Sale.Manage"), ("Shop", "Purchase.Manage"),
-            ("Shop", "Purchase.View"), ("Shop", "Sale.View"), ("Orders", "Read") }
+            ("Shop", "Purchase.View"), ("Shop", "Sale.View"), ("Orders", "Read"),
+            ("Shop", "Scrap.View"), ("Shop", "Scrap.Manage") }
             .Select(p => new Permission { Module = p.Item1, Action = p.Item2 }).ToDictionary(p => p.Module + "." + p.Action);
         db.AddRange(user, role); db.Permissions.AddRange(permissions.Values);
         await db.SaveChangesAsync();
@@ -92,6 +93,28 @@ internal static class ReturnEndpointChecks
             await Grant(grant);
             check(await AdmitsFinder(nameof(orders.PurchaseReturnProducts)) == allowed && await AdmitsFinder(nameof(orders.PurchaseReturnLines)) == allowed,
                 $"purchase finder GET authorization: {grant} = {allowed}");
+        }
+        async Task<bool> AdmitsScrap(string name)
+        {
+            var type = typeof(ScrapController);
+            var method = type.GetMethod(name)!;
+            var filters = new List<IFilterMetadata> { method.GetCustomAttribute<RequirePermissionAttribute>()!.CreateInstance(services) };
+            http.Request.Method = name == nameof(ScrapController.Create) ? "POST" : "GET";
+            var controller = new ScrapController(service, db) { ControllerContext = context };
+            var action = new ActionContext(http, new RouteData(), new ControllerActionDescriptor
+                { ControllerName = "Scrap", ControllerTypeInfo = type.GetTypeInfo(), ActionName = name, MethodInfo = method });
+            var executing = new ActionExecutingContext(action, filters, new Dictionary<string, object?>(), controller);
+            bool passed = false;
+            await ((IAsyncActionFilter)filters[0]).OnActionExecutionAsync(executing, () => {
+                passed = true; return Task.FromResult(new ActionExecutedContext(action, filters, controller));
+            });
+            return passed;
+        }
+        foreach (var (grant, view, create) in new[] { ("Shop.Scrap.View", true, false), ("Shop.Scrap.Manage", true, true), ("Shop.Sale.Manage", false, false) })
+        {
+            await Grant(grant);
+            check(await AdmitsScrap(nameof(ScrapController.Get)) == view && await AdmitsScrap(nameof(ScrapController.Create)) == create,
+                $"scrap endpoint authorization: {grant} view={view}, create={create}");
         }
         var supplier = new Db.Party { Type = PartyType.Supplier, Name = "return endpoint supplier" };
         var product = new Db.Product { Name = "goods", Code = "ENDPOINT", Unit = "عدد" };

@@ -32,6 +32,8 @@ public static class ShopPermissionAuthorizer
         IReadOnlySet<string> permissions, string module, string action)
     {
         if (permissions.Contains($"{module}.{action}")) return true;
+        if (module == "Shop" && action == "Scrap.View" && permissions.Contains("Shop.Scrap.Manage") &&
+            context.ActionDescriptor is ControllerActionDescriptor { ControllerName: "Scrap" }) return true;
         if (!module.Equals("Orders", StringComparison.OrdinalIgnoreCase))
         {
             // Main deliberately separates shop and ERP permissions. Never turn a shop
