@@ -289,6 +289,20 @@
                 return;
             }
             if (event.repeat) { consume(); return; }
+            if (event.key === 'F8') {
+                let actions = [];
+                if (isInvoice && modal) {
+                    const row = target && target.closest && target.closest('[data-order-line]');
+                    if (row && modal.contains(row)) {
+                        const lastPurchase = row.querySelector('[data-order-last-purchase]');
+                        if (lastPurchase) actions = [lastPurchase];
+                    }
+                }
+                actions = actions.filter(action => !action.disabled && action.getClientRects().length > 0);
+                consume();
+                if (actions.length === 1) actions[0].click();
+                return;
+            }
             if (event.key === 'Escape' && target && target.closest) {
                 const search = target.closest('.ss');
                 if (search && search.querySelector('.ss-menu')) return; // let the combo close first

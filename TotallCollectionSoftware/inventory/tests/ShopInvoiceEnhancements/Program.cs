@@ -191,10 +191,63 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     try { _ = await service.GetPartyStatementSummaryReportAsync(PartyType.Customer, saleDate.AddDays(2), saleDate); throw new Exception("reversed summary dates accepted"); }
     catch (InvalidOperationException) { Console.WriteLine("PASS: invalid summary date order rejected"); }
 
+    var returnCustomer = new Db.Party { Name = "مشتری برگشتی", Type = PartyType.Customer };
+    var returnSupplier = new Db.Party { Name = "تأمین‌کننده برگشتی", Type = PartyType.Supplier };
+    db.AddRange(returnCustomer, returnSupplier); await db.SaveChangesAsync();
+    var returnDate = saleDate.AddDays(10);
+    db.FacInvoices.AddRange(
+        new Db.FacInvoice { Number = 9101, Kind = InvoiceKind.Sale, Date = returnDate, PartyId = returnCustomer.Id,
+            WarehouseId = warehouse.Id, Settlement = SettlementType.Credit, Status = InvoiceStatus.Confirmed, TotalNet = 1000m },
+        new Db.FacInvoice { Number = 9102, Kind = InvoiceKind.SaleReturn, Date = returnDate.AddDays(1), RefNumber = "9101",
+            PartyId = returnCustomer.Id, WarehouseId = warehouse.Id, Settlement = SettlementType.Credit, Status = InvoiceStatus.Confirmed, TotalNet = 250m },
+        new Db.FacInvoice { Number = 9201, Kind = InvoiceKind.Purchase, Date = returnDate, PartyId = returnSupplier.Id,
+            WarehouseId = warehouse.Id, Settlement = SettlementType.Credit, Status = InvoiceStatus.Confirmed, TotalNet = 800m },
+        new Db.FacInvoice { Number = 9202, Kind = InvoiceKind.PurchaseReturn, Date = returnDate.AddDays(1), RefNumber = "9201",
+            PartyId = returnSupplier.Id, WarehouseId = warehouse.Id, Settlement = SettlementType.Credit, Status = InvoiceStatus.Confirmed, TotalNet = 150m },
+        new Db.FacInvoice { Number = 9103, Kind = InvoiceKind.SaleReturn, Date = returnDate.AddDays(2), PartyId = returnCustomer.Id,
+            WarehouseId = warehouse.Id, Settlement = SettlementType.Cash, Status = InvoiceStatus.Confirmed, TotalNet = 50m });
+    await db.SaveChangesAsync();
+    var saleReturnInvoice = await db.FacInvoices.SingleAsync(i => i.Number == 9102);
+    var returnRefund = new Db.TrsVoucher { Number = 77, Kind = TreasuryKind.Payment, Date = returnDate.AddDays(2),
+        PartyId = returnCustomer.Id, Status = TreasuryStatus.Confirmed, TotalAmount = 100m };
+    db.TrsVouchers.Add(returnRefund); await db.SaveChangesAsync();
+    db.TrsInvoiceAllocations.Add(new Db.TrsInvoiceAllocation { TrsVoucherId = returnRefund.Id,
+        InvoiceId = saleReturnInvoice.Id, Amount = 100m });
+    await db.SaveChangesAsync();
+    var customerReturnStatement = await service.GetPartyStatementDetailAsync(returnCustomer.Id);
+    var saleReturnRow = customerReturnStatement.Rows.Single(r => r.DocumentNumber == "9102");
+    Check(customerReturnStatement.ClosingBalance == 850m && saleReturnRow.Title == "برگشت از فروش" &&
+          saleReturnRow.Credit == 250m && saleReturnRow.Description.Contains("برگشت ثبت‌شده") &&
+          saleReturnRow.Description.Contains("شماره عطف 9101") &&
+          customerReturnStatement.Rows.Single(r => r.Title == "تسویه بستانکاری برگشت از فروش").Debit == 100m,
+        "credit sale returns reduce customer receivable and explicitly show the return and reference number");
+    var supplierReturnStatement = await service.GetPartyStatementDetailAsync(returnSupplier.Id);
+    var purchaseReturnRow = supplierReturnStatement.Rows.Single(r => r.DocumentNumber == "9202");
+    Check(supplierReturnStatement.ClosingBalance == -650m && purchaseReturnRow.Title == "برگشت از خرید" &&
+          purchaseReturnRow.Debit == 150m && purchaseReturnRow.Description.Contains("برگشت ثبت‌شده") && purchaseReturnRow.Description.Contains("شماره عطف 9201"),
+        "credit purchase returns reduce supplier payable and explicitly show the return and reference number");
+    var returnSummary = await service.GetPartyStatementSummaryReportAsync(from: returnDate, to: returnDate.AddDays(2));
+    Check(returnSummary.Items.Single(i => i.PartyId == returnCustomer.Id).RemainingBalance == 850m &&
+          returnSummary.Items.Single(i => i.PartyId == returnSupplier.Id).RemainingBalance == -650m,
+        "party summary includes sale and purchase return invoice effects");
+
+    // Later cheque actions affect their own date, not the day the treasury settlement was posted.
+    var bouncedOn = returnDate.AddDays(5);
+    var refundCheque = new Db.TrsCheque { Number = "REF-77", Kind = ChequeKind.Issued, TrsVoucherId = returnRefund.Id,
+        PartyId = returnCustomer.Id, Amount = 100m, Status = ChequeStatus.Bounced, StatusDate = bouncedOn,
+        Actions = new() { new() { Status = ChequeStatus.Bounced, Date = bouncedOn } } };
+    db.TrsCheques.Add(refundCheque); await db.SaveChangesAsync();
+    var beforeBounce = await service.GetPartyStatementDetailAsync(returnCustomer.Id, to: bouncedOn.AddDays(-1));
+    var onBounce = await service.GetPartyStatementDetailAsync(returnCustomer.Id, from: bouncedOn, to: bouncedOn);
+    Check(beforeBounce.ClosingBalance == 850m && onBounce.OpeningBalance == 850m && onBounce.TotalCredit == 100m &&
+        onBounce.ClosingBalance == 750m, "a bounced treasury refund reopens the credit on the action date only");
+
     // An ordinary credit sale can be edited before any financial activity;
     // changed quantity must not keep a cost from the old FIFO/LIFO quantity.
     var second = new Db.Party { Name = "مشتری دوم", Type = PartyType.Customer, ReferrerId = referrer.Id };
     db.Parties.Add(second); await db.SaveChangesAsync();
+    // The rejected product mutation cleared EF tracking on rollback. Change the persisted rate, not a detached object.
+    referrer = await db.Referrers.SingleAsync(r => r.Id == referrer.Id);
     referrer.GoodsCommissionPercent = 10m;
     referrer.ServiceCommissionPercent = 20m;
     await db.SaveChangesAsync();

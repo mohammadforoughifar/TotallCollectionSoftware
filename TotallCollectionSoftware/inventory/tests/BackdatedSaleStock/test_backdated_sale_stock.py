@@ -46,10 +46,12 @@ class ServerContract(unittest.TestCase):
         signature = 'Task<PagedResult<InvoiceStockItem>> GetInvoiceStockPageAsync('
         self.assertIn(signature, IFACE)
         body = section(SERVICE, signature, 'private async Task EnsureSaleStockAsync(')
-        self.assertIn('ReadStockAvailabilityAsync(asOf, warehouseId, productIds,', body)
+        self.assertIn('ReadStockAvailabilityAsync(_db, asOf, warehouseId, productIds,', body)
         self.assertIn('Quantity = p.Value, SellableQuantity = p.Value', body)
         self.assertIn('moves.RemoveAll(m => m.Date < end)', body)
-        self.assertIn('_db.InvLedger.AsNoTracking().Where(e => e.Date >= end)', body)
+        self.assertIn('db.InvLedger.AsNoTracking().Where(e => e.Date >= end)', body)
+        self.assertIn('where !l.NonStockReturn', body)
+        self.assertIn('TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => balance - Quantity', body)
         self.assertIn('_ => warehouseBalance + Quantity', body)
         self.assertIn('item.SellableQuantity = Math.Min(item.SellableQuantity, next);', body)
 
@@ -58,7 +60,7 @@ class ServerContract(unittest.TestCase):
         self.assertIn('!products[l.ProductId].IsService', guard)
         self.assertIn('.GroupBy(l => l.ProductId)', guard)
         self.assertIn('g => g.Sum(l => l.Quantity)', guard)
-        self.assertIn('ReadStockAvailabilityAsync(date, cmd.WarehouseId, requested.Keys, excludeTransactionId, includeFuture: true)', guard)
+        self.assertIn('ReadStockAvailabilityAsync(_db, date, cmd.WarehouseId, requested.Keys, excludeTransactionId, includeFuture: true)', guard)
         self.assertIn('item?.Quantity ?? 0m, item?.SellableQuantity ?? 0m', guard)
         self.assertNotIn('AllowNegativeStock', guard)
         self.assertIn('requested <= atDate && requested <= sellable', RULES)
@@ -114,7 +116,8 @@ class ClientContract(unittest.TestCase):
         self.assertIn('DateTime.SpecifyKind(date!.Value, DateTimeKind.Unspecified)', FORM)
         self.assertIn('Date = InvoiceDocumentDate,', FORM)
         self.assertIn('t.Id == editingSaleId && t.Type == TransactionType.Sale && t.WarehouseId == warehouseId', SERVICE)
-        self.assertIn('excludeTransactionId: sale is { Charged: false }', SERVICE)
+        self.assertIn('_db.Transactions.Any(r => r.ReturnOfOrderId == t.Id)', SERVICE)
+        self.assertIn('excludeTransactionId: sale is { Charged: false, Returned: false }', SERVICE)
         self.assertIn('previewReturnForSaleId: sale is { Charged: true, Returned: false }', SERVICE)
         self.assertIn('Date = ReplacementReturnDay(m.Date, day)', SERVICE)
 

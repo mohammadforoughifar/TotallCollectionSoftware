@@ -89,7 +89,7 @@
 
                 @if (categories.Count > 1)
                 {
-                    <div class="catord-chips">
+                    <div class="catord-chips" role="group" aria-label="گروه‌بندی کالاها" tabindex="0">
                         <button class="catord-chip @(category.Length == 0 ? "is-on" : "")" @onclick="AllCategories">
                             همه <span class="catord-chip-n">@productPage.AllCount.Num()</span>
                         </button>

@@ -11,4 +11,10 @@ public interface IExportService
 
     /// <summary>ساخت مشخصات گزارش با داده‌ی واقعی.</summary>
     Task<ExportSpec> BuildAsync(string key, ExportQuery q);
+
+    /// <summary>
+    /// ساخت برگه‌های کالا و خدمات با سربرگ‌های دقیقاً سازگار با قالب ورود اکسل؛
+    /// موجودی کالاها در ستون «موجودی اول دوره» به‌صورت جمعِ انبارهای انتخاب‌شده می‌آید.
+    /// </summary>
+    Task<IReadOnlyList<ExportSpec>> BuildProductImportSheetsAsync(ExportQuery q);
 }

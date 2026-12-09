@@ -1,41 +1,103 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>پیش‌نمایش انتخاب همهٔ گروه‌ها — قیمت‌گذاری</title>
-<link rel="stylesheet" href="../../src/Inventory.Client/wwwroot/css/bootstrap.min.css">
-<link rel="stylesheet" href="../../src/Inventory.Client/Pages/Shop/Pricing.razor.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>پیش‌نمایش انتخاب گروه در تغییر قیمت گروهی</title>
 <style>
-body { font-family: Tahoma, sans-serif; background: #f1f5f9; color: #0f172a; line-height: 1.7; }
-.demo { max-width: 920px; padding: 2rem 1rem; margin: auto; }
-.demo-note { padding: .5rem .8rem; border-radius: 10px; color: #475569; background: #eef2ff; margin-bottom: 1rem; font-size: .8rem; }
-.pricing-layout { display: block; }
-.pricing-card { background: white; }
-.pricing-card .card-header { font-weight: bold; }
-.pricing-preview-header { border-bottom: 1px solid #edf0f5; }
+:root{font-family:Tahoma,"Segoe UI",sans-serif;color:#172033;background:#f1f5f9;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:42px 20px;background:radial-gradient(ellipse at 85% 0,#eef2ff 0,transparent 42%),#f1f5f9}
+.page{width:min(100%,980px);margin:auto}.eyebrow{font-size:13px;color:#6366f1;font-weight:700;margin-bottom:7px}.title{font-size:24px;margin:0 0 8px;font-weight:800}.intro{font-size:14px;color:#64748b;margin:0 0 24px;line-height:1.9}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:18px;box-shadow:0 12px 35px #0f172a0d;overflow:hidden}.card-head{display:flex;align-items:center;gap:11px;padding:18px 22px;border-bottom:1px solid #edf0f5}.head-icon{width:38px;height:38px;border-radius:12px;background:#eef2ff;color:#4f46e5;display:grid;place-items:center;font-size:19px}.head-title{font-weight:800;font-size:16px}.body{padding:24px}
+.scope{display:flex;align-items:flex-start;gap:12px;border:1px solid #dbeafe;background:#f8fbff;padding:14px 16px;border-radius:13px;margin-bottom:23px}.scope input{accent-color:#4f46e5;width:17px;height:17px;margin-top:3px}.scope label{font-weight:700;cursor:pointer}.scope small{display:block;color:#64748b;font-size:12px;margin-top:4px;line-height:1.8}
+.fields{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(140px,.8fr) minmax(120px,.7fr) minmax(155px,.9fr);gap:15px}.field label{display:block;font-size:13px;font-weight:700;margin:0 0 8px}.select-wrap{position:relative}.select-wrap:after{content:"⌄";position:absolute;left:14px;top:9px;color:#64748b;pointer-events:none;font-size:17px}.control{width:100%;height:44px;border:1px solid #d7deea;border-radius:11px;padding:0 13px;background:#fff;color:#172033;font:inherit;font-size:13px;outline:none}.control:focus{border-color:#818cf8;box-shadow:0 0 0 3px #6366f11a}.select{appearance:none;padding-left:39px}.select:disabled{background:#f8fafc;color:#94a3b8}.number{direction:ltr;text-align:left}.percent{position:relative}.percent:after{content:"٪";position:absolute;left:14px;top:12px;color:#64748b;font-size:13px}.percent .control{padding-left:37px}
+.scope-status{margin-top:13px;border-radius:10px;padding:10px 12px;background:#eef2ff;color:#4338ca;font-size:12px;line-height:1.8;display:flex;gap:8px;align-items:flex-start}.scope-status.neutral{background:#f8fafc;color:#64748b}.actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:22px}.include{display:flex;align-items:flex-start;gap:9px}.include input{accent-color:#4f46e5;width:16px;height:16px;margin:2px 0 0}.include label{font-weight:700;font-size:13px}.include small{display:block;color:#64748b;font-size:11px;margin-top:5px;line-height:1.7}.button{border:0;border-radius:11px;background:#4f46e5;color:#fff;font:inherit;font-weight:700;padding:12px 18px;cursor:pointer;box-shadow:0 5px 14px #4f46e533}.button:hover{background:#4338ca}.result{min-height:46px;margin-top:18px;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:11px;color:#64748b;font-size:12px;line-height:1.8}.result strong{color:#3730a3}.footnote{margin:18px 2px 0;color:#94a3b8;font-size:11px;line-height:1.8}
+@media(max-width:720px){body{padding:24px 12px}.title{font-size:20px}.body{padding:17px}.fields{grid-template-columns:1fr 1fr}.field:first-child{grid-column:1/-1}.actions{align-items:stretch;flex-direction:column}.button{width:100%}}
+@media(max-width:420px){.fields{grid-template-columns:1fr}.field:first-child{grid-column:auto}.card-head{padding:15px}.body{padding:14px}}
 </style>
 </head>
-<body><main class="demo">
-<p class="demo-note">پیش‌نمایش HTML چیدمان؛ به نرم‌افزار و API متصل نیست و قیمت واقعی را تغییر نمی‌دهد.</p>
-<div class="pricing-layout"><section class="card pricing-card">
-<div class="card-header">تغییر گروهی قیمت فروش</div><div class="card-body">
-<p class="pricing-intro">قیمت جدید از تاریخ انتخابی اعمال می‌شود؛ مبلغ فاکتورهای ثبت‌شده تغییر نمی‌کند.</p>
-<div class="pricing-select-all">
-<input id="priceSelectAllGroups" class="form-check-input" type="checkbox"><label class="form-check-label" for="priceSelectAllGroups">انتخاب همهٔ گروه‌های کالا</label>
-<small>قیمت تمام کالاهای شرکت فعال، حتی کالاهای بدون گروه، تغییر می‌کند.</small></div>
-<div class="pricing-fields">
-<div><label class="form-label" for="priceGroup">گروه کالا</label><select class="form-select" id="priceGroup"><option value="-1">انتخاب گروه…</option><option value="1">لوازم خانگی</option><option value="2">لوازم خانگی / آشپزخانه</option><option value="3">کالای دیجیتال</option></select></div>
-<div><label class="form-label" for="priceDirection">نوع تغییر</label><select class="form-select" id="priceDirection"><option>افزایش</option><option>کاهش</option></select></div>
-<div><label class="form-label" for="changePercent">درصد</label><div class="input-group"><input class="form-control" id="changePercent" inputmode="decimal" value="۱۰"><span class="input-group-text">٪</span></div></div>
-<div><label class="form-label" for="priceDate">تاریخ اجرا</label><input id="priceDate" class="form-control" value="۱۴۰۵/۰۹/۱۰"></div>
-</div>
-<p class="pricing-intro">خدمات و کالاهای بدون قیمت معتبر تغییر نمی‌کنند.</p>
-<div class="pricing-actions"><div class="form-check"><input class="form-check-input" type="checkbox" id="includeChildren"><label class="form-check-label" for="includeChildren">زیرگروه‌ها نیز اعمال شوند</label></div><button type="button" class="btn btn-outline-primary" id="preview">پیش‌نمایش تغییرات</button></div>
-<div class="pricing-preview-header" id="status" role="status">برای نمونه، محدوده و نوع تغییر را انتخاب کنید.</div>
-</div></section></div></main>
+<body>
+<main class="page">
+  <div class="eyebrow">پیش‌نمایش تعاملی · قیمت‌گذاری فروشگاه</div>
+  <h1 class="title">تغییر گروهی قیمت فروش</h1>
+  <p class="intro">گروه کالا را انتخاب کنید. گروه‌های والد مشخص شده‌اند و با انتخابشان، زیرگروه‌ها به‌طور پیش‌فرض در محدودهٔ تغییر قیمت قرار می‌گیرند.</p>
+  <section class="card" aria-label="فرم تغییر گروهی قیمت">
+    <header class="card-head"><span class="head-icon" aria-hidden="true">٪</span><span class="head-title">تنظیم محدودهٔ قیمت‌گذاری</span></header>
+    <div class="body">
+      <div class="scope">
+        <input id="allGroups" type="checkbox">
+        <div><label for="allGroups">انتخاب همهٔ گروه‌های کالا</label><small>قیمت همهٔ کالاهای شرکت فعال، حتی کالاهای بدون گروه، تغییر می‌کند.</small></div>
+      </div>
+      <div class="fields">
+        <div class="field">
+          <label for="group">گروه کالا</label>
+          <div class="select-wrap">
+            <select class="control select" id="group">
+              <option value="-1">انتخاب گروه…</option>
+              <option value="10" data-has-children="true" selected>لوازم خانگی — گروه والد</option>
+              <option value="11" data-has-children="false">لوازم خانگی / آشپزخانه</option>
+              <option value="12" data-has-children="true">کالای دیجیتال — گروه والد</option>
+              <option value="13" data-has-children="false">کالای دیجیتال / موبایل</option>
+              <option value="14" data-has-children="false">ابزار دستی</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label for="direction">نوع تغییر</label><select class="control" id="direction"><option>افزایش</option><option>کاهش</option></select></div>
+        <div class="field"><label for="percent">درصد</label><div class="percent"><input class="control number" id="percent" value="10" inputmode="decimal"></div></div>
+        <div class="field"><label for="effectiveDate">تاریخ اجرا</label><input class="control" id="effectiveDate" value="۱۴۰۵/۰۹/۱۸"></div>
+      </div>
+      <div class="scope-status" id="scopeStatus" role="status"><span>ⓘ</span><span>گروه والد انتخاب شده؛ زیرگروه‌ها به‌صورت پیش‌فرض در تغییر قیمت قرار می‌گیرند.</span></div>
+      <div class="actions">
+        <div class="include"><input id="includeChildren" type="checkbox" checked><div><label for="includeChildren">زیرگروه‌ها نیز اعمال شوند</label><small id="includeHint">این گزینه برای گروه والد به‌صورت پیش‌فرض فعال است؛ می‌توانید آن را تغییر دهید.</small></div></div>
+        <button class="button" id="preview" type="button">◉ &nbsp; پیش‌نمایش تغییرات</button>
+      </div>
+      <div class="result" id="result" aria-live="polite">پیش‌نمایش تغییرات را بزنید تا کالاهای مشمول و قیمت‌های جدید را ببینید.</div>
+      <p class="footnote">این پیش‌نمایش نمایشی و تعاملی است و به داده‌های واقعی یا API متصل نیست.</p>
+    </div>
+  </section>
+</main>
 <script>
-const all=document.getElementById('priceSelectAllGroups'), group=document.getElementById('priceGroup'), children=document.getElementById('includeChildren'), status=document.getElementById('status');
-all.addEventListener('change', () => { group.disabled=all.checked; children.disabled=all.checked; children.checked=false; group.innerHTML=all.checked ? '<option value="0">همهٔ گروه‌ها انتخاب شده‌اند</option>' : '<option value="-1">انتخاب گروه…</option><option value="1">لوازم خانگی</option><option value="2">لوازم خانگی / آشپزخانه</option><option value="3">کالای دیجیتال</option>'; status.textContent='محدوده تغییر کرد؛ دوباره پیش‌نمایش بگیرید.'; });
-group.addEventListener('change', () => {status.textContent='محدوده تغییر کرد؛ دوباره پیش‌نمایش بگیرید.';});
-document.getElementById('preview').addEventListener('click', () => {status.textContent=(all.checked?'پیش‌نمایش همهٔ کالاهای شرکت فعال':group.value==='-1'?'ابتدا گروه کالا را انتخاب کنید.':'پیش‌نمایش گروه '+group.selectedOptions[0].textContent)+' — '+document.getElementById('priceDirection').value+' '+document.getElementById('changePercent').value+'٪ (نمونهٔ نمایشی)';});
-</script></body></html>
+const allGroups=document.getElementById('allGroups');
+const group=document.getElementById('group');
+const includeChildren=document.getElementById('includeChildren');
+const includeHint=document.getElementById('includeHint');
+const scopeStatus=document.getElementById('scopeStatus');
+const result=document.getElementById('result');
+const previewButton=document.getElementById('preview');
+function syncScope(reset=true){
+  const selected=group.selectedOptions[0];
+  const hasChildren=selected?.dataset.hasChildren==='true' && !allGroups.checked;
+  group.disabled=allGroups.checked;
+  includeChildren.disabled=allGroups.checked || !hasChildren;
+  if(reset) includeChildren.checked=hasChildren;
+  if(allGroups.checked){
+    scopeStatus.className='scope-status neutral';
+    scopeStatus.innerHTML='<span>ⓘ</span><span>همهٔ کالاهای شرکت فعال انتخاب شده‌اند؛ گزینهٔ زیرگروه‌ها در این حالت کاربردی ندارد.</span>';
+    includeHint.textContent='';
+  }else if(hasChildren){
+    scopeStatus.className='scope-status';
+    scopeStatus.innerHTML='<span>ⓘ</span><span>گروه والد انتخاب شده؛ زیرگروه‌ها به‌صورت پیش‌فرض در تغییر قیمت قرار می‌گیرند.</span>';
+    includeHint.textContent='این گزینه برای گروه والد به‌صورت پیش‌فرض فعال است؛ می‌توانید آن را تغییر دهید.';
+  }else if(selected && selected.value!=='-1'){
+    scopeStatus.className='scope-status neutral';
+    scopeStatus.innerHTML='<span>ⓘ</span><span>این گروه زیرگروهی ندارد؛ فقط کالاهای همین گروه بررسی می‌شوند.</span>';
+    includeHint.textContent='گروه انتخاب‌شده زیرگروهی ندارد.';
+  }else{
+    scopeStatus.className='scope-status neutral';
+    scopeStatus.innerHTML='<span>ⓘ</span><span>برای تغییر قیمت، ابتدا یک گروه کالا انتخاب کنید.</span>';
+    includeHint.textContent='';
+  }
+  result.textContent='محدوده تغییر کرد؛ برای دیدن کالاهای مشمول، پیش‌نمایش تغییرات را بزنید.';
+}
+allGroups.addEventListener('change',()=>{if(allGroups.checked) group.value='-1';syncScope();});
+group.addEventListener('change',()=>syncScope());
+includeChildren.addEventListener('change',()=>syncScope(false));
+previewButton.addEventListener('click',()=>{
+  const selected=group.selectedOptions[0];
+  const scope=allGroups.checked?'همهٔ کالاهای شرکت فعال':selected?.value==='-1'?'ابتدا گروه کالا را انتخاب کنید':selected.textContent+(includeChildren.checked?' و همهٔ زیرگروه‌ها':'');
+  result.innerHTML='<strong>محدودهٔ پیش‌نمایش:</strong> '+scope+' · '+document.getElementById('direction').value+' '+document.getElementById('percent').value+'٪ · نمونهٔ نمایشی';
+});
+syncScope(false);
+</script>
+</body>
+</html>

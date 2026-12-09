@@ -457,11 +457,15 @@ public class WarehousingService : IWarehousingService
         if (categoryId is > 0)
         {
             var ids = await DescendantCategoryIdsAsync(categoryId.Value);
-            q = q.Where(p => p.CategoryId != null && ids.Contains(p.CategoryId.Value));
+            var categoryNames = await _db.ProductCategories.AsNoTracking()
+                .Where(c => ids.Contains(c.Id)).Select(c => c.Name).ToListAsync();
+            q = q.Where(p =>
+                (p.CategoryId != null && ids.Contains(p.CategoryId.Value))
+                || (p.Category != null && categoryNames.Contains(p.Category)));
         }
 
         if (warehouseId is > 0)
-            q = q.Where(p => p.WarehouseId == null || p.WarehouseId == warehouseId);
+            q = q.Where(p => p.IsService || p.WarehouseId == warehouseId);
 
         var stockQuery = _db.InvStocks.AsNoTracking()
             .Where(s => warehouseId == null || warehouseId == 0 || s.WarehouseId == warehouseId);
@@ -583,6 +587,13 @@ public class WarehousingService : IWarehousingService
             var name = (dto.Name ?? "").Trim();
             if (string.IsNullOrWhiteSpace(name))
                 throw new InvalidOperationException("نام کالا الزامی است.");
+            if (!dto.IsService)
+            {
+                if (dto.WarehouseId is not > 0)
+                    throw new InvalidOperationException("برای هر کالا باید یک انبار مشخص انتخاب شود.");
+                if (!await _db.Warehouses.AnyAsync(w => w.Id == dto.WarehouseId.Value))
+                    throw new InvalidOperationException("انبار انتخاب‌شده برای کالا یافت نشد.");
+            }
 
             var whSettings = await GetWarehousingSettingsAsync();
             var code = (dto.Code ?? "").Trim();
@@ -664,7 +675,7 @@ public class WarehousingService : IWarehousingService
             entity.CustomsCode = NullIfEmpty(dto.CustomsCode);
             entity.CountryOfOrigin = NullIfEmpty(dto.CountryOfOrigin);
 
-            entity.WarehouseId = dto.WarehouseId is > 0 ? dto.WarehouseId : null;
+            entity.WarehouseId = dto.IsService ? null : dto.WarehouseId;
             entity.Valuation = dto.Valuation;
             entity.ReorderPoint = dto.ReorderPoint;
             entity.MaxStock = dto.MaxStock;
@@ -776,7 +787,7 @@ public class WarehousingService : IWarehousingService
             q = q.Where(p => p.Name.Contains(s) || p.Code.Contains(s) || (p.Barcode != null && p.Barcode.Contains(s)));
         }
         if (warehouseId is > 0)
-            q = q.Where(p => p.WarehouseId == null || p.WarehouseId == warehouseId);
+            q = q.Where(p => p.WarehouseId == warehouseId);
 
         return await q.OrderBy(p => p.Name).ThenBy(x => x.Id)
             .Select(p => new LookupItem { Id = p.Id, Name = p.Code + " — " + p.Name })
@@ -2015,12 +2026,12 @@ public class WarehousingService : IWarehousingService
 
         decimal qty = 0;
         foreach (var t in txns)
-            foreach (var l in t.Lines.Where(l => l.ProductId == productId))
+            foreach (var l in t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn))
                 qty = t.Type switch
                 {
                     TransactionType.Purchase => qty + l.Quantity,
                     TransactionType.SaleReturn => qty + l.Quantity,
-                    TransactionType.Sale or TransactionType.WarrantyOut => qty - l.Quantity,
+                    TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => qty - l.Quantity,
                     _ => l.Quantity
                 };
         return qty;
@@ -2113,7 +2124,7 @@ public class WarehousingService : IWarehousingService
             .Select(t => new
             {
                 t.Id, t.Date, t.Type, t.Number, t.Description, t.PartyId, t.WarehouseId,
-                Lines = t.Lines.Where(l => l.ProductId == productId)
+                Lines = t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn)
                     .Select(l => new { l.Id, l.Quantity, l.Price, l.UnitCostSnapshot, l.Description }).ToList()
             })
             .ToListAsync();
@@ -2148,7 +2159,9 @@ public class WarehousingService : IWarehousingService
                         ev.InValue = l.Quantity * unitCost;
                         break;
                     case TransactionType.Sale:
+                    case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         ev.Nature = StockNature.Decrease;
                         ev.OutQty = l.Quantity;
                         ev.OutValue = l.Quantity * unitCost;
@@ -2333,7 +2346,9 @@ public class WarehousingService : IWarehousingService
         TransactionType.Purchase => "رسید خرید",
         TransactionType.Sale => "حواله فروش",
         TransactionType.SaleReturn => "برگشت از فروش",
+        TransactionType.PurchaseReturn => "برگشت از خرید",
         TransactionType.WarrantyOut => "خروج گارانتی",
+        TransactionType.Scrap => "ضایعات",
         TransactionType.Adjustment => "تعدیل موجودی",
         _ => "سند انبار"
     };

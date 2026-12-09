@@ -32,6 +32,11 @@ internal static class PurchaseRialChecks
         var amounts = ShopInvoiceLineMath.Calculate(weighted, policy);
         Check(amounts is { Gross: 101m, DiscountAmount: 8m, DiscountPercent: 7.5m, VatValue: 9.5m, VatAmount: 9m, Total: 102m } && weighted.Quantity == 1.25m,
             "Round money, not weight or percentage rates, and tax the discounted base");
+        var thirds = Enumerable.Range(0, 3).Select(i => SaleChequeReturnPlanner.PlanLine(3m, i, 1m, 100m, 11m, wholeRials: true)).ToArray();
+        Check(thirds.Select(t => t.GoodsBeforeVat).SequenceEqual(new[] { 33m, 34m, 33m }) &&
+              thirds.Select(t => t.Vat).SequenceEqual(new[] { 4m, 3m, 4m }), "Partial purchase returns exhaust original goods and VAT in whole rials");
+        Check(SaleChequeReturnPlanner.PlanLine(3m, 0, 1m, 100m, 11m) is { GoodsBeforeVat: 33.33m, Vat: 3.67m },
+            "Sale and historical returns still apportion to their original precision");
         var old = new Db.TransactionLine { ProductId = 1, Quantity = 1.25m, Price = 81m, GrossAmount = 101.25m,
             DiscountPercent = 7.5m, DiscountAmount = 7.59m, VatValue = 9.5m, VatAmount = 8.90m };
         Check(ShopInvoiceLineMath.Calculate(weighted, policy, old) == amounts && old.VatAmount == 8.90m,

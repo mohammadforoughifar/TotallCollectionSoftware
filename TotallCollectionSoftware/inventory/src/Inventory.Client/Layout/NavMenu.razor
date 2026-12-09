@@ -439,7 +439,7 @@
                     </div>
                 }
 
-                @if (new[] { "Purchase", "Sale", "GoodsIssue", "Repairs", "Expenses", "Installments", "OpeningBalance", "Settlement", "Commission" }.Any(key => ShopAccess.CanSee(Auth, key)))
+                @if (new[] { "Purchase", "Sale", "Scrap", "GoodsIssue", "Repairs", "Expenses", "Installments", "OpeningBalance", "Settlement", "Commission" }.Any(key => ShopAccess.CanSee(Auth, key)))
                 {
                     <div class="nav-sub">
                         <button type="button" class="nav-toggle nav-sub-toggle @(gOpsActions ? "open" : "")" @onclick="() => gOpsActions = !gOpsActions">
@@ -461,6 +461,10 @@
                     <NavLink class="nav-link" href="orders/sale" @onclick="NotifyClose">
                         <i class="bi bi-cart3"></i><span>فروش</span>
                     </NavLink>
+                }
+                @if (ShopAccess.CanSee(Auth, "Scrap"))
+                {
+                    <NavLink class="nav-link" href="shop/scrap" @onclick="NotifyClose"><i class="bi bi-trash3"></i><span>ضایعات</span></NavLink>
                 }
                 @if (ShopAccess.CanSee(Auth, "GoodsIssue"))
                 {
@@ -1123,7 +1127,7 @@
     // ویزیتور میدانی فقط مجوز SalesVisit دارد؛ اگر گروه «فروشگاهی کایر» به آن وابسته نباشد
     // منوی او کاملاً خالی می‌ماند.
     private bool ShowOpsGroup => ShowOpsDashSub || ShowOpsReportsSub || ShowOpsBaseSub || ShowVisGroup
-                                 || ShopAccess.CanSeeAny(Auth, "Purchase", "Sale", "GoodsIssue", "Repairs", "Expenses",
+                                 || ShopAccess.CanSeeAny(Auth, "Purchase", "Sale", "Scrap", "GoodsIssue", "Repairs", "Expenses",
                                                          "Installments", "OpeningBalance", "Settlement", "Guide", "PrintSettings");
 
     private bool ShowAdminGroup => ModuleAccess.CanSeeAny(Auth, "ItRequests", "SystemUsers", "CctvCameras", "CctvNvrs", "ItVault", "Servers", "Ipam");

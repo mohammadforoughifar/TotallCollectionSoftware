@@ -26,7 +26,12 @@ class AllProductsPricing(unittest.TestCase):
         self.assertIn('categoryId = e.Value is bool selected && selected ? 0 : -1;', UI)
         self.assertIn('disabled="@(!CanManage || busy || categoryId == 0)"', UI)
         self.assertLess(UI.index('id="priceSelectAllGroups"'), UI.index('id="priceGroup"'))
-        self.assertIn('if (categoryId <= 0) includeDescendants = false;', UI)
+        self.assertIn('includeDescendants = SelectedCategoryHasChildren;', UI)
+        self.assertIn('private bool SelectedCategoryHasChildren => categories.FirstOrDefault(c => c.Id == categoryId)?.HasChildren == true;', UI)
+        self.assertIn('HasChildren = parentIds.Contains(c.Id)', SERVICE)
+        self.assertIn('public bool HasChildren { get; set; }', (SRC / 'Inventory.Shared/Dtos/CatalogDtos.cs').read_text(encoding='utf-8'))
+        self.assertIn('c.HasChildren ? " — گروه والد" : ""', UI)
+        self.assertIn('برای گروه والد، این گزینه به‌صورت پیش‌فرض فعال است', UI)
         self.assertIn('preview = null;', UI.split('private void OnScopeChanged()', 1)[1].split('private bool CanManage', 1)[0])
         self.assertIn('private int categoryId = -1;', UI)
         self.assertIn('if (categoryId < 0', UI)
@@ -34,7 +39,7 @@ class AllProductsPricing(unittest.TestCase):
 
     def test_all_uses_the_existing_preview_hash_and_atomic_apply(self):
         self.assertIn('IncludeDescendants = categoryId > 0 && includeDescendants', UI)
-        self.assertIn('disabled="@(!CanManage || busy || categoryId <= 0)"', UI)
+        self.assertIn('disabled="@(!CanManage || busy || categoryId <= 0 || !SelectedCategoryHasChildren)"', UI)
         self.assertIn('current.CategoryId != previewRequest.CategoryId', UI)
         self.assertIn('current.CategoryId == 0 && !await JS.InvokeAsync<bool>("confirm",', UI)
         self.assertIn('PreviewHash = preview.PreviewHash, OperationId = operationId', UI)

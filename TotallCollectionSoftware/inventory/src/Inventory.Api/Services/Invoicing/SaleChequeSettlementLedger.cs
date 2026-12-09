@@ -134,6 +134,115 @@ public static class SaleChequeSettlementLedger
     }
 
     /// <summary>
+    /// بررسی یک‌جای سازگاری فاکتورهای سوددار در گزارش صورت‌حساب. مسیر عادی ثبت عملیات
+    /// همچنان از اعتبارسنجی تک‌فاکتور استفاده می‌کند؛ گزارش با چند کوئری گروهی از N+1 جلوگیری می‌کند.
+    /// </summary>
+    public static async Task EnsureStatementConsistencyAsync(AppDbContext db, IReadOnlyCollection<SaleChequeCharge> charges)
+    {
+        if (charges.Count == 0) return;
+        if (charges.Any(c => c.Transaction is null))
+            throw new InvalidOperationException("فاکتور گردش چک برای راستی‌آزمایی بارگذاری نشده است.");
+
+        var saleIds = charges.Select(c => c.TransactionId).Distinct().ToList();
+        await SaleChequeShopLedgerIntegrity.EnsureManyAsync(db, charges, allowUnpostedLegacy: true);
+
+        var cheques = await db.SaleChequeReceipts.AsNoTracking().Include(r => r.Cheque)
+            .Where(r => saleIds.Contains(r.TransactionId)).ToListAsync();
+        var installments = await db.SaleChequeInstallmentReceipts.AsNoTracking().Include(r => r.Installment)
+            .Where(r => saleIds.Contains(r.TransactionId)).ToListAsync();
+        var creditReceipts = await db.ShopOrderCreditReceipts.IgnoreQueryFilters().AsNoTracking().Include(r => r.TrsAccount)
+            .Where(r => saleIds.Contains(r.TransactionId)).ToListAsync();
+        var multiCompany = creditReceipts.Count > 0 && await db.SystemCompanies.CountAsync() > 1;
+        var tradeUses = await db.ShopTradeInUses.IgnoreQueryFilters().AsNoTracking().Include(u => u.TradeIn)
+            .Where(u => u.TargetSaleId.HasValue && saleIds.Contains(u.TargetSaleId.Value)).ToListAsync();
+        var tradeInIds = tradeUses.Select(u => u.TradeInId).Distinct().ToList();
+        var allTradeUses = tradeInIds.Count == 0
+            ? new List<ShopTradeInUse>()
+            : await db.ShopTradeInUses.IgnoreQueryFilters().AsNoTracking()
+                .Where(u => tradeInIds.Contains(u.TradeInId)).ToListAsync();
+        var endorsements = await db.ShopExpenseCheques.IgnoreQueryFilters().AsNoTracking()
+            .Include(c => c.Expense).Include(c => c.SourceCheque)
+            .Where(c => c.SourceTransactionId.HasValue && saleIds.Contains(c.SourceTransactionId.Value)).ToListAsync();
+        var refundedCash = await db.SaleChequeCancellations.AsNoTracking()
+            .Where(c => saleIds.Contains(c.SaleTransactionId))
+            .GroupBy(c => c.SaleTransactionId)
+            .Select(g => new { SaleId = g.Key, Amount = g.Sum(c => c.RefundedCashAmount) })
+            .ToDictionaryAsync(x => x.SaleId, x => x.Amount);
+        var inboundAllocations = await db.SaleChequeCreditSettlements.AsNoTracking()
+            .Where(s => s.Kind == SaleChequeCreditSettlementKind.ApplyToSale && s.TargetSaleTransactionId.HasValue &&
+                        saleIds.Contains(s.TargetSaleTransactionId.Value))
+            .GroupBy(s => s.TargetSaleTransactionId!.Value)
+            .Select(g => new { SaleId = g.Key, Amount = g.Sum(s => s.Amount) })
+            .ToDictionaryAsync(x => x.SaleId, x => x.Amount);
+
+        var chequeBySale = cheques.ToLookup(r => r.TransactionId);
+        var installmentBySale = installments.ToLookup(r => r.TransactionId);
+        var creditBySale = creditReceipts.ToLookup(r => r.TransactionId);
+        var tradeUsesBySale = tradeUses.ToLookup(u => u.TargetSaleId!.Value);
+        var tradeTotalsBySource = allTradeUses.GroupBy(u => u.TradeInId).ToDictionary(g => g.Key, g => g.Sum(u => u.Amount));
+        var endorsementsBySale = endorsements.ToLookup(c => c.SourceTransactionId!.Value);
+
+        foreach (var charge in charges)
+        {
+            var sale = charge.Transaction;
+            var saleCheques = chequeBySale[sale.Id];
+            var saleInstallments = installmentBySale[sale.Id];
+            var saleCredits = creditBySale[sale.Id];
+            if (saleCredits.Any(r => r.CompanyId != sale.CompanyId || r.OperationId == Guid.Empty ||
+                    (r.TrsAccount.CompanyId.HasValue && r.TrsAccount.CompanyId != sale.CompanyId) ||
+                    (multiCompany && (sale.CompanyId is not > 0 || r.TrsAccount.CompanyId != sale.CompanyId)) ||
+                    r.Amount <= 0 || decimal.Round(r.Amount, 2) != r.Amount || r.TrsAccountId <= 0 || r.OrderType != sale.Type ||
+                    r.OrderNumber != sale.Number || r.PartyId != sale.PartyId || r.Date == default || r.Date.Date < sale.Date.Date ||
+                    r.ReversalDate.HasValue != r.ReversalOperationId.HasValue || r.ReversalDate.HasValue != r.ReversedAt.HasValue ||
+                    r.ReversalOperationId == Guid.Empty || (r.ReversalDate.HasValue && r.ReversalDate.Value.Date < r.Date.Date)))
+                throw new InvalidOperationException("تاریخچه تسویه نسیه با فاکتور مطابقت ندارد.");
+            if (saleCheques.Any(r => r.CompanyId != sale.CompanyId || r.Amount <= 0 || r.Cheque.TransactionId != sale.Id ||
+                    r.Cheque.CompanyId != sale.CompanyId || r.ReversalDate.HasValue != r.ReversalOperationId.HasValue ||
+                    (r.ReversalDate.HasValue && r.ReversalDate.Value.Date < r.Date.Date) ||
+                    (!r.ReversalDate.HasValue && (!r.Cheque.IsCleared || r.Cheque.Status != ChequeStatus.Cleared ||
+                        r.Cheque.Amount != r.Amount || r.Cheque.TrsAccountId != r.TrsAccountId))) ||
+                saleInstallments.Any(r => r.CompanyId != sale.CompanyId || r.Amount <= 0 || r.Installment.TransactionId != sale.Id ||
+                    r.Installment.CompanyId != sale.CompanyId || r.ReversalDate.HasValue != r.ReversalOperationId.HasValue ||
+                    (r.ReversalDate.HasValue && r.ReversalDate.Value.Date < r.Date.Date) ||
+                    (!r.ReversalDate.HasValue && (!r.Installment.IsPaid || r.Installment.Amount != r.Amount))))
+                throw new InvalidOperationException("تاریخچه دریافت یا لغو دریافت فاکتور ناسازگار است.");
+
+            var saleTradeUses = tradeUsesBySale[sale.Id];
+            if (saleTradeUses.Any(u => u.Kind != TradeInUseKind.ApplyToSale || u.CompanyId != sale.CompanyId ||
+                    u.TradeIn.CompanyId != sale.CompanyId || u.TradeIn.PartyId != sale.PartyId ||
+                    !u.TradeIn.FinalizedAt.HasValue || u.OperationId == Guid.Empty || u.Amount <= 0 ||
+                    u.Date.Date < u.TradeIn.FinalizedAt.Value.Date || u.Date.Date < sale.Date.Date ||
+                    u.TrsAccountId.HasValue || u.TrsVoucherId.HasValue))
+                throw new InvalidOperationException("گردش اعتبار تعویض با فاکتور مطابقت ندارد.");
+            if (saleTradeUses.Any(u => tradeTotalsBySource.GetValueOrDefault(u.TradeInId) > u.TradeIn.Value))
+                throw new InvalidOperationException("مصرف اعتبار تعویض بیش از ارزش پذیرش است.");
+
+            var saleEndorsements = endorsementsBySale[sale.Id];
+            if (saleEndorsements.Any(c => c.CompanyId != sale.CompanyId || c.Expense.CompanyId != sale.CompanyId ||
+                    c.Kind != ExpenseChequeKind.Received || c.SourceCheque is null || c.SourceCheque.TransactionId != sale.Id ||
+                    c.SourceCheque.CompanyId != sale.CompanyId || c.OperationId == Guid.Empty || c.Amount <= 0 ||
+                    c.Amount != c.Expense.Amount || c.HandedAt == default || c.HandedAt.Date < sale.Date.Date ||
+                    c.State is not (ExpenseChequeState.Outstanding or ExpenseChequeState.Cleared or ExpenseChequeState.Returned) ||
+                    (c.State == ExpenseChequeState.Outstanding && (c.SettledAt.HasValue || c.StatusOperationId.HasValue)) ||
+                    (c.State != ExpenseChequeState.Outstanding && (!c.SettledAt.HasValue || !c.StatusOperationId.HasValue ||
+                        c.SettledAt.Value.Date < c.HandedAt.Date)) ||
+                    (c.State != ExpenseChequeState.Returned && (c.SourceCheque.Status != ChequeStatus.Endorsed || c.SourceCheque.IsCleared ||
+                        c.SourceCheque.Amount != c.Amount || c.SourceCheque.Number != c.Number || c.SourceCheque.DueDate.Date != c.DueDate.Date))))
+                throw new InvalidOperationException("گردش چک خرج‌شده با هزینه یا فاکتور مبدأ مطابقت ندارد.");
+
+            var expected = sale.CashAmount - refundedCash.GetValueOrDefault(sale.Id)
+                + saleCheques.Where(r => !r.ReversalDate.HasValue).Sum(r => r.Amount)
+                + saleInstallments.Where(r => !r.ReversalDate.HasValue).Sum(r => r.Amount)
+                + saleCredits.Where(r => !r.ReversalDate.HasValue).Sum(r => r.Amount)
+                + inboundAllocations.GetValueOrDefault(sale.Id)
+                + saleTradeUses.Where(u => u.Kind == TradeInUseKind.ApplyToSale).Sum(u => u.Amount)
+                + saleEndorsements.Where(c => c.Kind == ExpenseChequeKind.Received && c.State == ExpenseChequeState.Cleared).Sum(c => c.Amount);
+            if (sale.SettledAmount != expected)
+                throw new InvalidOperationException("مبلغ تسویه فاکتور با تاریخچه دریافت‌ها و تخصیص‌ها مطابقت ندارد.");
+        }
+    }
+
+    /// <summary>
     /// مانده علامت‌دار فاکتور سوددار: مثبت = بدهی باقی‌مانده مشتری، منفی = بستانکاری باقی‌مانده مشتری.
     /// </summary>
     public static async Task<decimal> SignedChargedSaleBalanceAsync(AppDbContext db, Transaction sale, SaleChequeCharge charge)
@@ -163,6 +272,9 @@ public static class SaleChequeSettlementLedger
             var signed = await SignedChargedSaleBalanceAsync(db, sale, charge);
             return Math.Max(0m, signed);
         }
-        return Math.Max(0m, sale.Amount - Math.Max(0m, sale.SettledAmount));
+        var returns = await db.Transactions.AsNoTracking().Where(t => t.ReturnOfOrderId == sale.Id).Select(t => t.Amount).ToListAsync();
+        var purchaseInterest = sale.Type == TransactionType.Purchase
+            ? await db.PurchaseChequeInterests.Where(c => c.TransactionId == sale.Id).Select(c => c.Amount).FirstOrDefaultAsync() : 0m;
+        return Math.Max(0m, sale.Amount + purchaseInterest - returns.Sum() - Math.Max(0m, sale.SettledAmount));
     }
 }

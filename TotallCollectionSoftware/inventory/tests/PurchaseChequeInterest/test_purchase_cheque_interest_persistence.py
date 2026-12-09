@@ -145,7 +145,9 @@ class PurchaseReportShowsBothFigures(unittest.TestCase):
 
     def test_service_sums_the_stored_rows(self):
         self.assertIn('_db.PurchaseChequeInterests.AsNoTracking()', REPORT_SVC)
-        self.assertIn('PurchaseChequeInterestAmount = purchaseInterestTotal', REPORT_SVC)
+        self.assertIn('entries, includeChequeIncome, purchaseInterest)', REPORT_SVC)
+        projection = (ROOT / 'Inventory.Api/Services/Reports/OrderReportProjection.cs').read_text()
+        self.assertIn('PurchaseChequeInterestAmount = purchaseInterest', projection)
         self.assertIn('type == TransactionType.Purchase', REPORT_SVC)
 
     def test_page_has_explicit_goods_and_interest_columns(self):

@@ -21,12 +21,12 @@ public class ProductsController : ApiControllerBase
         _store = store;
     }
 
-    /// <summary>فهرست کالاها با جستجو، فیلتر انبار و صفحه‌بندی.</summary>
+    /// <summary>فهرست کالاها با جستجو، فیلتر گروه و انبار و صفحه‌بندی.</summary>
     [HttpGet]
     public async Task<ActionResult<PagedResult<Product>>> GetAll(
-        [FromQuery] string? search, [FromQuery] bool? below, [FromQuery] int? warehouseId,
+        [FromQuery] string? search, [FromQuery] bool? below, [FromQuery] int? warehouseId, [FromQuery] int? categoryId,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] int? skip = null, [FromQuery] int? take = null)
-        => Ok(await _service.GetProductsAsync(search, below == true, Paging.ToPage(skip, take, page), Paging.ToPageSize(take, pageSize), warehouseId));
+        => Ok(await _service.GetProductsAsync(search, below == true, Paging.ToPage(skip, take, page), Paging.ToPageSize(take, pageSize), warehouseId, categoryId));
 
     /// <summary>فهرست خلاصه کالاها برای لیست‌های انتخاب.</summary>
     [HttpGet("lookups")]

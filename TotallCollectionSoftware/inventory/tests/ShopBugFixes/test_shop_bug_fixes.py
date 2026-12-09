@@ -187,8 +187,8 @@ class Bug7And8ExcelImport(unittest.TestCase):
         self.assertIn('ResolveImportColumns(ws.Row(1))', SERVICE)
 
 
-class InitialQuantityOnProductCreate(unittest.TestCase):
-    """«تعداد اولیه» هم در فرم افزودن کالا و هم در ستون اکسل گرفته می‌شود."""
+class InitialQuantityOnProductMaintenance(unittest.TestCase):
+    """«موجودی اول دوره» در افزودن، ویرایش و ستون اکسل پشتیبانی می‌شود."""
 
     WAREOUS = read(API / 'Services/Warehousing/WarehousingService.cs')
     INV_PRODUCTS = read(CLIENT / 'Pages/Warehousing/InvProducts.razor')
@@ -198,24 +198,31 @@ class InitialQuantityOnProductCreate(unittest.TestCase):
         self.assertIn('public decimal? InitialQuantity { get; set; }', DTOS)
         self.assertIn('public decimal? InitialQuantity { get; set; }', self.WAREHOUSE_DTOS)
 
-    def test_shop_form_asks_for_initial_quantity(self):
-        self.assertIn('تعداد اولیه', PRODUCTS)
+    def test_shop_form_allows_editing_the_opening_quantity(self):
+        self.assertIn('موجودی اول دوره', PRODUCTS)
         self.assertIn('fInitial = ""', PRODUCTS)
         self.assertIn('private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = ""', PRODUCTS)
-        self.assertIn('if (!editing)', PRODUCTS)
-        self.assertIn('form.InitialQuantity = initial > 0 ? initial : null;', PRODUCTS)
-        # ویرایش کالا موجودی را تغییر نمی‌دهد
-        self.assertIn('else form.InitialQuantity = null;', PRODUCTS)
+        self.assertIn('data-initial-quantity', PRODUCTS)
+        self.assertIn('details = await ProductSvc.GetByIdAsync(p.Id)', PRODUCTS)
+        self.assertIn('initialQuantityEditable = details.InitialQuantity.HasValue', PRODUCTS)
+        self.assertIn('form.InitialQuantity = initialQuantityEditable ? initial : null;', PRODUCTS)
+        self.assertIn('private async Task OnWarehouseFilterChanged(ChangeEventArgs e)', PRODUCTS)
+        self.assertIn('warehouseId: warehouseFilterId, categoryId: categoryFilterId', PRODUCTS)
 
     def test_warehousing_wizard_asks_for_initial_quantity(self):
         self.assertIn('تعداد اولیه', self.INV_PRODUCTS)
         self.assertIn(', fInitial = "";', self.INV_PRODUCTS)
         self.assertIn('form.InitialQuantity = initial > 0 ? initial : null;', self.INV_PRODUCTS)
 
-    def test_server_creates_an_opening_stock_document(self):
-        self.assertIn('if (dto.Id == 0) await ApplyInitialQuantityAsync(entity, dto);', SERVICE)
+    def test_server_creates_and_edits_an_opening_stock_document(self):
+        self.assertIn('await ApplyInitialQuantityAsync(entity, dto);', SERVICE)
+        self.assertIn('else if (dto.InitialQuantity.HasValue)', SERVICE)
+        self.assertIn('await ApplyEditedInitialQuantityAsync(entity, dto);', SERVICE)
         self.assertIn('TransactionType.Initial => "INIT"', SERVICE)
         self.assertIn('private async Task ApplyInitialQuantityAsync(Db.Product entity, Product dto)', SERVICE)
+        self.assertIn('private async Task ApplyEditedInitialQuantityAsync(Db.Product entity, Product dto)', SERVICE)
+        self.assertIn('line.Quantity = quantity;', SERVICE)
+        self.assertIn('await EnsureNoNegativeStockAsync(new[] { (transaction.WarehouseId, entity.Id) });', SERVICE)
         self.assertIn('if (dto.InitialQuantity is > 0)', self.WAREOUS)
         self.assertIn('private async Task ApplyOpeningStockAsync(Db.Product product, decimal quantity)', self.WAREOUS)
         # سند قطعی «رسید موجودی اول دوره» و بازسازی کاردکس
@@ -249,7 +256,8 @@ class Bug9DatedStock(unittest.TestCase):
 
     def test_api_and_service_expose_as_of_quantities(self):
         self.assertIn('GetStockQuantitiesAsOfAsync(', I_SERVICE)
-        self.assertIn('public async Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetStockQuantitiesAsOfAsync(', SERVICE)
+        self.assertRegex(SERVICE, r'public (?:async )?Task<Dictionary<\(int WarehouseId, int ProductId\), decimal>> GetStockQuantitiesAsOfAsync\(')
+        self.assertIn('ReadStockAtDateAsync(_db, asOf, warehouseId, productIds, excludeTransactionId)', SERVICE)
         self.assertIn('t.Date < end', SERVICE)
         self.assertIn('excludeTransactionId', SERVICE)
         # تاریخ مبنا به‌صورت رشته خوانده می‌شود تا فرهنگ سیستم آن را به شمسی تفسیر نکند.
@@ -474,7 +482,7 @@ class Bug11PageAutoRefresh(unittest.TestCase):
     def test_orders_page_keeps_its_page_number_on_return(self):
         orders_page = read(CLIENT / 'Pages/Orders/Orders.razor')
         on_params = orders_page.split('protected override async Task OnParametersSetAsync()', 1)[1] \
-                               .split('private async Task LoadLookups()', 1)[0]
+                               .split('private async Task LoadLookups(', 1)[0]
         self.assertIn('var typeKey = txnType.ToString();', on_params)
         self.assertIn('if (!string.Equals(loadedTypeKey, typeKey, StringComparison.Ordinal))', on_params)
         self.assertIn('page = 1;', on_params)

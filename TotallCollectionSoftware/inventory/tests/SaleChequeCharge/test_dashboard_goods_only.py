@@ -22,16 +22,15 @@ class GoodsOnlyDashboard(unittest.TestCase):
 
     def test_all_sales_dashboard_series_use_goods_amount(self):
         s = (ROOT / 'Inventory.Api/Services/Catalog/InventoryService.cs').read_text(encoding='utf8')
-        start = s.index('public async Task<DashboardSummary> GetDashboardAsync()')
+        start = s.index('public async Task<AdminDashboard> GetAdminDashboardAsync()')
         end = s.index('public async Task<List<ReferrerProductItem>>', start)
         dashboard = s[start:end]
-        for fragment in ('Sum(t => GoodsAmount(t, chequeIncomes))',
-                         'SalesQuarter = sales.Sum(t => GoodsAmount(t, chequeIncomes))',
+        for fragment in ('SalesQuarter = sales.Where(t => t.Date >= quarterStart).Sum(t => GoodsAmount(t, chequeIncomes))',
                          'Sales = dayTxns.Sum(t => GoodsAmount(t, chequeIncomes))',
                          'Sales = mTxns.Sum(t => GoodsAmount(t, chequeIncomes))'):
             self.assertIn(fragment, dashboard)
         # Payment composition remains based on actual payment parts, not goods-only sales.
-        self.assertIn('dash.PayCheque = sales.Sum(ChequeOf)', dashboard)
+        self.assertIn('dash.PayCheque = activeQuarterSales.Sum(ChequeOf)', dashboard)
         ops = (ROOT / 'Inventory.Api/Services/Reports/OperationsReportsService.cs').read_text(encoding='utf8')
         self.assertIn('SaleChequeChargeMath.GoodsTotal(t.Amount, chequeIncomes.GetValueOrDefault(t.Id))', ops)
 

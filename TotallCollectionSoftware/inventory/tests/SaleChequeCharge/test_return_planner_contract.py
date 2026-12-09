@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class ReturnPlannerContract(unittest.TestCase):
     def test_cumulative_allocation_and_epoch_checks_exist(self):
         src = (ROOT / 'src/Inventory.Shared/SaleChequeReturnPlanner.cs').read_text(encoding='utf8')
-        for fragment in ('BigInteger.DivRem', 'Allocated(originalVat, end, originalQuantity)',
+        for fragment in ('BigInteger.DivRem', 'Allocated(amount, end, originalQuantity, wholeRials)',
+                         'Allocated(amount, previouslyReturnedQuantity, originalQuantity, wholeRials)', 'Share(originalVat)',
                          'previouslyReturnedQuantity > originalQuantity', 'baseAtEpoch - previouslyReturnedBaseInEpoch != remainingBase',
                          'incomeAtEpoch - priorIncome != remainingIncome', 'ProportionalReturn(baseAtEpoch, incomeAtEpoch',
                          'remainingBase + remainingIncome - existingCustomerCredit - settledAmount',

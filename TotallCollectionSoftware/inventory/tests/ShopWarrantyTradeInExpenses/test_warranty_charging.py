@@ -104,7 +104,7 @@ class ChargingInvariants(unittest.TestCase):
         block = src[src.index('public async Task<Order> CreateOrderAsync'):src.index('public async Task<Order?> GetOrderAsync')]
         for text in ('CurrentTransaction', 'ownsTransaction', 'if (ownsTransaction) await ownedTransaction!.CommitAsync()',
                      'cmd.IsWarrantyInvoice && products[pid].IsService', 'ShopMinimumProfitGuard.ValidateAsync',
-                     'UnitCostSnapshot = l.UnitCostSnapshot'):
+                     'cmd.ChequeCharge is null || products[l.ProductId].IsService ? l.UnitCostSnapshot : null'):
             self.assertIn(text, block)
         self.assertIn('cmd.IsWarrantyInvoice ? 0m : PaymentMix.Tolerance', src)
         freeze = src[src.index('private async Task FreezeChargedSaleCostsAsync'):src.index('// Conservative confidence check')]

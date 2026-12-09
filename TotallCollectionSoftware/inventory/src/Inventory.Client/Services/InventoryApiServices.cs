@@ -89,10 +89,11 @@ public class ProductService : IProductService
     private readonly IApiClient _api;
     public ProductService(IApiClient api) => _api = api;
 
-    public Task<PagedResult<Product>> GetProductsAsync(string? search = null, bool belowOnly = false, int page = 1, int pageSize = 20, int? warehouseId = null)
+    public Task<PagedResult<Product>> GetProductsAsync(string? search = null, bool belowOnly = false, int page = 1, int pageSize = 20, int? warehouseId = null, int? categoryId = null)
     {
         var q = $"api/products?search={Uri.EscapeDataString(search ?? "")}&below={belowOnly}&page={page}&pageSize={pageSize}";
         if (warehouseId is > 0) q += $"&warehouseId={warehouseId}";
+        if (categoryId is > 0) q += $"&categoryId={categoryId.Value}";
         return _api.GetAsync<PagedResult<Product>>(q);
     }
 
@@ -307,6 +308,23 @@ public class OrderService : IOrderService
         return _api.GetAsync<PagedResult<InvoiceStockItem>>(q);
     }
 
+    public Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string search, int page = 1)
+        => _api.GetAsync<PagedResult<PurchaseReturnProductDto>>($"api/orders/purchase-return-products?search={Uri.EscapeDataString(search.Trim())}&page={page}&pageSize=20");
+
+    public Task<PagedResult<PurchaseReturnLineCandidateDto>> SearchPurchaseReturnLinesAsync(PurchaseReturnLineQuery query)
+    {
+        var url = $"api/orders/purchase-return-lines?page={query.Page}&pageSize={query.PageSize}&includeFullyReturned={query.IncludeFullyReturned.ToString().ToLowerInvariant()}";
+        if (!string.IsNullOrWhiteSpace(query.Search)) url += "&search=" + Uri.EscapeDataString(query.Search.Trim());
+        if (query.ProductId is > 0) url += $"&productId={query.ProductId}";
+        if (query.From.HasValue) url += "&from=" + query.From.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (query.To.HasValue) url += "&to=" + query.To.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (query.PartyId is > 0) url += $"&partyId={query.PartyId}";
+        if (query.WarehouseId is > 0) url += $"&warehouseId={query.WarehouseId}";
+        if (query.PaymentMethod.HasValue) url += $"&paymentMethod={(int)query.PaymentMethod.Value}";
+        if (!string.IsNullOrWhiteSpace(query.InvoiceNumber)) url += "&invoiceNumber=" + Uri.EscapeDataString(query.InvoiceNumber.Trim());
+        return _api.GetAsync<PagedResult<PurchaseReturnLineCandidateDto>>(url);
+    }
+
     public Task<PagedResult<Order>> GetOrdersAsync(TransactionType type, DateTime? from = null, DateTime? to = null, int? partyId = null, int? warehouseId = null, int page = 1, int pageSize = 20, bool? hasChequeIncome = null, bool openingOnly = false)
     {
         var q = $"api/orders?type={(int)type}&page={page}&pageSize={pageSize}&openingOnly={openingOnly.ToString().ToLowerInvariant()}";
@@ -392,6 +410,12 @@ public class OrderService : IOrderService
 
     public Task<List<SaleChequeStatusHistoryItem>> GetChequeStatusHistoryAsync(int chequeId)
         => _api.GetAsync<List<SaleChequeStatusHistoryItem>>($"api/orders/cheques/{chequeId}/status-history");
+
+    public Task<SaleChequeReturnPreviewDto> PreviewOrderReturnAsync(int id, SaleChequeReturnPreviewRequest request)
+        => _api.PostAsync<SaleChequeReturnPreviewDto>($"api/orders/{id}/return-preview", request);
+
+    public Task<SaleChequeReturnSummaryDto> PostOrderReturnAsync(int id, SaleChequeReturnCommand cmd)
+        => _api.PostAsync<SaleChequeReturnSummaryDto>($"api/orders/{id}/returns", cmd);
 
     public Task<SaleChequeReturnPreviewDto> PreviewChequeReturnAsync(int saleId, SaleChequeReturnPreviewRequest req)
         => _api.PostAsync<SaleChequeReturnPreviewDto>($"api/orders/{saleId}/cheque-return-preview", req);

@@ -26,19 +26,21 @@ public static class SaleChequeReturnPlanner
     /// دقیقاً کل مبالغ اصلی را تکمیل می‌کند و برگشت‌های پیاپی اختلاف گردکردن ندارند.
     /// </summary>
     public static Line PlanLine(decimal originalQuantity, decimal previouslyReturnedQuantity,
-        decimal quantity, decimal originalGoodsBeforeVat, decimal originalVat)
+        decimal quantity, decimal originalGoodsBeforeVat, decimal originalVat, bool wholeRials = false)
     {
-        if (originalQuantity <= 0 || decimal.Round(originalQuantity, 2) != originalQuantity ||
-            previouslyReturnedQuantity < 0 || decimal.Round(previouslyReturnedQuantity, 2) != previouslyReturnedQuantity ||
-            quantity <= 0 || decimal.Round(quantity, 2) != quantity ||
+        if (originalQuantity <= 0 || decimal.Round(originalQuantity, 3) != originalQuantity ||
+            previouslyReturnedQuantity < 0 || decimal.Round(previouslyReturnedQuantity, 3) != previouslyReturnedQuantity ||
+            quantity <= 0 || decimal.Round(quantity, 3) != quantity ||
             previouslyReturnedQuantity > originalQuantity || quantity > originalQuantity - previouslyReturnedQuantity)
             throw new ArgumentOutOfRangeException(nameof(quantity), "مقدار برگشتی از مانده ردیف بیشتر یا نامعتبر است.");
         ValidateMoney(originalGoodsBeforeVat, nameof(originalGoodsBeforeVat));
         ValidateMoney(originalVat, nameof(originalVat));
+        if (wholeRials && (originalGoodsBeforeVat % 1m != 0m || originalVat % 1m != 0m))
+            throw new ArgumentOutOfRangeException(nameof(wholeRials), "مبلغ اعشاری ثبت‌شده را نمی‌توان به ریال کامل برگشت زد.");
         var end = previouslyReturnedQuantity + quantity;
-        return new Line(
-            Allocated(originalGoodsBeforeVat, end, originalQuantity) - Allocated(originalGoodsBeforeVat, previouslyReturnedQuantity, originalQuantity),
-            Allocated(originalVat, end, originalQuantity) - Allocated(originalVat, previouslyReturnedQuantity, originalQuantity));
+        decimal Share(decimal amount) => Allocated(amount, end, originalQuantity, wholeRials)
+            - Allocated(amount, previouslyReturnedQuantity, originalQuantity, wholeRials);
+        return new Line(Share(originalGoodsBeforeVat), Share(originalVat));
     }
 
     /// <summary>
@@ -101,7 +103,7 @@ public static class SaleChequeReturnPlanner
             throw new ArgumentOutOfRangeException(name, "مبلغ باید غیرمنفی و با حداکثر دو رقم اعشار باشد.");
     }
 
-    private static decimal Allocated(decimal amount, decimal part, decimal total)
+    private static decimal Allocated(decimal amount, decimal part, decimal total, bool wholeRials)
     {
         static (BigInteger Integer, int Scale) Parts(decimal value)
         {
@@ -112,11 +114,12 @@ public static class SaleChequeReturnPlanner
         var (a, aScale) = Parts(amount);
         var (p, pScale) = Parts(part);
         var (t, tScale) = Parts(total);
-        var numerator = a * p * BigInteger.Pow(10, tScale + 2);
+        var unitsPerRial = wholeRials ? 1 : 100;
+        var numerator = a * p * unitsPerRial * BigInteger.Pow(10, tScale);
         var denominator = t * BigInteger.Pow(10, aScale + pScale);
-        var cents = BigInteger.DivRem(numerator, denominator, out var remainder);
+        var units = BigInteger.DivRem(numerator, denominator, out var remainder);
         var cmp = (remainder * 2).CompareTo(denominator);
-        if (cmp > 0 || (cmp == 0 && !cents.IsEven)) cents++;
-        return (decimal)cents / 100m;
+        if (cmp > 0 || (cmp == 0 && !units.IsEven)) units++;
+        return (decimal)units / unitsPerRial;
     }
 }

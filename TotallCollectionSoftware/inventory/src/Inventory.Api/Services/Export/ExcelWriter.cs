@@ -108,6 +108,57 @@ public static class ExcelWriter
         return ms.ToArray();
     }
 
+    /// <summary>
+    /// ساخت فایل داده‌ایِ قابل ورود مجدد: سربرگ‌ها در ردیف اول و بدون عنوان گزارش،
+    /// فراداده، جمع یا شمارهٔ ردیف. هر spec یک برگهٔ مستقل با قالب ورودی خودش است.
+    /// </summary>
+    public static byte[] BuildImportCompatible(IReadOnlyList<ExportSpec> sheets)
+    {
+        if (sheets is null || sheets.Count == 0)
+            throw new ArgumentException("حداقل یک برگه برای خروجی لازم است.", nameof(sheets));
+
+        using var wb = new XLWorkbook();
+        wb.Properties.Title = "فهرست کالاها — فایل سازگار با ورود اکسل";
+        wb.Properties.Author = "سامانه یکپارچه مالی و انبار";
+        wb.Properties.Created = DateTime.Now;
+
+        foreach (var spec in sheets)
+        {
+            if (spec.ShowRowNumbers)
+                throw new InvalidOperationException("فایل قابل ورود نباید ستون شماره ردیف داشته باشد.");
+            if (spec.Columns.Count == 0)
+                throw new InvalidOperationException("برگهٔ قابل ورود باید ستون داشته باشد.");
+
+            var ws = wb.Worksheets.Add(SheetName(spec.Title));
+            ws.RightToLeft = true;
+            ws.Style.Font.FontName = "Tahoma";
+            ws.Style.Font.FontSize = 10;
+
+            var colCount = spec.Columns.Count;
+            WriteHeader(ws, spec, 1);
+
+            var r = 2;
+            var seq = 1;
+            foreach (var row in spec.Rows)
+            {
+                WriteRow(ws, spec, row, r, stripe: (r - 2) % 2 == 1, seq: seq++);
+                r++;
+            }
+
+            if (r > 2)
+                ws.Range(1, 1, r - 1, colCount).SetAutoFilter();
+            ws.SheetView.FreezeRows(1);
+            AdjustColumns(ws, spec, colCount);
+            ws.PageSetup.PageOrientation = spec.Landscape ? XLPageOrientation.Landscape : XLPageOrientation.Portrait;
+            ws.PageSetup.PaperSize = XLPaperSize.A4Paper;
+            ws.PageSetup.FitToPages(1, 0);
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
     // =====================================================================
     // بخش‌های سربرگ
     // =====================================================================

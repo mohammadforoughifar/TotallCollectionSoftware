@@ -285,9 +285,12 @@ else
                                         </td>
                                         <td class="fs-8">
                                             <div class="fw-700 text-dark">@(string.IsNullOrWhiteSpace(r.PartyName) ? "—" : r.PartyName)</div>
-                                            @if (!string.IsNullOrWhiteSpace(r.Description))
+                                            @{
+                                                var displayDescription = UserFacingDescription(r.Description);
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(displayDescription))
                                             {
-                                                <div class="text-secondary fs-9">@r.Description</div>
+                                                <div class="text-secondary fs-9">@displayDescription</div>
                                             }
                                         </td>
                                         <td class="text-center num text-emerald fw-700 border-start">@(r.InQty != 0 ? QuantityText(r.InQty) : "")</td>
@@ -672,6 +675,27 @@ else
     private int productId;
     private int? warehouseId;
     private DateTime? from, to;
+
+    /// <summary>نشانه‌های داخلی سند در کاردکس به متن قابل‌نمایش برای کاربر تبدیل نمی‌شوند.</summary>
+    private static string? UserFacingDescription(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description)) return null;
+
+        var display = description.Trim();
+        if (display.StartsWith(OpeningBalanceEdit.StockPrefix, StringComparison.Ordinal))
+            display = display[OpeningBalanceEdit.StockPrefix.Length..].TrimStart();
+
+        const string excelMarker = "[EXCEL:";
+        var markerStart = display.IndexOf(excelMarker, StringComparison.Ordinal);
+        if (markerStart >= 0)
+        {
+            var markerEnd = display.IndexOf(']', markerStart);
+            if (markerEnd >= 0)
+                display = (display[..markerStart] + display[(markerEnd + 1)..]).Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(display) ? null : display;
+    }
 
     /// <summary>شناسهٔ آخرین بارگذاری — پاسخ دیررس کالای قبلی نباید جدول کالای جدید را پر کند.</summary>
     private int loadVersion;

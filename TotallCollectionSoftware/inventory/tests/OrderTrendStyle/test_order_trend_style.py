@@ -1,35 +1,51 @@
-"""Source-level style contracts; does not replace a browser visual check."""
+"""Contracts for the signed vertical columns on both shop order reports."""
 from pathlib import Path
-import re
 import unittest
 
-PAGE = (Path(__file__).resolve().parents[2] / 'src/Inventory.Client/Pages/Operations/OperationsOrderReport.razor').read_text()
+ROOT = Path(__file__).resolve().parents[2]
+CLIENT = ROOT / 'src/Inventory.Client'
+CHART = (CLIENT / 'Pages/Operations/OrderReportTrend.razor').read_text()
+CSS = (CLIENT / 'wwwroot/css/shop-order-report.css').read_text()
+PREVIEW = (ROOT / 'docs/prototypes/invoice-returns-preview.html').read_text()
+
 
 class OrderTrendStyleTests(unittest.TestCase):
-    def test_sparse_bars_have_a_centered_width_cap(self):
-        bar = re.search(r'\.order-trend-bar \{([^}]+)', PAGE).group(1)
-        self.assertIn('max-width: 20px', bar)
-        self.assertIn('width: 40%', bar)
-        self.assertIn('left: 50%', bar)
-        self.assertIn('translateX(-50%)', bar)
-        # Even with a single 1200px slot the bar stays 20px wide;
-        # dense print columns still shrink rather than overlap.
-        for slot in (1200, 600, 300, 52, 8):
-            self.assertLessEqual(min(slot * .4, 20), 20)
-            self.assertLess(min(slot * .4, 20), slot)
+    def test_signed_column_geometry_not_a_line_chart(self):
+        self.assertIn('Points.Max(p => Math.Abs(p.Amount))', CHART)
+        self.assertIn('var y = Y(p.Amount)', CHART)
+        self.assertIn('y="@F(Math.Min(ZeroY, y))"', CHART)
+        self.assertIn('height="@F(Math.Abs(y - ZeroY))"', CHART)
+        for view in (CHART, PREVIEW):
+            self.assertIn('<rect class="trend-bar', view)
+            self.assertIn('<line class="trend-flat"', view)  # real zero, not a fake sliver
+            self.assertNotIn('<polyline', view)
+            self.assertIn('trend-zero-grid', view)
 
-    def test_minimal_palette_and_no_vertical_cell_borders(self):
-        plot = re.search(r'\.order-trend-plot \{([^}]+)', PAGE).group(1)
-        self.assertNotIn('border-left', plot)
-        self.assertIn('.order-trend-purchase { background: #818cf8; }', PAGE)
-        self.assertIn('.order-trend-sale { background: #34b995; }', PAGE)
+    def test_calendar_slots_respect_missing_days_and_persian_months(self):
+        self.assertIn('lastBucket - firstBucket + 1', CHART)
+        self.assertIn('(Bucket(p.PeriodStart) - firstBucket + 0.5m) * slotWidth', CHART)
+        for term in ('DateOnly.FromDateTime(date).DayNumber', 'PersianDate.FromGregorian(date)',
+                     'year * 12 + month - 1', 'Points.Count + 8) / 9'):
+            self.assertIn(term, CHART)
+        self.assertIn('Math.Min(44m, slotWidth * 0.72m)', CHART)  # singleton cap + space between adjacent bars
 
-    def test_scrolling_keyboard_and_negative_values_remain_supported(self):
-        self.assertIn('overflow-x: auto', PAGE)
-        self.assertIn('tabindex="0"', PAGE)
-        self.assertIn('order-trend-negative', PAGE)
-        self.assertIn('var bottom = value < 0 ? zero - height : zero;', PAGE)
-        self.assertIn('.order-trend-column { min-width: 0; flex-basis: 0; }', PAGE)
+    def test_exact_readout_keyboard_touch_and_print(self):
+        for term in ('tabindex="0"', '@onpointerenter', '@onfocus', '@onclick', '@onkeydown',
+                     'p.Amount.InvoiceMoney(Purchase)', 'aria-live="polite"', 'class="trend-data"', 'width="@F(slotWidth)"'):
+            self.assertIn(term, CHART)
+        self.assertIn('.trend-hit-group:focus-visible .trend-slot', CSS)
+        self.assertIn('.trend-column-chart{overflow-x:auto', CSS)
+        self.assertIn('@media print{.shop-order-report .trend-svg{min-width:0}', CSS)
 
-if __name__ == '__main__':
-    unittest.main()
+    def test_sales_bars_and_legend_use_the_net_card_accent(self):
+        for theme in (CSS, PREVIEW):
+            self.assertIn('--net-accent:#3949ab', theme)
+            self.assertRegex(theme, r'\.kpi-net:before\s*\{[^}]*background:var\(--net-accent\)')
+            self.assertRegex(theme, r'\.trend-card\s*\{\s*--bar-ink:var\(--net-accent\)')
+            self.assertRegex(theme, r'\.trend-bar\s*\{\s*fill:var\(--bar-ink\)')
+            self.assertRegex(theme, r'\.legend-net\s*\{\s*background:var\(--bar-ink\)')
+            self.assertRegex(theme, r'#purchaseReportPage\s+\.trend-card\s*\{\s*--bar-ink:#818cf8')
+            self.assertIn('fill:var(--negative-ink)', theme)
+
+
+if __name__ == '__main__': unittest.main()

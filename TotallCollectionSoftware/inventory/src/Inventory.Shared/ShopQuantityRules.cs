@@ -10,6 +10,9 @@ public static class ShopQuantityRules
         _ => null
     };
 
+    public static bool CanReturnPartial(bool? allowsFraction, decimal quantity, decimal remaining) =>
+        quantity == remaining || allowsFraction == true || (allowsFraction == false && IsWhole(quantity));
+
     public static bool IsWhole(decimal quantity) => quantity == decimal.Truncate(quantity);
 
     /// <summary>Physical goods on a sale must fit both the document day's balance and later committed movements.</summary>

@@ -269,6 +269,7 @@ public class ShopPricingService
         var company = Company;
         var cats = await _db.ProductCategories.AsNoTracking().Where(c => c.CompanyId == company).ToListAsync();
         var byId = cats.ToDictionary(c => c.Id);
+        var parentIds = cats.Where(c => c.ParentId.HasValue).Select(c => c.ParentId!.Value).ToHashSet();
         return cats.OrderBy(c => c.Name).Select(c =>
         {
             var parts = new List<string> { c.Name };
@@ -276,7 +277,7 @@ public class ShopPricingService
             var parent = c.ParentId;
             while (parent is > 0 && seen.Add(parent.Value) && byId.TryGetValue(parent.Value, out var node))
                 { parts.Insert(0, node.Name); parent = node.ParentId; }
-            return new LookupItem { Id = c.Id, Name = string.Join(" / ", parts) };
+            return new LookupItem { Id = c.Id, Name = string.Join(" / ", parts), HasChildren = parentIds.Contains(c.Id) };
         }).ToList();
     }
 

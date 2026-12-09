@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Data;
 using Inventory.Api.Services.Invoicing;
+using Inventory.Api.Services.Treasury;
 using Db = Inventory.Api.Data;
 using Quantities = System.Collections.Generic.Dictionary<(int WarehouseId, int ProductId), decimal>;
 using Inventory.Shared;
@@ -15,8 +16,10 @@ namespace Inventory.Api.Services;
 /// <summary>
 /// پیاده‌سازی منطق اصلی برنامه: کالا، انبار، طرف حساب، خرید/فروش، کاردکس، نقطه سفارش و داشبورد.
 /// </summary>
-public class InventoryService : IInventoryService
+public partial class InventoryService : IInventoryService
 {
+    private const string ProductInitialStockDescriptionPrefix = "موجودی اولیه هنگام تعریف کالا —";
+
     private readonly Db.AppDbContext _db;
     private readonly ILogger<InventoryService> _log;
 
@@ -450,7 +453,7 @@ public class InventoryService : IInventoryService
 
         foreach (var t in orderedTxns)
         {
-            foreach (var l in t.Lines.Where(l => l.ProductId == productId).OrderBy(l => l.Id))
+            foreach (var l in t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn).OrderBy(l => l.Id))
             {
                 switch (t.Type)
                 {
@@ -472,7 +475,9 @@ public class InventoryService : IInventoryService
                         break;
 
                     case TransactionType.Sale:
+                    case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         decimal unitCost;
                         if (method == "FIFO" || method == "LIFO")
                         {
@@ -579,7 +584,7 @@ public class InventoryService : IInventoryService
         var result = new HashSet<int>();
         foreach (var txn in ordered)
         {
-            foreach (var line in txn.Lines.Where(l => l.ProductId == productId).OrderBy(l => l.Id))
+            foreach (var line in txn.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn).OrderBy(l => l.Id))
             {
                 if (line.Quantity <= 0) reliable = false;
                 switch (txn.Type)
@@ -593,7 +598,9 @@ public class InventoryService : IInventoryService
                         available += line.Quantity;
                         break;
                     case TransactionType.Sale:
+                    case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         if (line.Quantity > available) reliable = false;
                         if (txn.Id == saleId && reliable) result.Add(line.Id);
                         available -= line.Quantity;
@@ -759,12 +766,8 @@ public class InventoryService : IInventoryService
             order.NetProfit = null;
             return;
         }
-        var returnedLines = await _db.SaleChequeReturnLines.AsNoTracking()
-            .Where(r => r.SaleChequeReturn.SaleTransactionId == order.Id)
-            .Select(r => new { r.OriginalLineId, r.Quantity, r.GoodsAmount })
-            .ToListAsync();
-        var retQtyMap = returnedLines.GroupBy(r => r.OriginalLineId).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
-        var retGoodsMap = returnedLines.GroupBy(r => r.OriginalLineId).ToDictionary(g => g.Key, g => g.Sum(x => x.GoodsAmount));
+        var retGoodsMap = order.ChequeReturns.SelectMany(r => r.Items).GroupBy(r => r.OriginalLineId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.GoodsBeforeVat));
 
         foreach (var pid in productIds)
         {
@@ -778,7 +781,6 @@ public class InventoryService : IInventoryService
                 foreach (var l in productLines)
                 {
                     l.IsService = true;
-                    l.ReturnedQuantity = retQtyMap.GetValueOrDefault(l.Id);
                     var netQty = Math.Max(0m, l.Quantity - l.ReturnedQuantity);
                     // بهای تمام‌شده/دستمزد اگر روی سطر نباشد از دیتابیس (UnitCostSnapshot) خوانده می‌شود
                     var unitCost = l.UnitCost ?? (snapshotMap.TryGetValue(l.Id, out var sn) && sn.HasValue ? sn.Value : 0m);
@@ -791,7 +793,6 @@ public class InventoryService : IInventoryService
 
             foreach (var l in productLines)
             {
-                l.ReturnedQuantity = retQtyMap.GetValueOrDefault(l.Id);
                 if (!l.UnitCost.HasValue && snapshotMap.TryGetValue(l.Id, out var sn) && sn.HasValue)
                 {
                     l.UnitCost = sn.Value;
@@ -1164,7 +1165,7 @@ public class InventoryService : IInventoryService
             ["barcode"] = 9, ["desc"] = 10, ["vat"] = 0, ["status"] = 0, ["taxCode"] = 0,
             ["initialQty"] = 0
         };
-        // حداکثر ۲۰ ستون کافی است (قالب رسمی ۱۳ ستون دارد). خواندن سلول خالی
+        // حداکثر ۲۰ ستون کافی است (قالب رسمی ۱۴ ستون دارد). خواندن سلول خالی
         // در ClosedXML بیخطر است و وابستگی به LastCellUsed روی سطر خالی نداریم.
         var headers = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var c = 1; c <= 20; c++)
@@ -1229,8 +1230,16 @@ public class InventoryService : IInventoryService
         var isService = kind == ProductImportKind.Services;
 
         using var wb = new ClosedXML.Excel.XLWorkbook(excelStream);
-        var ws = wb.Worksheets.FirstOrDefault()
-            ?? throw new InvalidOperationException("فایل اکسل فاقد کاربرگ (Sheet) است.");
+        var expectedSheet = isService ? "خدمات" : "کالاها";
+        var oppositeSheet = isService ? "کالاها" : "خدمات";
+        var ws = wb.Worksheets.FirstOrDefault(x =>
+            x.Name.Equals(expectedSheet, StringComparison.OrdinalIgnoreCase));
+        if (ws is null && wb.Worksheets.Any(x =>
+                x.Name.Equals(oppositeSheet, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(
+                $"نوع ورود انتخاب‌شده با برگهٔ «{oppositeSheet}» سازگار نیست؛ نوع ورود درست را انتخاب کنید.");
+        ws ??= wb.Worksheets.FirstOrDefault()
+               ?? throw new InvalidOperationException("فایل اکسل فاقد کاربرگ (Sheet) است.");
 
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 0;
         if (lastRow < 2)
@@ -1482,7 +1491,7 @@ public class InventoryService : IInventoryService
             : throw new InvalidOperationException($"مقدار «{cell.GetString()}» عدد معتبری نیست.");
     }
 
-    private static string[] ProductTemplateHeaders(ProductImportKind kind)
+    internal static string[] ProductTemplateHeaders(ProductImportKind kind)
     {
         var isService = kind == ProductImportKind.Services;
         // ترتیب ۱۰ ستون اول با فایلهای قدیمی یکسان است؛ ستونهای تازه به انتها اضافه شدهاند.
@@ -1577,12 +1586,15 @@ public class InventoryService : IInventoryService
 
     // =============================== کالا ===============================
 
-    private async Task<Dictionary<(int? CompanyId, string Name), bool?>> ResolveUnitRulesAsync(IEnumerable<Db.Product> source)
+    private Task<Dictionary<(int? CompanyId, string Name), bool?>> ResolveUnitRulesAsync(IEnumerable<Db.Product> source)
+        => ResolveUnitRulesAsync(_db, source);
+
+    internal static async Task<Dictionary<(int? CompanyId, string Name), bool?>> ResolveUnitRulesAsync(Db.AppDbContext db, IEnumerable<Db.Product> source)
     {
         var products = source.Where(p => !p.IsService).ToList();
         var names = products.Select(p => (p.Unit ?? "").Trim()).Where(n => n.Length > 0).Distinct().ToList();
         if (names.Count == 0) return new();
-        var rows = await _db.MeasureUnits.AsNoTracking().Where(u => names.Contains(u.Name))
+        var rows = await db.MeasureUnits.AsNoTracking().Where(u => names.Contains(u.Name))
             .Select(u => new { u.CompanyId, u.Name, u.AllowsFractionalQuantity }).ToListAsync();
         var result = rows.GroupBy(u => (u.CompanyId, u.Name))
             .ToDictionary(g => g.Key, g => g.Count() == 1 ? g.First().AllowsFractionalQuantity : null);
@@ -1596,21 +1608,51 @@ public class InventoryService : IInventoryService
         return result;
     }
 
-    private static bool? UnitRule(Db.Product product, Dictionary<(int? CompanyId, string Name), bool?> rules)
+    internal static bool? UnitRule(Db.Product product, Dictionary<(int? CompanyId, string Name), bool?> rules)
         => product.IsService ? true : rules.GetValueOrDefault((product.CompanyId, (product.Unit ?? "").Trim()));
 
-    public async Task<PagedResult<Product>> GetProductsAsync(string? search, bool belowReorderOnly, int page, int pageSize, int? warehouseId = null)
+    public async Task<PagedResult<Product>> GetProductsAsync(string? search, bool belowReorderOnly, int page, int pageSize, int? warehouseId = null, int? categoryId = null)
     {
         var q = _db.Products.AsNoTracking().AsQueryable();
 
-        // فیلتر انبار: کالاهای همان انبار + کالاهای بدون انبار اختصاصی + خدمات
+        // هر کالای فیزیکی فقط زیر انبار تخصیص‌یافته نمایش داده می‌شود؛ خدمات موجودی انبار ندارند.
         if (warehouseId is > 0)
-            q = q.Where(p => p.IsService || p.WarehouseId == null || p.WarehouseId == warehouseId);
+            q = q.Where(p => p.IsService || p.WarehouseId == warehouseId);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
             q = q.Where(p => p.Name.Contains(s) || p.Code.Contains(s) || (p.Category != null && p.Category.Contains(s)) || (p.Barcode != null && p.Barcode.Contains(s)) || (p.TaxCode != null && p.TaxCode.Contains(s)));
+        }
+
+        // گروه انتخابی شامل همهٔ زیرگروه‌هاست، همانند فیلترهای موجودی انبار.
+        // نام گروه هم بررسی می‌شود تا کالاهای قدیمیِ بدون CategoryId از فیلتر جا نمانند.
+        if (categoryId is > 0)
+        {
+            var categoryTree = await _db.ProductCategories.AsNoTracking()
+                .Select(c => new { c.Id, c.ParentId, c.Name })
+                .ToListAsync();
+            var categoryIds = new List<int> { categoryId.Value };
+            var added = true;
+            var guard = 0;
+            while (added && guard++ < 50)
+            {
+                added = false;
+                foreach (var category in categoryTree)
+                {
+                    if (category.ParentId is > 0 && categoryIds.Contains(category.ParentId.Value)
+                        && !categoryIds.Contains(category.Id))
+                    {
+                        categoryIds.Add(category.Id);
+                        added = true;
+                    }
+                }
+            }
+            var categoryNames = categoryTree.Where(c => categoryIds.Contains(c.Id))
+                .Select(c => c.Name).Distinct().ToList();
+            q = q.Where(p =>
+                (p.CategoryId.HasValue && categoryIds.Contains(p.CategoryId.Value))
+                || (p.Category != null && categoryNames.Contains(p.Category)));
         }
 
         // Filtering belongs to the same SQL query as COUNT and OFFSET/LIMIT.
@@ -1696,6 +1738,38 @@ public class InventoryService : IInventoryService
         var whNames = await _db.Warehouses.ToDictionaryAsync(w => w.Id, w => w.Name);
         var dto = ToProductDto(p, stocks, whNames);
         dto.AllowsFractionalQuantity = UnitRule(p, await ResolveUnitRulesAsync(new[] { p }));
+        if (!p.IsService)
+        {
+            var initialTransactions = await _db.Transactions.AsNoTracking()
+                .Include(t => t.Lines)
+                .Where(t => t.Type == TransactionType.Initial && t.Lines.Any(l => l.ProductId == id))
+                .OrderBy(t => t.Date).ThenBy(t => t.Id)
+                .Take(2).ToListAsync();
+            var initialLines = initialTransactions
+                .SelectMany(t => t.Lines.Where(l => l.ProductId == id).Select(l => (Transaction: t, Line: l)))
+                .ToList();
+            if (initialLines.Count == 1 && initialTransactions.Count == 1 &&
+                IsEditableProductInitialStockTransaction(initialTransactions[0]))
+            {
+                var transaction = initialTransactions[0];
+                var hasLinkedHistory = await _db.Cheques.AsNoTracking().AnyAsync(c => c.TransactionId == transaction.Id)
+                    || await _db.Installments.AsNoTracking().AnyAsync(i => i.TransactionId == transaction.Id)
+                    || await _db.ShopOrderCashEntries.IgnoreQueryFilters().AsNoTracking()
+                        .AnyAsync(e => e.TransactionId == transaction.Id);
+                dto.InitialQuantity = hasLinkedHistory ? null : initialLines[0].Line.Quantity;
+            }
+            else if (initialLines.Count > 0)
+                dto.InitialQuantity = null; // ambiguous or not owned by this product form
+            else
+            {
+                var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                    || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                    || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == id)
+                    || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                    || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == id);
+                dto.InitialQuantity = hasStockHistory ? null : 0m;
+            }
+        }
         var prices = await ShopPricingService.ResolveAsync(_db, new[] { id }, DateTime.Today);
         if (prices.TryGetValue(id, out var price)) dto.SalePrice = price.Price;
         return dto;
@@ -1711,6 +1785,14 @@ public class InventoryService : IInventoryService
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
+            if (!dto.IsService)
+            {
+                if (dto.WarehouseId is not > 0)
+                    throw new InvalidOperationException("برای هر کالا باید یک انبار مشخص انتخاب شود.");
+                if (!await _db.Warehouses.AnyAsync(w => w.Id == dto.WarehouseId.Value))
+                    throw new InvalidOperationException("انبار انتخاب‌شده برای کالا یافت نشد.");
+            }
+
             Db.Product entity;
             if (dto.Id == 0)
             {
@@ -1811,7 +1893,7 @@ public class InventoryService : IInventoryService
                 entity.PurchasePrice = dto.PurchasePrice;
                 entity.ReorderPoint = dto.ReorderPoint;
                 entity.MaxStock = dto.MaxStock;
-                entity.WarehouseId = dto.WarehouseId is > 0 ? dto.WarehouseId : null;
+                entity.WarehouseId = dto.WarehouseId;
             }
 
             entity.Description = NullIfEmpty(dto.Description);
@@ -1843,8 +1925,10 @@ public class InventoryService : IInventoryService
                 (!currentPrices.ContainsKey(entity.Id) && ShopInvoiceAmounts.IsWholePrice(dto.SalePrice)))
                 ShopPricingService.RecordCatalogPrice(_db, entity, previousSalePrice, _db.CurrentUserName);
             await _db.SaveChangesAsync();
-            // «تعداد اولیه» فقط هنگام تعریف کالای تازه اعمال می‌شود؛ ویرایش کالا موجودی را تغییر نمی‌دهد.
-            if (dto.Id == 0) await ApplyInitialQuantityAsync(entity, dto);
+            if (dto.Id == 0)
+                await ApplyInitialQuantityAsync(entity, dto);
+            else if (dto.InitialQuantity.HasValue)
+                await ApplyEditedInitialQuantityAsync(entity, dto);
             var result = idOnly ? new Product { Id = entity.Id }
                 : await GetProductAsync(entity.Id) ?? throw new InvalidOperationException();
             await transaction.CommitAsync();
@@ -1871,19 +1955,89 @@ public class InventoryService : IInventoryService
         return code;
     }
 
-    /// <summary>
-    /// ثبت «تعداد اولیه» کالای تازه به‌صورت سند «موجودی اول دوره» (نوع Initial) روی
-    /// همان تراکنشِ ذخیرهٔ کالا؛ بنابراین کاردکس، موجودی فاکتور و ماندهٔ قدیمی همگی
-    /// از یک مسیر به‌روز می‌شوند. فقط با شناسهٔ کالای تازه (id = 0 در ورودی) اجرا می‌شود.
-    /// </summary>
-    private async Task ApplyInitialQuantityAsync(Db.Product entity, Product dto)
+    /// <summary>فقط سند تک‌سطر و بدون گردش جانبیِ ساخته‌شده از فرم کالا را در همان فرم ویرایش می‌کنیم.</summary>
+    private static bool IsEditableProductInitialStockTransaction(Db.Transaction transaction)
+        => transaction.Type == TransactionType.Initial
+            && transaction.Description?.StartsWith(ProductInitialStockDescriptionPrefix, StringComparison.Ordinal) == true
+            && !transaction.ShopCashLedgerEnabled
+            && transaction.PartyId is null
+            && transaction.Amount == 0m
+            && transaction.CashAmount == 0m
+            && transaction.SettledAmount == 0m
+            && transaction.Lines.Count == 1;
+
+    /// <summary>فقط سند اولیهٔ تک‌قلمیِ ساخته‌شده از فرم کالا را ویرایش و مانده را در همان تراکنش بازسازی می‌کند.</summary>
+    private async Task ApplyEditedInitialQuantityAsync(Db.Product entity, Product dto)
     {
-        if (dto.InitialQuantity is not > 0) return;
+        if (!dto.InitialQuantity.HasValue) return;
         var quantity = dto.InitialQuantity.Value;
+        if (quantity < 0)
+            throw new InvalidOperationException("موجودی اول دوره نمی‌تواند منفی باشد.");
         if (entity.IsService)
-            throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «تعداد اولیه» فقط برای کالا معنا دارد.");
+        {
+            if (quantity > 0)
+                throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «موجودی اول دوره» فقط برای کالا معنا دارد.");
+            return;
+        }
+        await ValidateInitialQuantityAsync(entity, quantity);
+
+        var initialTransactions = await _db.Transactions.Include(t => t.Lines)
+            .Where(t => t.Type == TransactionType.Initial && t.Lines.Any(l => l.ProductId == entity.Id))
+            .OrderBy(t => t.Date).ThenBy(t => t.Id)
+            .Take(2).ToListAsync();
+        var initialLines = initialTransactions
+            .SelectMany(t => t.Lines.Where(l => l.ProductId == entity.Id).Select(l => (Transaction: t, Line: l)))
+            .ToList();
+        if (initialLines.Count > 1)
+            throw new InvalidOperationException(
+                "برای این کالا بیش از یک سند موجودی اول دوره وجود دارد؛ مقدار آن را از سوابق انبار ویرایش کنید.");
+
+        if (initialLines.Count == 0)
+        {
+            if (quantity == 0) return;
+            var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == entity.Id)
+                || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == entity.Id)
+                || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == entity.Id)
+                || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == entity.Id)
+                || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == entity.Id);
+            if (hasStockHistory)
+                throw new InvalidOperationException(
+                    "برای این کالا گردش یا موجودی قبلی ثبت شده و سند موجودی اول دوره از این فرم وجود ندارد؛ موجودی را از سوابق انبار ویرایش کنید.");
+
+            // اجازه می‌دهد برای کالای تازه‌ای که هنوز هیچ گردش موجودی ندارد، سند اولیه ثبت شود.
+            await ApplyInitialQuantityAsync(entity, dto);
+            return;
+        }
+
+        var (transaction, line) = initialLines[0];
+        var hasLinkedHistory = await _db.Cheques.AnyAsync(c => c.TransactionId == transaction.Id)
+            || await _db.Installments.AnyAsync(i => i.TransactionId == transaction.Id)
+            || await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == transaction.Id);
+        if (!IsEditableProductInitialStockTransaction(transaction) || hasLinkedHistory)
+            throw new InvalidOperationException(
+                "این سند موجودی اول دوره سوابق یا سطرهای دیگری دارد؛ آن را از سوابق انبار ویرایش کنید.");
+        if (line.Quantity == quantity) return;
+        // Returns and scrap have immutable quantity/cost snapshots. Editing the
+        // opening layer afterwards could invalidate those historical documents.
+        if (await _db.Transactions.AnyAsync(t => t.WarehouseId == transaction.WarehouseId &&
+            (t.Type == TransactionType.Scrap || t.Type == TransactionType.SaleReturn || t.Type == TransactionType.PurchaseReturn) &&
+            t.Lines.Any(l => l.ProductId == entity.Id)))
+            throw new InvalidOperationException("پس از ثبت برگشت یا ضایعات برای کالا، ویرایش موجودی اولیه پشتیبانی نمی‌شود.");
+        line.Quantity = quantity;
+        await _db.SaveChangesAsync();
+        await RecalcStockAsync(transaction.WarehouseId, entity.Id);
+        await _db.SaveChangesAsync();
+        await EnsureNoNegativeStockAsync(new[] { (transaction.WarehouseId, entity.Id) });
+    }
+
+    private async Task ValidateInitialQuantityAsync(Db.Product entity, decimal quantity)
+    {
+        if (entity.IsService)
+            throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «موجودی اول دوره» فقط برای کالا معنا دارد.");
+        if (quantity < 0)
+            throw new InvalidOperationException("موجودی اول دوره نمی‌تواند منفی باشد.");
         if (quantity != decimal.Round(quantity, 3))
-            throw new InvalidOperationException("تعداد اولیه حداکثر تا سه رقم اعشار قابل ثبت است.");
+            throw new InvalidOperationException("موجودی اول دوره حداکثر تا سه رقم اعشار قابل ثبت است.");
 
         var unitRuleRows = await _db.MeasureUnits.AsNoTracking()
             .Where(u => u.CompanyId == entity.CompanyId && u.Name == entity.Unit)
@@ -1892,7 +2046,27 @@ public class InventoryService : IInventoryService
             ? unitRuleRows[0] : ShopQuantityRules.DefaultAllowsFraction(entity.Unit);
         if (allowsFraction == false && !ShopQuantityRules.IsWhole(quantity))
             throw new InvalidOperationException(
-                $"واحد «{entity.Unit}» فقط مقدار صحیح می‌پذیرد؛ تعداد اولیه نمی‌تواند اعشاری باشد.");
+                $"واحد «{entity.Unit}» فقط مقدار صحیح می‌پذیرد؛ موجودی اول دوره نمی‌تواند اعشاری باشد.");
+    }
+
+    /// <summary>
+    /// موجودی اولیهٔ مثبت کالای تازه را به‌صورت سند Initial روی همان تراکنشِ ذخیرهٔ کالا ثبت می‌کند؛
+    /// کاردکس، موجودی فاکتور و ماندهٔ تجمیعی از یک مسیر به‌روز می‌شوند.
+    /// </summary>
+    private async Task ApplyInitialQuantityAsync(Db.Product entity, Product dto)
+    {
+        if (!dto.InitialQuantity.HasValue) return;
+        var quantity = dto.InitialQuantity.Value;
+        if (quantity < 0)
+            throw new InvalidOperationException("موجودی اول دوره نمی‌تواند منفی باشد.");
+        if (entity.IsService)
+        {
+            if (quantity > 0)
+                throw new InvalidOperationException("خدمات موجودی انبار ندارد؛ «موجودی اول دوره» فقط برای کالا معنا دارد.");
+            return;
+        }
+        if (quantity == 0) return;
+        await ValidateInitialQuantityAsync(entity, quantity);
 
         var warehouseId = entity.WarehouseId
             ?? (await _db.Warehouses.AsNoTracking().Where(w => w.IsDefault).OrderBy(w => w.Id)
@@ -1909,7 +2083,7 @@ public class InventoryService : IInventoryService
             Type = TransactionType.Initial,
             Number = await GenerateNumberAsync(TransactionType.Initial),
             Date = DateTime.Now,
-            Description = $"موجودی اولیه هنگام تعریف کالا — {entity.Code} {entity.Name}".Trim(),
+            Description = $"{ProductInitialStockDescriptionPrefix} {entity.Code} {entity.Name}".Trim(),
             WarehouseId = warehouseId,
             CreatedAt = DateTime.Now
         };
@@ -2040,6 +2214,8 @@ public class InventoryService : IInventoryService
         var (_, activeShopCredits) = await LoadShopCreditStatementEventsAsync(ids);
         var (tradeInBalanceEvents, tradeInAllocations) = await LoadTradeInStatementEventsAsync(ids);
         var tradeInByParty = tradeInBalanceEvents.ToLookup(e => e.PartyId);
+        var purchaseInterestByTxn = await LoadPurchaseChequeInterestAsync(ids);
+        var facInvoiceEvents = await LoadPartyFacInvoiceStatementEventsAsync(ids);
         var cancelledTxnIds = (await _db.SaleChequeCancellations.AsNoTracking()
             .Where(c => c.SaleTransaction.PartyId != null && ids.Contains(c.SaleTransaction.PartyId.Value))
             .Select(c => c.SaleTransactionId).ToListAsync()).ToHashSet();
@@ -2084,9 +2260,12 @@ public class InventoryService : IInventoryService
                            - history.InstallmentReceipts.Sum(r => r.Amount)
                            - t.CashAmount - history.Receipts.Sum(r => r.Amount) - activeShopCredits.GetValueOrDefault(t.Id),
                     TransactionType.Sale => t.Amount - Math.Max(0, t.SettledAmount) + tradeInAllocations.GetValueOrDefault(t.Id),
-                    TransactionType.Purchase => -t.Amount + Math.Max(0, t.SettledAmount),
+                    TransactionType.PurchaseReturn when t.ReturnOfOrderId.HasValue => t.Amount,
+                    TransactionType.SaleReturn when t.ReturnOfOrderId.HasValue => -t.Amount,
+                    TransactionType.Purchase => -t.Amount - purchaseInterestByTxn.GetValueOrDefault(t.Id) + Math.Max(0, t.SettledAmount),
                     _ => 0m
-                }) + tradeInByParty[p.Id].Sum(e => e.Debit - e.Credit),
+                }) + tradeInByParty[p.Id].Sum(e => e.Debit - e.Credit)
+                   + (facInvoiceEvents.GetValueOrDefault(p.Id)?.Sum(e => e.Debit - e.Credit) ?? 0m),
                 BouncedChequesCount = bounced.Count,
                 BouncedChequesTotal = bounced.Sum(c => c.Amount),
                 OverdueInstallmentsCount = overdueInst.Count,
@@ -2180,11 +2359,21 @@ public class InventoryService : IInventoryService
     /// تجمیع بدون تاریخ است و خرید فردا را در موجودی فاکتور دیروز نشان میدهد؛
     /// این متد همان ترتیب و علائم RecalcStockAsync را فقط تا asOf اعمال میکند.
     /// </summary>
-    public async Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetStockQuantitiesAsOfAsync(
+    public Task<Dictionary<(int WarehouseId, int ProductId), decimal>> GetStockQuantitiesAsOfAsync(
         DateTime asOf, int? warehouseId = null, IReadOnlyCollection<int>? productIds = null,
         int? excludeTransactionId = null)
-        => (await ReadStockAvailabilityAsync(asOf, warehouseId, productIds, excludeTransactionId, includeFuture: false))
+        => ReadStockAtDateAsync(_db, asOf, warehouseId, productIds, excludeTransactionId);
+
+    // The return and cancellation services need the same physical ledger in their own transaction.
+    internal static async Task<Quantities> ReadStockAtDateAsync(Db.AppDbContext db, DateTime asOf, int? warehouseId,
+        IReadOnlyCollection<int>? productIds, int? excludeTransactionId = null)
+        => (await ReadStockAvailabilityAsync(db, asOf, warehouseId, productIds, excludeTransactionId, includeFuture: false))
             .ToDictionary(p => p.Key, p => p.Value.Quantity);
+
+    public async Task<Quantities> GetSellableQuantitiesAsync(DateTime asOf, int? warehouseId = null,
+        IReadOnlyCollection<int>? productIds = null, int? excludeTransactionId = null)
+        => (await ReadStockAvailabilityAsync(_db, asOf, warehouseId, productIds, excludeTransactionId, includeFuture: true))
+            .ToDictionary(p => p.Key, p => p.Value.SellableQuantity);
 
     public async Task<PagedResult<InvoiceStockItem>> GetInvoiceStockPageAsync(
         DateTime asOf, int warehouseId, int page, int pageSize, int? editingSaleId = null)
@@ -2193,7 +2382,7 @@ public class InventoryService : IInventoryService
         // but do not hide a dated receipt just because its cache row is missing.
         var shopIds = from t in _db.Transactions
                       join l in _db.TransactionLines on t.Id equals l.TransactionId
-                      where t.WarehouseId == warehouseId select l.ProductId;
+                      where t.WarehouseId == warehouseId && !l.NonStockReturn select l.ProductId;
         var keys = shopIds.Union(_db.Stocks.Where(s => s.WarehouseId == warehouseId).Select(s => s.ProductId))
             .Union(_db.InvLedger.Where(e => e.WarehouseId == warehouseId).Select(e => e.ProductId));
         var goods = _db.Products.AsNoTracking().Where(p => !p.IsService && keys.Contains(p.Id));
@@ -2208,10 +2397,11 @@ public class InventoryService : IInventoryService
             .Select(t => new {
                 t.Id, Charged = _db.SaleChequeCharges.Any(c => c.TransactionId == t.Id),
                 Returned = _db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id) ||
-                    _db.SaleChequeReturns.Any(r => r.SaleTransactionId == t.Id)
+                    _db.SaleChequeReturns.Any(r => r.SaleTransactionId == t.Id) ||
+                    _db.Transactions.Any(r => r.ReturnOfOrderId == t.Id)
             }).SingleOrDefaultAsync() : null;
-        var stock = await ReadStockAvailabilityAsync(asOf, warehouseId, productIds,
-            excludeTransactionId: sale is { Charged: false } ? sale.Id : null, includeFuture: true,
+        var stock = await ReadStockAvailabilityAsync(_db, asOf, warehouseId, productIds,
+            excludeTransactionId: sale is { Charged: false, Returned: false } ? sale.Id : null, includeFuture: true,
             previewReturnForSaleId: sale is { Charged: true, Returned: false } ? sale.Id : null);
         return new PagedResult<InvoiceStockItem>
         {
@@ -2229,7 +2419,7 @@ public class InventoryService : IInventoryService
         public (int WarehouseId, int ProductId) Key => (WarehouseId, ProductId);
         public decimal Next(decimal balance, decimal warehouseBalance) => ShopType switch
         {
-            TransactionType.Sale or TransactionType.WarrantyOut => balance - Quantity,
+            TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => balance - Quantity,
             null or TransactionType.Purchase or TransactionType.SaleReturn => balance + Quantity,
             _ => warehouseBalance + Quantity // Initial/Adjustment resets the shop balance only
         };
@@ -2238,8 +2428,8 @@ public class InventoryService : IInventoryService
     private static DateTime ReplacementReturnDay(DateTime oldDate, DateTime newDate)
         => oldDate.Date > newDate.Date ? oldDate.Date : newDate.Date;
 
-    private async Task<Dictionary<(int WarehouseId, int ProductId), InvoiceStockItem>> ReadStockAvailabilityAsync(
-        DateTime asOf, int? warehouseId, IReadOnlyCollection<int>? productIds, int? excludeTransactionId, bool includeFuture,
+    private static async Task<Dictionary<(int WarehouseId, int ProductId), InvoiceStockItem>> ReadStockAvailabilityAsync(
+        Db.AppDbContext db, DateTime asOf, int? warehouseId, IReadOnlyCollection<int>? productIds, int? excludeTransactionId, bool includeFuture,
         int? previewReturnForSaleId = null)
     {
         var day = Inventory.Api.Helpers.DateQuery.Normalize(asOf);
@@ -2248,11 +2438,11 @@ public class InventoryService : IInventoryService
         var ids = productIds?.ToArray();
         if (ids is { Length: 0 }) return new();
 
-        var docs = _db.Transactions.AsNoTracking().AsQueryable();
+        var docs = db.Transactions.AsNoTracking().AsQueryable();
         if (warehouseId.HasValue) docs = docs.Where(t => t.WarehouseId == warehouseId);
         if (!includeFuture) docs = docs.Where(t => t.Date < end);
         if (excludeTransactionId is > 0) docs = docs.Where(t => t.Id != excludeTransactionId.Value);
-        var rows = from t in docs from l in t.Lines select new { t.Date, t.Id, LineId = l.Id, t.WarehouseId, l.ProductId, t.Type, l.Quantity };
+        var rows = from t in docs from l in t.Lines where !l.NonStockReturn select new { t.Date, t.Id, LineId = l.Id, t.WarehouseId, l.ProductId, t.Type, l.Quantity };
         if (ids is not null) rows = rows.Where(l => ids.Contains(l.ProductId));
         var moves = await rows.Select(l => new StockMove(l.Date, l.Id, l.LineId, l.WarehouseId, l.ProductId, l.Type, l.Quantity)).ToListAsync();
         if (previewReturnForSaleId is > 0)
@@ -2262,7 +2452,7 @@ public class InventoryService : IInventoryService
             moves.AddRange(projectedReturn);
         }
 
-        var (warehousing, finalShortfalls) = await ReadWarehouseLedgerAsOfAsync(end, warehouseId, ids);
+        var (warehousing, finalShortfalls) = await ReadWarehouseLedgerAsOfAsync(db, end, warehouseId, ids);
         var balance = new Quantities(warehousing);
         foreach (var m in moves.Where(m => m.Date < end).OrderBy(m => m.Date).ThenBy(m => m.DocId).ThenBy(m => m.LineId))
             balance[m.Key] = m.Next(balance.GetValueOrDefault(m.Key), warehousing.GetValueOrDefault(m.Key));
@@ -2276,7 +2466,7 @@ public class InventoryService : IInventoryService
         // Walk later shop and warehouse movements in order. The floor starts at the
         // invoice day's quantity, *including zero when the first receipt is in the future*.
         moves.RemoveAll(m => m.Date < end);
-        var ledgerQuery = _db.InvLedger.AsNoTracking().Where(e => e.Date >= end);
+        var ledgerQuery = db.InvLedger.AsNoTracking().Where(e => e.Date >= end);
         if (warehouseId.HasValue) ledgerQuery = ledgerQuery.Where(e => e.WarehouseId == warehouseId);
         if (ids is not null) ledgerQuery = ledgerQuery.Where(e => ids.Contains(e.ProductId));
         moves.AddRange(await ledgerQuery.Select(e => new StockMove(e.Date, e.Id, 0, e.WarehouseId, e.ProductId, null, e.QtyIn - e.QtyOut)).ToListAsync());
@@ -2300,14 +2490,14 @@ public class InventoryService : IInventoryService
         return availability;
     }
 
-    private async Task<(Quantities OnDay, Quantities FinalShortfalls)> ReadWarehouseLedgerAsOfAsync(
-        DateTime end, int? warehouseId, int[]? filterIds)
+    private static async Task<(Quantities OnDay, Quantities FinalShortfalls)> ReadWarehouseLedgerAsOfAsync(
+        Db.AppDbContext db, DateTime end, int? warehouseId, int[]? filterIds)
     {
-        var ledgerQuery = _db.InvLedger.AsNoTracking().AsQueryable();
+        var ledgerQuery = db.InvLedger.AsNoTracking().AsQueryable();
         if (warehouseId.HasValue) ledgerQuery = ledgerQuery.Where(e => e.WarehouseId == warehouseId);
         if (filterIds is not null) ledgerQuery = ledgerQuery.Where(e => filterIds.Contains(e.ProductId));
         var ledger = new Dictionary<(int WarehouseId, int ProductId), (decimal Total, decimal UpToDate)>();
-        if (_db.Database.IsSqlite())
+        if (db.Database.IsSqlite())
         {
             // SQLite تجمیع decimal را پشتیبانی نمی‌کند؛ فقط در تست‌ها/پروب‌ها رخ می‌دهد.
             var rows = await ledgerQuery
@@ -2332,7 +2522,7 @@ public class InventoryService : IInventoryService
                 ledger[(row.Key.WarehouseId, row.Key.ProductId)] = (row.Total, row.UpToDate);
         }
 
-        var invQuery = _db.InvStocks.AsNoTracking().AsQueryable();
+        var invQuery = db.InvStocks.AsNoTracking().AsQueryable();
         if (warehouseId.HasValue) invQuery = invQuery.Where(s => s.WarehouseId == warehouseId);
         if (filterIds is not null) invQuery = invQuery.Where(s => filterIds.Contains(s.ProductId));
         var aggregatesByKey = await invQuery.Select(s => new { s.WarehouseId, s.ProductId, s.Quantity })
@@ -2360,7 +2550,7 @@ public class InventoryService : IInventoryService
         var requested = cmd.Lines.Where(l => !products[l.ProductId].IsService).GroupBy(l => l.ProductId)
             .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
         if (requested.Count == 0) return;
-        var stock = await ReadStockAvailabilityAsync(date, cmd.WarehouseId, requested.Keys, excludeTransactionId, includeFuture: true);
+        var stock = await ReadStockAvailabilityAsync(_db, date, cmd.WarehouseId, requested.Keys, excludeTransactionId, includeFuture: true);
         foreach (var (id, quantity) in requested)
         {
             var item = stock.GetValueOrDefault((cmd.WarehouseId, id));
@@ -2450,10 +2640,12 @@ public class InventoryService : IInventoryService
         try
         {
             ShopPricingService.ValidatePurchasePriceInputs(cmd);
-            if (cmd.Type == TransactionType.SaleReturn)
-                throw new InvalidOperationException("برگشت فروش فقط از گردش ویژه فاکتور قابل ثبت است.");
+            if (cmd.Type is TransactionType.SaleReturn or TransactionType.PurchaseReturn)
+                throw new InvalidOperationException("برگشت کالا فقط از گردش ویژه فاکتور قابل ثبت است.");
             if (cmd.Type == TransactionType.WarrantyOut)
                 throw new InvalidOperationException("خروج گارانتی فقط از پذیرش گارانتی قابل ثبت است.");
+            if (cmd.Type == TransactionType.Scrap)
+                throw new InvalidOperationException("ضایعات فقط از بخش ضایعات قابل ثبت است.");
             if (cmd.ChequeCharge is not null && cmd.Type != TransactionType.Sale)
                 throw new InvalidOperationException("تاخیر تادیه چک فقط برای فاکتور فروش مجاز است.");
             if (cmd.PurchaseChequeInterest is not null && cmd.Type != TransactionType.Purchase)
@@ -2599,7 +2791,10 @@ public class InventoryService : IInventoryService
                     ProductId = l.ProductId, Quantity = l.Quantity, Price = l.Price,
                     DiscountPercent = amounts.DiscountPercent, DiscountAmount = amounts.DiscountAmount,
                     DiscountIsAmount = amounts.DiscountIsAmount, GrossAmount = amounts.Gross,
-                    VatValue = amounts.VatValue, VatAmount = amounts.VatAmount, UnitCostSnapshot = l.UnitCostSnapshot,
+                    VatValue = amounts.VatValue, VatAmount = amounts.VatAmount,
+                    // Charged stock returns must restore the warehouse valuation, never a caller's goods price.
+                    // Internal repair/warranty lines (no cheque charge) retain their own documented costs.
+                    UnitCostSnapshot = cmd.ChequeCharge is null || products[l.ProductId].IsService ? l.UnitCostSnapshot : null,
                     Description = l.SourceDescription
                 });
                 txn.Amount += amounts.Total;
@@ -2637,11 +2832,10 @@ public class InventoryService : IInventoryService
                         registration.CalculatorMonths, registration.AdjustmentRatePercent, registration.AdjustmentPeriodDays,
                         registration.ConfirmedCreditDueDate), user);
             }
-            else if (txn.Type == TransactionType.Sale && txn.ReferrerId is > 0 &&
-                (trackShopCash || (txn.Lines.Any(l => !products[l.ProductId].IsService && !l.UnitCostSnapshot.HasValue) &&
-                    await _db.ShopPricingPolicies.AnyAsync(p => p.CompanyId == txn.CompanyId && p.MinimumProfitEnabled))))
+            else if (txn.Type == TransactionType.Sale && !IsOpeningDocument(txn.Description) &&
+                txn.Lines.Any(l => !products[l.ProductId].IsService && !l.UnitCostSnapshot.HasValue))
             {
-                // Freeze reliable store-ledger costs for new commission-bearing sales.
+                // A later return restores the cost of THIS sale, not a later catalogue price or costing method.
                 // The existing method leaves mixed-ledger costs unknown rather than inventing them.
                 await FreezeChargedSaleCostsAsync(txn, products, settings.CostingMethod);
             }
@@ -3113,14 +3307,16 @@ public class InventoryService : IInventoryService
         var chequeIncome = knownChequeIncome ?? chargeRow?.Amount ?? 0m;
         if (chequeIncome < 0 || chequeIncome > t.Amount)
             throw new InvalidOperationException("مبلغ تاخیر تادیه چک با مبلغ فاکتور مطابقت ندارد.");
-        var returnRecords = t.Type == TransactionType.Sale
-            ? await _db.SaleChequeReturns.AsNoTracking().Include(r => r.ReturnTransaction)
+        var ordinaryReturns = await _db.Transactions.AsNoTracking().Include(r => r.Lines)
+            .Where(r => r.ReturnOfOrderId == t.Id).OrderBy(r => r.Id).ToListAsync();
+        var returnRecords = chargeRow is not null
+            ? await _db.SaleChequeReturns.AsNoTracking().Include(r => r.Lines).ThenInclude(l => l.ReturnLine).Include(r => r.ReturnTransaction)
                 .Where(r => r.SaleTransactionId == t.Id).OrderBy(r => r.Id).ToListAsync()
             : new List<Db.SaleChequeReturn>();
         var cancelRecord = t.Type == TransactionType.Sale
-            ? await _db.SaleChequeCancellations.AsNoTracking().FirstOrDefaultAsync(c => c.SaleTransactionId == t.Id)
+            ? await _db.SaleChequeCancellations.AsNoTracking().Include(c => c.ReturnTransaction).ThenInclude(rt => rt!.Lines).FirstOrDefaultAsync(c => c.SaleTransactionId == t.Id)
             : null;
-        var returnedGoods = returnRecords.Sum(r => r.GoodsAmount + r.VatAmount)
+        var returnedGoods = ordinaryReturns.Sum(r => r.Amount) + returnRecords.Sum(r => r.GoodsAmount + r.VatAmount)
                           + (cancelRecord is not null ? cancelRecord.ReversedGoodsAmount + cancelRecord.ReversedVatAmount : 0m);
         var returnedIncome = returnRecords.Sum(r => r.IncomeAmount)
                            + (cancelRecord is not null && cancelRecord.ReversedIncomeDelta < 0 ? -cancelRecord.ReversedIncomeDelta : 0m);
@@ -3131,6 +3327,7 @@ public class InventoryService : IInventoryService
             availableCustomerCredit = Math.Max(0m, -signed);
         }
         var products = await _db.Products.Where(p => t.Lines.Select(l => l.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var unitRules = await ResolveUnitRulesAsync(products.Values);
         var invoiceParty = t.PartyId.HasValue
             ? await _db.Parties.AsNoTracking().FirstOrDefaultAsync(p => p.Id == t.PartyId.Value)
             : null;
@@ -3157,6 +3354,7 @@ public class InventoryService : IInventoryService
         var order = new Order
         {
             Id = t.Id,
+            IssuedChequeIncomeAmount = chargeRow?.InitialAmount ?? 0m,
             ChequeIncomeAmount = chequeIncome,
             HasChequeCharge = chargeRow is not null,
             IsCancelled = cancelRecord is not null,
@@ -3194,7 +3392,8 @@ public class InventoryService : IInventoryService
                 IncomeAmount = r.IncomeAmount,
                 BalanceAfter = r.BalanceAfter,
                 UncollectedChequeExcess = r.UncollectedChequeExcess,
-                Decision = r.Decision
+                Decision = r.Decision,
+                Items = r.Lines.Select(l => HistoryItem(l.ReturnLine, l.OriginalLineId, products, false)).ToList()
             }).ToList(),
             WarehouseId = t.WarehouseId,
             WarehouseName = whName,
@@ -3254,6 +3453,7 @@ public class InventoryService : IInventoryService
                 Description = l.Description,
                 Unit = products.TryGetValue(l.ProductId, out var p2) ? p2.Unit : "",
                 IsService = products.TryGetValue(l.ProductId, out var p3) && p3.IsService,
+                AllowsFractionalQuantity = p3 is not null ? UnitRule(p3, unitRules) : null,
                 Quantity = l.Quantity,
                 Price = l.Price,
                 DiscountPercent = l.DiscountPercent,
@@ -3265,6 +3465,24 @@ public class InventoryService : IInventoryService
                 UnitCost = l.UnitCostSnapshot
             }).ToList()
         };
+
+        foreach (var ret in ordinaryReturns)
+        {
+            var summary = OrdinarySummary(ret);
+            summary.Items = ret.Lines.Select(l => HistoryItem(l, l.ReturnOfLineId!.Value, products, order.IsPurchase)).ToList();
+            order.ChequeReturns.Add(summary);
+        }
+        if (cancelRecord?.ReturnTransaction is { } reversed)
+        {
+            order.ChequeReturns.Add(new() { Id = reversed.Id, ReturnNumber = reversed.Number, Date = reversed.Date,
+                GoodsAmount = cancelRecord.ReversedGoodsAmount, VatAmount = cancelRecord.ReversedVatAmount,
+                IncomeAmount = Math.Max(0, -cancelRecord.ReversedIncomeDelta), IsCancellation = true,
+                Items = reversed.Lines.Select(l => HistoryItem(l, l.ReturnOfLineId ?? 0, products, false)).ToList() });
+        }
+        order.ChequeReturns = order.ChequeReturns.OrderBy(r => r.Date).ThenBy(r => r.Id).ToList();
+        var byLine = order.ChequeReturns.SelectMany(r => r.Items).ToLookup(l => l.OriginalLineId);
+        foreach (var line in order.Lines)
+            line.ReturnedQuantity = order.IsCancelled ? line.Quantity : byLine[line.Id].Sum(l => l.Quantity);
 
         // محاسبه سود هر سطر و پورسانت معرف (فقط برای فروش)
         await EnrichSaleProfitAsync(order);
@@ -3576,8 +3794,7 @@ public class InventoryService : IInventoryService
             if (txn.Type == TransactionType.Purchase)
                 await PurchaseChequeInterestRegistration.SyncAsync(_db, txn,
                     cmd.PurchaseChequeInterest, cmd.ClearPurchaseChequeInterest);
-            if (goodsCostBasisChanged && txn.Type == TransactionType.Sale && txn.ReferrerId is > 0 &&
-                txn.ReferrerGoodsPercentSnapshot.HasValue && txn.ReferrerServicePercentSnapshot.HasValue)
+            if (goodsCostBasisChanged && txn.Type == TransactionType.Sale && !IsOpeningDocument(txn.Description))
             {
                 var settings = await GetSettingsAsync();
                 await FreezeChargedSaleCostsAsync(txn, products, settings.CostingMethod);
@@ -3613,8 +3830,8 @@ public class InventoryService : IInventoryService
             var t = await _db.Transactions.Include(x => x.Lines).Include(x => x.Cheques).Include(x => x.Installments).FirstOrDefaultAsync(x => x.Id == id)
                 ?? throw new InvalidOperationException("سند یافت نشد.");
 
-            if (t.Type == TransactionType.WarrantyOut)
-                throw new InvalidOperationException("خروج انبار گارانتی از مسیر فاکتور قابل حذف نیست.");
+            if (t.Type is TransactionType.WarrantyOut or TransactionType.Scrap)
+                throw new InvalidOperationException("این سند خروج انبار از مسیر فاکتور قابل حذف نیست.");
             await RejectLinkedWarrantyInvoiceMutationAsync(t.Id);
             await RejectUnimplementedChequeChargeMutationAsync(t.Id);
             if (await _db.ShopExpenseCheques.AnyAsync(c => c.SourceTransactionId == t.Id))
@@ -3708,7 +3925,7 @@ public class InventoryService : IInventoryService
         if (isOpeningPlaceholder) return new List<KardexRow>();
         var source = _db.Transactions.AsNoTracking()
             .Where(t => !warehouseId.HasValue || t.WarehouseId == warehouseId.Value)
-            .SelectMany(t => t.Lines.Where(l => l.ProductId == productId), (t, l) => new
+            .SelectMany(t => t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn), (t, l) => new
             {
                 TransactionId = t.Id, LineId = l.Id, t.Date, t.Type, t.Number, t.PartyId, t.Description,
                 l.Quantity, l.Price, l.UnitCostSnapshot
@@ -3729,15 +3946,15 @@ public class InventoryService : IInventoryService
         var first = selected[0];
         var preceding = source.Where(r => r.Date < first.Date || (r.Date == first.Date &&
             (r.TransactionId < first.TransactionId || (r.TransactionId == first.TransactionId && r.LineId < first.LineId))));
-        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn)
+        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Scrap && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn)
             .OrderByDescending(r => r.Date).ThenByDescending(r => r.TransactionId).ThenByDescending(r => r.LineId)
             .FirstOrDefaultAsync();
         decimal balance = reset?.Quantity ?? 0;
         if (reset != null)
             preceding = preceding.Where(r => r.Date > reset.Date || (r.Date == reset.Date &&
                 (r.TransactionId > reset.TransactionId || (r.TransactionId == reset.TransactionId && r.LineId > reset.LineId))));
-        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn)
-            .Select(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut ? -r.Quantity : r.Quantity);
+        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn)
+            .Select(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn ? -r.Quantity : r.Quantity);
         balance += _db.Database.IsSqlite()
             ? (decimal)Math.Round(await deltas.SumAsync(q => (double?)q) ?? 0, 3)
             : await deltas.SumAsync(q => (decimal?)q) ?? 0m;
@@ -3748,7 +3965,7 @@ public class InventoryService : IInventoryService
         foreach (var r in selected)
         {
             decimal inQty = 0, outQty = 0;
-            if (r.Type is TransactionType.Sale or TransactionType.WarrantyOut) { outQty = r.Quantity; balance -= r.Quantity; }
+            if (r.Type is TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap) { outQty = r.Quantity; balance -= r.Quantity; }
             else if (r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn) { inQty = r.Quantity; balance += r.Quantity; }
             else
             {
@@ -3761,7 +3978,7 @@ public class InventoryService : IInventoryService
                 Date = r.Date, Type = r.Type, DocumentNo = r.Number,
                 PartyName = r.PartyId.HasValue && parties.TryGetValue(r.PartyId.Value, out var name) ? name : "",
                 Description = r.Description ?? "", InQty = inQty, OutQty = outQty,
-                Balance = balance, UnitPrice = r.Type == TransactionType.WarrantyOut ? (r.UnitCostSnapshot ?? 0m) : r.Price
+                Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn or TransactionType.Scrap ? (r.UnitCostSnapshot ?? r.Price) : r.Price
             });
         }
         return rows;
@@ -3851,15 +4068,17 @@ public class InventoryService : IInventoryService
         var chequeIncomes = await LoadSaleChequeIncomesAsync();
         var todaySales = txns.Where(t => t.Type == TransactionType.Sale && t.Date.Date == now.Date).Sum(t => GoodsAmount(t, chequeIncomes))
                        - txns.Where(t => t.Type == TransactionType.SaleReturn && t.Date.Date == now.Date).Sum(t => t.Amount);
-        var todayPurchases = txns.Where(t => t.Type == TransactionType.Purchase && t.Date.Date == now.Date).Sum(t => t.Amount);
+        var todayPurchases = txns.Where(t => t.Type == TransactionType.Purchase && t.Date.Date == now.Date).Sum(t => t.Amount)
+                           - txns.Where(t => t.Type == TransactionType.PurchaseReturn && t.Date.Date == now.Date).Sum(t => t.Amount);
 
         var (jy, jm, _) = PersianDate.FromGregorian(now);
         var monthStart = PersianDate.ToGregorian(jy, jm, 1);
-        var monthEnd = PersianDate.ToGregorian(jy, jm == 12 ? 1 : jm + 1, 1).AddDays(-1);
+        var monthEnd = PersianDate.ToGregorian(jm == 12 ? jy + 1 : jy, jm == 12 ? 1 : jm + 1, 1).AddDays(-1);
 
         var monthSales = txns.Where(t => t.Type == TransactionType.Sale && t.Date >= monthStart && t.Date <= monthEnd).Sum(t => GoodsAmount(t, chequeIncomes))
                        - txns.Where(t => t.Type == TransactionType.SaleReturn && t.Date >= monthStart && t.Date <= monthEnd).Sum(t => t.Amount);
-        var monthPurchases = txns.Where(t => t.Type == TransactionType.Purchase && t.Date >= monthStart && t.Date <= monthEnd).Sum(t => t.Amount);
+        var monthPurchases = txns.Where(t => t.Type == TransactionType.Purchase && t.Date >= monthStart && t.Date <= monthEnd).Sum(t => t.Amount)
+                           - txns.Where(t => t.Type == TransactionType.PurchaseReturn && t.Date >= monthStart && t.Date <= monthEnd).Sum(t => t.Amount);
 
         return new DashboardSummary
         {
@@ -4647,10 +4866,21 @@ public class InventoryService : IInventoryService
         await RejectLinkedWarrantyInvoiceMutationAsync(saleId);
         var inputs = req.Lines.Select(l => new SaleChequeReturnLineInput(l.OriginalLineId, l.Quantity)).ToList();
         var computed = await SaleChequeReturnService.PreviewAsync(_db, saleId, req.Date, inputs);
+        var stock = await ReturnStockAtDateAsync(_db, computed.Sale.WarehouseId, req.Date,
+            computed.Items.Where(i => !i.Product.IsService).Select(i => i.Product.Id));
+        var details = new List<OrderReturnItemDto>();
+        foreach (var item in computed.Items.OrderBy(i => i.OriginalLine.Id))
+        {
+            decimal? before = item.Product.IsService ? null : stock.GetValueOrDefault(item.Product.Id);
+            if (before.HasValue) stock[item.Product.Id] = before.Value + item.Quantity;
+            details.Add(new() { OriginalLineId = item.OriginalLine.Id, ProductName = item.Product.Name, Unit = item.Product.Unit,
+                Quantity = item.Quantity, GoodsBeforeVat = item.Amounts.GoodsBeforeVat, Vat = item.Amounts.Vat,
+                StockBefore = before, StockAfter = before + item.Quantity });
+        }
         var p = computed.Plan;
         return new SaleChequeReturnPreviewDto
         {
-            GoodsBeforeVat = p.GoodsBeforeVat,
+            Items = details, GoodsBeforeVat = p.GoodsBeforeVat,
             Vat = p.Vat,
             Income = p.Income,
             TotalCredit = p.TotalCredit,
@@ -4896,6 +5126,8 @@ public class InventoryService : IInventoryService
     // نباید داده‌ای را تغییر دهند که منجر به دوگانگی حساب و صورت‌حساب می‌شود.
     private async Task RejectUnimplementedChequeChargeMutationAsync(int transactionId)
     {
+        if (await _db.Transactions.AnyAsync(t => t.ReturnOfOrderId == transactionId || (t.Id == transactionId && t.ReturnOfOrderId != null)))
+            throw new InvalidOperationException("سند دارای سابقه برگشت است؛ برای حفظ سوابق، ویرایش و حذف آن مجاز نیست.");
         if (await _db.ShopOrderCreditReceipts.IgnoreQueryFilters().AnyAsync(r => r.TransactionId == transactionId))
             throw new InvalidOperationException("فاکتور دارای تاریخچه تسویه نسیه است؛ ویرایش یا حذف مستقیم آن برای حفظ سابقه مجاز نیست.");
         if (await _db.SaleChequeReceipts.AnyAsync(r => r.TransactionId == transactionId) ||
@@ -5007,7 +5239,7 @@ public class InventoryService : IInventoryService
 
         foreach (var t in txns)
         {
-            foreach (var l in t.Lines.Where(l => l.ProductId == productId))
+            foreach (var l in t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn))
             {
                 switch (t.Type)
                 {
@@ -5018,7 +5250,9 @@ public class InventoryService : IInventoryService
                         qty = newQty;
                         break;
                     case TransactionType.Sale:
+                    case TransactionType.PurchaseReturn:
                     case TransactionType.WarrantyOut:
+                    case TransactionType.Scrap:
                         qty -= l.Quantity;
                         break;
                     case TransactionType.SaleReturn:
@@ -5310,11 +5544,11 @@ public class InventoryService : IInventoryService
         var outbound = settlements.ToLookup(s => s.SaleTransactionId);
         var inbound = settlements.Where(s => s.Kind == SaleChequeCreditSettlementKind.ApplyToSale && s.TargetSaleTransactionId.HasValue)
             .ToLookup(s => s.TargetSaleTransactionId!.Value);
+        await SaleChequeSettlementLedger.EnsureStatementConsistencyAsync(_db, charges);
         var result = new Dictionary<int, ChequeStatementHistory>();
         foreach (var charge in charges)
         {
             var sale = charge.Transaction;
-            await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(_db, sale, allowUnpostedLegacy: true);
             var history = events[charge.Id];
             var saleReceipts = receipts[sale.Id];
             var saleInstReceipts = instReceipts[sale.Id];
@@ -5368,7 +5602,8 @@ public class InventoryService : IInventoryService
         await ShopOrderCashLedger.EnsureMatchedVouchersValidAsync(_db, entries);
         var trackedOrders = await _db.Transactions.AsNoTracking().Where(t => t.ShopCashLedgerEnabled && t.CashAmount > 0 &&
             t.PartyId.HasValue && partyIds.Contains(t.PartyId.Value)).ToListAsync();
-        if (trackedOrders.Any(t => entries.Count(e => e.TransactionId == t.Id && !e.ReversalDate.HasValue &&
+        var activeEntriesByOrder = entries.Where(e => !e.ReversalDate.HasValue).ToLookup(e => e.TransactionId);
+        if (trackedOrders.Any(t => activeEntriesByOrder[t.Id].Count(e =>
                 e.CompanyId == t.CompanyId && e.PartyId == t.PartyId && e.Amount == t.CashAmount &&
                 e.TrsAccountId == t.TrsAccountId && e.OrderType == t.Type) != 1 || t.CashAmount > t.SettledAmount))
             throw new InvalidOperationException("گردش نقدی فعال فاکتور در صورت‌حساب یافت نشد یا با فاکتور مطابقت ندارد.");
@@ -5403,8 +5638,8 @@ public class InventoryService : IInventoryService
         if (partyIds.Count == 0) return new();
         return await _db.PurchaseChequeInterests.AsNoTracking()
             .Where(x => x.Transaction.PartyId.HasValue && partyIds.Contains(x.Transaction.PartyId.Value))
-            .GroupBy(x => x.TransactionId)
-            .Select(g => new { TransactionId = g.Key, Amount = g.Sum(x => x.Amount) })
+            // TransactionId is unique. No decimal aggregate is needed (or supported by EF8 on SQLite).
+            .Select(x => new { x.TransactionId, x.Amount })
             .ToDictionaryAsync(x => x.TransactionId, x => x.Amount);
     }
 
@@ -5532,11 +5767,12 @@ public class InventoryService : IInventoryService
             .AsNoTracking().Include(u => u.TradeIn).Include(u => u.TargetSale).Include(u => u.TrsAccount)
             .Include(u => u.TrsVoucher).ThenInclude(v => v!.Lines)
             .Where(u => sourceIds.Contains(u.TradeInId)).ToListAsync();
+        var usesByTradeIn = uses.ToLookup(u => u.TradeInId);
         var events = new List<TradeInStatementEvent>();
         var allocations = new Dictionary<int, decimal>();
         foreach (var source in sources)
         {
-            var own = uses.Where(u => u.TradeInId == source.Id).ToList();
+            var own = usesByTradeIn[source.Id].ToList();
             if (source.CompanyId != source.Party.CompanyId || source.OperationId == Guid.Empty || source.Value <= 0 ||
                 source.ReceivedAt == default || (source.FinalizedAt.HasValue && source.FinalizedAt.Value.Date < source.ReceivedAt.Date) ||
                 (!source.FinalizedAt.HasValue && own.Count != 0) || own.Sum(u => u.Amount) > source.Value)
@@ -5581,6 +5817,123 @@ public class InventoryService : IInventoryService
         return (events, allocations);
     }
 
+    private sealed record PartyFacInvoiceStatementEvent(
+        int InvoiceId, int PartyId, DateTime Date, string DocumentNumber, string? ReferenceNumber, InvoiceKind Kind,
+        decimal Debit, decimal Credit, bool IsSettlement, int? VoucherNumber, bool IsReversal = false);
+
+    /// <summary>
+    /// گردش فاکتورهای قطعیِ اعتباری را وارد دفتر اشخاص می‌کند. فاکتور برگشت فروش
+    /// بستانکار و برگشت خرید بدهکار است؛ تخصیص دریافت/پرداخت خزانه اثر معکوس دارد.
+    /// برگشت نقدی روی حساب شخص نمی‌نشیند و در گردش صندوق/بانک ثبت شده است.
+    /// </summary>
+    private async Task<Dictionary<int, List<PartyFacInvoiceStatementEvent>>> LoadPartyFacInvoiceStatementEventsAsync(
+        IReadOnlyCollection<int> partyIds)
+    {
+        if (partyIds.Count == 0) return new();
+
+        var invoices = await _db.FacInvoices.AsNoTracking()
+            .Where(i => i.PartyId.HasValue && partyIds.Contains(i.PartyId.Value)
+                        && !i.IsDeleted && i.Status == InvoiceStatus.Confirmed
+                        && i.Settlement == SettlementType.Credit && i.TotalNet > 0
+                        && (i.Kind == InvoiceKind.Sale || i.Kind == InvoiceKind.Purchase || i.Kind == InvoiceKind.SaleReturn || i.Kind == InvoiceKind.PurchaseReturn))
+            .Select(i => new { i.Id, PartyId = i.PartyId!.Value, i.Number, i.RefNumber, i.Kind, i.Date, i.TotalNet })
+            .ToListAsync();
+        if (invoices.Count == 0) return new();
+
+        var invoiceIds = invoices.Select(i => i.Id).ToList();
+        var invoiceById = invoices.ToDictionary(i => i.Id);
+        var result = new List<PartyFacInvoiceStatementEvent>();
+        foreach (var invoice in invoices)
+        {
+            var isDebit = invoice.Kind is InvoiceKind.Sale or InvoiceKind.PurchaseReturn;
+            result.Add(new PartyFacInvoiceStatementEvent(invoice.Id, invoice.PartyId, invoice.Date,
+                invoice.Number.ToString(), invoice.RefNumber, invoice.Kind, isDebit ? invoice.TotalNet : 0m,
+                isDebit ? 0m : invoice.TotalNet, false, null));
+        }
+
+        var allocationRows = await _db.TrsInvoiceAllocations.AsNoTracking()
+            .Where(a => invoiceIds.Contains(a.InvoiceId) && a.TrsVoucher != null
+                        && a.TrsVoucher.Status == TreasuryStatus.Confirmed)
+            .Select(a => new { a.TrsVoucherId, a.InvoiceId, a.Amount,
+                VoucherTotal = a.TrsVoucher!.TotalAmount, a.TrsVoucher.Date, a.TrsVoucher.Number })
+            .ToListAsync();
+        var voucherIds = allocationRows.Select(a => a.TrsVoucherId).Distinct().ToList();
+        var allAllocationRows = new List<(int VoucherId, int InvoiceId, decimal Amount, decimal VoucherTotal)>();
+        if (voucherIds.Count > 0)
+        {
+            var allRows = await _db.TrsInvoiceAllocations.AsNoTracking()
+                .Where(a => voucherIds.Contains(a.TrsVoucherId))
+                .Select(a => new { a.TrsVoucherId, a.InvoiceId, a.Amount, VoucherTotal = a.TrsVoucher!.TotalAmount })
+                .ToListAsync();
+            allAllocationRows.AddRange(allRows.Select(a => (a.TrsVoucherId, a.InvoiceId, a.Amount, a.VoucherTotal)));
+        }
+
+        // تخصیص‌های قدیمیِ تک‌فاکتوری پیش از جدول TrsInvoiceAllocations.
+        var legacyRows = await _db.TrsVouchers.AsNoTracking()
+            .Where(v => v.InvoiceId.HasValue && invoiceIds.Contains(v.InvoiceId.Value)
+                        && v.Status == TreasuryStatus.Confirmed && !v.InvoiceAllocations.Any())
+            .Select(v => new { VoucherId = v.Id, InvoiceId = v.InvoiceId!.Value, v.TotalAmount, v.Date, v.Number })
+            .ToListAsync();
+        foreach (var legacy in legacyRows)
+            allAllocationRows.Add((legacy.VoucherId, legacy.InvoiceId, legacy.TotalAmount, legacy.TotalAmount));
+
+        var allVoucherIds = allAllocationRows.Select(a => a.VoucherId).Distinct().ToList();
+        if (allVoucherIds.Count == 0) return result.GroupBy(e => e.PartyId).ToDictionary(g => g.Key, g => g.ToList());
+
+        var voucherMeta = allocationRows.GroupBy(a => a.TrsVoucherId).ToDictionary(g => g.Key,
+            g => (g.First().Date, g.First().Number));
+        foreach (var legacy in legacyRows) voucherMeta[legacy.VoucherId] = (legacy.Date, legacy.Number);
+        // A later bounce must not erase a valid refund from a previous period. Replay only the
+        // dated changes to the reversed cheque total, then apportion each delta with treasury's math.
+        var cheques = (await _db.TrsCheques.AsNoTracking().Include(c => c.Actions)
+            .Where(c => c.TrsVoucherId.HasValue && allVoucherIds.Contains(c.TrsVoucherId.Value)).ToListAsync())
+            .ToLookup(c => c.TrsVoucherId!.Value);
+        foreach (var group in allAllocationRows.GroupBy(a => a.VoucherId))
+        {
+            var meta = voucherMeta[group.Key];
+            var sources = group.Select(a => new InvoiceSettlementSource { VoucherId = a.VoucherId, InvoiceId = a.InvoiceId,
+                Amount = a.Amount, VoucherTotal = a.VoucherTotal }).ToList();
+            var changes = new SortedDictionary<DateTime, decimal> { [meta.Date.Date] = 0m };
+            foreach (var cheque in cheques[group.Key])
+            {
+                bool reversed = false;
+                void Change(DateTime date, ChequeStatus status)
+                {
+                    var next = status is ChequeStatus.Bounced or ChequeStatus.Cancelled;
+                    if (next == reversed) return;
+                    var day = date.Date < meta.Date.Date ? meta.Date.Date : date.Date;
+                    changes[day] = changes.GetValueOrDefault(day) + (next ? cheque.Amount : -cheque.Amount);
+                    reversed = next;
+                }
+                foreach (var action in cheque.Actions.OrderBy(a => a.Date).ThenBy(a => a.Id)) Change(action.Date, action.Status);
+                if ((cheque.Status is ChequeStatus.Bounced or ChequeStatus.Cancelled) != reversed)
+                {
+                    if (cheque.StatusDate is not DateTime date || cheque.Actions.Any(a => a.Date.Date > date.Date))
+                        throw new InvalidOperationException("تاریخ تغییر وضعیت چک خزانه مشخص نیست؛ برای صورت‌حساب، سوابق چک را بررسی کنید.");
+                    Change(date, cheque.Status);
+                }
+            }
+            var reversedAmount = 0m;
+            var previous = new Dictionary<int, decimal>();
+            foreach (var (day, change) in changes)
+            {
+                reversedAmount += change;
+                var effective = InvoiceSettlementMath.Calculate(sources, new Dictionary<int, decimal> { [group.Key] = reversedAmount });
+                foreach (var (id, amount) in effective)
+                {
+                    var delta = amount - previous.GetValueOrDefault(id);
+                    if (delta == 0 || !invoiceById.TryGetValue(id, out var invoice)) continue;
+                    var signed = invoice.Kind is InvoiceKind.Sale or InvoiceKind.PurchaseReturn ? -delta : delta;
+                    result.Add(new PartyFacInvoiceStatementEvent(id, invoice.PartyId, day, invoice.Number.ToString(),
+                        invoice.RefNumber, invoice.Kind, Math.Max(0m, signed), Math.Max(0m, -signed), true, meta.Number, delta < 0));
+                }
+                previous = effective;
+            }
+        }
+
+        return result.GroupBy(e => e.PartyId).ToDictionary(g => g.Key, g => g.OrderBy(e => e.Date).ThenBy(e => e.InvoiceId).ToList());
+    }
+
     public async Task<PartyStatementReportDto> GetPartyStatementSummaryReportAsync(PartyType? type = null, DateTime? from = null, DateTime? to = null, string? search = null)
     {
         DateRangeFilter.EnsureValid(from, to);
@@ -5616,6 +5969,7 @@ public class InventoryService : IInventoryService
             .Where(s => !chequeHistory.ContainsKey(s.TargetSaleTransactionId!.Value))
             .ToLookup(s => s.TargetSaleTransactionId!.Value);
         var purchaseInterestByTxn = await LoadPurchaseChequeInterestAsync(partyIds);
+        var facInvoiceEvents = await LoadPartyFacInvoiceStatementEventsAsync(partyIds);
 
         // اسناد فروشگاه
         var txns = await _db.Transactions.AsNoTracking()
@@ -5647,11 +6001,11 @@ public class InventoryService : IInventoryService
                 // خرید = افزایش بدهی ما به شخص (بستانکار شدن طرف حساب)
                 var initialSaleTotal = t.Type == TransactionType.Sale && chequeHistory.TryGetValue(t.Id, out var saleHistory)
                     ? t.Amount - saleHistory.CurrentIncome + saleHistory.InitialIncome : t.Amount;
-                decimal debit = t.Type == TransactionType.Sale ? initialSaleTotal : 0;
+                decimal debit = t.Type == TransactionType.Sale ? initialSaleTotal : t.Type == TransactionType.PurchaseReturn && t.ReturnOfOrderId.HasValue ? t.Amount : 0;
                 // سود چک خرید تعهد ما به تأمین‌کننده است (هزینهٔ مالی) و مبلغ فاکتور
                 // (کالا) را بالا نمی‌برد؛ در صورت‌حساب طرف حساب هر دو بستانکار می‌شوند.
                 decimal credit = t.Type == TransactionType.Purchase
-                    ? t.Amount + purchaseInterestByTxn.GetValueOrDefault(t.Id) : 0;
+                    ? t.Amount + purchaseInterestByTxn.GetValueOrDefault(t.Id) : t.Type == TransactionType.SaleReturn && t.ReturnOfOrderId.HasValue ? t.Amount : 0;
 
                 // برای فروش دارای سود، فقط نقد اولیه در تاریخ فاکتور قرار می‌گیرد؛ وصول‌ها تاریخ مستقل دارند.
                 if (t.Type == TransactionType.Sale && (t.SettledAmount > 0 ||
@@ -5783,6 +6137,14 @@ public class InventoryService : IInventoryService
                 else if (!to.HasValue || e.Date.Date <= to.Value.Date) { periodDebit += e.Debit; periodCredit += e.Credit; }
             }
 
+            foreach (var e in facInvoiceEvents.GetValueOrDefault(p.Id) ?? new())
+            {
+                if (from.HasValue && e.Date.Date < from.Value.Date)
+                { openDebit += e.Debit; openCredit += e.Credit; }
+                else if (!to.HasValue || e.Date.Date <= to.Value.Date)
+                { periodDebit += e.Debit; periodCredit += e.Credit; }
+            }
+
             var item = new PartyBalanceSummaryDto
             {
                 PartyId = p.Id,
@@ -5842,6 +6204,8 @@ public class InventoryService : IInventoryService
             .Where(s => !chequeHistory.ContainsKey(s.TargetSaleTransactionId!.Value))
             .ToLookup(s => s.TargetSaleTransactionId!.Value);
         var purchaseInterestByTxn = await LoadPurchaseChequeInterestAsync(new[] { partyId });
+        var facInvoiceEvents = await LoadPartyFacInvoiceStatementEventsAsync(new[] { partyId });
+        var partyFacInvoiceEvents = facInvoiceEvents.GetValueOrDefault(partyId) ?? new List<PartyFacInvoiceStatementEvent>();
 
         var result = new PartyStatementDetailDto
         {
@@ -5865,9 +6229,9 @@ public class InventoryService : IInventoryService
 
             var initialSaleTotal = t.Type == TransactionType.Sale && chequeHistory.TryGetValue(t.Id, out var saleHistory)
                 ? t.Amount - saleHistory.CurrentIncome + saleHistory.InitialIncome : t.Amount;
-            decimal debit = t.Type == TransactionType.Sale ? initialSaleTotal : 0;
+            decimal debit = t.Type == TransactionType.Sale ? initialSaleTotal : t.Type == TransactionType.PurchaseReturn && t.ReturnOfOrderId.HasValue ? t.Amount : 0;
             decimal credit = t.Type == TransactionType.Purchase
-                ? t.Amount + purchaseInterestByTxn.GetValueOrDefault(t.Id) : 0;
+                ? t.Amount + purchaseInterestByTxn.GetValueOrDefault(t.Id) : t.Type == TransactionType.SaleReturn && t.ReturnOfOrderId.HasValue ? t.Amount : 0;
             // Initial cash still occurred even when cancellation later brought SettledAmount to zero.
             if (t.SettledAmount > 0 || (t.Type == TransactionType.Sale && chequeHistory.ContainsKey(t.Id) && t.CashAmount > 0))
             {
@@ -5961,6 +6325,12 @@ public class InventoryService : IInventoryService
         {
             openDebit += e.Debit; openCredit += e.Credit; runningBalance += e.Debit - e.Credit;
         }
+        foreach (var e in partyFacInvoiceEvents.Where(e => from.HasValue && e.Date.Date < from.Value.Date))
+        {
+            openDebit += e.Debit;
+            openCredit += e.Credit;
+            runningBalance += e.Debit - e.Credit;
+        }
         result.OpeningBalance = runningBalance;
 
         // سطر ابتدایی: مانده اول دوره / افتتاحیه
@@ -5976,6 +6346,17 @@ public class InventoryService : IInventoryService
                 Credit = runningBalance < 0 ? Math.Abs(runningBalance) : 0,
                 Balance = runningBalance
             });
+        }
+
+        foreach (var ret in txns.Where(t => t.ReturnOfOrderId.HasValue && (!from.HasValue || t.Date >= from.Value.Date) && (!to.HasValue || t.Date.Date <= to.Value.Date)))
+        {
+            bool purchaseReturn = ret.Type == TransactionType.PurchaseReturn;
+            if (!purchaseReturn) result.SaleGoodsTotal -= ret.Amount;
+            result.TotalDebit += purchaseReturn ? ret.Amount : 0m;
+            result.TotalCredit += purchaseReturn ? 0m : ret.Amount;
+            result.Rows.Add(new PartyStatementRowDto { Date = ret.Date, TransactionId = ret.ReturnOfOrderId!.Value,
+                DocumentNumber = ret.Number, Title = purchaseReturn ? "برگشت از خرید" : "برگشت از فروش", Description = ret.Description ?? "",
+                Debit = purchaseReturn ? ret.Amount : 0m, Credit = purchaseReturn ? 0m : ret.Amount });
         }
 
         // سطرهای گردش طی دوره
@@ -6032,6 +6413,14 @@ public class InventoryService : IInventoryService
                     Debit = income,
                     Balance = runningBalance
                 });
+            }
+
+            if (t.Type == TransactionType.Purchase && purchaseInterestByTxn.TryGetValue(t.Id, out var interest) && interest > 0)
+            {
+                runningBalance -= interest;
+                result.TotalCredit += interest;
+                result.Rows.Add(new PartyStatementRowDto { Date = t.Date, TransactionId = t.Id, DocumentNumber = t.Number,
+                    Title = "سود چک خرید", Description = $"هزینه مالی ثبت‌شده برای فاکتور {t.Number}", Credit = interest, Balance = runningBalance });
             }
 
             // در فاکتور دارای سود فقط دریافت نقدی اولیه در تاریخ فاکتور قرار می‌گیرد.
@@ -6226,6 +6615,51 @@ public class InventoryService : IInventoryService
                 });
             }
         }
+        foreach (var e in partyFacInvoiceEvents.Where(e =>
+                     (!from.HasValue || e.Date.Date >= from.Value.Date) &&
+                     (!to.HasValue || e.Date.Date <= to.Value.Date)))
+        {
+            var kindTitle = e.Kind switch
+            {
+                InvoiceKind.Sale => "فاکتور فروش",
+                InvoiceKind.Purchase => "فاکتور خرید",
+                InvoiceKind.SaleReturn => "برگشت از فروش",
+                InvoiceKind.PurchaseReturn => "برگشت از خرید",
+                _ => "فاکتور"
+            };
+            var source = string.IsNullOrWhiteSpace(e.ReferenceNumber) ? "شماره عطف ثبت نشده" : $"شماره عطف {e.ReferenceNumber}";
+            var title = e.IsSettlement
+                ? (e.Kind switch
+                {
+                    InvoiceKind.SaleReturn => "تسویه بستانکاری برگشت از فروش",
+                    InvoiceKind.PurchaseReturn => "تسویه طلب برگشت از خرید",
+                    InvoiceKind.Sale => "تسویه فاکتور فروش",
+                    InvoiceKind.Purchase => "تسویه فاکتور خرید",
+                    _ => "تسویه فاکتور"
+                })
+                : kindTitle;
+            var description = e.IsSettlement
+                ? $"سند خزانه شماره {e.VoucherNumber}؛ تسویه بابت {kindTitle} شماره {e.DocumentNumber}"
+                : (e.Kind switch
+                {
+                    InvoiceKind.SaleReturn => $"برگشت ثبت‌شده از فروش در ماژول فاکتور؛ مرجع: {source}",
+                    InvoiceKind.PurchaseReturn => $"برگشت ثبت‌شده از خرید در ماژول فاکتور؛ مرجع: {source}",
+                    _ => $"فاکتور اعتباری قطعی در ماژول فاکتور شماره {e.DocumentNumber}"
+                });
+            result.TotalDebit += e.Debit;
+            result.TotalCredit += e.Credit;
+            result.Rows.Add(new PartyStatementRowDto
+            {
+                Date = e.Date,
+                TransactionId = e.InvoiceId,
+                DocumentNumber = e.IsSettlement ? $"خزانه {e.VoucherNumber}" : e.DocumentNumber,
+                Title = e.IsReversal ? $"برگشت {title}" : title,
+                Description = description,
+                Debit = e.Debit,
+                Credit = e.Credit
+            });
+        }
+
         foreach (var e in shopCashEvents.Where(e => !e.IsOpening &&
                      (!from.HasValue || e.Date.Date >= from.Value.Date) && (!to.HasValue || e.Date.Date <= to.Value.Date)))
         {

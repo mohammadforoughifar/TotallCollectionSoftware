@@ -67,6 +67,9 @@ public class OrdersController : ApiControllerBase
         order.TotalProfit = null;
         order.NetProfit = null;
         order.CommissionAmount = null;
+        order.CommissionOverrideAmount = null;
+        order.CommissionIsManual = false;
+        order.CommissionClamped = false;
         order.ReferrerGoodsCommissionPercent = null;
         order.ReferrerServiceCommissionPercent = null;
         order.CommissionRatesAreHistorical = false;
@@ -106,6 +109,24 @@ public class OrdersController : ApiControllerBase
         if (result.Items.Any(o => o.Type is TransactionType.Sale or TransactionType.SaleReturn) && !canViewProfit)
             foreach (var order in result.Items) RemoveSaleProfit(order);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// جستجوی کالا برای انتخاب در فرایند برگشت از خرید، بدون اطلاعات هزینه.
+    /// </summary>
+    [HttpGet("purchase-return-products")]
+    public async Task<ActionResult<PagedResult<PurchaseReturnProductDto>>> PurchaseReturnProducts([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        => Ok(await _service.SearchPurchaseReturnProductsAsync(search, page, pageSize));
+
+    /// <summary>فهرست ردیف‌های خرید نامزد برگشت؛ ثبت فقط از مسیر عادی برگشت انجام می‌شود.</summary>
+    [HttpGet("purchase-return-lines")]
+    public async Task<ActionResult<PagedResult<PurchaseReturnLineCandidateDto>>> PurchaseReturnLines(
+        [FromQuery] PurchaseReturnLineQuery query)
+    {
+        if (query.From.HasValue && query.To.HasValue && query.From.Value.Date > query.To.Value.Date)
+            return BadRequest(new { message = "تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد." });
+
+        return Ok(await _service.SearchPurchaseReturnLinesAsync(query));
     }
 
     /// <summary>مجوز مؤثر فعلی برای نمایش سود، مستقل از claim قدیمی داخل توکن.</summary>
@@ -421,6 +442,16 @@ public class OrdersController : ApiControllerBase
         await _service.ChangeSaleChequeStatusAsync(chequeId, cmd, CurrentActor);
         return Ok(new { ok = true });
     }
+
+    [HttpPost("{id:int}/return-preview")]
+    [Inventory.Api.Infrastructure.RequirePermission("Orders", "Update")]
+    public async Task<ActionResult<SaleChequeReturnPreviewDto>> PreviewReturn(int id, [FromBody] SaleChequeReturnPreviewRequest request)
+        => Ok(await _service.PreviewOrderReturnAsync(id, request));
+
+    [HttpPost("{id:int}/returns")]
+    [Inventory.Api.Infrastructure.RequirePermission("Orders", "Update")]
+    public async Task<ActionResult<SaleChequeReturnSummaryDto>> PostReturn(int id, [FromBody] SaleChequeReturnCommand cmd)
+        => Ok(await _service.PostOrderReturnAsync(id, cmd, CurrentActor));
 
     /// <summary>پیش‌نمایش برگشت کالای فاکتور دارای تاخیر تادیه چک بدون تغییر داده.</summary>
     [HttpPost("{id:int}/cheque-return-preview")]

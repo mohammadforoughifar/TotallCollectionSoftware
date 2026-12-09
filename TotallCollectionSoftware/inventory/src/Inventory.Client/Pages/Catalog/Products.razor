@@ -25,7 +25,7 @@
                        PdfLabel="چاپ فهرست"
                        PdfTitle="پیش‌نمایش و چاپ فهرست کالاها"
                        ExcelLabel="خروجی اکسل"
-                       ExcelTitle="خروجی اکسل از همه کالاهای فهرست"
+                       ExcelTitle="خروجی سازگار با قالب ورود اکسل؛ کالاها و خدمات در برگه‌های جداگانه"
                        ButtonClass="btn-sm btn-outline-secondary" />
         <button class="btn btn-outline-primary" @onclick="() => OpenImport(ProductImportKind.Goods)">
             <i class="bi bi-file-earmark-excel"></i> ورود کالا از اکسل
@@ -47,6 +47,32 @@
                     <span class="input-group-text"><i class="bi bi-search"></i></span>
                     <input class="form-control" placeholder="جستجوی نام، کد، گروه یا بارکد…" @bind="search" @onkeydown="OnSearchKey" />
                     <button class="btn btn-primary" @onclick="OnSearch">جستجو</button>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="input-group" title="با انتخاب گروه والد، کالاهای زیرگروه‌های آن نیز نمایش داده می‌شوند.">
+                    <span class="input-group-text"><i class="bi bi-diagram-3"></i></span>
+                    <select class="form-select" aria-label="فیلتر بر اساس گروه کالا"
+                            value="@(categoryFilterId?.ToString() ?? "")" @onchange="OnCategoryFilterChanged">
+                        <option value="">همه گروه‌ها</option>
+                        @foreach (var category in categoryFilterOptions)
+                        {
+                            <option value="@category.Id">@CategoryFilterLabel(category)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="input-group" title="کالاهای اختصاص‌یافته به انبار انتخاب‌شده نمایش داده می‌شوند.">
+                    <span class="input-group-text"><i class="bi bi-building"></i></span>
+                    <select class="form-select" aria-label="فیلتر بر اساس انبار"
+                            value="@(warehouseFilterId?.ToString() ?? "")" @onchange="OnWarehouseFilterChanged">
+                        <option value="">همهٔ انبارها</option>
+                        @foreach (var warehouse in whLookup)
+                        {
+                            <option value="@warehouse.Id">@warehouse.Name</option>
+                        }
+                    </select>
                 </div>
             </div>
             <div class="col-md-auto">
@@ -116,7 +142,7 @@
                                     }
                                     else if (string.IsNullOrEmpty(p.WarehouseName))
                                     {
-                                        <span class="badge badge-soft-muted fs-8">همه انبارها</span>
+                                        <span class="badge badge-soft-warning fs-8">نیازمند تخصیص انبار</span>
                                     }
                                     else
                                     {
@@ -364,13 +390,24 @@
             {
                 <div class="pf-sec"><span>موجودی</span></div>
                 <div class="pf-row">
-                    @if (!editing)
-                    {
-                        <div class="pf-field">
-                            <label class="form-label">موجودی اول دوره</label>
-                            <input class="form-control num" value="@fInitial" @oninput="@(e => fInitial = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" placeholder="۰" data-initial-quantity />
-                        </div>
-                    }
+                    <div class="pf-field">
+                        <label class="form-label">موجودی اول دوره</label>
+                        <input class="form-control num" value="@fInitial" @oninput="@(e => fInitial = FormatMoney(e.Value))"
+                               inputmode="decimal" dir="ltr" placeholder="۰" data-initial-quantity
+                               disabled="@(editing && !initialQuantityEditable)" />
+                        @if (editing && !initialQuantityEditable)
+                        {
+                            <div class="fs-8 text-warning mt-1">برای این کالا سند تک‌قلمیِ بدون گردش جانبی برای ویرایش در این فرم وجود ندارد؛ از سوابق انبار ویرایش کنید.</div>
+                        }
+                        else if (editing)
+                        {
+                            <div class="fs-8 text-muted mt-1">با ذخیره، سند موجودی اول دوره در همان انبار اصلاح و موجودی پس از گردش‌ها بازمحاسبه می‌شود.</div>
+                        }
+                        else
+                        {
+                            <div class="fs-8 text-muted mt-1">برای کالای جدید، در انبار انتخاب‌شده ثبت می‌شود.</div>
+                        }
+                    </div>
                     <div class="pf-field">
                         <label class="form-label">نقطه سفارش</label>
                         <input class="form-control num" value="@fReorder" @oninput="@(e => fReorder = FormatMoney(e.Value))" inputmode="decimal" dir="ltr" placeholder="۰" />
@@ -391,14 +428,15 @@
                 @if (!form.IsService)
                 {
                     <div class="pf-field">
-                        <label class="form-label">انبار اختصاصی</label>
-                        <select class="form-select" @bind="prodWarehouseIdStr">
-                            <option value="0">— همه انبارها —</option>
+                        <label class="form-label">انبار کالا <span class="text-danger">*</span></label>
+                        <select class="form-select" @bind="prodWarehouseIdStr" required>
+                            <option value="" disabled>— انتخاب انبار (الزامی) —</option>
                             @foreach (var w in whLookup)
                             {
                                 <option value="@w.Id">@w.Name</option>
                             }
                         </select>
+                        <div class="fs-8 text-muted mt-1">هر کالا باید به یک انبار مشخص اختصاص داده شود؛ جابه‌جایی موجودی با سند انتقال انجام می‌شود.</div>
                     </div>
                 }
                 <div class="pf-field">
@@ -441,6 +479,7 @@
                 </button>
                 را دانلود کنید، @(importKind == ProductImportKind.Services ? "خدمات" : "کالاها") را مطابق آن وارد کرده و سپس فایل را بارگذاری نمایید.
                 فایل نمونه ستونهای «ارزش افزوده» و «@(importKind == ProductImportKind.Services ? "وضعیت خدمت" : "وضعیت کالا")» را هم دارد@(importKind == ProductImportKind.Goods ? "؛ ستون «تعداد اولیه» موجودی اول دوره هر کالا در انبار انتخابی است و همهٔ سطرهای دارای موجودی در یک سند خریدِ موجودی اولیه ثبت می‌شوند" : "").
+                فایل خروجی فهرست کالاها نیز همین قالب را دارد؛ برگهٔ کالا یا خدمات بر اساس نوع انتخاب‌شده خوانده می‌شود.
                 @if (importKind == ProductImportKind.Goods)
                 {
                     <span>گروه یا واحد جدید به‌صورت خودکار در اطلاعات پایه ساخته می‌شود.</span>
@@ -550,18 +589,21 @@
     private int total, page = 1, pageCount = 1;
     private const int PageSize = 12;
     private string search = "";
+    private int? categoryFilterId, warehouseFilterId;
     private bool belowOnly, loading = true;
 
     // خروجی گزارش همه ردیف‌های منطبق با فیلترها را می‌گیرد، نه فقط صفحهٔ فعلی.
     private Dictionary<string, object?> ProductExportQuery => new()
     {
         ["search"] = search,
+        ["categoryId"] = categoryFilterId is > 0 ? categoryFilterId.Value : null,
+        ["warehouseId"] = warehouseFilterId is > 0 ? warehouseFilterId.Value : null,
         ["below"] = belowOnly,
         ["maxRows"] = 50000
     };
 
     private Product form = new();
-    private bool showModal, saving;
+    private bool showModal, saving, initialQuantityEditable = true;
     private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "", fVat = "0";
     private bool editing => form.Id != 0;
 
@@ -569,9 +611,10 @@
         ? (editing ? "ویرایش خدمت" : "خدمت جدید")
         : (editing ? "ویرایش کالا" : "کالای جدید");
     private List<ProductCategory> categories = new();
+    private List<ProductCategory> categoryFilterOptions = new();
     private List<MeasureUnit> units = new();
     private List<LookupItem> whLookup = new();
-    private string prodWarehouseIdStr = "0";
+    private string prodWarehouseIdStr = "";
 
     // ---------- تصویر کالا ----------
     private string? imagePreviewData;
@@ -667,11 +710,25 @@
     {
         try
         {
-            categories = await CategorySvc.GetAllAsync(activeOnly: true);
+            await LoadCategoryLookups();
             units = await UnitSvc.GetAllAsync(activeOnly: true);
             whLookup = await WarehouseSvc.GetLookupsAsync();
         }
         catch { /* عدم دسترسی به اطلاعات پایه مانع کار صفحه نمی‌شود */ }
+    }
+
+    private async Task LoadCategoryLookups()
+    {
+        categories = await CategorySvc.GetAllAsync(activeOnly: true);
+        categoryFilterOptions = await CategorySvc.GetAllAsync(activeOnly: false);
+    }
+
+    private static string CategoryFilterLabel(ProductCategory category)
+    {
+        var path = string.IsNullOrWhiteSpace(category.FullPath)
+            ? category.Name
+            : category.FullPath.Replace(" ← ", " › ");
+        return category.IsActive ? path : $"{path} (غیرفعال)";
     }
 
     private void OpenImport(ProductImportKind kind)
@@ -881,7 +938,8 @@
         loading = true;
         try
         {
-            var res = await ProductSvc.GetProductsAsync(search, belowOnly, page, PageSize);
+            var res = await ProductSvc.GetProductsAsync(search, belowOnly, page, PageSize,
+                warehouseId: warehouseFilterId, categoryId: categoryFilterId);
             items = res.Items;
             total = res.TotalCount;
             pageCount = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
@@ -891,6 +949,24 @@
     }
 
     private async Task OnSearch() { page = 1; await Load(); }
+
+    private async Task OnCategoryFilterChanged(ChangeEventArgs e)
+    {
+        categoryFilterId = int.TryParse(e.Value?.ToString(), out var selectedId) && selectedId > 0
+            ? selectedId
+            : null;
+        page = 1;
+        await Load();
+    }
+
+    private async Task OnWarehouseFilterChanged(ChangeEventArgs e)
+    {
+        warehouseFilterId = int.TryParse(e.Value?.ToString(), out var selectedId) && selectedId > 0
+            ? selectedId
+            : null;
+        page = 1;
+        await Load();
+    }
 
     private async Task OnBelowChanged(ChangeEventArgs e)
     {
@@ -908,35 +984,44 @@
     {
         await LoadLookups();
         form = new Product { IsActive = true, Unit = "عدد", InvoiceVatValue = 0 };
+        initialQuantityEditable = true;
         fSale = fPurchase = fReorder = fMax = fInitial = "";
         fVat = "0";
-        prodWarehouseIdStr = "0";
+        prodWarehouseIdStr = "";
         imagePreviewData = null; uploadError = null; uploadingImage = false;
         ResetInlineCat(); ResetInlineUnit();
         showModal = true;
     }
 
-    private void OpenEdit(Product p)
+    private async Task OpenEdit(Product p)
     {
-        form = new Product
+        Product details;
+        try
         {
-            Id = p.Id, Code = p.Code, Name = p.Name, Category = p.Category, Barcode = p.Barcode,
-            Unit = p.Unit, SalePrice = p.SalePrice, PurchasePrice = p.PurchasePrice,
-            InvoiceVatValue = p.InvoiceVatValue ?? 0, TaxCode = p.TaxCode, ReorderPoint = p.ReorderPoint, MaxStock = p.MaxStock, Description = p.Description,
-            IsActive = p.IsActive, IsService = p.IsService, WarehouseId = p.WarehouseId, CreatedAt = p.CreatedAt,
-            ImageUrl = p.ImageUrl
-        };
-        prodWarehouseIdStr = (p.WarehouseId ?? 0).ToString();
+            details = await ProductSvc.GetByIdAsync(p.Id)
+                ?? throw new InvalidOperationException("کالا برای ویرایش یافت نشد.");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(ex.Message);
+            return;
+        }
+
+        form = details;
+        initialQuantityEditable = details.InitialQuantity.HasValue;
+        prodWarehouseIdStr = details.WarehouseId?.ToString() ?? "";
 
         // اگر گروه کالای فعلی در فهرست گروه‌های فعال نبود، موقتاً اضافه می‌شود تا انتخاب حفظ شود
-        if (!string.IsNullOrWhiteSpace(p.Category) && !categories.Any(c => c.Name == p.Category))
-            categories.Add(new ProductCategory { Name = p.Category });
+        if (!string.IsNullOrWhiteSpace(details.Category) && !categories.Any(c => c.Name == details.Category))
+            categories.Add(new ProductCategory { Name = details.Category });
         // Do not round a pre-existing fractional price merely by opening the editor.
-        fSale = Fa.MoneyExact(p.SalePrice); fPurchase = Fa.MoneyExact(p.PurchasePrice);
-        fReorder = Fa.Digits(p.ReorderPoint.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
-        fMax = Fa.Digits(p.MaxStock.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
-        fInitial = ""; // تعداد اولیه فقط در تعریف کالای تازه گرفته می‌شود
-        fVat = (p.InvoiceVatValue ?? 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        fSale = Fa.MoneyExact(details.SalePrice); fPurchase = Fa.MoneyExact(details.PurchasePrice);
+        fReorder = Fa.Digits(details.ReorderPoint.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
+        fMax = Fa.Digits(details.MaxStock.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
+        fInitial = details.InitialQuantity is > 0
+            ? Fa.Digits(details.InitialQuantity.Value.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture))
+            : "";
+        fVat = (details.InvoiceVatValue ?? 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         imagePreviewData = null; uploadError = null; uploadingImage = false;
         ResetInlineCat(); ResetInlineUnit();
         showModal = true;
@@ -1049,7 +1134,7 @@
                 ParentId = int.TryParse(newCatParentId, out var pid) && pid > 0 ? pid : null,
                 IsActive = true
             });
-            categories = await CategorySvc.GetAllAsync(activeOnly: true);
+            await LoadCategoryLookups();
             form.Category = saved?.Name ?? name;   // کمبو بلافاصله روی گروه تازه می‌رود
             ResetInlineCat();
             Toast.Success($"گروه «{name}» ثبت شد.");
@@ -1177,34 +1262,39 @@
                 Toast.Error($"واحد «{form.Unit}» فقط مقدار صحیح میپذیرد؛ نقطهٔ سفارش و حداکثر موجودی نمیتوانند اعشاری باشند.");
                 return;
             }
+            var assignedWarehouseId = int.TryParse(prodWarehouseIdStr, out var pw) && pw > 0 ? pw : (int?)null;
+            if (assignedWarehouseId is null)
+            {
+                Toast.Error("برای ثبت هر کالا، انتخاب یک انبار مشخص الزامی است.");
+                return;
+            }
+
             form.SalePrice = salePrice;
             form.PurchasePrice = purchasePrice;
             form.ReorderPoint = reorder;
             form.MaxStock = maxStock;
-            form.WarehouseId = int.TryParse(prodWarehouseIdStr, out var pw) && pw > 0 ? pw : null;
+            form.WarehouseId = assignedWarehouseId;
 
-            // تعداد اولیه فقط در تعریف کالای تازه گرفته می‌شود؛ ویرایش موجودی از مسیر اسناد انبار است.
-            if (!editing)
+            var initial = Fa.ParseDecimal(fInitial);
+            if (initial < 0)
             {
-                var initial = Fa.ParseDecimal(fInitial);
-                if (initial < 0)
-                {
-                    Toast.Error("تعداد اولیه نمی‌تواند منفی باشد.");
-                    return;
-                }
-                if (!UnitAllowsFraction() && !ShopQuantityRules.IsWhole(initial))
-                {
-                    Toast.Error($"واحد «{form.Unit}» فقط مقدار صحیح می‌پذیرد؛ تعداد اولیه نمی‌تواند اعشاری باشد.");
-                    return;
-                }
-                if (initial != decimal.Round(initial, 3))
-                {
-                    Toast.Error("تعداد اولیه حداکثر تا سه رقم اعشار قابل ثبت است.");
-                    return;
-                }
-                form.InitialQuantity = initial > 0 ? initial : null;
+                Toast.Error("موجودی اول دوره نمی‌تواند منفی باشد.");
+                return;
             }
-            else form.InitialQuantity = null;
+            if (!UnitAllowsFraction() && !ShopQuantityRules.IsWhole(initial))
+            {
+                Toast.Error($"واحد «{form.Unit}» فقط مقدار صحیح می‌پذیرد؛ موجودی اول دوره نمی‌تواند اعشاری باشد.");
+                return;
+            }
+            if (initial != decimal.Round(initial, 3))
+            {
+                Toast.Error("موجودی اول دوره حداکثر تا سه رقم اعشار قابل ثبت است.");
+                return;
+            }
+            if (!editing)
+                form.InitialQuantity = initial > 0 ? initial : null;
+            else
+                form.InitialQuantity = initialQuantityEditable ? initial : null;
         }
 
         form.InvoiceVatValue = string.IsNullOrWhiteSpace(fVat) ? 0 : Fa.ParseDecimal(fVat);

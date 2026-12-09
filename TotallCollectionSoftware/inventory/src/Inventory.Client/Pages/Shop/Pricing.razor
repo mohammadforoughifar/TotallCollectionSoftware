@@ -67,7 +67,7 @@ else
                         <select id="priceGroup" class="form-select" @bind="categoryId" @bind:after="OnScopeChanged" disabled="@(!CanManage || busy || categoryId == 0)">
                             <option value="-1">انتخاب گروه…</option>
                             @if (categoryId == 0) { <option value="0">همهٔ گروه‌ها انتخاب شده‌اند</option> }
-                            @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+                            @foreach (var c in categories) { <option value="@c.Id">@c.Name@(c.HasChildren ? " — گروه والد" : "")</option> }
                         </select>
                     </div>
                     @* بایند مستقیم select روی مقدار bool در بلیزور پشتیبانی نمیشود (تبدیل رشته به bool
@@ -79,7 +79,13 @@ else
                 </div>
                 <p class="pricing-intro">خدمات و کالاهای بدون قیمت معتبر تغییر نمی‌کنند.</p>
                 <div class="pricing-actions">
-                    <div class="form-check"><input id="includeChildren" class="form-check-input" type="checkbox" @bind="includeDescendants" disabled="@(!CanManage || busy || categoryId <= 0)" /><label for="includeChildren" class="form-check-label">زیرگروه‌ها نیز اعمال شوند</label></div>
+                    <div>
+                        <div class="form-check"><input id="includeChildren" class="form-check-input" type="checkbox" @bind="includeDescendants" disabled="@(!CanManage || busy || categoryId <= 0 || !SelectedCategoryHasChildren)" /><label for="includeChildren" class="form-check-label">زیرگروه‌ها نیز اعمال شوند</label></div>
+                        @if (SelectedCategoryHasChildren)
+                        {
+                            <small class="pricing-intro d-block" role="status">برای گروه والد، این گزینه به‌صورت پیش‌فرض فعال است و تغییر قیمت به همهٔ زیرگروه‌ها می‌رسد.</small>
+                        }
+                    </div>
                     @if (CanManage) { <button class="btn btn-outline-primary" @onclick="LoadPreview" disabled="@busy"><i class="bi bi-eye"></i> پیش‌نمایش تغییرات</button> }
                 </div>
                 @if (preview is not null)
@@ -138,6 +144,7 @@ else
     private string priceDirection = "increase";
     private bool increase => !string.Equals(priceDirection, "decrease", StringComparison.OrdinalIgnoreCase);
     private bool includeDescendants;
+    private bool SelectedCategoryHasChildren => categories.FirstOrDefault(c => c.Id == categoryId)?.HasChildren == true;
     private DateTime? effectiveDate = DateTime.Today;
     private ShopPriceAdjustmentPreview? preview;
     private ShopPriceAdjustmentRequest? previewRequest;
@@ -149,7 +156,8 @@ else
     }
     private void OnScopeChanged()
     {
-        if (categoryId <= 0) includeDescendants = false;
+        // والدِ گروه کالای مستقیمی ندارد؛ انتخاب آن به‌طور پیش‌فرض کل زیرشاخه را پوشش می‌دهد.
+        includeDescendants = SelectedCategoryHasChildren;
         preview = null;
         previewRequest = null;
     }

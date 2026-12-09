@@ -59,7 +59,7 @@ public interface IUnitService
 /// <summary>سرویس کالاها.</summary>
 public interface IProductService
 {
-    Task<PagedResult<Product>> GetProductsAsync(string? search = null, bool belowOnly = false, int page = 1, int pageSize = 20, int? warehouseId = null);
+    Task<PagedResult<Product>> GetProductsAsync(string? search = null, bool belowOnly = false, int page = 1, int pageSize = 20, int? warehouseId = null, int? categoryId = null);
     Task<List<LookupItem>> GetLookupsAsync();
     Task<Product?> GetByIdAsync(int id);
     Task<Product> SaveAsync(Product product);
@@ -132,6 +132,8 @@ public interface IOrderService
     /// </summary>
     Task<PagedResult<InvoiceStockItem>> GetWarehouseStockAsync(int warehouseId, int page = 1,
         int pageSize = 10000, DateTime? asOf = null, int? editingSaleId = null);
+    Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string search, int page = 1);
+    Task<PagedResult<PurchaseReturnLineCandidateDto>> SearchPurchaseReturnLinesAsync(PurchaseReturnLineQuery query);
     Task<PagedResult<Order>> GetOrdersAsync(TransactionType type, DateTime? from = null, DateTime? to = null, int? partyId = null, int? warehouseId = null, int page = 1, int pageSize = 20, bool? hasChequeIncome = null, bool openingOnly = false);
     Task<OperationsOrderReportDto> GetReportSummaryAsync(TransactionType type, DateTime? from = null, DateTime? to = null,
         int? partyId = null, int? warehouseId = null, bool? hasChequeIncome = null);
@@ -158,6 +160,8 @@ public interface IOrderService
     Task ReverseChequeReceiptAsync(int chequeId, SaleChequeReceiptReversalCommand cmd);
     Task ChangeChequeStatusAsync(int chequeId, SaleChequeStatusCommand cmd);
     Task<List<SaleChequeStatusHistoryItem>> GetChequeStatusHistoryAsync(int chequeId);
+    Task<SaleChequeReturnPreviewDto> PreviewOrderReturnAsync(int id, SaleChequeReturnPreviewRequest request);
+    Task<SaleChequeReturnSummaryDto> PostOrderReturnAsync(int id, SaleChequeReturnCommand cmd);
     Task<SaleChequeReturnPreviewDto> PreviewChequeReturnAsync(int saleId, SaleChequeReturnPreviewRequest req);
     Task<SaleChequeReturnSummaryDto> ReturnChequeOrderAsync(int saleId, SaleChequeReturnCommand cmd);
     Task ReplaceChequeAsync(int chequeId, SaleChequeReplaceCommand cmd);

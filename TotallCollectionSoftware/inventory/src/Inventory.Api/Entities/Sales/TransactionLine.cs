@@ -8,6 +8,10 @@ public class TransactionLine : ICompanyOwned
     /// <summary>شرکت مالک رکورد — دادهٔ هر شرکت مستقل نگه‌داری می‌شود (فیلتر خودکار).</summary>
     public int? CompanyId { get; set; }
     public int TransactionId { get; set; }
+    public bool NonStockReturn { get; set; }
+    public int? ReturnOfLineId { get; set; }
+    /// <summary>موجودی در تاریخ ثبت برگشت؛ برای خدمت و سوابق بدون snapshot خالی است.</summary>
+    public decimal? StockBeforeReturn { get; set; }
     public int ProductId { get; set; }
     public decimal Quantity { get; set; }
     public decimal Price { get; set; }

@@ -104,5 +104,30 @@ class InvoiceEnhancements(unittest.TestCase):
         self.assertIn('max-width: 5.25rem', read('Inventory.Client/Pages/Orders/OrderForm.razor.css'))
         self.assertIn('مدیریت اقساط و خزانه داری', read('Inventory.Client/Layout/NavMenu.razor'))
 
+    def test_opening_inventory_purchase_details_can_search_many_lines(self):
+        orders = read('Inventory.Client/Pages/Orders/Orders.razor')
+        self.assertIn('data-opening-stock-line-search', orders)
+        self.assertIn('IsOpeningStockPurchase(viewing) && viewing.Lines.Count > 1', orders)
+        self.assertIn('PersianSearch.Matches(openingStockLineSearch', orders)
+        self.assertIn('FilteredViewingLines', orders)
+        self.assertIn('OpeningBalanceEdit.StockOpeningTitle', orders)
+
+    def test_return_quantity_zero_clears_on_focus_for_sales_and_purchase_returns(self):
+        orders = read('Inventory.Client/Pages/Orders/Orders.razor')
+        invoices = read('Inventory.Client/Pages/Invoicing/FacInvoiceForm.razor')
+        returns = read('Inventory.Client/Shared/OrderReturnDialog.razor')
+        self.assertIn('@onfocus="() => FocusReturnQuantity(line.Id)"', returns)
+        self.assertIn('focusedReturnQuantityFields.Contains(lineId) && quantity == 0m', returns)
+        self.assertIn('@onfocus="() => OnQtyFocus(idx)"', invoices)
+        self.assertIn('InvoiceKind.PurchaseReturn or InvoiceKind.SaleReturn', invoices)
+        self.assertIn('focusedReturnQuantityFields.Contains(index) && line.Quantity == 0m', invoices)
+
+    def test_credit_settlement_amounts_are_grouped_during_input(self):
+        orders = read('Inventory.Client/Pages/Orders/Orders.razor')
+        self.assertIn('value="@orderCreditAmountText" @oninput="OnOrderCreditAmountInput"', orders)
+        self.assertIn('? PurchaseSalePriceInput.Format(e.Value?.ToString(), orderCreditAmountText) : Fa.FormatTyping(e.Value?.ToString())', orders)
+        self.assertIn('value="@creditAmountText" @oninput="OnCreditAmountInput"', orders)
+        self.assertIn('creditAmountText = Fa.FormatTyping(e.Value?.ToString())', orders)
+
 if __name__ == '__main__':
     unittest.main()

@@ -229,7 +229,7 @@ public class InvProduct
     public string? CountryOfOrigin { get; set; }
 
     // ---------- تب ۳: انبار و موجودی ----------
-    /// <summary>انبار پیش‌فرض کالا (null = همه انبارها)</summary>
+    /// <summary>انبار اختصاصی کالای غیرخدماتی (برای ثبت کالا الزامی؛ خدمات بدون انبار هستند)</summary>
     public int? WarehouseId { get; set; }
     public string? WarehouseName { get; set; }
 

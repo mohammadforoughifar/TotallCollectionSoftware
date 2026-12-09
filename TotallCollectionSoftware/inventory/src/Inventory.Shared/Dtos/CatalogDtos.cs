@@ -312,13 +312,13 @@ public class Product
     /// <summary>خدمات است؟ (بدون موجودی انبار — فقط در فروش)</summary>
     public bool IsService { get; set; }
 
-    /// <summary>انبار اختصاصی کالا (null = همه انبارها)</summary>
+    /// <summary>انبار اختصاصی کالای غیرخدماتی (برای ثبت کالا الزامی؛ خدمات بدون انبار هستند)</summary>
     public int? WarehouseId { get; set; }
     public string? WarehouseName { get; set; }
 
     /// <summary>
-    /// تعداد اولیه (موجودی اول دوره) هنگام تعریف کالای تازه. فقط در ساخت کالا خوانده
-    /// می‌شود و پس از آن نادیده گرفته می‌شود؛ ویرایش موجودی از مسیر اسناد انبار است.
+    /// موجودی اول دوره: مقدار مثبت در ساخت سند اولیه ایجاد می‌کند و در ویرایش، مقدار
+    /// سند تک‌قلمیِ ساخته‌شده از فرم کالا را تغییر می‌دهد. null در ویرایش یعنی بدون تغییر.
     /// </summary>
     public decimal? InitialQuantity { get; set; }
 
@@ -451,6 +451,9 @@ public class LookupItem
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+
+    /// <summary>آیا این گروه زیرگروه مستقیمی دارد؟</summary>
+    public bool HasChildren { get; set; }
 
     /// <summary>آدرس آواتار (اختیاری) — نمایش تصویر دایره‌ای در جستجو/انتخاب</summary>
     public string? AvatarUrl { get; set; }

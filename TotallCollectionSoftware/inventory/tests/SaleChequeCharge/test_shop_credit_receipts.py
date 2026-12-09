@@ -171,9 +171,11 @@ class ShopCreditSourceContracts(unittest.TestCase):
     def test_order_credit_amount_updates_while_editing_and_formats_on_blur(self):
         ui = read('Inventory.Client/Pages/Orders/Orders.razor')
         amount_input = ui[ui.index('مبلغ پرداخت نسیه (ریال)'):ui.index('حساب پرداخت‌کننده')]
-        self.assertIn('@bind="orderCreditAmountText"', amount_input)
-        self.assertIn('@bind:event="oninput"', amount_input)
+        self.assertIn('value="@orderCreditAmountText"', amount_input)
+        self.assertIn('@oninput="OnOrderCreditAmountInput"', amount_input)
         self.assertIn('@onblur="FormatOrderCreditAmount"', amount_input)
+        self.assertIn('private void OnOrderCreditAmountInput(ChangeEventArgs e)', ui)
+        self.assertIn('? PurchaseSalePriceInput.Format(e.Value?.ToString(), orderCreditAmountText) : Fa.FormatTyping(e.Value?.ToString());', ui)
         self.assertIn('private void FormatOrderCreditAmount()', ui)
         self.assertIn('? PurchaseSalePriceInput.Format(orderCreditAmountText) : Fa.FormatTyping(orderCreditAmountText);', ui)
         self.assertIn('var amount = Fa.ParseDecimal(orderCreditAmountText);', ui)

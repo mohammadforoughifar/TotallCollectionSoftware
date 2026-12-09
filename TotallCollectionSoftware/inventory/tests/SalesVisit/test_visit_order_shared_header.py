@@ -24,7 +24,10 @@ class SharedHeaderTests(unittest.TestCase):
         self.assertIn('Layout.SetTitle("سفارش جدید");', PHOTO)
         self.assertIn('<div class="fin-page-container fade-in vis-form">', ROW)
         self.assertIn('<div class="catord">', PHOTO)
-        self.assertIn('max-width: 1440px; margin-inline: auto;', CSS)
+        header_css = CSS.split('.visit-order-header.fin-header {', 1)[1].split('\n}', 1)[0]
+        self.assertIn('width: 100%;', header_css)
+        self.assertIn('max-width: none; margin-inline: 0;', header_css)
+        self.assertNotIn('max-width: 1440px', header_css)
         self.assertNotIn('.visit-order-page', CSS)
 
     def test_switch_changes_active_style_not_header_content(self):
@@ -50,6 +53,29 @@ class SharedHeaderTests(unittest.TestCase):
         self.assertIn('display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;', CSS)
         self.assertIn('.catord-warehouse-field .catord-mini-label { margin: 0;', CSS)
         self.assertIn('.catord-warehouse-field .form-select { flex: 1 1 auto;', CSS)
+
+    def test_photo_category_chips_stay_on_one_horizontally_scrollable_row(self):
+        chips = PHOTO.split('<div class="catord-chips"', 1)[1].split('</div>', 1)[0]
+        self.assertIn('role="group" aria-label="گروه‌بندی کالاها" tabindex="0"', chips)
+        chip_list = CSS.split('.catord-chips {', 1)[1].split('.catord-chip:hover', 1)[0]
+        self.assertIn('flex-wrap: nowrap', chip_list)
+        self.assertIn('overflow-x: auto', chip_list)
+        self.assertIn('overflow-y: hidden', chip_list)
+        self.assertIn('scrollbar-width: thin; scrollbar-color: #d8deea transparent;', chip_list)
+        self.assertIn('.catord-chips::-webkit-scrollbar { height: 2px; }', chip_list)
+        self.assertIn('.catord-chips::-webkit-scrollbar-track { background: transparent; }', chip_list)
+        self.assertIn('.catord-chips::-webkit-scrollbar-thumb {', chip_list)
+        self.assertIn('background: #d8deea; border-radius: 999px;', chip_list)
+        self.assertIn('.catord-chips::-webkit-scrollbar-thumb:hover,', chip_list)
+        self.assertIn('.catord-chips:focus-visible::-webkit-scrollbar-thumb', chip_list)
+        self.assertIn('background: #a5b4fc;', chip_list)
+        chip = CSS.split('.catord-chip {', 1)[1].split('.catord-chip:hover', 1)[0]
+        self.assertIn('flex: 0 0 auto; white-space: nowrap;', chip)
+
+    def test_preview_contains_enough_categories_to_show_horizontal_scrolling(self):
+        preview_chips = PREVIEW.split('<div class="catord-chips" id="demoCategories"', 1)[1].split('</div>', 1)[0]
+        self.assertGreaterEqual(preview_chips.count('class="catord-chip'), 17)
+        self.assertIn('نوار زیر آن‌ها را افقی پیمایش کنید', PREVIEW)
 
     def test_catalog_basket_remains_in_its_existing_layout(self):
         self.assertIn('<div class="catord-layout">', PHOTO)

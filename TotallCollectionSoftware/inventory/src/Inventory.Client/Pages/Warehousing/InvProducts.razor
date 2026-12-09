@@ -452,16 +452,26 @@
         else if (tab == 3)
         {
             <div class="row g-3">
-                <div class="col-md-4">
-                    <label class="form-label">انبار پیش‌فرض</label>
-                    <select class="form-select" @bind="warehouseStr" @bind:after="UpdateEffectiveValuation">
-                        <option value="0">— همه انبارها —</option>
-                        @foreach (var w in warehouses)
-                        {
-                            <option value="@w.Id">@w.Name</option>
-                        }
-                    </select>
-                </div>
+                @if (!form.IsService)
+                {
+                    <div class="col-md-4">
+                        <label class="form-label">انبار کالا <span class="text-danger">*</span></label>
+                        <select class="form-select" @bind="warehouseStr" @bind:after="UpdateEffectiveValuation" required>
+                            <option value="" disabled>— انتخاب انبار (الزامی) —</option>
+                            @foreach (var w in warehouses)
+                            {
+                                <option value="@w.Id">@w.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else
+                {
+                    <div class="col-md-4">
+                        <label class="form-label">انبار</label>
+                        <div class="form-control-plaintext text-muted">خدمات موجودی انبار ندارند.</div>
+                    </div>
+                }
                 <div class="col-md-4">
                     <label class="form-label">روش قیمت‌گذاری کالا</label>
                     <select class="form-select" @bind="valuationStr" @bind:after="UpdateEffectiveValuation">
@@ -1022,7 +1032,7 @@
     private InvProduct form = new();
     private bool showModal, saving;
     private int tab;
-    private string categoryStr = "0", warehouseStr = "0", valuationStr = "";
+    private string categoryStr = "0", warehouseStr = "", valuationStr = "";
     private string fSale = "", fSale2 = "", fPurchase = "", fReorder = "", fMax = "", fMinOrder = "", fInitial = "";
     private bool editing => form.Id != 0;
 
@@ -1110,7 +1120,7 @@
         catch (Exception ex) { Toast.Error(ex.Message); return; }
 
         categoryStr = (form.CategoryId ?? 0).ToString();
-        warehouseStr = "0";
+        warehouseStr = "";
         valuationStr = "";
         fSale = fSale2 = fPurchase = fReorder = fMax = fMinOrder = fInitial = "";
         imagePreviewData = null;
@@ -1136,7 +1146,7 @@
         catch (Exception ex) { Toast.Error(ex.Message); return; }
 
         categoryStr = (form.CategoryId ?? 0).ToString();
-        warehouseStr = (form.WarehouseId ?? 0).ToString();
+        warehouseStr = form.WarehouseId?.ToString() ?? "";
         valuationStr = form.Valuation is null ? "" : ((int)form.Valuation.Value).ToString();
         fSale = Fa.Money(form.SalePrice);
         fSale2 = Fa.Money(form.SalePrice2);
@@ -1353,7 +1363,14 @@
         form.Attributes.RemoveAll(a => a.AttributeId == 0);
 
         form.CategoryId = int.TryParse(categoryStr, out var c) && c > 0 ? c : null;
-        form.WarehouseId = int.TryParse(warehouseStr, out var w) && w > 0 ? w : null;
+        int? assignedWarehouseId = int.TryParse(warehouseStr, out var w) && w > 0 ? w : null;
+        if (!form.IsService && assignedWarehouseId is null)
+        {
+            Toast.Error("برای هر کالا باید یک انبار مشخص انتخاب شود.");
+            tab = 3;
+            return;
+        }
+        form.WarehouseId = form.IsService ? null : assignedWarehouseId;
         form.Valuation = int.TryParse(valuationStr, out var v) ? (ValuationMethod)v : null;
         form.SalePrice = Fa.ParseDecimal(fSale);
         form.SalePrice2 = Fa.ParseDecimal(fSale2);
