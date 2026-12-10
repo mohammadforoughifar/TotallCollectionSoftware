@@ -11,10 +11,10 @@ public partial class InventoryService
     public async Task<ScrapDocument> CreateScrapAsync(ScrapCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        // The existing stock cache contains the current average, not an historical valuation.
-        // Reject backdating until a historical costing implementation is available.
-        if (command.Date == default || command.Date.Date != DateTime.Today)
-            throw new InvalidOperationException("در حال حاضر ثبت ضایعات فقط با تاریخ امروز امکان‌پذیر است.");
+        // هر تاریخی معتبر است؛ موجودی قابل برداشت در تاریخ سند (با رزرو گردش‌های بعدی)
+        // بررسی می‌شود و بهای خروج از تاریخچهٔ لایه‌ها تا جایگاه همین سند محاسبه می‌شود.
+        if (command.Date == default || command.Date.Date >= DateTime.MaxValue.Date)
+            throw new InvalidOperationException("تاریخ سند ضایعات معتبر نیست.");
         if (command.WarehouseId <= 0 || command.ProductId <= 0 || command.Quantity <= 0 ||
             command.Quantity > ShopInvoiceAmounts.MaximumQuantity || command.Quantity != decimal.Round(command.Quantity, 2) || command.Description?.Length > 300)
             throw new InvalidOperationException("مشخصات سند ضایعات معتبر نیست.");
@@ -43,18 +43,23 @@ public partial class InventoryService
             if (await _db.InvStocks.AnyAsync(s => s.WarehouseId == warehouse.Id && s.ProductId == product.Id) ||
                 await _db.InvLedger.AnyAsync(l => l.WarehouseId == warehouse.Id && l.ProductId == product.Id))
                 throw new InvalidOperationException("بهای کالای دارای گردش انبارداری هنوز برای ضایعات پشتیبانی نمی‌شود.");
-            var movement = new Db.Transaction { Type = TransactionType.Scrap, Date = now,
+            var movement = new Db.Transaction { Type = TransactionType.Scrap, Date = command.Date.Date,
                 Number = "SCR-TEMP-" + Guid.NewGuid().ToString("N")[..20], WarehouseId = warehouse.Id,
                 Description = string.IsNullOrWhiteSpace(command.Description) ? null : command.Description.Trim(),
                 Lines = new() { new Db.TransactionLine { ProductId = product.Id, Quantity = command.Quantity, Price = 0 } } };
             _db.Transactions.Add(movement);
             await _db.SaveChangesAsync();
             movement.Number = $"SCR-{movement.Id:000000}";
-            var history = await _db.Transactions.AsNoTracking().Include(t => t.Lines)
-                .Where(t => t.WarehouseId == warehouse.Id && (t.Date < now || (t.Date == now && t.Id <= movement.Id)) &&
+            // بهای خروج از تاریخچهٔ لایه‌ها تا جایگاه همین سند در ترتیب (تاریخ، شماره) — همان الگوی بهای فروش
+            var ordered = await _db.Transactions.AsNoTracking().Include(t => t.Lines)
+                .Where(t => t.WarehouseId == warehouse.Id &&
                     t.Lines.Any(l => l.ProductId == product.Id))
                 .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync();
             var lineId = movement.Lines.Single().Id;
+            var movementIndex = ordered.FindIndex(t => t.Id == movement.Id);
+            if (movementIndex < 0)
+                throw new InvalidOperationException("بهای تاریخی کالا قابل تعیین نیست؛ ثبت ضایعات متوقف شد.");
+            var history = ordered.Take(movementIndex + 1).ToList();
             if (!ReliableSaleCostLines(history, movement.Id, product.Id).Contains(lineId))
                 throw new InvalidOperationException("بهای تاریخی کالا قابل تعیین نیست؛ ثبت ضایعات متوقف شد.");
             var method = (await GetSettingsAsync()).CostingMethod;
