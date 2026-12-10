@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/BranchCalendar.razor" Link="BranchCalendar.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/LegacyBranchAssignment.razor" Link="LegacyBranchAssignment.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/PersonnelImport.razor" Link="PersonnelImport.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/BranchAccess.razor" Link="BranchAccess.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/MyWelfareTab.razor" Link="MyWelfareTab.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/WelfareInsuranceTab.razor" Link="WelfareInsuranceTab.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/WelfareVouchersBookingsTab.razor" Link="WelfareVouchersBookingsTab.razor" />
+  </ItemGroup>
+</Project>

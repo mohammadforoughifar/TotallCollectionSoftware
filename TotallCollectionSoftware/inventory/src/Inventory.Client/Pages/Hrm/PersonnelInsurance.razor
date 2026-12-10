@@ -186,7 +186,7 @@
                             {
                                 <tr>
                                     <td class="mono" dir="ltr">@r.PersonnelCode</td>
-                                    <td>@r.PersonName</td>
+                                    <td><HrmPersonAvatar PersonId="r.PersonId" Name="@r.PersonName" /> @r.PersonName</td>
                                     <td class="c">@r.MonthName</td>
                                     <td class="c">@Fa.Digits(r.Days)</td>
                                     <td class="n">@Money(r.WageBase)</td>
@@ -257,7 +257,7 @@
                             {
                                 <tr>
                                     <td class="mono" dir="ltr">@m.PersonnelCode</td>
-                                    <td>@m.PersonName</td>
+                                    <td><HrmPersonAvatar PersonId="m.PersonId" Name="@m.PersonName" /> @m.PersonName</td>
                                     <td class="c">@m.MonthName</td>
                                     <td class="n">@Money(m.WageBase)</td>
                                     <td class="n">@Money(m.PayrollGross)</td>
@@ -306,7 +306,7 @@
             {
                 <div class="ins-person-head">
                     <div>
-                        <div class="ins-person-name">@person.Person.FullName</div>
+                        <div class="ins-person-name"><HrmPersonAvatar PersonId="person.Person.Id" Name="@person.Person.FullName" Large="true" /> @person.Person.FullName</div>
                         <div class="ins-person-meta">
                             <span class="mono" dir="ltr">@person.Person.PersonnelCode</span>
                             @if (person.Employment != null)
@@ -430,7 +430,7 @@
                 <div class="ins-field"><label>روز ماه</label><input type="number" @bind="setDays" /></div>
                 <div class="ins-field wide"><label>یادداشت</label><input @bind="setNote" /></div>
             </div>
-            <div class="ins-form-actions">
+            <div class="hrm-form-actions ins-form-actions">
                 <button class="ins-btn teal" @onclick="SaveSettings" disabled="@busy"><i class="bi bi-check2"></i> ذخیرهٔ نرخ‌های سال</button>
                 <button class="ins-btn ghost" @onclick="Recalc" disabled="@busy"><i class="bi bi-calculator"></i> بازمحاسبهٔ رکوردهای سال</button>
             </div>

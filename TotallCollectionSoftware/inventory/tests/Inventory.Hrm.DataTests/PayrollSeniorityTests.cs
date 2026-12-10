@@ -29,6 +29,13 @@ public class PayrollSeniorityTests
             MarriageAllowance = 0m, ChildAllowance = 0m,
             SeniorityAnnualRate = rate, IsActive = true
         });
+        // تقویم مستقل شعبه صریحاً تنظیم می‌شود تا محاسبهٔ حقوق fail-closed باشد (الزام سال ۱۴۰۵).
+        db.HrmBaseCompanies.Add(new HrmBaseCompany { Id = 1, Name = "شرکت آزمون", Code = "T" });
+        db.HrmBaseBranches.Add(new HrmBaseBranch { Id = 1, CompanyId = 1, Name = "شعبه آزمون", Code = "B1" });
+        db.HrmBranchCalendarRules.Add(new HrmBranchCalendarRule
+        {
+            BranchId = 1, Year = Year, WorkingDaysMask = 127, DayStart = "08:00", DayEnd = "17:00"
+        });
         var person = new HrmEmpPerson
         {
             PersonnelCode = "T-1", FirstName = "آزمون", LastName = "سنوات",
@@ -39,7 +46,7 @@ public class PayrollSeniorityTests
 
         db.HrmEmpEmployments.Add(new HrmEmpEmployment
         {
-            PersonId = person.Id, CompanyId = 1, HireDate = hireDate,
+            PersonId = person.Id, CompanyId = 1, BranchId = 1, HireDate = hireDate,
             Status = "فعال", BaseSalary = 100_000_000m
         });
         db.HrmAttMonthlies.Add(new HrmAttMonthly

@@ -169,10 +169,12 @@
                         </div>
                     </div>
 
-                    <button class="btn ben-calc-btn w-100" disabled="@(calculatingSet || setPersonId <= 0)" @onclick="CalculateSettlement">
-                        @if (calculatingSet) { <span class="spinner-border spinner-border-sm me-1"></span> }
-                        <i class="bi bi-lightning-charge-fill"></i> محاسبهٔ برگهٔ تسویه‌حساب
-                    </button>
+                    <div class="hrm-form-actions mt-3">
+                        <button class="btn ben-calc-btn" disabled="@(calculatingSet || setPersonId <= 0)" @onclick="CalculateSettlement">
+                            @if (calculatingSet) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-lightning-charge-fill"></i> محاسبهٔ برگهٔ تسویه‌حساب
+                        </button>
+                    </div>
                 </div>
             </div>
 

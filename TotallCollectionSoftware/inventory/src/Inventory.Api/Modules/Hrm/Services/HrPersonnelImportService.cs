@@ -90,37 +90,8 @@ public static class HrPersonnelImportService
             cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
         }
 
-        // دو ردیف نمونه
-        var s1 = Columns.Select(c => c.Key switch
-        {
-            "firstName" => "مریم", "lastName" => "رضایی", "nationalId" => "0071234567",
-            "fatherName" => "علی", "birthDate" => "1370/05/12", "gender" => "زن",
-            "maritalStatus" => "متأهل", "educationLevel" => "کارشناسی",
-            "mobile" => "09121234567", "city" => "تهران", "orgUnit" => "مالی",
-            "position" => "کارشناس حسابداری", "employmentType" => "قراردادی",
-            "hireDate" => "1405/09/01", "baseSalary" => 85000000,
-            "bankName" => "بانک ملت", "sheba" => "IR620170000000123456789012",
-            _ => (object?)null
-        }).ToArray();
-        var s2 = Columns.Select(c => c.Key switch
-        {
-            "firstName" => "سعید", "lastName" => "کریمی", "nationalId" => "0079876543",
-            "fatherName" => "حسن", "birthDate" => "1365/11/03", "gender" => "مرد",
-            "maritalStatus" => "مجرد", "educationLevel" => "کارشناسی ارشد",
-            "mobile" => "09351112233", "city" => "اصفهان", "orgUnit" => "فنی",
-            "position" => "سرپرست خط تولید", "employmentType" => "رسمی",
-            "hireDate" => "1399/04/15", "baseSalary" => 120000000,
-            "bankName" => "بانک صادرات", "sheba" => "IR190190000000987654321098",
-            _ => (object?)null
-        }).ToArray();
-
-        for (var c = 0; c < Columns.Length; c++)
-        {
-            ws.Cell(2, c + 1).Value = XLCellValue.FromObject(s1[c]);
-            ws.Cell(3, c + 1).Value = XLCellValue.FromObject(s2[c]);
-            ws.Cell(2, c + 1).Style.Font.FontName = "Tahoma";
-            ws.Cell(3, c + 1).Style.Font.FontName = "Tahoma";
-        }
+        // Keep the import sheet empty. Example values belong only in the guide, so
+        // uploading an unchanged template cannot create demo personnel records.
         ws.Row(1).Height = 24;
         ws.Columns().AdjustToContents(10, 34);
         ws.SheetView.FreezeRows(1);
@@ -339,7 +310,10 @@ public static class HrPersonnelImportService
                     errors.Add("نام خانوادگی خالی است");
 
                 // کد ملی — ۱۰ رقم + یکتا
-                var nid = Digits(data.GetValueOrDefault("nationalId"));
+                var rawNid = data.GetValueOrDefault("nationalId");
+                var nid = Digits(rawNid);
+                if (!string.IsNullOrWhiteSpace(rawNid) && rawNid.Trim().Any(c => !IsSupportedDigit(c)))
+                    errors.Add("کد ملی باید فقط شامل رقم باشد");
                 if (string.IsNullOrEmpty(nid)) errors.Add("کد ملی خالی است");
                 else if (nid.Length != 10) errors.Add($"کد ملی باید ۱۰ رقم باشد (الان {nid.Length} رقم)");
                 else
@@ -394,6 +368,8 @@ public static class HrPersonnelImportService
                 data["maritalStatus"] = MapMarital(data.GetValueOrDefault("maritalStatus"), warnings);
                 data["employmentType"] = MapEmployment(data.GetValueOrDefault("employmentType"), warnings);
                 data["educationLevel"] = MapEducation(data.GetValueOrDefault("educationLevel"), warnings);
+                foreach (var err in NormalizeAndValidateForSave(data))
+                    if (!errors.Contains(err)) errors.Add(err);
 
                 rows.Add(new PreviewRow(r, data, errors.Count == 0, errors, warnings,
                     IsDuplicate: false, IsDuplicateInFile: false));
@@ -429,20 +405,41 @@ public static class HrPersonnelImportService
     /// <paramref name="rows"/> معمولاً همان ردیف‌های پیش‌نمایش است که کاربر انتخاب کرده.
     /// </summary>
     public static async Task<CommitResult> CommitAsync(
-        HrmDbContext db, IReadOnlyList<PreviewRow> rows, string actor, CancellationToken ct = default)
+        HrmDbContext db, IReadOnlyList<PreviewRow> rows, string actor,
+        int companyId, int branchId, CancellationToken ct = default)
     {
+        // SQL Server enables retrying execution strategy; transactions must run within it.
+        // Clear tracked partial inserts before retrying. Callers must supply a dedicated unit of work.
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            return await CommitCoreAsync(db, rows, actor, companyId, branchId, ct);
+        });
+    }
+
+    private static async Task<CommitResult> CommitCoreAsync(HrmDbContext db, IReadOnlyList<PreviewRow> rows,
+        string actor, int companyId, int branchId, CancellationToken ct)
+    {
+        // Validate again inside the transaction: never infer an organization from existing data.
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        if (companyId <= 0 || branchId <= 0 ||
+            !await db.HrmBaseCompanies.AnyAsync(c => c.Id == companyId && c.IsActive, ct) ||
+            !await db.HrmBaseBranches.AnyAsync(b => b.Id == branchId && b.CompanyId == companyId && b.IsActive, ct))
+            throw new ArgumentException("شرکت و شعبهٔ فعال مربوط به آن الزامی است.");
+
         var created = 0;
         var skipped = 0;
         var errors = new List<string>();
         var codes = new List<string>();
 
         // مراجع سازمانی
+        // Names are not globally unique; resolve only active units in the selected company.
         var units = await db.HrmBaseOrgUnits.AsNoTracking()
-            .ToDictionaryAsync(u => Normalize(u.Name), u => u.Id, ct);
-        var positions = await db.HrmBasePositions.AsNoTracking()
-            .ToDictionaryAsync(p => Normalize(p.Title), p => p.Id, ct);
-        var companyId = await db.HrmBaseCompanies.AsNoTracking()
-            .Where(c => c.IsActive).Select(c => c.Id).FirstOrDefaultAsync(ct);
+            .Where(u => u.CompanyId == companyId && u.IsActive).ToListAsync(ct);
+        var unitIds = units.Select(u => u.Id).ToHashSet();
+        var positions = (await db.HrmBasePositions.AsNoTracking().Where(p => p.IsActive && p.OrgUnitId != null)
+            .ToListAsync(ct)).Where(p => unitIds.Contains(p.OrgUnitId!.Value)).ToList();
 
         // کد پرسنلی بعدی
         var maxCode = 1000;
@@ -461,21 +458,55 @@ public static class HrPersonnelImportService
 
         foreach (var row in rows.Where(x => x.IsValid))
         {
-            var d = row.Data;
-            var nid = d.GetValueOrDefault("nationalId");
-            if (string.IsNullOrEmpty(nid) || existingNids.Contains(nid))
+            // Preview data is untrusted: re-normalize and validate all persisted fields on the server.
+            if (row.Data == null) { skipped++; errors.Add($"ردیف {row.RowNumber}: دادهٔ ردیف خالی است"); continue; }
+            var d = new Dictionary<string, string?>(row.Data);
+            var validationErrors = NormalizeAndValidateForSave(d);
+            if (validationErrors.Count > 0)
+            {
+                skipped++; errors.Add($"ردیف {row.RowNumber}: {string.Join("؛ ", validationErrors)}"); continue;
+            }
+            var nid = Digits(d.GetValueOrDefault("nationalId"));
+            if (nid.Length != 10 || string.IsNullOrWhiteSpace(d.GetValueOrDefault("firstName")) ||
+                string.IsNullOrWhiteSpace(d.GetValueOrDefault("lastName")) || existingNids.Contains(nid))
             {
                 skipped++;
-                errors.Add($"ردیف {row.RowNumber}: کد ملی تکراری یا خالی");
+                errors.Add($"ردیف {row.RowNumber}: نام، نام خانوادگی و کد ملی ده‌رقمیِ غیرتکراری الزامی است");
                 continue;
             }
 
-            var code = d.GetValueOrDefault("personnelCode");
-            if (string.IsNullOrWhiteSpace(code) || existingCodes.Contains(code))
+            int? unitId = null;
+            var unitName = d.GetValueOrDefault("orgUnit");
+            if (!string.IsNullOrWhiteSpace(unitName))
             {
-                do { maxCode++; code = $"HR-{maxCode}"; } while (existingCodes.Contains(code!));
+                var matches = units.Where(u => Normalize(u.Name) == Normalize(unitName)).ToList();
+                if (matches.Count != 1)
+                {
+                    skipped++; errors.Add($"ردیف {row.RowNumber}: واحد فعال در شرکت انتخاب‌شده پیدا نشد یا مبهم است"); continue;
+                }
+                unitId = matches[0].Id;
             }
-            code = code!.Trim();
+            int? positionId = null;
+            var positionName = d.GetValueOrDefault("position");
+            if (!string.IsNullOrWhiteSpace(positionName))
+            {
+                var matches = positions.Where(p => Normalize(p.Title) == Normalize(positionName) &&
+                    (unitId == null || p.OrgUnitId == unitId)).ToList();
+                if (matches.Count != 1)
+                {
+                    skipped++; errors.Add($"ردیف {row.RowNumber}: پست فعال در شرکت/واحد انتخاب‌شده پیدا نشد یا مبهم است"); continue;
+                }
+                positionId = matches[0].Id;
+            }
+            var code = d.GetValueOrDefault("personnelCode")?.Trim();
+            if (!string.IsNullOrWhiteSpace(code) && existingCodes.Contains(code))
+            {
+                skipped++; errors.Add($"ردیف {row.RowNumber}: کد پرسنلی تکراری است"); continue;
+            }
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                do { maxCode++; code = $"HR-{maxCode}"; } while (existingCodes.Contains(code));
+            }
 
             var person = new HrmEmpPerson
             {
@@ -517,8 +548,9 @@ public static class HrPersonnelImportService
             {
                 PersonId = person.Id,
                 CompanyId = companyId,
-                OrgUnitId = Lookup(units, d.GetValueOrDefault("orgUnit")),
-                PositionId = Lookup(positions, d.GetValueOrDefault("position")),
+                BranchId = branchId,
+                OrgUnitId = unitId,
+                PositionId = positionId,
                 EmploymentType = empType,
                 ContractType = d.GetValueOrDefault("contractType"),
                 HireDate = hd,
@@ -568,19 +600,65 @@ public static class HrPersonnelImportService
             await db.SaveChangesAsync(ct);
         }
 
+        await tx.CommitAsync(ct);
         return new CommitResult(created, skipped, errors, codes);
+    }
+
+    // Run on preview AND commit: the client can modify all preview fields.
+    private static List<string> NormalizeAndValidateForSave(Dictionary<string, string?> data)
+    {
+        var errors = new List<string>();
+        var nationalId = data.GetValueOrDefault("nationalId");
+        if (string.IsNullOrWhiteSpace(data.GetValueOrDefault("firstName")) || string.IsNullOrWhiteSpace(data.GetValueOrDefault("lastName")))
+            errors.Add("نام و نام خانوادگی الزامی است");
+        if (string.IsNullOrWhiteSpace(nationalId) || nationalId.Trim().Length != 10 || nationalId.Trim().Any(c => !IsSupportedDigit(c)))
+            errors.Add("کد ملی باید ده رقم باشد");
+        else data["nationalId"] = Digits(nationalId);
+        foreach (var (key, max) in new (string, int)[]
+        {
+            ("firstName", 60), ("lastName", 60), ("personnelCode", 20), ("fatherName", 60),
+            ("birthPlace", 60), ("militaryStatus", 30), ("educationLevel", 40), ("email", 120),
+            ("mobile", 20), ("phone", 20), ("city", 60), ("employmentType", 30),
+            ("contractType", 30), ("bankName", 80), ("accountNo", 30), ("insuranceNo", 25), ("insuranceJobCode", 12)
+        })
+            if (data.GetValueOrDefault(key)?.Length > max)
+                errors.Add($"{TitleOf(key)} بیش از {max} نویسه است");
+        foreach (var key in new[] { "birthDate", "hireDate" })
+        {
+            var value = data.GetValueOrDefault(key);
+            if (string.IsNullOrWhiteSpace(value)) { data[key] = null; continue; }
+            var normalized = NormalizeDate(value);
+            if (normalized == null) errors.Add($"{TitleOf(key)} معتبر نیست");
+            else data[key] = normalized;
+        }
+        var sheba = data.GetValueOrDefault("sheba");
+        if (!string.IsNullOrWhiteSpace(sheba))
+        {
+            var normalized = NormalizeSheba(sheba);
+            if (normalized == null) errors.Add("شبا معتبر نیست");
+            else data["sheba"] = normalized;
+        }
+        var salary = data.GetValueOrDefault("baseSalary");
+        if (!string.IsNullOrWhiteSpace(salary))
+        {
+            var digits = Digits(salary);
+            if (digits.Length == 0 || digits.Length > 14 || salary.Any(c =>
+                    !(char.IsWhiteSpace(c) || c == ',' || c == '٬' || (c >= '0' && c <= '9') ||
+                      (c >= '۰' && c <= '۹') || (c >= '٠' && c <= '٩'))))
+                errors.Add("حقوق پایه باید عدد صحیح غیرمنفی در محدودهٔ مجاز باشد");
+            else data["baseSalary"] = digits;
+        }
+        var warnings = new List<string>();
+        data["gender"] = MapGender(data.GetValueOrDefault("gender"), warnings);
+        data["maritalStatus"] = MapMarital(data.GetValueOrDefault("maritalStatus"), warnings);
+        data["employmentType"] = MapEmployment(data.GetValueOrDefault("employmentType"), warnings);
+        data["educationLevel"] = MapEducation(data.GetValueOrDefault("educationLevel"), warnings);
+        return errors;
     }
 
     // ================================================================= کمکی‌ها
 
     private static string TitleOf(string key) => Columns.FirstOrDefault(c => c.Key == key)?.Title ?? key;
-
-    private static int? Lookup(Dictionary<string, int> dict, string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return null;
-        var n = Normalize(name);
-        return dict.TryGetValue(n, out var id) ? id : null;
-    }
 
     /// <summary>محاسبهٔ سابقهٔ ماه از تاریخ استخدام (شمسی) تا امروز.</summary>
     public static int TenureFromHire(string? hireDate, string today)
@@ -590,6 +668,9 @@ public static class HrPersonnelImportService
         if (from <= 0 || to <= 0 || to < from) return 0;
         return (to - from) / 30;
     }
+
+    private static bool IsSupportedDigit(char c) => (c >= '0' && c <= '9') ||
+        (c >= '۰' && c <= '۹') || (c >= '٠' && c <= '٩');
 
     /// <summary>فقط ارقام — ارقام فارسی/عربی هم به لاتین تبدیل می‌شوند.</summary>
     public static string Digits(string? s)
@@ -609,7 +690,9 @@ public static class HrPersonnelImportService
     public static string? NormalizeDate(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
-        var d = Digits(s);
+        var trimmed = s.Trim();
+        if (trimmed.Any(c => !IsSupportedDigit(c) && c != '/' && c != '-')) return null;
+        var d = Digits(trimmed);
         if (d.Length != 8) return null;
         var y = int.Parse(d[..4]);
         var m = int.Parse(d.Substring(4, 2));
@@ -625,10 +708,10 @@ public static class HrPersonnelImportService
     public static string? NormalizeSheba(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
-        var t = s.Trim().ToUpperInvariant().Replace(" ", "");
-        var digits = Digits(t.Replace("IR", ""));
-        if (digits.Length != 24) return null;
-        return "IR" + digits;
+        var t = s.Trim().ToUpperInvariant().Replace(" ", "").Replace("-", "");
+        if (t.StartsWith("IR", StringComparison.Ordinal)) t = t[2..];
+        if (t.Length != 24 || t.Any(c => !IsSupportedDigit(c))) return null;
+        return "IR" + Digits(t);
     }
 
     private static string MapGender(string? v, List<string> w)

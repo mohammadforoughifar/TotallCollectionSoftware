@@ -57,7 +57,7 @@
                 <div class="hrm-field"><label>نام ضامن</label><input @bind="_newGuarantor" placeholder="مثلاً: رضا محمدی" /></div>
                 <div class="hrm-field" style="grid-column:span 2;"><label>توضیحات</label><input @bind="_newNote" placeholder="علت درخواست یا توضیحات تکمیلی" /></div>
             </div>
-            <div style="margin-top:10px;display:flex;gap:8px;">
+            <div class="hrm-form-actions" style="margin-top:10px;display:flex;gap:8px;">
                 <button class="hrm-btn primary" @onclick="CreateLoanAsync" disabled="@_saving">ثبت درخواست وام</button>
                 <button class="hrm-btn" @onclick="() => _showCreate = false">انصراف</button>
             </div>

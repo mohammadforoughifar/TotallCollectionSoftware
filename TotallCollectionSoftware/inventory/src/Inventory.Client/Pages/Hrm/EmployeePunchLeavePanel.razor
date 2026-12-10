@@ -229,15 +229,15 @@
                                placeholder="توضیح اختیاری (مثلاً مأموریت نزد مشتری، دورکاری، یا دلیل ثبت خارج از محدوده)…" />
                     </div>
 
-                    <div class="row g-2">
-                        <div class="col-6">
-                            <button class="btn btn-success w-100 py-2 fw-bold" @onclick='() => SubmitPunchAsync("ورود")' disabled="@punchSubmitting">
+                    <div class="hrm-form-actions">
+                        <div>
+                            <button class="btn btn-success py-2 fw-bold" @onclick='() => SubmitPunchAsync("ورود")' disabled="@punchSubmitting">
                                 <i class="bi bi-box-arrow-in-left fs-5 align-middle me-1"></i>
                                 @(punchSubmitting ? "در حال ثبت…" : "ثبت ورود")
                             </button>
                         </div>
-                        <div class="col-6">
-                            <button class="btn btn-danger w-100 py-2 fw-bold" @onclick='() => SubmitPunchAsync("خروج")' disabled="@punchSubmitting">
+                        <div>
+                            <button class="btn btn-danger py-2 fw-bold" @onclick='() => SubmitPunchAsync("خروج")' disabled="@punchSubmitting">
                                 <i class="bi bi-box-arrow-right fs-5 align-middle me-1"></i>
                                 @(punchSubmitting ? "در حال ثبت…" : "ثبت خروج")
                             </button>
@@ -337,8 +337,8 @@
                                       placeholder="علت درخواست مرخصی را کوتاه بنویسید…"></textarea>
                         </div>
 
-                        <div class="col-12 mt-2">
-                            <button class="btn btn-primary w-100 fw-semibold" @onclick="SubmitLeaveAsync" disabled="@leaveSubmitting">
+                        <div class="hrm-form-actions col-12 mt-2">
+                            <button class="btn btn-primary fw-semibold" @onclick="SubmitLeaveAsync" disabled="@leaveSubmitting">
                                 <i class="bi bi-send-check"></i>
                                 @(leaveSubmitting ? "در حال ثبت…" : (leaveIsHourly ? "ثبت درخواست مرخصی ساعتی" : "ثبت درخواست مرخصی روزانه"))
                             </button>

@@ -32,6 +32,7 @@ builder.Services.AddScoped(sp =>
         Timeout = TimeSpan.FromMinutes(15),
     };
 });
+builder.Services.AddScoped<HrmAvatarService>();
 builder.Services.AddScoped<TabService>(); // تب‌های کاری (نگه‌داری صفحاتِ باز)
 builder.Services.AddSingleton<ApiOptions>();
 builder.Services.AddSingleton<IAuthState, AuthState>();

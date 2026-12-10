@@ -40,7 +40,7 @@
                 {
                     <tr>
                         <td><strong>@c.LetterNo</strong></td>
-                        <td><strong>@c.PersonName</strong><div class="hrm-sub">@c.PersonnelCode</div></td>
+                        <td><div class="d-flex align-items-center gap-2"><HrmPersonAvatar PersonId="c.PersonId" Name="@c.PersonName" /><div><strong>@c.PersonName</strong><div class="hrm-sub">@c.PersonnelCode</div></div></div></td>
                         <td><span class="hrm-badge blue">@c.CertType</span></td>
                         <td>@c.RecipientName</td>
                         <td dir="ltr">@c.IssueDate<div class="hrm-sub">اعتبار تا @(c.ValidUntil ?? "—")</div></td>
@@ -122,7 +122,7 @@
                     <label>توضیحات تکمیلی متن نامه</label>
                     <textarea rows="2" @bind="_bodyNote" placeholder="بنا به درخواست نامبرده جهت ارائه به مرجع فوق صادر گردید."></textarea>
                 </div>
-                <div class="d-flex gap-2 justify-content-end mt-2">
+                <div class="hrm-form-actions d-flex gap-2 justify-content-end mt-2">
                     <button class="hrm-btn ghost" @onclick="() => _showNew = false">انصراف</button>
                     <button class="hrm-btn primary" @onclick="SaveAsync" disabled="@_saving">صدور و بایگانی گواهی</button>
                 </div>
@@ -198,7 +198,7 @@
     private sealed class PersonOpt { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
     private sealed class CertItem
     {
-        public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public int Id { get; set; } public int PersonId { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
         public string LetterNo { get; set; } = ""; public string CertType { get; set; } = ""; public string RecipientName { get; set; } = "";
         public string IssueDate { get; set; } = ""; public string? ValidUntil { get; set; } public bool IncludeSalary { get; set; }
         public decimal? LoanAmountRial { get; set; } public int? InstallmentsCount { get; set; } public decimal? MonthlyDeductionRial { get; set; }

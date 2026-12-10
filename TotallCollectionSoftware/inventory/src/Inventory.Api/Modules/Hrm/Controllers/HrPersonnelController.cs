@@ -5,6 +5,8 @@ using Inventory.Api.Modules.Hrm.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Processing;
 
 namespace Inventory.Api.Modules.Hrm.Controllers;
 
@@ -95,6 +97,10 @@ public class HrPersonnelController : HrmControllerBase
             join pos in _db.HrmBasePositions.AsNoTracking() on e.PositionId equals pos.Id into gp
             from pos in gp.DefaultIfEmpty()
             select new { p, e, unitName = u == null ? null : u.Name, posTitle = pos == null ? null : pos.Title };
+
+        // Latest employment is the current branch; missing-branch records are central-only.
+        if (!User.IsInRole("Admin"))
+            q = q.Where(x => x.e != null && x.e.BranchId != null && AllowedBranchIds.Contains(x.e.BranchId.Value));
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -193,6 +199,39 @@ public class HrPersonnelController : HrmControllerBase
         });
     }
 
+    /// <summary>تصویر کوچک پرسنل برای رابط کاربری؛ از همان عکس پرونده ساخته می‌شود.</summary>
+    [HttpGet("{id:int}/avatar")]
+    public async Task<IActionResult> Avatar(int id, CancellationToken ct)
+    {
+        var person = await _db.HrmEmpPersons.AsNoTracking().Where(x => x.Id == id)
+            .Select(x => new { x.PhotoDataUrl }).FirstOrDefaultAsync(ct);
+        if (person == null) return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        var value = person.PhotoDataUrl;
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 2_200_000 ||
+            !value.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+            return Ok(new { photoDataUrl = (string?)null });
+        try
+        {
+            var comma = value.IndexOf(',');
+            if (comma < 0 || !value[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+                return Ok(new { photoDataUrl = (string?)null });
+            var bytes = Convert.FromBase64String(value[(comma + 1)..]);
+            var info = Image.Identify(bytes);
+            if (info == null || (long)info.Width * info.Height > 24_000_000)
+                return Ok(new { photoDataUrl = (string?)null });
+            using var image = Image.Load(bytes);
+            image.Mutate(x => x.AutoOrient().Resize(new ResizeOptions { Size = new Size(96, 96), Mode = ResizeMode.Max }));
+            using var stream = new MemoryStream();
+            await image.SaveAsPngAsync(stream, ct);
+            return Ok(new { photoDataUrl = "data:image/png;base64," + Convert.ToBase64String(stream.ToArray()) });
+        }
+        catch (Exception ex) when (ex is FormatException or SixLabors.ImageSharp.UnknownImageFormatException or SixLabors.ImageSharp.InvalidImageContentException or NotSupportedException)
+        {
+            return Ok(new { photoDataUrl = (string?)null });
+        }
+    }
+
     // ------------------------------------------------------------------ ثبت
     public sealed record CreateInput(string FirstName, string LastName, string NationalId,
         string? FatherName, string? BirthDate, string? BirthPlace, byte Gender, byte MaritalStatus,
@@ -204,41 +243,54 @@ public class HrPersonnelController : HrmControllerBase
     public async Task<IActionResult> Create([FromBody] CreateInput input, CancellationToken ct)
     {
         if (await DenyWriteAsync("Create") is { } deny) return deny;
-        if (string.IsNullOrWhiteSpace(input.FirstName) || string.IsNullOrWhiteSpace(input.LastName))
-            return BadRequest("نام و نام خانوادگی الزامی است.");
-        if (string.IsNullOrWhiteSpace(input.NationalId) || input.NationalId.Length != 10)
-            return BadRequest("کد ملی باید ۱۰ رقم باشد.");
-        if (await _db.HrmEmpPersons.AnyAsync(x => x.NationalId == input.NationalId, ct))
-            return Conflict("پرسنلی با این کد ملی ثبت شده است.");
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+            _db.ChangeTracker.Clear();
+            await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+            if (string.IsNullOrWhiteSpace(input.FirstName) || string.IsNullOrWhiteSpace(input.LastName))
+                return BadRequest("نام و نام خانوادگی الزامی است.");
+            if (string.IsNullOrWhiteSpace(input.NationalId) || input.NationalId.Length != 10)
+                return BadRequest("کد ملی باید ۱۰ رقم باشد.");
+            if (input.BranchId is not > 0 ||
+                !await _db.HrmBaseBranches.AsNoTracking().AnyAsync(
+                    x => x.Id == input.BranchId && x.CompanyId == input.CompanyId && x.IsActive, ct) ||
+                !await _db.HrmBaseCompanies.AsNoTracking().AnyAsync(x => x.Id == input.CompanyId && x.IsActive, ct))
+                return BadRequest("شرکت و شعبهٔ فعال مربوط به آن الزامی است.");
+            if (await _db.HrmEmpPersons.AnyAsync(x => x.NationalId == input.NationalId, ct))
+                return Conflict("پرسنلی با این کد ملی ثبت شده است.");
 
-        var next = await _db.HrmEmpPersons.CountAsync(ct) + 1001;
-        var person = new HrmEmpPerson
-        {
-            PersonnelCode = $"HR-{next}", FirstName = input.FirstName.Trim(), LastName = input.LastName.Trim(),
-            NationalId = input.NationalId.Trim(), FatherName = input.FatherName, BirthDate = input.BirthDate,
-            BirthPlace = input.BirthPlace, Gender = input.Gender, MaritalStatus = input.MaritalStatus,
-            EducationLevel = input.EducationLevel, Email = null, IsActive = true, CreatedAt = DateTime.UtcNow
-        };
-        _db.HrmEmpPersons.Add(person);
-        await _db.SaveChangesAsync(ct);
+            // Person, employment and supporting rows must succeed or roll back together.
+            var next = await _db.HrmEmpPersons.CountAsync(ct) + 1001;
+            var person = new HrmEmpPerson
+            {
+                PersonnelCode = $"HR-{next}", FirstName = input.FirstName.Trim(), LastName = input.LastName.Trim(),
+                NationalId = input.NationalId.Trim(), FatherName = input.FatherName, BirthDate = input.BirthDate,
+                BirthPlace = input.BirthPlace, Gender = input.Gender, MaritalStatus = input.MaritalStatus,
+                EducationLevel = input.EducationLevel, Email = null, IsActive = true, CreatedAt = DateTime.UtcNow
+            };
+            _db.HrmEmpPersons.Add(person);
+            await _db.SaveChangesAsync(ct);
 
-        _db.HrmEmpContacts.Add(new HrmEmpContact { PersonId = person.Id, Mobile = input.Mobile, City = input.City });
-        var employment = new HrmEmpEmployment
-        {
-            PersonId = person.Id, CompanyId = input.CompanyId, BranchId = input.BranchId,
-            OrgUnitId = input.OrgUnitId, PositionId = input.PositionId, GradeId = input.GradeId,
-            EmploymentType = input.EmploymentType, ContractType = input.ContractType,
-            HireDate = input.HireDate, Status = "آزمایشی", BaseSalary = input.BaseSalary, TenureMonths = 0
-        };
-        _db.HrmEmpEmployments.Add(employment);
-        _db.HrmEmpStatusLogs.Add(new HrmEmpStatusLog
-        {
-            PersonId = person.Id, ActionDate = input.HireDate ?? "", ActionKind = "استخدام",
-            ToStatus = "آزمایشی", ToUnitId = input.OrgUnitId, ToPositionId = input.PositionId,
-            Note = "ثبت از فرم پرسنل", ActorName = User?.Identity?.Name ?? "سیستم"
+            _db.HrmEmpContacts.Add(new HrmEmpContact { PersonId = person.Id, Mobile = input.Mobile, City = input.City });
+            var employment = new HrmEmpEmployment
+            {
+                PersonId = person.Id, CompanyId = input.CompanyId, BranchId = input.BranchId,
+                OrgUnitId = input.OrgUnitId, PositionId = input.PositionId, GradeId = input.GradeId,
+                EmploymentType = input.EmploymentType, ContractType = input.ContractType,
+                HireDate = input.HireDate, Status = "آزمایشی", BaseSalary = input.BaseSalary, TenureMonths = 0
+            };
+            _db.HrmEmpEmployments.Add(employment);
+            _db.HrmEmpStatusLogs.Add(new HrmEmpStatusLog
+            {
+                PersonId = person.Id, ActionDate = input.HireDate ?? "", ActionKind = "استخدام",
+                ToStatus = "آزمایشی", ToUnitId = input.OrgUnitId, ToPositionId = input.PositionId,
+                Note = "ثبت از فرم پرسنل", ActorName = User?.Identity?.Name ?? "سیستم"
         });
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return StatusCode(StatusCodes.Status201Created, new { person.Id, person.PersonnelCode });
+        });
     }
 
     // ------------------------------------------------------------------ ویرایش
@@ -864,7 +916,8 @@ public class HrPersonnelController : HrmControllerBase
     }
 
     /// <summary>ردیف‌های تأییدشده برای ثبت.</summary>
-    public sealed record ImportCommitInput(List<HrPersonnelImportService.PreviewRow> Rows, bool OnlyValid = true);
+    public sealed record ImportCommitInput(List<HrPersonnelImportService.PreviewRow> Rows, bool OnlyValid = true,
+        int CompanyId = 0, int BranchId = 0);
 
     /// <summary>
     /// مرحلهٔ ۲ — ثبت واقعی. ردیف‌های معتبر نوشته می‌شوند؛ ردیف‌های نامعتبر رد می‌شوند.
@@ -880,9 +933,15 @@ public class HrPersonnelController : HrmControllerBase
         if (rows.Count == 0)
             return BadRequest(new { message = "همهٔ ردیف‌ها نامعتبر بودند؛ چیزی ثبت نشد." });
 
+        if (input.CompanyId <= 0 || input.BranchId <= 0)
+            return BadRequest(new { message = "شرکت و شعبهٔ فعال مربوط به آن الزامی است." });
         var actor = User?.Identity?.Name ?? "سیستم";
-        var result = await HrPersonnelImportService.CommitAsync(_db, rows, actor, ct);
-        return Ok(result);
+        try
+        {
+            var result = await HrPersonnelImportService.CommitAsync(_db, rows, actor, input.CompanyId, input.BranchId, ct);
+            return Ok(result);
+        }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
 
@@ -966,8 +1025,32 @@ public class HrPersonnelController : HrmControllerBase
             && input.ToGradeId is null && input.NewBaseSalary is null)
             return BadRequest(new { message = "حداقل یکی از مقصدها (واحد/پست/رتبه/حقوق) باید مشخص شود." });
 
-        var date = string.IsNullOrWhiteSpace(input.EffectiveDate)
-            ? HrmPersianCalendar.Today() : input.EffectiveDate;
+        if (input.ToUnitId is <= 0 || input.ToPositionId is <= 0 || input.ToGradeId is <= 0 || input.NewBaseSalary is < 0)
+            return BadRequest(new { message = "مقصد یا مبلغ حقوق معتبر نیست." });
+        if (input.ToUnitId is int unitId && !await _db.HrmBaseOrgUnits.AnyAsync(x => x.Id == unitId && x.IsActive, ct))
+            return BadRequest(new { message = "واحد سازمانی انتخاب‌شده وجود ندارد یا غیرفعال است." });
+        if (input.ToGradeId is int gradeId && !await _db.HrmBaseGrades.AnyAsync(x => x.Id == gradeId, ct))
+            return BadRequest(new { message = "رتبهٔ انتخاب‌شده وجود ندارد." });
+        if (input.ToPositionId is int positionId)
+        {
+            var position = await _db.HrmBasePositions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == positionId && x.IsActive, ct);
+            if (position == null)
+                return BadRequest(new { message = "پست سازمانی انتخاب‌شده وجود ندارد یا غیرفعال است." });
+            if (input.ToUnitId is int targetUnit && position.OrgUnitId is int positionUnit && targetUnit != positionUnit)
+                return BadRequest(new { message = "پست انتخاب‌شده متعلق به واحد مقصد نیست." });
+        }
+
+        var date = HrmPersianCalendar.Today();
+        if (!string.IsNullOrWhiteSpace(input.EffectiveDate))
+        {
+            var normalized = HrmPersianCalendar.NormalizeDigits(input.EffectiveDate.Trim());
+            var parsed = HrmPersianCalendar.Parse(normalized);
+            if (parsed == null || HrmPersianCalendar.Format(parsed.Value) != normalized)
+                return BadRequest(new { message = "تاریخ اجرا باید یک تاریخ شمسی معتبر با قالب yyyy/MM/dd باشد." });
+            date = normalized;
+            if (string.CompareOrdinal(date, HrmPersianCalendar.Today()) > 0)
+                return BadRequest(new { message = "جابه‌جایی بلافاصله اعمال می‌شود؛ تاریخ آینده قابل ثبت نیست." });
+        }
         var actor = User?.Identity?.Name ?? "سیستم";
         var done = 0;
         var errors = new List<string>();
@@ -976,11 +1059,19 @@ public class HrPersonnelController : HrmControllerBase
         {
             var exists = await _db.HrmEmpPersons.AnyAsync(x => x.Id == personId, ct);
             if (!exists) { errors.Add($"پرسنل {personId} یافت نشد"); continue; }
+            var current = await _db.HrmEmpEmployments.AsNoTracking().OrderByDescending(x => x.Id)
+                .FirstOrDefaultAsync(x => x.PersonId == personId, ct);
+            if (current == null) { errors.Add($"دورهٔ اشتغال برای پرسنل {personId} یافت نشد"); continue; }
+            if ((input.ToUnitId == null || input.ToUnitId == current.OrgUnitId) &&
+                (input.ToPositionId == null || input.ToPositionId == current.PositionId) &&
+                (input.ToGradeId == null || input.ToGradeId == current.GradeId) &&
+                (input.NewBaseSalary == null || input.NewBaseSalary == current.BaseSalary))
+            { errors.Add($"هیچ تغییری برای پرسنل {personId} مشخص نشده است"); continue; }
 
             var kind =
-                input.ToUnitId is not null ? "انتقال واحد"
-                : input.ToPositionId is not null ? "تغییر پست"
-                : input.ToGradeId is not null ? "ارتقاء"
+                input.ToUnitId is not null && input.ToUnitId != current.OrgUnitId ? "انتقال واحد"
+                : input.ToPositionId is not null && input.ToPositionId != current.PositionId ? "تغییر پست"
+                : input.ToGradeId is not null && input.ToGradeId != current.GradeId ? "ارتقاء"
                 : "تغییر حقوق";
 
             await HrPersonnelStatusService.ApplyAsync(_db, personId,

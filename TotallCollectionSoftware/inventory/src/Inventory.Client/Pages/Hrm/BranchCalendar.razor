@@ -1,0 +1,156 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/branch-calendar"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IJSRuntime JS
+
+<PageTitle>تقویم مستقل شعب</PageTitle>
+<div class="hrm-pro" dir="rtl">
+    <div class="page-head mb-4"><div><h1>تقویم مستقل شعب</h1><div class="lead">تعریف صریح روزهای کاری و استثناهای هر شعبه در هر سال</div></div></div>
+    @if (!Auth.IsAdmin)
+    {
+        <div class="alert alert-warning">این صفحه فقط برای مدیر مرکزی فعال است.</div>
+    }
+    else
+    {
+        <div class="alert alert-warning">این تقویم جدید هنوز به موتورهای قدیمی حضور، مرخصی و حقوق وصل نشده است؛ آنها ممکن است همچنان از تقویم سراسری استفاده کنند. تا اتصال و آزمون کامل، برای محاسبهٔ عملیاتی چندشعبه‌ای از آنها استفاده نکنید.</div>
+        <div class="alert alert-info">هیچ تعطیلی رسمی یا تقویم سال دیگر به‌صورت خودکار کپی نمی‌شود. تعطیلی‌ها و روزهای کاری استثنایی را برای هر شعبه و سال صریحاً ثبت کنید. تغییر تنظیم، نتیجهٔ بازخوانی تقویم همان سال را تغییر می‌دهد.</div>
+        @if (_error != null) { <div class="alert alert-danger" role="alert">@_error</div> }
+        @if (_message != null) { <div class="alert alert-success" role="status">@_message</div> }
+        <div class="hrm-card mb-3"><div class="hrm-card-body">
+            <div class="hrm-form-grid"><div class="hrm-field"><label for="cal-branch">شعبه *</label><select id="cal-branch" @bind="_branchId" @bind:after="ClearSelection" disabled="@_busy"><option value="0">انتخاب شعبه</option>@foreach (var branch in _branches) { <option value="@branch.Id">@branch.Name — @branch.Code</option> }</select></div>
+                <div class="hrm-field"><label for="cal-year">سال شمسی *</label><input id="cal-year" type="number" min="1200" max="1600" @bind="_year" @bind:after="ClearSelection" disabled="@_busy" /></div></div>
+            <div class="hrm-form-actions mt-3"><button class="hrm-btn primary" @onclick="Load" disabled="@(_busy || _branchId <= 0 || _year < 1200 || _year > 1600)">بارگذاری</button></div>
+        </div></div>
+        @if (Ready)
+        {
+            <div class="hrm-card mb-3"><div class="hrm-card-body">
+                <h2 class="h5">برنامهٔ هفتگی @_selectedName — @_loadedYear</h2>
+                @if (!_hasRule) { <p class="text-danger">برای این شعبه و سال تنظیمی وجود ندارد؛ هیچ تنظیم پیش‌فرضی اعمال نشده است.</p> }
+                <p>روزهای کاری عادی را انتخاب کنید. انتخاب‌نکردن همهٔ روزها به معنی هفتهٔ کاملاً غیرکاری است.</p>
+                <div class="hrm-form-grid">@foreach (var day in _week) { <label class="hrm-field"><span><input type="checkbox" class="form-check-input" @bind="day.Selected" disabled="@_busy" /> @day.Name</span></label> }</div>
+                <div class="hrm-form-grid mt-3"><div class="hrm-field"><label for="cal-start">ساعت شروع *</label><input id="cal-start" type="text" placeholder="08:00" maxlength="5" @bind="_start" disabled="@_busy" /></div>
+                    <div class="hrm-field"><label for="cal-end">ساعت پایان *</label><input id="cal-end" type="text" placeholder="17:00" maxlength="5" @bind="_end" disabled="@_busy" /></div></div>
+                <p class="small text-muted">ساعت پایان زودتر از شروع به معنی پایان در روز بعد است. این ساعت‌ها هنوز در موتور حضور قدیمی اعمال نمی‌شوند.</p>
+                <label><input type="checkbox" @bind="_confirmed" disabled="@_busy" /> روزهای کاری و ساعت‌های همین شعبه و سال را بررسی کردم.</label>
+                <div class="hrm-form-actions mt-3"><button class="hrm-btn primary" @onclick="SaveRule" disabled="@(_busy || !_confirmed || string.IsNullOrWhiteSpace(_start) || string.IsNullOrWhiteSpace(_end))">ثبت تنظیم شعبه</button></div>
+            </div></div>
+            @if (_hasRule)
+            {
+                <div class="hrm-card mb-3"><div class="hrm-card-body">
+                    <h2 class="h5">تعطیلی و روز کاری استثنایی</h2><p>ثبت استثنا فقط همان تاریخ و همان شعبه را تغییر می‌دهد.</p>
+                    <div class="hrm-form-grid"><div class="hrm-field"><label for="cal-date">تاریخ شمسی *</label><input id="cal-date" @bind="_date" placeholder="1405/01/01" maxlength="10" disabled="@_busy" /></div>
+                        <div class="hrm-field"><label for="cal-kind">وضعیت *</label><select id="cal-kind" @bind="_isWorkday" disabled="@_busy"><option value="false">غیرکاری / تعطیل</option><option value="true">کاری استثنایی</option></select></div>
+                        <div class="hrm-field"><label for="cal-note">عنوان یا دلیل</label><input id="cal-note" @bind="_note" maxlength="120" disabled="@_busy" /></div></div>
+                    <div class="hrm-form-actions mt-3"><button class="hrm-btn primary" @onclick="SaveException" disabled="@(_busy || string.IsNullOrWhiteSpace(_date))">ثبت استثنا</button></div>
+                    <div class="hrm-table-wrap mt-3"><table class="hrm-table"><thead><tr><th>تاریخ</th><th>وضعیت</th><th>عنوان</th><th>عملیات</th></tr></thead><tbody>
+                        @foreach (var item in _exceptions) { <tr><td>@item.Date</td><td>@(item.IsWorkday ? "کاری" : "غیرکاری")</td><td>@item.Note</td><td><button class="hrm-btn" @onclick="() => RemoveException(item)" disabled="@_busy">حذف استثنا</button></td></tr> }
+                    </tbody></table></div>
+                    @if (_exceptions.Count == 0) { <p class="text-muted mt-2">استثنایی ثبت نشده است.</p> }
+                </div></div>
+                <div class="hrm-card"><div class="hrm-card-body"><h2 class="h5">بررسی تعداد روزهای کاری</h2>
+                    <div class="hrm-form-grid"><div class="hrm-field"><label for="cal-from">از تاریخ شمسی</label><input id="cal-from" @bind="_from" placeholder="1405/01/01" maxlength="10" disabled="@_busy" /></div><div class="hrm-field"><label for="cal-to">تا تاریخ شمسی</label><input id="cal-to" @bind="_to" placeholder="1405/01/31" maxlength="10" disabled="@_busy" /></div></div>
+                    <div class="hrm-form-actions mt-3"><button class="hrm-btn primary" @onclick="PreviewRange" disabled="@_busy">محاسبهٔ پیش‌نمایش</button></div>
+                    @if (_range != null) { <p class="mt-2">تعداد روزهای کاری این شعبه در بازه: <strong>@_range.WorkDays</strong> از @_range.Days.Count روز</p> }
+                </div></div>
+            }
+        }
+    }
+</div>
+
+@code {
+    private sealed class BranchRow { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
+    private sealed class WeekDay { public string Name { get; set; } = ""; public bool Selected { get; set; } }
+    private sealed class RuleDto { public byte WorkingDaysMask { get; set; } public string DayStart { get; set; } = ""; public string DayEnd { get; set; } = ""; }
+    private sealed class ExceptionDto { public string Date { get; set; } = ""; public bool IsWorkday { get; set; } public string? Note { get; set; } }
+    private sealed class CalendarDto { public RuleDto Rule { get; set; } = new(); public List<ExceptionDto> Exceptions { get; set; } = new(); }
+    private sealed class RangeDay { public string Date { get; set; } = ""; public bool IsWorkday { get; set; } }
+    private sealed class RangeDto { public int WorkDays { get; set; } public List<RangeDay> Days { get; set; } = new(); }
+    private List<BranchRow> _branches = new(); private List<ExceptionDto> _exceptions = new(); private readonly List<WeekDay> _week = new[] { "شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه" }.Select(n => new WeekDay { Name = n }).ToList();
+    private int _branchId, _year, _loadedBranch, _loadedYear; private string _selectedName = "";
+    private bool _busy, _hasRule, _confirmed, _isWorkday; private string _start = "", _end = "", _date = "", _note = "", _from = "", _to = "";
+    private string? _error, _message; private RangeDto? _range;
+    private bool Ready => _loadedBranch > 0 && _loadedBranch == _branchId && _loadedYear == _year;
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) return;
+        try { _branches = await Http.GetFromJsonAsync<List<BranchRow>>("/api/hrm/legacy-branch/branches") ?? new(); }
+        catch { _error = "دریافت شعب ناموفق بود؛ دسترسی و ارتباط سرور را بررسی کنید."; }
+    }
+    private void ClearSelection() { _loadedBranch = 0; _loadedYear = 0; _range = null; _message = null; _error = null; }
+    private async Task Load()
+    {
+        _busy = true; _error = null; _message = null; ClearSelection();
+        try
+        {
+            var res = await Http.GetAsync($"/api/hrm/branch-calendar/{_branchId}/{_year}");
+            if (res.StatusCode != System.Net.HttpStatusCode.NotFound && !res.IsSuccessStatusCode) { _error = await ErrorOf(res); return; }
+            var data = res.IsSuccessStatusCode ? await res.Content.ReadFromJsonAsync<CalendarDto>() : null;
+            if (res.IsSuccessStatusCode && data == null) { _error = "پاسخ تقویم نامعتبر است."; return; }
+            _loadedBranch = _branchId; _loadedYear = _year; _selectedName = _branches.FirstOrDefault(b => b.Id == _branchId)?.Name ?? "";
+            _hasRule = data != null; _start = data?.Rule.DayStart ?? ""; _end = data?.Rule.DayEnd ?? ""; _exceptions = data?.Exceptions ?? new();
+            for (var i = 0; i < 7; i++) _week[i].Selected = data != null && (data.Rule.WorkingDaysMask & (1 << i)) != 0;
+            _confirmed = false; _date = ""; _note = ""; _from = ""; _to = ""; _range = null;
+        }
+        catch { _error = "بارگذاری تقویم ناموفق بود."; }
+        finally { _busy = false; }
+    }
+    private async Task SaveRule()
+    {
+        if (!Ready || !_confirmed) return;
+        if (!await JS.InvokeAsync<bool>("confirm", "تنظیم روزهای کاری همین شعبه و سال ثبت شود؟ ممکن است نمایش و محاسبات بعدی همان سال تغییر کند.")) return;
+        var mask = 0; for (var i = 0; i < 7; i++) if (_week[i].Selected) mask |= 1 << i;
+        _busy = true; _error = null; _message = null;
+        try
+        {
+            var res = await Http.PutAsJsonAsync($"/api/hrm/branch-calendar/{_loadedBranch}/{_loadedYear}", new { workingDaysMask = mask, dayStart = _start, dayEnd = _end });
+            if (!res.IsSuccessStatusCode) { _error = await ErrorOf(res); return; }
+            _hasRule = true; _confirmed = false; _range = null; _message = "تنظیم شعبه و سال ذخیره شد.";
+        }
+        catch { _error = "پاسخ ثبت دریافت نشد؛ قبل از تلاش مجدد تنظیم را بازخوانی کنید."; }
+        finally { _busy = false; }
+    }
+    private async Task SaveException()
+    {
+        if (!Ready || !_hasRule) return; _busy = true; _error = null; _message = null;
+        try
+        {
+            var res = await Http.PutAsJsonAsync($"/api/hrm/branch-calendar/{_loadedBranch}/{_loadedYear}/exception", new { date = _date, isWorkday = _isWorkday, note = _note });
+            if (!res.IsSuccessStatusCode) { _error = await ErrorOf(res); return; }
+            _busy = false; await Load(); _message = _error == null ? "استثنا ذخیره شد." : null;
+        }
+        catch { _error = "پاسخ ثبت دریافت نشد؛ پیش از تلاش مجدد فهرست را بازخوانی کنید."; }
+        finally { _busy = false; }
+    }
+    private async Task RemoveException(ExceptionDto item)
+    {
+        if (!Ready || !await JS.InvokeAsync<bool>("confirm", $"استثنای {item.Date} حذف و قاعدهٔ هفتگی اعمال شود؟")) return;
+        _busy = true; _error = null; _message = null;
+        try
+        {
+            var res = await Http.DeleteAsync($"/api/hrm/branch-calendar/{_loadedBranch}/{_loadedYear}/exception?date={Uri.EscapeDataString(item.Date)}");
+            if (!res.IsSuccessStatusCode) { _error = await ErrorOf(res); return; }
+            _busy = false; await Load(); _message = _error == null ? "استثنا حذف شد." : null;
+        }
+        catch { _error = "پاسخ حذف دریافت نشد؛ فهرست را بازخوانی کنید."; }
+        finally { _busy = false; }
+    }
+    private async Task PreviewRange()
+    {
+        if (!Ready || !_hasRule) return; _busy = true; _error = null; _range = null;
+        try
+        {
+            var res = await Http.GetAsync($"/api/hrm/branch-calendar/{_loadedBranch}/range?from={Uri.EscapeDataString(_from)}&to={Uri.EscapeDataString(_to)}");
+            if (!res.IsSuccessStatusCode) { _error = await ErrorOf(res); return; }
+            _range = await res.Content.ReadFromJsonAsync<RangeDto>();
+            if (_range == null) _error = "پاسخ سرور نامعتبر است.";
+        }
+        catch { _error = "دریافت پیش‌نمایش ناموفق بود."; }
+        finally { _busy = false; }
+    }
+    private static async Task<string> ErrorOf(HttpResponseMessage res)
+    {
+        try { var e = await res.Content.ReadFromJsonAsync<Dictionary<string, System.Text.Json.JsonElement>>(); if (e != null && e.TryGetValue("message", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.String) return m.GetString() ?? "خطای سرور"; } catch { }
+        return $"خطای سرور ({(int)res.StatusCode})";
+    }
+}

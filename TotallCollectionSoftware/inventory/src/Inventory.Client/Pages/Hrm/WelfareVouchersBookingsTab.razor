@@ -33,7 +33,9 @@
                 <div class="hrm-field"><label>نحوه پرداخت</label><select @bind="_vDelivery"><option value="کارت رفاهی">کارت رفاهی / بن خرید</option><option value="واریز در حقوق">واریز در فیش حقوقی</option><option value="بسته کالایی">بسته کالایی</option></select></div>
                 <div class="hrm-field"><label>مشمولین</label><select @bind="_vPersonId"><option value="0">همهٔ پرسنل فعال (تخصیص گروهی)</option>@foreach (var p in _persons) { <option value="@p.Id">@p.FullName (@p.PersonnelCode)</option> }</select></div>
             </div>
-            <button class="hrm-btn primary" style="margin-top:10px;" @onclick="CreateCampaignAsync">تخصیص بن مناسبتی</button>
+            <div class="hrm-form-actions mt-3">
+                <button class="hrm-btn primary" @onclick="CreateCampaignAsync">تخصیص بن مناسبتی</button>
+            </div>
         </div>
     }
 
@@ -86,7 +88,9 @@
                 <div class="hrm-field"><label>بازه زمانی</label><select @bind="_bSlot"><option value="تمام روز">تمام روز</option><option value="شیفت صبح (۸ تا ۱۲)">شیفت صبح</option><option value="شیفت عصر (۱۷ تا ۱۹)">شیفت عصر</option></select></div>
                 <div class="hrm-field"><label>تعداد نفر</label><input type="number" min="1" max="10" @bind="_bGuests" /></div>
             </div>
-            <button class="hrm-btn primary" style="margin-top:10px;" @onclick="CreateBookingAsync">ثبت رزرو</button>
+            <div class="hrm-form-actions mt-3">
+                <button class="hrm-btn primary" @onclick="CreateBookingAsync">ثبت رزرو</button>
+            </div>
         </div>
     }
 

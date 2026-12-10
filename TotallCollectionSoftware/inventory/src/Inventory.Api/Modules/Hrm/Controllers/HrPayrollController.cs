@@ -714,7 +714,11 @@ public class HrPayrollController : HrmControllerBase
         var locked = await _db.HrmPayPeriods.FirstOrDefaultAsync(x => x.Year == year && x.MonthNo == month, ct);
         if (locked != null && HrPayrollEngine.IsPeriodLocked(locked.Status) && !input.Force)
             return Conflict(new { message = $"دورهٔ حقوق در وضعیت «{locked.Status}» قفل است؛ برای محاسبهٔ مجدد، تأیید صریح (force) لازم است." });
-        var result = await HrPayrollEngine.CalculateAsync(_db, year, month, ct, force: input.Force);
+        HrPayrollEngine.CalcResult result;
+        try { result = await HrPayrollEngine.CalculateAsync(_db, year, month, ct, force: input.Force); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = ex.Message, problems = ex.Problems }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         if (result.Payslips == 0)
             return BadRequest(new { message = "کارکرد ماهانهٔ این دوره وجود ندارد؛ ابتدا در فاز ۳ «محاسبهٔ مجدد ماه» را اجرا کنید." });
         return Ok(new
@@ -755,7 +759,9 @@ public class HrPayrollController : HrmControllerBase
     {
         var y = year ?? DefaultYear;
         var m = month ?? DefaultMonth;
-        return Ok(await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, workshopCode, ct));
+        try { return Ok(await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, workshopCode, ct)); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = ex.Message, problems = ex.Problems }); }
     }
 
     [HttpGet("statutory/tamin-zip")]
@@ -764,7 +770,10 @@ public class HrPayrollController : HrmControllerBase
     {
         var y = year ?? DefaultYear;
         var m = month ?? DefaultMonth;
-        var bytes = await HrStatutoryExportService.BuildTaminZipAsync(_db, y, m, workshopCode, listNo, ct);
+        byte[] bytes;
+        try { bytes = await HrStatutoryExportService.BuildTaminZipAsync(_db, y, m, workshopCode, listNo, ct); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = ex.Message, problems = ex.Problems }); }
         return File(bytes, "application/zip", $"Tamin_{y}_{m:00}.zip");
     }
 
@@ -774,7 +783,10 @@ public class HrPayrollController : HrmControllerBase
     {
         var y = year ?? DefaultYear;
         var m = month ?? DefaultMonth;
-        var report = await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, workshopCode, ct);
+        HrStatutoryExportService.PreflightReport report;
+        try { report = await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, workshopCode, ct); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = ex.Message, problems = ex.Problems }); }
         return File(HrStatutoryExportService.BuildTaminCsvBytes(report), "text/csv; charset=utf-8", $"Tamin_{y}_{m:00}.csv");
     }
 
@@ -783,7 +795,10 @@ public class HrPayrollController : HrmControllerBase
     {
         var y = year ?? DefaultYear;
         var m = month ?? DefaultMonth;
-        var bytes = await HrStatutoryExportService.BuildTaxZipAsync(_db, y, m, ct);
+        byte[] bytes;
+        try { bytes = await HrStatutoryExportService.BuildTaxZipAsync(_db, y, m, ct); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = ex.Message, problems = ex.Problems }); }
         return File(bytes, "application/zip", $"Tax_Salary_{y}_{m:00}.zip");
     }
 
@@ -792,7 +807,10 @@ public class HrPayrollController : HrmControllerBase
     {
         var y = year ?? DefaultYear;
         var m = month ?? DefaultMonth;
-        var report = await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, null, ct);
+        HrStatutoryExportService.PreflightReport report;
+        try { report = await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, null, ct); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = ex.Message, problems = ex.Problems }); }
         return File(HrStatutoryExportService.BuildBankCsvBytes(report), "text/csv; charset=utf-8", $"Bank_Paya_{y}_{m:00}.csv");
     }
 
@@ -801,7 +819,10 @@ public class HrPayrollController : HrmControllerBase
     {
         var y = year ?? DefaultYear;
         var m = month ?? DefaultMonth;
-        var report = await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, null, ct);
+        HrStatutoryExportService.PreflightReport report;
+        try { report = await HrStatutoryExportService.BuildPreflightAsync(_db, y, m, null, ct); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = ex.Message, problems = ex.Problems }); }
         return File(HrStatutoryExportService.BuildBankPayaXmlBytes(report), "application/xml; charset=utf-8", $"Bank_ACH_{y}_{m:00}.xml");
     }
 
@@ -809,14 +830,17 @@ public class HrPayrollController : HrmControllerBase
     public async Task<IActionResult> EidiSanavat([FromQuery] short? year, CancellationToken ct)
     {
         var y = year ?? DefaultYear;
-        return Ok(await HrIranLaborCalculator.BuildEidiSanavatReportAsync(_db, y, ct));
+        try { return Ok(await HrIranLaborCalculator.BuildEidiSanavatReportAsync(_db, y, ct)); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
     }
 
     [HttpGet("benefits/eidi-sanavat-csv")]
     public async Task<IActionResult> DownloadEidiSanavatCsv([FromQuery] short? year, CancellationToken ct)
     {
         var y = year ?? DefaultYear;
-        var report = await HrIranLaborCalculator.BuildEidiSanavatReportAsync(_db, y, ct);
+        HrIranLaborCalculator.EidiSanavatReport report;
+        try { report = await HrIranLaborCalculator.BuildEidiSanavatReportAsync(_db, y, ct); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
         return File(HrStatutoryExportService.BuildEidiSanavatCsvBytes(report), "text/csv; charset=utf-8", $"Eidi_Sanavat_{y}.csv");
     }
 
@@ -829,7 +853,9 @@ public class HrPayrollController : HrmControllerBase
         CancellationToken ct)
     {
         if (personId <= 0) return BadRequest(new { message = "انتخاب پرسنل الزامی است." });
-        var result = await HrIranLaborCalculator.CalculateSettlementAsync(_db, personId, exitDate, lastMonthDays, leaveBuyoutDays, ct);
+        HrIranLaborCalculator.SettlementResult? result;
+        try { result = await HrIranLaborCalculator.CalculateSettlementAsync(_db, personId, exitDate, lastMonthDays, leaveBuyoutDays, ct); }
+        catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = ex.Message }); }
         if (result == null) return NotFound(new { message = "پرسنل یافت نشد." });
         return Ok(result);
     }

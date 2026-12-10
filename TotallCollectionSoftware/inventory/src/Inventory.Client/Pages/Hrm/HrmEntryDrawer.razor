@@ -1,0 +1,23 @@
+@namespace Inventory.Client.Pages
+@using Microsoft.AspNetCore.Components
+
+<div class="hrm-entry-backdrop">
+    <section class="hrm-entry-drawer" role="dialog" aria-modal="true" aria-label="@Title" dir="rtl">
+        <header class="hrm-entry-head">
+            <h2>@Title</h2>
+            <button type="button" class="btn btn-sm btn-light" aria-label="بستن فرم" disabled="@Busy" @onclick="OnClose">
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+        </header>
+        <div class="hrm-entry-body">
+            @ChildContent
+        </div>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public bool Busy { get; set; }
+}

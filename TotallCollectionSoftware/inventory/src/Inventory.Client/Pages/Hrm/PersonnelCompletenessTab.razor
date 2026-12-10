@@ -76,7 +76,7 @@
                 {
                     var color = r.Score >= 80 ? "#059669" : r.Score >= 60 ? "#d97706" : "#dc2626";
                     <tr>
-                        <td><strong>@r.PersonName</strong><div class="hrm-sub">@r.PersonnelCode</div></td>
+                        <td><div class="d-flex align-items-center gap-2"><HrmPersonAvatar PersonId="r.PersonId" Name="@r.PersonName" /><div><strong>@r.PersonName</strong><div class="hrm-sub">@r.PersonnelCode</div></div></div></td>
                         <td>@r.UnitName</td>
                         <td>
                             <div class="d-flex align-items-center gap-2">

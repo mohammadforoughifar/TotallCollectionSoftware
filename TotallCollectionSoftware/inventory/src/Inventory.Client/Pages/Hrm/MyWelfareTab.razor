@@ -34,7 +34,9 @@ else
                         <div class="hrm-field"><label>تعداد اقساط (ماه)</label><input type="number" min="3" max="36" @bind="_lMonths" /></div>
                         <div class="hrm-field"><label>نام ضامن</label><input @bind="_lGuarantor" /></div>
                     </div>
-                    <button class="hrm-btn sm primary" style="margin-top:8px;" @onclick="SubmitLoanAsync">ارسال درخواست وام</button>
+                    <div class="hrm-form-actions mt-3">
+                        <button class="hrm-btn sm primary" @onclick="SubmitLoanAsync">ارسال درخواست وام</button>
+                    </div>
                 </div>
             }
             <div class="hrm-card-body">
@@ -72,7 +74,9 @@ else
                         <div class="hrm-field"><label>تاریخ هزینه (شمسی)</label><HrmShamsiDateInput @bind-Value="_cDate" /></div>
                         <div class="hrm-field"><label>مبلغ فاکتور (ریال)</label><input type="number" step="1000000" @bind="_cAmount" /></div>
                     </div>
-                    <button class="hrm-btn sm primary" style="margin-top:8px;" @onclick="SubmitClaimAsync">ثبت خسارت</button>
+                    <div class="hrm-form-actions mt-3">
+                        <button class="hrm-btn sm primary" @onclick="SubmitClaimAsync">ثبت خسارت</button>
+                    </div>
                 </div>
             }
             <div class="hrm-card-body">
@@ -138,7 +142,9 @@ else
                         <div class="hrm-field"><label>تاریخ (شمسی)</label><HrmShamsiDateInput @bind-Value="_bDate" /></div>
                         <div class="hrm-field"><label>تعداد نفر</label><input type="number" min="1" max="8" @bind="_bGuests" /></div>
                     </div>
-                    <button class="hrm-btn sm primary" style="margin-top:8px;" @onclick="SubmitBookingAsync">ثبت رزرو</button>
+                    <div class="hrm-form-actions mt-3">
+                        <button class="hrm-btn sm primary" @onclick="SubmitBookingAsync">ثبت رزرو</button>
+                    </div>
                 </div>
             }
             <div class="hrm-card-body">

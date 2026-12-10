@@ -97,8 +97,10 @@
                     <tr>
                         <td><strong>@d.DecreeNo</strong>@if (!string.IsNullOrWhiteSpace(d.BatchCode)) { <div class="hrm-sub">@d.BatchCode</div> }</td>
                         <td>
-                            <strong>@d.PersonName</strong>
-                            <div class="hrm-sub">@d.PersonnelCode</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <HrmPersonAvatar PersonId="d.PersonId" Name="@d.PersonName" />
+                                <div><strong>@d.PersonName</strong><div class="hrm-sub">@d.PersonnelCode</div></div>
+                            </div>
                         </td>
                         <td><span class="hrm-badge violet">@d.DecreeType</span></td>
                         <td>@d.UnitName<div class="hrm-sub">@d.PositionTitle</div></td>
@@ -211,7 +213,7 @@
                     <label>شرح حکم و مستند قانونی</label>
                     <textarea rows="2" @bind="_fDesc" placeholder="مثلاً: ارتقاء شغلی بر اساس ارزیابی عملکرد…"></textarea>
                 </div>
-                <div class="d-flex gap-2 justify-content-end mt-2">
+                <div class="hrm-form-actions d-flex gap-2 justify-content-end mt-2">
                     <button class="hrm-btn ghost" @onclick="() => _showNew = false">انصراف</button>
                     <button class="hrm-btn primary" @onclick="SaveNewAsync" disabled="@_saving">
                         @(_saving ? "در حال ثبت…" : "صدور و همگام‌سازی حکم")

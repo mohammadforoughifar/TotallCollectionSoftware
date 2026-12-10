@@ -982,7 +982,7 @@ else if (!loading)
                 <div class="alert alert-danger mt-3 mb-0 py-2 small">@editorError</div>
             }
 
-            <div class="d-flex gap-2 mt-3">
+            <div class="hrm-form-actions d-flex gap-2 mt-3">
                 <button class="btn btn-primary btn-sm" @onclick="SaveEditor" disabled="@busy">
                     @(busy ? "در حال ذخیره…" : "ذخیره")
                 </button>
@@ -1353,6 +1353,27 @@ else if (!loading)
     /// خواندن JSON با گزارش خطای قابل‌نمایش. اگر شکل پاسخ سرور با قرارداد داده یکی نباشد
     /// (مثلاً نوع فیلد تغییر کرده باشد) خطا به کاربر نشان داده می‌شود، نه اینکه بخش بی‌صدا خالی بماند.
     /// </summary>
+    private static async Task<string> ErrorOfAsync(HttpResponseMessage res)
+    {
+        try
+        {
+            var body = await res.Content.ReadFromJsonAsync<Dictionary<string, System.Text.Json.JsonElement>>();
+            if (body != null && body.TryGetValue("message", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                var message = m.GetString() ?? "محاسبه انجام نشد.";
+                if (body.TryGetValue("problems", out var problems) && problems.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    var details = problems.EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)).Take(5);
+                    var joined = string.Join("؛ ", details);
+                    if (!string.IsNullOrWhiteSpace(joined)) message += " — " + joined;
+                }
+                return message;
+            }
+        }
+        catch { }
+        return "محاسبه انجام نشد؛ تقویم مستقل شعب و مجوزها را بررسی کنید.";
+    }
+
     private async Task<(T? Value, string? Error)> TryGet<T>(string url)
     {
         try { return (await Http.GetFromJsonAsync<T>(url), null); }
@@ -1372,7 +1393,7 @@ else if (!loading)
             }
             else
             {
-                Toast.Error("محاسبه انجام نشد.");
+                Toast.Error(await ErrorOfAsync(res));
             }
         }
         finally

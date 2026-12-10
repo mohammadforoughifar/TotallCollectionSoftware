@@ -75,7 +75,7 @@ else if (data != null)
                         {
                             <div class="d-flex align-items-center justify-content-between bg-light rounded-2 px-3 py-2 small">
                                 <div>
-                                    <div class="fw-semibold">@p.PersonName — <span class="text-primary">@p.CourseTitle</span></div>
+                                    <div class="fw-semibold"><HrmPersonAvatar PersonId="p.PersonId" Name="@p.PersonName" /> @p.PersonName — <span class="text-primary">@p.CourseTitle</span></div>
                                     <div class="text-muted" style="font-size:11px;">تاریخ سررسید ارزیابی سرپرست: <span dir="ltr">@p.DueDate</span></div>
                                 </div>
                                 @if (CanWrite)
@@ -233,8 +233,8 @@ else if (data != null)
                     <label class="form-label small mb-1">توضیحات و مشاهدات ارزیاب</label>
                     <input class="form-control form-control-sm" @bind="fComment" placeholder="جمع‌بندی کیفی ارزیابی…" />
                 </div>
-                <div class="col-12 col-md-3 d-flex align-items-end gap-2">
-                    <button class="btn btn-sm btn-primary flex-fill" @onclick="SaveEvalAsync" disabled="@saving">
+                <div class="hrm-form-actions col-12 col-md-3 d-flex align-items-end gap-2">
+                    <button class="btn btn-sm btn-primary" @onclick="SaveEvalAsync" disabled="@saving">
                         <i class="bi bi-check-lg"></i> ذخیره ارزیابی
                     </button>
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => showForm = false">انصراف</button>
@@ -265,7 +265,7 @@ else if (data != null)
                         <tr>
                             <td><span class="badge @LevelBadge(r.Level)">L@r.Level · @LevelTitle(r.Level)</span></td>
                             <td class="fw-semibold small">@r.CourseTitle</td>
-                            <td class="small">@r.PersonName</td>
+                            <td class="small"><HrmPersonAvatar PersonId="@(r.PersonId ?? 0)" Name="@r.PersonName" /> @r.PersonName</td>
                             <td class="small text-muted">@r.EvaluatorName</td>
                             <td dir="ltr" class="small">@r.EvalDate</td>
                             <td class="small">

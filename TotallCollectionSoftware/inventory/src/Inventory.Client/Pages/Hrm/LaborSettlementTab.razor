@@ -44,7 +44,7 @@
                 <div class="hrm-field"><label>مرخصی ذخیره‌شده (روز)</label><input type="number" min="0" max="120" @bind="_newLeaveDays" /></div>
                 <div class="hrm-field"><label>علت / توضیحات</label><input @bind="_newReason" placeholder="شرح کوتاه علت پایان همکاری" /></div>
             </div>
-            <div style="margin-top:10px;display:flex;gap:8px;">
+            <div class="hrm-form-actions" style="margin-top:10px;display:flex;gap:8px;">
                 <button class="hrm-btn primary" @onclick="CreateTerminationAsync" disabled="@_saving">ثبت پرونده و ایجاد چک‌لیست ۵ واحدی</button>
                 <button class="hrm-btn" @onclick="() => _showNew = false">انصراف</button>
             </div>

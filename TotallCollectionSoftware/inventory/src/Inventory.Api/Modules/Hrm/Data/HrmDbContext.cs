@@ -16,6 +16,9 @@ public partial class HrmDbContext : DbContext
         base.OnModelCreating(mb);
 
         // نگاشت مستقل هر ۱۶ فاز ماژول منابع انسانی پیشرفته (۱۶۰ جدول با پیشوند Hrm_*)
+        HrmBranchCalendarModel.Apply(mb);
+        HrmLegacyBranchModel.Apply(mb);
+        HrmBranchAccessModel.Apply(mb); // ذخیرهٔ شعب مجاز؛ اعمال مجوزها در مسیرها جداگانه است.
         HrmPhase1Model.Apply(mb);   // فاز ۱:  پایه و سازمان              (Hrm_BAS_*)
         HrmPhase2Model.Apply(mb);   // فاز ۲:  پرسنل و پرونده             (Hrm_EMP_*)
         HrmPhase3Model.Apply(mb);   // فاز ۳:  حضور و کارکرد              (Hrm_ATT_*)

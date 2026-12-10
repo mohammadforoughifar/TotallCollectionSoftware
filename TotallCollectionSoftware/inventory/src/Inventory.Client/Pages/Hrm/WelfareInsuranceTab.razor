@@ -40,7 +40,7 @@
                 <div class="hrm-field"><label>سقف دندانپزشکی (ریال)</label><input type="number" step="5000000" @bind="_pDent" /></div>
                 <div class="hrm-field"><label>سقف عینک (ریال)</label><input type="number" step="2000000" @bind="_pOpt" /></div>
             </div>
-            <div style="margin-top:10px;display:flex;gap:8px;">
+            <div class="hrm-form-actions" style="margin-top:10px;display:flex;gap:8px;">
                 <button class="hrm-btn primary" @onclick="SavePolicyAsync">ذخیره بیمه‌نامه</button>
                 <button class="hrm-btn" @onclick="() => _showPolicyForm = false">انصراف</button>
             </div>
@@ -97,7 +97,9 @@
                     <div class="hrm-field"><label>فرانشیز (%)</label><input type="number" min="0" max="50" @bind="_cDeductible" /></div>
                     <div class="hrm-field"><label>توضیحات</label><input @bind="_cNote" /></div>
                 </div>
-                <button class="hrm-btn primary sm" style="margin-top:8px;" @onclick="CreateClaimAsync">ثبت پرونده خسارت</button>
+                <div class="hrm-form-actions mt-3">
+                    <button class="hrm-btn primary sm" @onclick="CreateClaimAsync">ثبت پرونده خسارت</button>
+                </div>
             </div>
         }
         <div class="hrm-card-body">

@@ -224,7 +224,8 @@
                         @if (CanWrite)
                         {
                             var alreadyConfirmed = preview.ExistingVoucher?.Status == "Confirmed";
-                            <button class="btn acc-post-btn w-100"
+                            <div class="hrm-form-actions">
+                            <button class="btn acc-post-btn"
                                     disabled="@(posting || alreadyConfirmed || !preview.IsBalanced || preview.SlipCount == 0)"
                                     @onclick="PostVoucher">
                                 @if (posting) { <span class="spinner-border spinner-border-sm me-1"></span> }
@@ -235,6 +236,7 @@
                                         ? $"به‌روزرسانی سند پیش‌نویس #{preview.ExistingVoucher.Number}"
                                         : "صدور سند حسابداری در سیستم مالی")
                             </button>
+                            </div>
                         }
                     </div>
                 </div>

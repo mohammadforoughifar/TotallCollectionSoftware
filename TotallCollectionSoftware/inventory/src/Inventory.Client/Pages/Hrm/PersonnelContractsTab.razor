@@ -24,6 +24,7 @@
         }
         @if (CanWrite)
         {
+            <button class="hrm-btn soft" @onclick="OpenBulkCreate"><i class="bi bi-people"></i> ثبت قرارداد گروهی</button>
             <button class="hrm-btn primary" @onclick="() => _showNew = true"><i class="bi bi-plus-lg"></i> ثبت قرارداد جدید</button>
         }
     </div>
@@ -78,12 +79,34 @@
         <h4><i class="bi bi-table text-primary"></i> دفتر قراردادهای پرسنلی</h4>
         <div class="d-flex gap-2 align-items-center flex-wrap">
             <div class="hrm-chip-group">
-                <button type="button" class="hrm-chip @(_filter == "" ? "active" : "")" @onclick='() => _filter = ""'>همه</button>
-                <button type="button" class="hrm-chip @(_filter == "expired" ? "active" : "")" @onclick='() => _filter = "expired"'>منقضی</button>
-                <button type="button" class="hrm-chip @(_filter == "expiring" ? "active" : "")" @onclick='() => _filter = "expiring"'>رو به انقضا</button>
-                <button type="button" class="hrm-chip @(_filter == "unsigned" ? "active" : "")" @onclick='() => _filter = "unsigned"'>فاقد امضاء</button>
+                <button type="button" class="hrm-chip @(_filter == "" ? "active" : "")" @onclick='() => SetContractFilter("")'>همه</button>
+                <button type="button" class="hrm-chip @(_filter == "expired" ? "active" : "")" @onclick='() => SetContractFilter("expired")'>منقضی</button>
+                <button type="button" class="hrm-chip @(_filter == "expiring" ? "active" : "")" @onclick='() => SetContractFilter("expiring")'>رو به انقضا</button>
+                <button type="button" class="hrm-chip @(_filter == "unsigned" ? "active" : "")" @onclick='() => SetContractFilter("unsigned")'>فاقد امضاء</button>
             </div>
-            <input class="form-control form-control-sm" style="width:190px" placeholder="جستجو پرسنل یا شماره…" @bind="_search" @bind:event="oninput" />
+            <input class="form-control form-control-sm" style="width:190px" placeholder="جستجو پرسنل یا شماره…" @bind="_search" @bind:event="oninput" @bind:after="ClearContractSelection" />
+        </div>
+    </div>
+    <div class="hrm-card-body">
+        <div class="hrm-form-grid">
+            <div class="hrm-field">
+                <label for="contract-branch-filter">شعبهٔ فعلی پرسنل</label>
+                <select id="contract-branch-filter" @bind="_branchFilter" @bind:after="OnBranchFilterChanged">
+                    <option value="0">همهٔ شعب</option><option value="-1">بدون شعبه</option>
+                    @foreach (var b in _branches) { <option value="@b.Id">@b.Name</option> }
+                </select>
+            </div>
+            <div class="hrm-field">
+                <label for="contract-unit-filter">واحد سازمانی فعلی</label>
+                <select id="contract-unit-filter" @bind="_unitFilter" @bind:after="ClearContractSelection">
+                    <option value="0">همهٔ واحدها</option><option value="-1">بدون واحد</option>
+                    @foreach (var u in _units) { <option value="@u.Id">@u.Name</option> }
+                </select>
+            </div>
+        </div>
+        <div class="small text-muted mt-2">دسته‌بندی بر اساس آخرین محل اشتغال است؛ قراردادهای قدیمی نیز با جابه‌جایی پرسنل در محل فعلی دیده می‌شوند. قراردادهای بدون شعبه در «بدون شعبه» قرار می‌گیرند.</div>
+        <div class="hrm-form-actions mt-2">
+            <button class="hrm-btn soft" @onclick="PrintFilteredAsync" disabled="@(_printing || !FilteredItems.Any())"><i class="bi bi-printer"></i> چاپ همهٔ نتایج فیلتر (@FilteredItems.Count() قرارداد)</button>
         </div>
     </div>
     <div class="hrm-table-wrap">
@@ -93,6 +116,7 @@
                     <th style="width:36px">انتخاب</th>
                     <th>شماره قرارداد</th>
                     <th>پرسنل</th>
+                    <th>شعبه / واحد فعلی</th>
                     <th>نوع</th>
                     <th>شروع / پایان</th>
                     <th>مانده</th>
@@ -111,7 +135,8 @@
                                    @onchange="(e) => ToggleSelect(c.Id, (bool)(e.Value ?? false))" />
                         </td>
                         <td><strong>@c.ContractNo</strong></td>
-                        <td><strong>@c.PersonName</strong><div class="hrm-sub">@c.PersonnelCode</div></td>
+                        <td><div class="d-flex align-items-center gap-2"><HrmPersonAvatar PersonId="c.PersonId" Name="@c.PersonName" /><div><strong>@c.PersonName</strong><div class="hrm-sub">@c.PersonnelCode</div></div></div></td>
+                        <td>@(c.BranchName ?? "بدون شعبه")<div class="hrm-sub">@(c.OrgUnitName ?? "بدون واحد")</div></td>
                         <td><span class="hrm-badge gray">@c.ContractType</span></td>
                         <td dir="ltr">@c.StartDate → <strong>@(c.EndDate ?? "نامحدود")</strong></td>
                         <td>
@@ -148,12 +173,73 @@
                 }
                 @if (!FilteredItems.Any())
                 {
-                    <tr><td colspan="9" class="hrm-empty">قراردادی مطابق این فیلتر ثبت نشده است.</td></tr>
+                    <tr><td colspan="10" class="hrm-empty">قراردادی مطابق این فیلتر ثبت نشده است.</td></tr>
                 }
             </tbody>
         </table>
     </div>
 </div>
+
+@if (_showBulkCreate)
+{
+    <HrmEntryDrawer Title="ثبت گروهی قرارداد کار" OnClose="CloseBulkCreate" Busy="@_saving">
+        <div class="alert alert-info small">
+            مبلغ ناخالص از آخرین حکم اجرایی معتبر تا امروز هر فرد خوانده می‌شود. افراد فاقد حکم یا مبلغ معتبر قابل انتخاب نیستند.
+            قرارداد جدید حتی با وجود قرارداد فعال ثبت می‌شود و در ابتدا امضانشده است. حداکثر ۲۰۰ نفر در هر نوبت.
+        </div>
+        <div class="hrm-form-grid">
+            <div class="hrm-field"><label>شعبه *</label>
+                <select @bind="_bulkBranchId" @bind:after="OnBulkBranchChanged" disabled="@_saving"><option value="0">— انتخاب شعبه —</option>
+                    @foreach (var b in _branches.Where(x => x.IsActive)) { <option value="@b.Id">@b.Name</option> }
+                </select>
+            </div>
+            <div class="hrm-field"><label>واحد فعلی</label>
+                <select @bind="_bulkUnitId" @bind:after="ResetBulkPreview" disabled="@_saving"><option value="0">تمام واحدهای شعبه</option>
+                    @foreach (var u in _units.Where(x => x.IsActive)) { <option value="@u.Id">@u.Name</option> }
+                </select>
+            </div>
+            <div class="hrm-field"><label>نوع قرارداد</label>
+                <select @bind="_bulkType"><option>موقت</option><option>دائم</option><option>آزمایشی</option><option>کار معین</option><option>پیمانی</option><option>مشاوره‌ای</option></select>
+            </div>
+            <div class="hrm-field"><label>ساعات کار هفتگی *</label><input type="number" min="1" max="168" @bind="_bulkHours" /></div>
+            <div class="hrm-field"><label>تاریخ شروع شمسی *</label><HrmShamsiDateInput @bind-Value="_bulkStart" /></div>
+            <div class="hrm-field"><label>تاریخ پایان شمسی (اختیاری)</label><HrmShamsiDateInput @bind-Value="_bulkEnd" /></div>
+            <div class="hrm-field"><label>محل خدمت</label><input @bind="_bulkLocation" /></div>
+        </div>
+        <div class="hrm-field mt-3"><label>شروط مشترک قرارداد</label><textarea rows="2" maxlength="600" @bind="_bulkTerms"></textarea></div>
+        <div class="hrm-field mt-3"><label>شرایط تضمین مشترک</label><textarea rows="2" maxlength="600" @bind="_bulkGuarantee"></textarea></div>
+        <div class="hrm-field mt-3"><label>الزامات طب کار مشترک</label><textarea rows="2" maxlength="600" @bind="_bulkHealth"></textarea></div>
+        <div class="hrm-form-actions mt-3">
+            <button class="hrm-btn soft" @onclick="LoadBulkCandidates" disabled="@_saving">دریافت فهرست و پیش‌نمایش</button>
+        </div>
+        @if (_bulkCandidates != null)
+        {
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-3">
+                <strong>انتخاب پرسنل (@_bulkSelected.Count نفر)</strong>
+                <button class="hrm-btn sm ghost" @onclick="SelectAllBulkEligible" disabled="@_saving">انتخاب افراد واجد شرایط</button>
+            </div>
+            <div class="hrm-table-wrap mt-2" style="max-height:320px;overflow:auto;">
+                <table class="hrm-table"><thead><tr><th>انتخاب</th><th>پرسنل / واحد</th><th>حکم و ناخالص (ریال)</th><th>وضعیت</th></tr></thead><tbody>
+                @foreach (var c in _bulkCandidates)
+                {
+                    <tr>
+                        <td><input type="checkbox" class="form-check-input" aria-label="انتخاب @c.PersonName" checked="@_bulkSelected.Contains(c.PersonId)" disabled="@(c.Reason != null || _saving)" @onchange="e => ToggleBulkPerson(c.PersonId, (bool)(e.Value ?? false))" /></td>
+                        <td>@c.PersonName<div class="hrm-sub">@c.PersonnelCode · @(c.OrgUnitName ?? "بدون واحد")</div></td>
+                        <td>@(c.DecreeNo ?? "—")<div class="hrm-sub">@(c.Gross?.ToString("N0") ?? "—")</div></td>
+                        <td>@(c.Reason ?? (c.ActiveContracts > 0 ? $"دارای {c.ActiveContracts} قرارداد فعال" : "آمادهٔ ثبت"))</td>
+                    </tr>
+                }
+                @if (_bulkCandidates.Count == 0) { <tr><td colspan="4">پرسنلی در این محدوده یافت نشد.</td></tr> }
+                </tbody></table>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(_bulkError)) { <div class="alert alert-danger mt-3 small">@_bulkError</div> }
+        <div class="hrm-form-actions mt-3">
+            <button class="hrm-btn ghost" @onclick="CloseBulkCreate" disabled="@_saving">انصراف</button>
+            <button class="hrm-btn primary" @onclick="SaveBulkContracts" disabled="@(_saving || _bulkSelected.Count == 0)">ثبت @_bulkSelected.Count قرارداد امضانشده</button>
+        </div>
+    </HrmEntryDrawer>
+}
 
 <!-- Drawer: ثبت قرارداد جدید -->
 @if (_showNew)
@@ -196,7 +282,7 @@
                     <input class="form-check-input" type="checkbox" id="cSigned" @bind="_nSigned" />
                     <label class="form-check-label small" for="cSigned">قرارداد توسط کارمند امضا شده است</label>
                 </div>
-                <div class="d-flex gap-2 justify-content-end mt-2">
+                <div class="hrm-form-actions d-flex gap-2 justify-content-end mt-2">
                     <button class="hrm-btn ghost" @onclick="() => _showNew = false">انصراف</button>
                     <button class="hrm-btn primary" @onclick="SaveNewAsync" disabled="@_saving">ثبت قرارداد</button>
                 </div>
@@ -232,7 +318,7 @@
                 <div class="hrm-field"><label>شرایط تضمین (سفته/چک/ضامن)</label><textarea rows="2" @bind="_renewGuarantee"></textarea></div>
                 <div class="hrm-field"><label>الزامات طب کار</label><textarea rows="2" @bind="_renewHealth"></textarea></div>
                 <div class="hrm-sub">دو مورد بالا از قرارداد فعلی پر شده‌اند و در قرارداد جدید درج می‌شوند؛ خالی‌کردن آن‌ها یعنی در قرارداد تمدیدشده درج نشوند.</div>
-                <div class="d-flex gap-2 justify-content-end">
+                <div class="hrm-form-actions d-flex gap-2 justify-content-end">
                     <button class="hrm-btn ghost" @onclick="() => _renewTarget = null">انصراف</button>
                     <button class="hrm-btn primary" @onclick="ConfirmRenewSingleAsync" disabled="@_saving">ثبت تمدید قرارداد</button>
                 </div>
@@ -259,7 +345,7 @@
                         <option value="12">۱۲ ماهه</option>
                     </select>
                 </div>
-                <div class="d-flex gap-2 justify-content-end">
+                <div class="hrm-form-actions d-flex gap-2 justify-content-end">
                     <button class="hrm-btn ghost" @onclick="() => _showBulkRenew = false">انصراف</button>
                     <button class="hrm-btn primary" @onclick="ConfirmBulkRenewAsync" disabled="@_saving">اجرای تمدید گروهی</button>
                 </div>
@@ -277,13 +363,24 @@
     private List<ContractItem> _items = new();
     private List<PersonOpt> _persons = new();
     private HashSet<int> _selectedIds = new();
+    private List<BranchOpt> _branches = new();
+    private List<UnitOpt> _units = new();
+    private int _branchFilter, _unitFilter;
+    private bool _showBulkCreate;
+    private int _bulkBranchId, _bulkUnitId, _bulkHours = 44;
+    private string _bulkType = "موقت", _bulkStart = "", _bulkEnd = "", _bulkLocation = "";
+    private string _bulkTerms = "", _bulkGuarantee = "", _bulkHealth = "";
+    private string? _bulkError;
+    private Guid _bulkRequestId;
+    private List<BulkCandidate>? _bulkCandidates;
+    private readonly HashSet<int> _bulkSelected = new();
 
     // New contract
     private int _nPersonId, _nHours = 44;
     private string _nType = "موقت", _nStart = "", _nEnd = "", _nLocation = "دفتر مرکزی", _nTerms = "تابع قانون کار جمهوری اسلامی ایران و آیین‌نامه انضباطی شرکت.";
     private string _nGuarantee = "", _nHealth = "";
     private decimal _nGross = 158_000_000m;
-    private bool _nSigned = true;
+    private bool _nSigned = false;
 
     // Renew
     private ContractItem? _renewTarget;
@@ -293,6 +390,8 @@
     private string _renewGuarantee = "", _renewHealth = "";
 
     private IEnumerable<ContractItem> FilteredItems => _items.Where(c =>
+        (_branchFilter == 0 || (_branchFilter == -1 ? c.BranchId == null : c.BranchId == _branchFilter)) &&
+        (_unitFilter == 0 || (_unitFilter == -1 ? c.OrgUnitId == null : c.OrgUnitId == _unitFilter)) &&
         (_filter == "" ||
             (_filter == "expired" && c.Alert == "منقضی") ||
             (_filter == "expiring" && (c.Alert == "هشدار فوری" || c.Alert == "رو به انقضا")) ||
@@ -314,7 +413,10 @@
             {
                 _persons = dash.Persons ?? new();
                 if (string.IsNullOrEmpty(_nStart)) _nStart = dash.Today;
+                if (string.IsNullOrEmpty(_bulkStart)) _bulkStart = dash.Today;
             }
+            _branches = await Http.GetFromJsonAsync<List<BranchOpt>>("/api/hrm/HrBase/branches") ?? new();
+            _units = await Http.GetFromJsonAsync<List<UnitOpt>>("/api/hrm/HrBase/org-units") ?? new();
             var res = await Http.GetFromJsonAsync<ContractListResp>("/api/hrm/personnel-enterprise/contracts");
             _items = res?.Items ?? new();
             _expiredCount = _items.Count(x => x.Alert == "منقضی");
@@ -324,6 +426,82 @@
         }
         catch (Exception ex) { Toast.Error("خطا در بارگذاری قراردادها: " + ex.Message); }
         finally { _loading = false; }
+    }
+
+    private void SetContractFilter(string value) { _filter = value; ClearContractSelection(); }
+    private void ClearContractSelection() => _selectedIds.Clear();
+    private void OnBranchFilterChanged() { _unitFilter = 0; ClearContractSelection(); }
+
+    private void OpenBulkCreate()
+    {
+        _bulkBranchId = _branchFilter > 0 ? _branchFilter : 0;
+        _bulkUnitId = _unitFilter > 0 ? _unitFilter : 0;
+        ResetBulkPreview();
+        _showBulkCreate = true;
+    }
+    private void CloseBulkCreate() { if (!_saving) _showBulkCreate = false; }
+    private void OnBulkBranchChanged() { _bulkUnitId = 0; ResetBulkPreview(); }
+    private void ResetBulkPreview()
+    {
+        _bulkCandidates = null;
+        _bulkSelected.Clear();
+        _bulkError = null;
+    }
+    private void ToggleBulkPerson(int id, bool selected) { if (selected) _bulkSelected.Add(id); else _bulkSelected.Remove(id); }
+    private void SelectAllBulkEligible()
+    {
+        _bulkSelected.Clear();
+        if (_bulkCandidates != null)
+            foreach (var c in _bulkCandidates.Where(x => x.Reason == null).Take(200)) _bulkSelected.Add(c.PersonId);
+    }
+    private async Task LoadBulkCandidates()
+    {
+        if (_bulkBranchId <= 0) { _bulkError = "ابتدا شعبه را انتخاب کنید."; return; }
+        _saving = true;
+        _bulkError = null;
+        try
+        {
+            var url = $"/api/hrm/personnel-enterprise/contracts/bulk-candidates?branchId={_bulkBranchId}";
+            if (_bulkUnitId > 0) url += $"&unitId={_bulkUnitId}";
+            var response = await Http.GetAsync(url);
+            if (!response.IsSuccessStatusCode) { _bulkError = await response.Content.ReadAsStringAsync(); return; }
+            var data = await response.Content.ReadFromJsonAsync<BulkCandidatesResponse>();
+            _bulkCandidates = data?.Items ?? new();
+            _bulkSelected.Clear();
+            _bulkRequestId = Guid.NewGuid();
+        }
+        catch (Exception ex) { _bulkError = "دریافت فهرست ناموفق بود: " + ex.Message; }
+        finally { _saving = false; }
+    }
+    private async Task SaveBulkContracts()
+    {
+        if (_bulkCandidates == null || _bulkSelected.Count == 0 || _bulkSelected.Count > 200)
+        { _bulkError = "بین ۱ تا ۲۰۰ نفر واجد شرایط را انتخاب کنید."; return; }
+        var chosen = _bulkCandidates.Where(c => _bulkSelected.Contains(c.PersonId)).ToList();
+        if (chosen.Count != _bulkSelected.Count || chosen.Any(c => c.Reason != null || c.DecreeId == null || c.Gross == null))
+        { _bulkError = "فهرست انتخاب معتبر نیست؛ پیش‌نمایش را دوباره دریافت کنید."; return; }
+        var withExisting = chosen.Count(c => c.ActiveContracts > 0);
+        if (withExisting > 0 && !await JS.InvokeAsync<bool>("confirm", $"{withExisting} نفر قرارداد فعال دارند. ثبت قرارداد جدید برای همهٔ انتخاب‌شده‌ها ادامه یابد؟")) return;
+        _saving = true;
+        _bulkError = null;
+        try
+        {
+            var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/contracts/bulk-create", new
+            {
+                requestId = _bulkRequestId, branchId = _bulkBranchId, unitId = _bulkUnitId > 0 ? (int?)_bulkUnitId : null,
+                people = chosen.Select(c => new { personId = c.PersonId, decreeId = c.DecreeId!.Value,
+                    expectedGross = c.Gross!.Value, expectedActiveContracts = c.ActiveContracts }).ToList(),
+                contractType = _bulkType, startDate = _bulkStart, endDate = _bulkEnd, workHoursPerWeek = _bulkHours,
+                workLocation = _bulkLocation, termsNote = _bulkTerms, guaranteeTerms = _bulkGuarantee, occupationalHealthTerms = _bulkHealth
+            });
+            if (!res.IsSuccessStatusCode) { _bulkError = await res.Content.ReadAsStringAsync(); return; }
+            var result = await res.Content.ReadFromJsonAsync<BulkCreateResponse>();
+            Toast.Success($"{result?.Created ?? 0} قرارداد امضانشده ثبت شد.");
+            _showBulkCreate = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { _bulkError = "پاسخ ثبت دریافت نشد. قبل از شروع درخواست جدید، فهرست قراردادها را بررسی کنید: " + ex.Message; }
+        finally { _saving = false; }
     }
 
     private void ToggleSelect(int id, bool chk) { if (chk) _selectedIds.Add(id); else _selectedIds.Remove(id); }
@@ -411,14 +589,17 @@
     }
 
     /// <summary>چاپ گروهی قراردادهای انتخاب‌شده: دادهٔ چاپ هر قرارداد از سرور خوانده و در یک پنجرهٔ چاپ واحد (هر قرارداد از صفحهٔ جدید) باز می‌شود.</summary>
-    private async Task PrintSelectedAsync()
+    private Task PrintSelectedAsync() => PrintContractsAsync(_selectedIds.ToList());
+    private Task PrintFilteredAsync() => PrintContractsAsync(FilteredItems.Select(x => x.Id).ToList());
+
+    private async Task PrintContractsAsync(List<int> ids)
     {
-        if (_selectedIds.Count == 0) return;
+        if (ids.Count == 0) return;
         _printing = true;
         try
         {
             var list = new List<object>();
-            foreach (var id in _selectedIds.OrderBy(x => x))
+            foreach (var id in ids.OrderBy(x => x))
             {
                 var data = await Http.GetFromJsonAsync<object>($"/api/hrm/personnel-enterprise/contracts/{id}/print-data");
                 if (data != null) list.Add(data);
@@ -439,12 +620,24 @@
         _ => "gray"
     };
 
+    private sealed class BranchOpt { public int Id { get; set; } public string Name { get; set; } = ""; public bool IsActive { get; set; } }
+    private sealed class UnitOpt { public int Id { get; set; } public string Name { get; set; } = ""; public bool IsActive { get; set; } }
+    private sealed class BulkCandidatesResponse { public List<BulkCandidate> Items { get; set; } = new(); }
+    private sealed class BulkCandidate
+    {
+        public int PersonId { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public int? OrgUnitId { get; set; } public string? OrgUnitName { get; set; } public int? DecreeId { get; set; }
+        public string? DecreeNo { get; set; } public decimal? Gross { get; set; } public int ActiveContracts { get; set; } public string? Reason { get; set; }
+    }
+    private sealed class BulkCreateResponse { public int Created { get; set; } }
     private sealed class DashResp { public string Today { get; set; } = ""; public List<PersonOpt>? Persons { get; set; } }
     private sealed class PersonOpt { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
     private sealed class ContractListResp { public List<ContractItem>? Items { get; set; } }
     private sealed class ContractItem
     {
         public int Id { get; set; } public int PersonId { get; set; } public string PersonnelCode { get; set; } = "";
+        public int? BranchId { get; set; } public string? BranchName { get; set; }
+        public int? OrgUnitId { get; set; } public string? OrgUnitName { get; set; }
         public string PersonName { get; set; } = ""; public string ContractNo { get; set; } = ""; public string ContractType { get; set; } = "";
         public string StartDate { get; set; } = ""; public string? EndDate { get; set; } public decimal MonthlyGross { get; set; }
         public string? TermsNote { get; set; } public string? GuaranteeTerms { get; set; } public string? OccupationalHealthTerms { get; set; }

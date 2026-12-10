@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @inject HttpClient Http
 @inject IToastService Toast
+@inject HrmAvatarService Avatars
 @inject IJSRuntime JS
 
 <div class="hrm-card mt-3">
@@ -85,7 +86,7 @@
                 </div>
                 @if (CanWrite)
                 {
-                    <div class="d-flex justify-content-end mt-3">
+                    <div class="hrm-form-actions d-flex justify-content-end mt-3">
                         <button class="hrm-btn primary sm" @onclick="SaveLegalAsync" disabled="@_saving">
                             <i class="bi bi-check2"></i> @(_saving ? "در حال ذخیره…" : "ذخیره مشخصات بیمه‌ای و تکمیلی")
                         </button>
@@ -196,6 +197,7 @@
             var res = await Http.PostAsJsonAsync($"/api/hrm/personnel-enterprise/persons/{PersonId}/photo", new { photoDataUrl = dataUrl });
             if (!res.IsSuccessStatusCode) { Toast.Error(await res.Content.ReadAsStringAsync()); return; }
             _photoDataUrl = dataUrl;
+            Avatars.Invalidate(PersonId);
             Toast.Success("عکس پرسنلی با موفقیت ذخیره شد.");
         }
         catch (Exception ex) { Toast.Error("خطا در آپلود عکس: " + ex.Message); }

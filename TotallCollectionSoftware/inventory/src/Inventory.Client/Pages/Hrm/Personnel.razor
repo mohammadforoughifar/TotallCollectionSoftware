@@ -25,6 +25,7 @@
     </div>
     <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
         <HrmThemeBar />
+        @if (Auth.IsAdmin) { <a class="btn hrm-ghost text-decoration-none" href="/hrm/legacy-branch">تخصیص شعبهٔ سوابق قدیمی</a> }
         <a class="btn hrm-ghost text-decoration-none" href="/api/hrm/personnel-enterprise/export/personnel-xlsx" target="_blank">
             <i class="bi bi-file-earmark-excel"></i> اکسل پرسنل
         </a>
@@ -174,7 +175,7 @@ else
                             <td dir="ltr" class="text-start fw-semibold">@r.PersonnelCode</td>
                             <td>
                                 <div class="d-flex align-items-center gap-2">
-                                    <span class="avatar-dot">@Initial(r)</span>
+                                    <HrmPersonAvatar PersonId="r.Id" Name="@($"{r.FirstName} {r.LastName}")" />
                                     <span>@r.FirstName @r.LastName</span>
                                 </div>
                             </td>
@@ -216,9 +217,12 @@ else
     <div class="modal-backdrop-custom" @onclick="CloseDossier"></div>
     <div class="drawer">
         <div class="drawer-head">
-            <div>
-                <div class="fs-5 fw-bold">@dossier.Person.FirstName @dossier.Person.LastName</div>
-                <div class="small text-muted" dir="ltr">@dossier.Person.PersonnelCode · @dossier.Person.NationalId</div>
+            <div class="d-flex align-items-center gap-2">
+                <HrmPersonAvatar PersonId="dossier.Person.Id" Name="@($"{dossier.Person.FirstName} {dossier.Person.LastName}")" Large="true" />
+                <div>
+                    <div class="fs-5 fw-bold">@dossier.Person.FirstName @dossier.Person.LastName</div>
+                    <div class="small text-muted" dir="ltr">@dossier.Person.PersonnelCode · @dossier.Person.NationalId</div>
+                </div>
             </div>
             <div class="d-flex gap-2">
                 <button class="btn btn-sm btn-danger" @onclick="DownloadDossierPdf" disabled="@pdfBusy">
@@ -591,25 +595,19 @@ else
 
 @if (showTransfer && dossier != null)
 {
-    <div class="modal-backdrop-custom" @onclick="() => showTransfer = false" style="z-index:1055"></div>
-    <div class="wallet-modal" style="z-index:1060">
-        <div class="wallet-modal-head">
-            <div>
-                <div class="fs-6 fw-bold"><i class="bi bi-arrow-left-right text-success"></i> جابه‌جایی سازمانی</div>
-                <div class="small text-muted">@dossier.Person.FirstName @dossier.Person.LastName</div>
-            </div>
-            <button class="btn btn-sm btn-light" @onclick="() => showTransfer = false"><i class="bi bi-x-lg"></i></button>
-        </div>
-        <div class="wallet-modal-body">
+    <HrmEntryDrawer Title="جابه‌جایی سازمانی" OnClose="CloseTransfer" Busy="@transferBusy">
+        <div>
+            <div class="fw-semibold mb-2">@dossier.Person.FirstName @dossier.Person.LastName</div>
             @if (transferError != null)
             {
                 <div class="alert alert-danger py-2 small">@transferError</div>
             }
             <div class="alert alert-info py-2 small mb-3">
                 <i class="bi bi-info-circle"></i>
-                هر تغییری اینجا ثبت می‌شود و در تب «تاریخچه» با واحد/پست قبل و بعد دیده می‌شود.
+                تغییرات بلافاصله اعمال و در «تاریخچه» ثبت می‌شوند. برای مواردی که نباید عوض شوند، «بدون تغییر» را انتخاب کنید.
             </div>
 
+            <div class="small text-muted mb-3">واحد فعلی: @Or(dossier.Employment?.UnitName) · پست فعلی: @Or(dossier.Employment?.PositionTitle) · رتبه فعلی: @Or(dossier.Employment?.GradeTitle)</div>
             <div class="row g-3">
                 <div class="col-12 col-md-6">
                     <label class="form-label small fw-semibold">واحد سازمانی جدید</label>
@@ -658,14 +656,14 @@ else
                 </div>
             </div>
         </div>
-        <div class="wallet-modal-foot">
-            <button class="btn btn-light btn-sm" @onclick="() => showTransfer = false">انصراف</button>
-            <button class="btn btn-success btn-sm" @onclick="SaveTransfer" disabled="@transferBusy">
+        <div class="hrm-form-actions mt-3">
+            <button type="button" class="btn btn-light btn-sm" disabled="@transferBusy" @onclick="CloseTransfer">انصراف</button>
+            <button type="button" class="btn btn-success btn-sm" @onclick="SaveTransfer" disabled="@transferBusy">
                 @if (transferBusy) { <span class="spinner-border spinner-border-sm me-1"></span> }
                 <i class="bi bi-check2"></i> ثبت جابه‌جایی
             </button>
         </div>
-    </div>
+    </HrmEntryDrawer>
 }
 
 @if (editor != null)
@@ -1122,7 +1120,7 @@ else
                 <div class="alert alert-danger mt-3 mb-0 py-2 small">@editorError</div>
             }
 
-            <div class="d-flex gap-2 mt-3">
+            <div class="hrm-form-actions d-flex gap-2 mt-3">
                 <button class="btn btn-primary btn-sm" @onclick="SaveEditor" disabled="@saving">
                     @(saving ? "در حال ذخیره…" : "ذخیره")
                 </button>
@@ -1172,6 +1170,26 @@ else
                         <option value="2">مجرد</option>
                     </select>
                 </div>
+                <div class="col-12 col-sm-6">
+                    <label class="form-label small" for="create-company">شرکت <span aria-hidden="true">*</span></label>
+                    <select id="create-company" class="form-select form-select-sm" @bind="form.CompanyId" @bind:after="OnCreateCompanyChanged">
+                        <option value="0">— انتخاب شرکت —</option>
+                        @foreach (var company in formData?.Companies ?? new())
+                        {
+                            <option value="@company.Id">@company.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <label class="form-label small" for="create-branch">شعبهٔ محل اشتغال <span aria-hidden="true">*</span></label>
+                    <select id="create-branch" class="form-select form-select-sm" @bind="form.BranchId" disabled="@(form.CompanyId == 0)">
+                        <option value="0">— انتخاب شعبه —</option>
+                        @foreach (var branch in (formData?.Branches ?? new()).Where(b => b.CompanyId == form.CompanyId))
+                        {
+                            <option value="@branch.Id">@branch.Name</option>
+                        }
+                    </select>
+                </div>
                 <div class="col-6">
                     <label class="form-label small">واحد سازمانی</label>
                     <select class="form-select form-select-sm" @bind="form.OrgUnitId">
@@ -1218,7 +1236,7 @@ else
             {
                 <div class="alert alert-danger mt-3 mb-0 py-2 small">@createError</div>
             }
-            <div class="d-flex gap-2 mt-3">
+            <div class="hrm-form-actions d-flex gap-2 mt-3">
                 <button class="btn btn-primary" @onclick="Create" disabled="@saving">ثبت پرسنل</button>
                 <button class="btn btn-light" @onclick="CloseCreate">انصراف</button>
             </div>
@@ -1325,24 +1343,19 @@ else
         public string Note { get; set; } = "";
     }
     private TransferForm transferForm = new();
+    private sealed record TransferResult(int Transferred, List<string> Errors);
 
     private void OpenTransfer()
     {
         transferError = null;
-        // DTO فقط «نام» واحد/پست/رتبه را دارد، نه شناسه؛ پس انتخاب از روی نام انجام می‌شود
-        var unitName = dossier?.Employment?.UnitName;
-        var posTitle = dossier?.Employment?.PositionTitle;
-        var gradeTitle = dossier?.Employment?.GradeTitle;
-
-        transferForm = new TransferForm
-        {
-            ToUnitId = (formData?.Units ?? new()).FirstOrDefault(u => u.Name == unitName)?.Id ?? 0,
-            ToPositionId = (formData?.Positions ?? new()).FirstOrDefault(x => x.Title == posTitle)?.Id ?? 0,
-            ToGradeId = (formData?.Grades ?? new()).FirstOrDefault(g => g.Title == gradeTitle)?.Id ?? 0,
-            EffectiveDate = "",
-            Note = ""
-        };
+        // Destinations begin unset; an unchanged field is never sent by name or guessed.
+        transferForm = new TransferForm();
         showTransfer = true;
+    }
+
+    private void CloseTransfer()
+    {
+        if (!transferBusy) showTransfer = false;
     }
 
     private async Task SaveTransfer()
@@ -1367,11 +1380,17 @@ else
             var res = await Http.PostAsJsonAsync("/api/hrm/HrPersonnel/transfer", payload);
             if (!res.IsSuccessStatusCode)
             {
-                transferError = "ثبت جابه‌جایی ناموفق بود.";
+                transferError = await ErrorText(res);
+                return;
+            }
+            var result = await res.Content.ReadFromJsonAsync<TransferResult>();
+            if (result == null || result.Transferred != 1 || result.Errors.Count > 0)
+            {
+                transferError = result?.Errors.Count > 0 ? string.Join("؛ ", result.Errors) : "جابه‌جایی ثبت نشد.";
                 return;
             }
             showTransfer = false;
-            await OpenDossier(dossier.Person.Id);
+            await ReloadDossier();
             await Load();
             Toast.Success("جابه‌جایی ثبت شد.");
         }
@@ -1530,12 +1549,14 @@ else
 
     private void OpenCreate()
     {
-        form = new CreateForm { CompanyId = formData?.Companies.FirstOrDefault()?.Id ?? 1 };
+        form = new CreateForm();
         createError = null;
         creating = true;
     }
 
     private void CloseCreate() => creating = false;
+
+    private void OnCreateCompanyChanged() => form.BranchId = 0;
 
     private async Task Create()
     {
@@ -1547,6 +1568,9 @@ else
             { createError = "نام و نام خانوادگی الزامی است."; return; }
             if (form.NationalId?.Length != 10)
             { createError = "کد ملی باید ۱۰ رقم باشد."; return; }
+            if (form.CompanyId <= 0 || form.BranchId <= 0 ||
+                !(formData?.Branches ?? new()).Any(b => b.Id == form.BranchId && b.CompanyId == form.CompanyId))
+            { createError = "شرکت و شعبهٔ فعال مربوط به آن را انتخاب کنید."; return; }
 
             var payload = new
             {
@@ -1554,7 +1578,7 @@ else
                 fatherName = form.FatherName, birthDate = (string?)null, birthPlace = (string?)null,
                 gender = byte.Parse(form.Gender), maritalStatus = byte.Parse(form.MaritalStatus),
                 educationLevel = (string?)null, mobile = form.Mobile, city = form.City,
-                companyId = form.CompanyId, branchId = (int?)null,
+                companyId = form.CompanyId, branchId = (int?)form.BranchId,
                 orgUnitId = form.OrgUnitId > 0 ? form.OrgUnitId : (int?)null,
                 positionId = form.PositionId > 0 ? form.PositionId : (int?)null,
                 gradeId = (int?)null, employmentType = form.EmploymentType, contractType = "تمام‌وقت",
@@ -2375,6 +2399,7 @@ else
         public string? HireDate { get; set; } = "1405/09/01";
         public string? Mobile { get; set; }
         public string? City { get; set; }
-        public int CompanyId { get; set; } = 1;
+        public int CompanyId { get; set; }
+        public int BranchId { get; set; }
     }
 }

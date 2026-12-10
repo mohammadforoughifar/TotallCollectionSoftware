@@ -49,7 +49,8 @@ public static class HrBiometricSyncService
         int InsertedCount,
         int SkippedCount,
         List<string> RebuiltPeriods,
-        string Message);
+        string Message,
+        string[]? Problems = null);
 
     /// <summary>تجزیهٔ متن خام فایل دستگاه (ZKTeco attlog.dat یا CSV/TSV) بدون نیاز به دیتابیس.</summary>
     public static (string FormatDetected, List<RawParsedPunch> Punches) ParseRawContent(string? rawText, string? formatHint = null)
@@ -221,6 +222,31 @@ public static class HrBiometricSyncService
             IsManual = false,
             Note = $"ورود گروهی ({preview.FormatDetected})"
         }).ToList();
+
+        // fail-closed: اگر بازمحاسبهٔ خودکار روشن است، پیش از ثبت هر تردد، تقویم مستقل شعب برای کل بازهٔ متأثر بررسی می‌شود.
+        if (autoRebuild)
+        {
+            var affected = new List<(short Year, byte Month)>();
+            foreach (var ym in preview.AffectedPeriods)
+            {
+                var parts = ym.Split('/');
+                if (parts.Length == 2 && short.TryParse(parts[0], out var y) && byte.TryParse(parts[1], out var m))
+                    affected.Add((y, m));
+            }
+            if (affected.Count > 0)
+            {
+                var earliest = affected.OrderBy(x => x.Year).ThenBy(x => x.Month).First();
+                var minDate = $"{earliest.Year:0000}/{earliest.Month:00}/01";
+                var maxYear = affected.Max(x => x.Year);
+                var maxMonth = affected.Where(x => x.Year == maxYear).Max(x => x.Month);
+                var maxDate = HrmPersianCalendar.MonthEndDate(maxYear, maxMonth) ?? $"{maxYear:0000}/{maxMonth:00}/30";
+                var activeIds = await db.HrmEmpPersons.AsNoTracking().Where(x => x.IsActive).Select(x => x.Id).ToListAsync(ct);
+                var problems = await HrBranchCalendarService.GetAttendanceRangeProblemsAsync(db, activeIds, minDate, maxDate, ct);
+                if (problems != null)
+                    return new SyncCommitResult(0, preview.TotalLines, new List<string>(),
+                        "هیچ تردد دستگاهی ثبت نشد؛ تقویم مستقل شعب کامل نیست. " + string.Join("؛ ", problems), problems.ToArray());
+            }
+        }
 
         db.HrmAttPunches.AddRange(entities);
         await db.SaveChangesAsync(ct);

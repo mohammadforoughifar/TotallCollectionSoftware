@@ -253,6 +253,7 @@
                                 <tr @onclick="() => OpenPerson(r.Id)" class="clickable">
                                     <td dir="ltr" class="c mono">@r.PersonnelCode</td>
                                     <td>
+                                        <HrmPersonAvatar PersonId="r.Id" Name="@($"{r.FirstName} {r.LastName}")" />
                                         @r.FirstName @r.LastName
                                         @if (r.ExpiredDocs > 0)
                                         {

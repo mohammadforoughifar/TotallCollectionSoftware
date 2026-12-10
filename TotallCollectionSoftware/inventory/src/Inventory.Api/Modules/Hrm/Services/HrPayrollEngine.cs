@@ -17,6 +17,12 @@ namespace Inventory.Api.Modules.Hrm.Services;
 /// </summary>
 public static class HrPayrollEngine
 {
+    /// <summary>سال خواسته‌شده در جدول تنظیمات حقوق تنظیم نشده است (fail-closed، بدون جایگزینی سال دیگر).</summary>
+    public sealed class PayrollNotConfiguredException : Exception
+    {
+        public PayrollNotConfiguredException(string message) : base(message) { }
+    }
+
     public sealed record CalcResult(int Year, byte MonthNo, int Payslips, int Lines,
         decimal Gross, decimal Deduction, decimal Net);
 
@@ -31,9 +37,10 @@ public static class HrPayrollEngine
     public static async Task<CalcResult> CalculateAsync(HrmDbContext db, short year, byte monthNo,
         CancellationToken ct = default, bool force = false)
     {
+        // fail-closed: فقط پارامترهای همین سال استفاده می‌شود؛ هیچ پارامتری از سال دیگر جایگزین نمی‌شود.
         var setting = await db.HrmPaySettings.AsNoTracking().FirstOrDefaultAsync(x => x.Year == year, ct)
-                      ?? await db.HrmPaySettings.AsNoTracking().OrderByDescending(x => x.Year).FirstOrDefaultAsync(ct);
-        if (setting == null) return new CalcResult(year, monthNo, 0, 0, 0, 0, 0);
+            ?? throw new PayrollNotConfiguredException(
+                $"تنظیمات حقوق سال {year} صریحاً ثبت نشده است. پارامترهای همین سال (حداقل دستمزد، حق مسکن/غذا، نرخ سنوات، نرخ‌ها و پله‌های مالیات) را ثبت کنید؛ هیچ مقداری از سال دیگر یا مقدار فرضی جایگزین نمی‌شود.");
 
         var period = await db.HrmPayPeriods.FirstOrDefaultAsync(x => x.Year == year && x.MonthNo == monthNo, ct);
         if (period != null && IsPeriodLocked(period.Status) && !force)
@@ -46,6 +53,14 @@ public static class HrPayrollEngine
         var monthly = await db.HrmAttMonthlies.AsNoTracking()
             .Where(x => x.Year == year && x.MonthNo == monthNo).ToListAsync(ct);
         if (monthly.Count == 0) return new CalcResult(year, monthNo, 0, 0, 0, 0, 0);
+        // fail-closed: حتی با وجود ردیف‌های ماهانه، بدون تقویم صریح شعبه برای همین ماه محاسبه انجام نمی‌شود.
+        // (ردیف‌های قدیمی سازگار با تقویم سراسری نمی‌توانند ناخالصیِ فعلی را بدون تأیید مدیر تقویم کنند.)
+        {
+            var payIds = monthly.Select(m => m.PersonId).Distinct().ToList();
+            var monthStart = $"{year:0000}/{monthNo:00}/01";
+            var monthEnd = HrmPersianCalendar.MonthEndDate(year, monthNo) ?? $"{year:0000}/{monthNo:00}/30";
+            await HrBranchCalendarService.ValidateAttendanceRangeAsync(db, payIds, monthStart, monthEnd, ct);
+        }
 
         var employments = await db.HrmEmpEmployments.AsNoTracking()
             .GroupBy(x => x.PersonId)

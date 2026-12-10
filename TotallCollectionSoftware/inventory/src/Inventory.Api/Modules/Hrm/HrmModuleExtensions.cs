@@ -1,14 +1,13 @@
 ﻿using System.Text.RegularExpressions;
 using Inventory.Api.Modules.Hrm.Data;
 using Inventory.Api.Modules.Hrm.Data.Schema;
-using Inventory.Api.Modules.Hrm.Data.Seed;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Api.Modules.Hrm;
 
 /// <summary>
 /// ثبت و راه‌اندازی مستقل ماژول «منابع انسانی پیشرفته (HRM)» — ۱۶ فاز، ۱۶۰+ جدول با پیشوند Hrm_*.
-/// هر فاز و سیدر به‌صورت ایزوله اجرا می‌شود تا خطای احتمالی در یک جدولِ دیتابیس قدیمی هرگز
+/// هر فاز اسکیما به‌صورت ایزوله اجرا می‌شود تا خطای احتمالی در یک جدولِ دیتابیس قدیمی هرگز
 /// مانع ساخته شدن جدول‌های فازهای جدید (رفاه، تسویه‌حساب، گزارش‌ساز، میز کار پرسنلی) نشود.
 /// </summary>
 public static class HrmModuleExtensions
@@ -78,7 +77,10 @@ public static class HrmModuleExtensions
         else if (db.Database.IsSqlServer())
         {
             await RunStepAsync(nameof(HrBaseSchemaV1), () => HrBaseSchemaV1.EnsureAsync(db));
+            await RunStepAsync(nameof(HrBranchCalendarSchema), () => HrBranchCalendarSchema.EnsureAsync(db));
+            await RunStepAsync(nameof(HrBranchAccessSchema), () => HrBranchAccessSchema.EnsureAsync(db));
             await RunStepAsync(nameof(HrPersonnelSchemaV1), () => HrPersonnelSchemaV1.EnsureAsync(db));
+            await RunStepAsync(nameof(HrLegacyBranchSchema), () => HrLegacyBranchSchema.EnsureAsync(db));
             await RunStepAsync(nameof(HrPersonnelEnterpriseSchemaV1), () => HrPersonnelEnterpriseSchemaV1.EnsureAsync(db));
             await RunStepAsync(nameof(HrAttendanceSchemaV1), () => HrAttendanceSchemaV1.EnsureAsync(db));
             await RunStepAsync(nameof(HrPayrollSchemaV1), () => HrPayrollSchemaV1.EnsureAsync(db));
@@ -99,24 +101,10 @@ public static class HrmModuleExtensions
             await RunStepAsync("SchemaColumnRepair", RepairColumnsAsync);
         }
 
-        // اجرای ایدمپوتنت و ایزولهٔ سیدرهای هر ۱۶ فاز
-        await RunStepAsync(nameof(HrBaseSeeder), () => HrBaseSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrPersonnelSeeder), () => HrPersonnelSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrPersonnelEnterpriseSeeder), () => HrPersonnelEnterpriseSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrAttendanceSeeder), () => HrAttendanceSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrPayrollSeeder), () => HrPayrollSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrPerformanceSeeder), () => HrPerformanceSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrTrainingSeeder), () => HrTrainingSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrWelfareSeeder), () => HrWelfareSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrLaborSeeder), () => HrLaborSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrReportSeeder), () => HrReportSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrSelfServiceSeeder), () => HrSelfServiceSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrMigrationSeeder), () => HrMigrationSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrTalentAiSeeder), () => HrTalentAiSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrRecruitmentSeeder), () => HrRecruitmentSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrSuccessionSeeder), () => HrSuccessionSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrAnalyticsSeeder), () => HrAnalyticsSeeder.SeedAsync(db));
-        await RunStepAsync(nameof(HrDashboardVisualSeeder), () => HrDashboardVisualSeeder.SeedAsync(db));
+        // Never create demonstration people, contracts, decrees, payroll, settings,
+        // organizational data or reference values in a real database at startup.
+        // Schema initialization remains automatic; existing rows are not modified.
+        // Demo seeders may only be invoked explicitly against an isolated test database.
 
         logger.LogInformation("[HRM] ماژول مستقل «منابع انسانی پیشرفته (HRM)» (۱۶ فاز / جداول Hrm_*) با موفقیت آماده شد.");
     }

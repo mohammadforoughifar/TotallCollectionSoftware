@@ -1,0 +1,53 @@
+@namespace Inventory.Client.Pages
+@implements IDisposable
+@inject HrmAvatarService Avatars
+
+<span class="hrm-person-avatar @(Large ? "large" : "")" aria-label="@(string.IsNullOrWhiteSpace(_photo) ? "بدون عکس پرسنلی" : $"عکس پرسنلی {Name}")" role="img">
+    @if (!string.IsNullOrWhiteSpace(_photo))
+    {
+        <img src="@_photo" alt="" />
+    }
+    else
+    {
+        <i class="bi bi-person-fill" aria-hidden="true"></i>
+    }
+</span>
+
+@code {
+    [Parameter] public int PersonId { get; set; }
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public bool Large { get; set; }
+    private int _loadedId;
+    private int _version;
+    private bool _disposed;
+    private string? _photo;
+
+    protected override void OnInitialized() => Avatars.Changed += OnPhotoChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedId != PersonId) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var id = PersonId;
+        var version = ++_version;
+        _loadedId = id;
+        _photo = null;
+        var photo = await Avatars.GetAsync(id);
+        if (!_disposed && id == PersonId && version == _version) _photo = photo;
+    }
+
+    private void OnPhotoChanged(int id)
+    {
+        if (id != 0 && id != PersonId) return;
+        _ = InvokeAsync(async () => { await LoadAsync(); if (!_disposed) StateHasChanged(); });
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Avatars.Changed -= OnPhotoChanged;
+    }
+}

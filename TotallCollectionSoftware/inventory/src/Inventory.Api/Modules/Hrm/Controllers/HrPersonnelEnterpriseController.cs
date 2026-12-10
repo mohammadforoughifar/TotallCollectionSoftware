@@ -2,7 +2,6 @@ using ClosedXML.Excel;
 using Inventory.Api.Data;
 using Inventory.Api.Modules.Hrm.Data;
 using Inventory.Api.Modules.Hrm.Data.Schema;
-using Inventory.Api.Modules.Hrm.Data.Seed;
 using Inventory.Api.Modules.Hrm.Entities;
 using Inventory.Api.Modules.Hrm.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -34,7 +33,6 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         try
         {
             await HrmModuleExtensions.EnsurePhase7And8TablesAsync(_db, ct);
-            await HrPersonnelEnterpriseSeeder.SeedAsync(_db, ct);
             _tablesReady = true;
         }
         catch { /* ادامه بدون وقفه */ }
@@ -516,7 +514,8 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
                 nationalId = p?.NationalId ?? "—",
                 hireDate = emp?.HireDate ?? "—",
                 insuranceJobCode = p?.InsuranceJobCode ?? "—",
-                insuranceJobTitle = p?.InsuranceJobTitle ?? "—"
+                insuranceJobTitle = p?.InsuranceJobTitle ?? "—",
+                photoDataUrl = p?.PhotoDataUrl
             },
             decree = new
             {
@@ -556,10 +555,16 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         await EnsureReadyAsync(ct);
         var pMap = await LoadPersonMapAsync(ct);
         var rows = await _db.HrmEmpContracts.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync(ct);
+        // Deliberately uses the latest employment, including for older contracts.
+        var latestEmployment = (await _db.HrmEmpEmployments.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync(ct))
+            .GroupBy(x => x.PersonId).ToDictionary(g => g.Key, g => g.First());
+        var branchNames = await _db.HrmBaseBranches.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        var unitNames = await _db.HrmBaseOrgUnits.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name, ct);
 
         var items = rows.Select(c =>
         {
             pMap.TryGetValue(c.PersonId, out var pm);
+            latestEmployment.TryGetValue(c.PersonId, out var employment);
             var daysLeft = DaysUntilJalali(c.EndDate);
             var alert = c.Status == "تمدیدشده" ? "تمدیدشده"
                 : c.Status == "فسخ‌شده" ? "فسخ‌شده"
@@ -575,6 +580,10 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
                 c.PersonId,
                 personnelCode = pm.Code ?? "—",
                 personName = pm.Name ?? $"پرسنل #{c.PersonId}",
+                branchId = employment?.BranchId,
+                branchName = employment?.BranchId is int branchId && branchNames.TryGetValue(branchId, out var bn) ? bn : null,
+                orgUnitId = employment?.OrgUnitId,
+                orgUnitName = employment?.OrgUnitId is int unitId && unitNames.TryGetValue(unitId, out var un) ? un : null,
                 c.ContractNo,
                 c.ContractType,
                 c.StartDate,
@@ -677,6 +686,120 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         }
         await _db.SaveChangesAsync(ct);
         return Ok(new { id = c.Id, contractNo = c.ContractNo });
+    }
+
+    public sealed record BulkContractPerson(int PersonId, int DecreeId, decimal ExpectedGross, int ExpectedActiveContracts);
+    public sealed record BulkContractInput(Guid RequestId, int BranchId, int? UnitId,
+        List<BulkContractPerson> People, string? ContractType, string? StartDate, string? EndDate,
+        int WorkHoursPerWeek, string? WorkLocation, string? TermsNote,
+        string? GuaranteeTerms, string? OccupationalHealthTerms);
+    private sealed record ContractCandidate(int PersonId, string PersonnelCode, string PersonName,
+        int? OrgUnitId, string? OrgUnitName, int? DecreeId, string? DecreeNo, decimal? Gross,
+        int ActiveContracts, string? Reason);
+
+    // The latest employment is the current display/filter context, not a historical snapshot.
+    private async Task<List<ContractCandidate>> ContractCandidatesAsync(int branchId, int? unitId, CancellationToken ct)
+    {
+        var branchCompanyId = await _db.HrmBaseBranches.AsNoTracking().Where(x => x.Id == branchId)
+            .Select(x => (int?)x.CompanyId).FirstOrDefaultAsync(ct);
+        var emps = (await _db.HrmEmpEmployments.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync(ct))
+            .GroupBy(x => x.PersonId).Select(g => g.First())
+            .Where(x => x.BranchId == branchId && (unitId == null || x.OrgUnitId == unitId)).ToList();
+        var ids = emps.Select(x => x.PersonId).Distinct().ToList();
+        var persons = await _db.HrmEmpPersons.AsNoTracking().Where(x => ids.Contains(x.Id) && x.IsActive).ToListAsync(ct);
+        var units = await _db.HrmBaseOrgUnits.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        var decrees = await _db.HrmEmpDecrees.AsNoTracking().Where(x => ids.Contains(x.PersonId) && x.Status == "اجرایی").ToListAsync(ct);
+        var counts = await _db.HrmEmpContracts.AsNoTracking().Where(x => ids.Contains(x.PersonId) && (x.Status == "فعال" || x.Status == "در آستانه انقضا"))
+            .GroupBy(x => x.PersonId).Select(g => new { PersonId = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.PersonId, x => x.Count, ct);
+        var now = HrmPersianCalendar.NowIran().Date;
+        var lastDecrees = decrees.Select(d => new { Decree = d, Date = HrmPersianCalendar.Parse(d.EffectiveDate) })
+            .Where(x => x.Date.HasValue && x.Date.Value.Date <= now &&
+                HrmPersianCalendar.Format(x.Date.Value) == HrmPersianCalendar.NormalizeDigits(x.Decree.EffectiveDate?.Trim()))
+            .GroupBy(x => x.Decree.PersonId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Date).ThenByDescending(x => x.Decree.Id).First().Decree);
+        var empMap = emps.ToDictionary(x => x.PersonId);
+        return persons.OrderBy(x => x.PersonnelCode).Select(person =>
+        {
+            var emp = empMap[person.Id];
+            lastDecrees.TryGetValue(person.Id, out var decree);
+            var reason = emp.CompanyId != branchCompanyId ? "شرکت اشتغال با شرکت شعبه مطابقت ندارد" :
+                decree == null ? "حکم اجرایی معتبر تا امروز یافت نشد" : decree.TotalGross <= 0 ? "مبلغ ناخالص حکم معتبر نیست" : null;
+            return new ContractCandidate(person.Id, person.PersonnelCode, $"{person.FirstName} {person.LastName}".Trim(),
+                emp.OrgUnitId, emp.OrgUnitId is int id && units.TryGetValue(id, out var name) ? name : null,
+                decree?.Id, decree?.DecreeNo, decree?.TotalGross, counts.GetValueOrDefault(person.Id), reason);
+        }).ToList();
+    }
+
+    [HttpGet("contracts/bulk-candidates")]
+    public async Task<IActionResult> BulkContractCandidates([FromQuery] int branchId, [FromQuery] int? unitId, CancellationToken ct)
+    {
+        await EnsureReadyAsync(ct);
+        if (branchId <= 0 || !await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == branchId && x.IsActive, ct))
+            return BadRequest(new { error = "شعبهٔ فعال را انتخاب کنید." });
+        if (unitId is <= 0) return BadRequest(new { error = "واحد انتخاب‌شده معتبر نیست." });
+        return Ok(new { items = await ContractCandidatesAsync(branchId, unitId, ct) });
+    }
+
+    [HttpPost("contracts/bulk-create")]
+    public async Task<IActionResult> BulkCreateContracts([FromBody] BulkContractInput input, CancellationToken ct)
+    {
+        if (await DenyWriteAsync("ثبت گروهی قرارداد کار") is { } deny) return deny;
+        await EnsureReadyAsync(ct);
+        if (input.RequestId == Guid.Empty || input.BranchId <= 0 || input.UnitId is <= 0 ||
+            input.People == null || input.People.Count == 0 || input.People.Count > 200 ||
+            input.People.Select(x => x.PersonId).Distinct().Count() != input.People.Count)
+            return BadRequest(new { error = "درخواست، شعبه یا فهرست پرسنل معتبر نیست (حداکثر ۲۰۰ نفر)." });
+        if (input.WorkHoursPerWeek is < 1 or > 168)
+            return BadRequest(new { error = "ساعت کار هفتگی باید بین ۱ و ۱۶۸ باشد." });
+        var start = HrmPersianCalendar.NormalizeDigits(input.StartDate?.Trim());
+        var end = HrmPersianCalendar.NormalizeDigits(input.EndDate?.Trim());
+        var startDate = HrmPersianCalendar.Parse(start);
+        var endDate = string.IsNullOrWhiteSpace(end) ? null : HrmPersianCalendar.Parse(end);
+        if (startDate == null || HrmPersianCalendar.Format(startDate.Value) != start ||
+            (!string.IsNullOrWhiteSpace(end) && (endDate == null || HrmPersianCalendar.Format(endDate.Value) != end || endDate < startDate)))
+            return BadRequest(new { error = "تاریخ شروع و پایان شمسی معتبر نیست یا پایان پیش از شروع است." });
+        if (!await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == input.BranchId && x.IsActive, ct))
+            return BadRequest(new { error = "شعبهٔ فعال یافت نشد." });
+
+        // One transaction for re-validation and the entire batch; retries use the same request id.
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<IActionResult>(async () =>
+        {
+        _db.ChangeTracker.Clear();
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        if (!await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == input.BranchId && x.IsActive, ct))
+            return (IActionResult)Conflict(new { error = "شعبه دیگر فعال نیست؛ پیش‌نمایش را دوباره بررسی کنید." });
+        var candidates = (await ContractCandidatesAsync(input.BranchId, input.UnitId, ct)).ToDictionary(x => x.PersonId);
+        // Stable across changes to the start year; 104 bits fit together with a 10-digit person id in ContractNo (40 chars).
+        var prefix = "G" + input.RequestId.ToString("N")[..26];
+        if (await _db.HrmEmpContracts.AnyAsync(x => x.ContractNo.StartsWith(prefix + "-"), ct))
+            return Conflict(new { error = "این درخواست قبلاً ثبت شده است؛ فهرست قراردادها را بررسی کنید." });
+        foreach (var person in input.People)
+        {
+            if (!candidates.TryGetValue(person.PersonId, out var current) || current.Reason != null ||
+                current.DecreeId != person.DecreeId || current.Gross != person.ExpectedGross ||
+                current.ActiveContracts != person.ExpectedActiveContracts)
+                return Conflict(new { error = "اطلاعات پرسنل یا حکم تغییر کرده است؛ پیش‌نمایش را دوباره دریافت کنید." });
+        }
+        foreach (var person in input.People)
+        {
+            var candidate = candidates[person.PersonId];
+            _db.HrmEmpContracts.Add(new HrmEmpContract
+            {
+                PersonId = person.PersonId, ContractNo = $"{prefix}-{person.PersonId}",
+                ContractType = Cl(input.ContractType, 40) ?? "موقت", StartDate = start,
+                EndDate = string.IsNullOrWhiteSpace(end) ? null : end,
+                MonthlyGross = candidate.Gross!.Value, WorkHoursPerWeek = input.WorkHoursPerWeek,
+                WorkLocation = Cl(input.WorkLocation, 120), Status = "فعال",
+                TermsNote = Cl(input.TermsNote, 600), GuaranteeTerms = Cl(input.GuaranteeTerms, 600),
+                OccupationalHealthTerms = Cl(input.OccupationalHealthTerms, 600),
+                SignedByEmployee = false, SignedDate = null, CreatedBy = ActorName
+            });
+        }
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return (IActionResult)Ok(new { created = input.People.Count });
+        });
     }
 
     /// <summary>
@@ -804,11 +927,13 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         var emp = await _db.HrmEmpEmployments.AsNoTracking().Where(x => x.PersonId == c.PersonId).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         var pos = emp?.PositionId.HasValue == true ? await _db.HrmBasePositions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == emp.PositionId.Value, ct) : null;
         var unit = emp?.OrgUnitId.HasValue == true ? await _db.HrmBaseOrgUnits.AsNoTracking().FirstOrDefaultAsync(x => x.Id == emp.OrgUnitId.Value, ct) : null;
-        var co = await GetCompanyInfoAsync(ct);
+        var branch = emp?.BranchId.HasValue == true ? await _db.HrmBaseBranches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == emp.BranchId.Value, ct) : null;
+        var company = emp == null ? null : await _db.HrmBaseCompanies.AsNoTracking().FirstOrDefaultAsync(x => x.Id == emp.CompanyId, ct);
 
         return Ok(new
         {
-            company = new { name = co.CompanyName, nationalId = co.NationalId, address = co.Address, phone = co.Phone },
+            company = new { name = company == null ? "—" : (string.IsNullOrWhiteSpace(company.LegalName) ? company.Name : company.LegalName),
+                nationalId = company?.NationalId ?? "—", address = company?.Address ?? "—", phone = company?.Phone ?? "—" },
             person = new
             {
                 code = p?.PersonnelCode ?? "—",
@@ -819,8 +944,9 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
                 birthDate = p?.BirthDate ?? "—",
                 address = contact?.Address ?? "—",
                 mobile = contact?.Mobile ?? "—",
-                positionTitle = pos?.Title ?? "کارشناس",
-                unitName = unit?.Name ?? "—"
+                positionTitle = pos?.Title ?? "—",
+                unitName = unit?.Name ?? "—",
+                branchName = branch?.Name ?? "—"
             },
             contract = new
             {

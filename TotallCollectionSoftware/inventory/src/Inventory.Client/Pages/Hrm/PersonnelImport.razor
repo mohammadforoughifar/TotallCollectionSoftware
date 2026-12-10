@@ -79,7 +79,7 @@
     }
 
     @* ==================== مرحلهٔ ۲–۳: پیش‌نمایش ==================== *@
-    @if (stage >= 2 && preview != null)
+    @if (stage == 2 && preview != null)
     {
         @* --- کارت خلاصه --- *@
         <div class="imp-summary">
@@ -220,6 +220,28 @@
             </div>
         </div>
 
+        <div class="imp-card">
+            <div class="imp-card-head">شرکت و شعبهٔ مقصد همهٔ ردیف‌ها <span class="text-danger">*</span></div>
+            <div class="imp-card-body">
+                <p>همهٔ پرسنل این فایل در همین شعبه ثبت می‌شوند. برای شعب دیگر، فایل جداگانه ثبت کنید.</p>
+                <div class="hrm-form-grid">
+                    <div class="hrm-field"><label for="import-company">شرکت</label>
+                        <select id="import-company" @bind="companyId" @bind:after="CompanyChanged" disabled="@busy">
+                            <option value="0">انتخاب شرکت</option>
+                            @foreach (var company in companies) { <option value="@company.Id">@company.Name</option> }
+                        </select>
+                    </div>
+                    <div class="hrm-field"><label for="import-branch">شعبه</label>
+                        <select id="import-branch" @bind="branchId" disabled="@(busy || companyId == 0)">
+                            <option value="0">انتخاب شعبه</option>
+                            @foreach (var branch in branches.Where(b => b.CompanyId == companyId)) { <option value="@branch.Id">@branch.Name</option> }
+                        </select>
+                    </div>
+                </div>
+                <p class="small text-muted mt-2">واحد و پست درج‌شده در فایل باید در شرکت انتخابی فعال و بدون ابهام باشند؛ ردیف نامنطبق ثبت نمی‌شود.</p>
+            </div>
+        </div>
+
         @* --- نوار اقدام --- *@
         <div class="imp-actionbar">
             <button class="imp-btn ghost" @onclick="Reset" disabled="@busy">
@@ -236,7 +258,7 @@
                 }
             </div>
             <button class="imp-btn primary" @onclick="Commit"
-                    disabled="@(busy || preview.ValidRows == 0)">
+                    disabled="@(busy || preview.ValidRows == 0 || !canWrite || companyId <= 0 || branchId <= 0)">
                 @if (busy) { <span class="imp-spin sm"></span> }
                 <i class="bi bi-check2-circle"></i> ثبت نهایی
             </button>
@@ -415,10 +437,25 @@
 
     private bool canWrite;
 
-    protected override void OnInitialized()
+    private sealed class OrganizationDto { public List<CompanyDto> Companies { get; set; } = new(); public List<BranchDto> Branches { get; set; } = new(); }
+    private sealed class CompanyDto { public int Id { get; set; } public string Name { get; set; } = ""; }
+    private sealed class BranchDto { public int Id { get; set; } public int CompanyId { get; set; } public string Name { get; set; } = ""; }
+    private List<CompanyDto> companies = new();
+    private List<BranchDto> branches = new();
+    private int companyId, branchId;
+    private void CompanyChanged() => branchId = 0;
+
+    protected override async Task OnInitializedAsync()
     {
-        canWrite = Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Personnel");
-        if (!canWrite) error = "دسترسی ثبت پرسنل برای شما فعال نیست.";
+        canWrite = Auth.IsAdmin || Auth.Has("Hrm.Manage") || Auth.Has("Hrm.Create") || Auth.Has("Hrm.Personnel");
+        if (!canWrite) { error = "دسترسی ثبت پرسنل برای شما فعال نیست."; return; }
+        try
+        {
+            var data = await Http.GetFromJsonAsync<OrganizationDto>("/api/hrm/HrPersonnel/form-data");
+            if (data == null) { error = "اطلاعات شرکت و شعب دریافت نشد."; return; }
+            companies = data.Companies; branches = data.Branches;
+        }
+        catch { error = "دریافت شرکت و شعب ناموفق بود؛ در مرحلهٔ انتقالی این بخش فقط برای مدیر مرکزی در دسترس است."; }
     }
 
     // ---------------------------------------------------------------- بارگذاری
@@ -491,12 +528,12 @@
 
     private async Task Commit()
     {
-        if (preview == null) return;
+        if (preview == null || companyId <= 0 || branchId <= 0) return;
         busy = true; error = null;
         try
         {
             var res = await Http.PostAsJsonAsync("/api/hrm/HrPersonnel/import/commit",
-                new { rows = preview.Rows.Where(r => r.IsValid).ToList(), onlyValid = true });
+                new { rows = preview.Rows.Where(r => r.IsValid).ToList(), onlyValid = true, companyId, branchId });
 
             if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
 
@@ -506,7 +543,7 @@
             stage = 4;
             Toast.Success($"{Fa.Digits(result.Created)} پرسنل ثبت شد.");
         }
-        catch (Exception ex) { error = $"خطا در ثبت: {ex.Message}"; }
+        catch (Exception ex) { error = $"پاسخ ثبت دریافت نشد: {ex.Message}؛ پیش از تلاش مجدد، فهرست پرسنل را بررسی کنید."; }
         finally { busy = false; }
     }
 
@@ -532,6 +569,7 @@
     {
         stage = 0; preview = null; result = null; fileName = null;
         fileSizeKb = 0; error = null; showMap = false; rowFilter = "all";
+        companyId = 0; branchId = 0;
     }
 
     // ---------------------------------------------------------------- کمکی‌ها

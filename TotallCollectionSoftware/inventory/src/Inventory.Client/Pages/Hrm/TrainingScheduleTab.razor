@@ -135,11 +135,11 @@ else if (data != null)
                     <label class="form-label small mb-1">اتاق / مکان</label>
                     <input class="form-control form-control-sm" @bind="newRoom" placeholder="سالن آموزش ۱" />
                 </div>
-                <div class="col-6 col-md-2 d-flex gap-1">
-                    <button class="btn btn-sm btn-outline-warning flex-fill" @onclick="CheckConflictLiveAsync" disabled="@checkingConflict" title="بررسی تداخل قبل از ثبت">
+                <div class="hrm-form-actions col-6 col-md-2 d-flex gap-1">
+                    <button class="btn btn-sm btn-outline-warning" @onclick="CheckConflictLiveAsync" disabled="@checkingConflict" title="بررسی تداخل قبل از ثبت">
                         <i class="bi bi-shield-exclamation"></i> بررسی
                     </button>
-                    <button class="btn btn-sm btn-primary flex-fill" @onclick="CreateSessionAsync" disabled="@savingSession">
+                    <button class="btn btn-sm btn-primary" @onclick="CreateSessionAsync" disabled="@savingSession">
                         <i class="bi bi-check-lg"></i> ثبت
                     </button>
                 </div>

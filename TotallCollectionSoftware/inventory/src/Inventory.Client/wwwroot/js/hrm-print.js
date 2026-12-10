@@ -128,7 +128,7 @@ body{font-family:Vazirmatn,Tahoma,sans-serif;font-size:11.8px;color:#0f172a;line
   </div>
 </div>
 <div class="art"><b>ماده ۱ — طرفین قرارداد:</b> این قرارداد فی‌مابین <b>${esc(co.name)}</b> (شناسه ملی ${esc(co.nationalId)} به نشانی ${esc(co.address)}) که از این پس «کارفرما» نامیده می‌شود و خانم/آقای <b>${esc(p.fullName)}</b> فرزند <b>${esc(p.fatherName)}</b> به شماره ملی <b>${esc(p.nationalId)}</b>، شماره شناسنامه <b>${esc(p.birthCertNo)}</b>، کد پرسنلی <b>${esc(p.code)}</b> و نشانی <b>${esc(p.address)}</b> (همراه: ${esc(p.mobile)}) که از این پس «کارگر / همکار» نامیده می‌شود، منعقد می‌گردد.</div>
-<div class="art"><b>ماده ۲ — نوع کار، سمت و محل خدمت:</b> همکار متعهد می‌گردد در سمت <b>${esc(p.positionTitle)}</b> در واحد <b>${esc(p.unitName)}</b> و محل خدمت <b>${esc(c.workLocation || 'دفتر مرکزی')}</b> انجام وظیفه نماید.</div>
+<div class="art"><b>ماده ۲ — نوع کار، سمت و محل خدمت:</b> همکار متعهد می‌گردد در سمت <b>${esc(p.positionTitle)}</b> در واحد <b>${esc(p.unitName)}</b>، شعبه <b>${esc(p.branchName || '—')}</b> و محل خدمت <b>${esc(c.workLocation || '—')}</b> انجام وظیفه نماید.</div>
 <div class="art"><b>ماده ۳ — مدت قرارداد و ساعت کار:</b> مدت این قرارداد از تاریخ <b>${esc(c.startDate)}</b> لغایت <b>${esc(c.endDate || 'نامحدود')}</b> بوده و ساعات کار قانونی <b>${esc(c.workHoursPerWeek || 44)} ساعت در هفته</b> مطابق تقویم کاری کارفرما تعیین می‌گردد.</div>
 <div class="art"><b>ماده ۴ — حق‌السعی و مزایا:</b> جمع حقوق و مزایای ناخالص ماهانه همکار بر اساس حکم کارگزینی پیوست مبلغ <b>${fmt(c.monthlyGross)} ریال</b> تعیین گردیده که پس از کسر کسورات قانونی (بیمه تأمین اجتماعی و مالیات) در پایان هر ماه به حساب بانکی همکار واریز می‌گردد.</div>
 <div class="art"><b>ماده ۵ — بیمه، مرخصی، محرمانگی و شروط اختصاصی:</b> کارفرما مکلف به بیمه نمودن همکار نزد سازمان تأمین اجتماعی بوده و همکار متعهد به حفظ اسرار تجاری، رعایت آیین‌نامه انضباطی و حسن امانت‌داری در اموال سازمانی است. ${esc(c.termsNote || '')}</div>
@@ -729,6 +729,10 @@ th { background:#1e3a8a; color:#fff; font-size:10.5px; }
             const d = data.decree || {};
             const fmt = function (n) { return Math.round(Number(n || 0)).toLocaleString('fa-IR'); };
             const qr = buildVerificationMatrixSvg('DECREE|' + (d.decreeNo || '') + '|' + (p.code || '') + '|' + (d.totalGross || 0));
+            // Only embedded raster images are allowed in the print document.
+            const portrait = typeof p.photoDataUrl === 'string' && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(p.photoDataUrl)
+                ? `<img src="${esc(p.photoDataUrl)}" alt="عکس پرسنلی" style="width:64px;height:78px;object-fit:cover;border:1px solid #cbd5e1;border-radius:6px;"/>`
+                : '';
             const rows = [
                 ['حقوق پایه ماهانه', d.baseSalary],
                 ['حق مسکن', d.housingAllowance],
@@ -776,6 +780,7 @@ th{background:#1e1b4b;color:#fff;font-size:11.5px;}
         <div>تاریخ اجرا: <b>${esc(d.effectiveDate)}</b></div>
         <div>وضعیت: <b>${esc(d.status)}</b></div>
       </div>
+      ${portrait}
       ${qr}
     </div>
   </div>

@@ -101,7 +101,7 @@
                         {
                             <tr class="@RowClass(r.Status)">
                                 <td dir="ltr" class="c mono">@r.PersonnelCode</td>
-                                <td>@r.FullName</td>
+                                <td><HrmPersonAvatar PersonId="r.PersonId" Name="@r.FullName" /> @r.FullName</td>
                                 <td class="muted">@Or(r.UnitName)</td>
                                 <td class="c">@(r.AgeYears?.ToString() ?? "—")</td>
                                 <td class="c">@r.EffectiveService</td>
@@ -172,7 +172,7 @@
                         {
                             <tr class="@(m.Severity == "Critical" ? "rowcrit" : m.Severity == "Warning" ? "rowwarn" : "")">
                                 <td dir="ltr" class="c mono">@m.PersonnelCode</td>
-                                <td>@m.FullName</td>
+                                <td><HrmPersonAvatar PersonId="m.PersonId" Name="@m.FullName" /> @m.FullName</td>
                                 <td class="muted">@Or(m.UnitName)</td>
                                 <td class="c muted small">@Or(m.RawStatus)</td>
                                 <td class="c"><span class="ret-pill @PillClass(m.Severity)">@m.Normalized</span></td>

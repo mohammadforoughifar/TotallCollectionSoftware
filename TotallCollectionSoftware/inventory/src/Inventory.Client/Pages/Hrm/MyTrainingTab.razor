@@ -114,8 +114,8 @@ else if (data != null && data.Person != null && data.Kpis != null)
                     <label class="form-label small mb-1">توجیه نیاز شغلی</label>
                     <input class="form-control form-control-sm" @bind="reqJustification" placeholder="چگونه این دوره به بهبود عملکرد شغلی شما کمک می‌کند؟" />
                 </div>
-                <div class="col-12 col-md-3">
-                    <button class="btn btn-sm btn-primary w-100" @onclick="SubmitRequestAsync" disabled="@submittingReq">
+                <div class="hrm-form-actions col-12 col-md-3">
+                    <button class="btn btn-sm btn-primary" @onclick="SubmitRequestAsync" disabled="@submittingReq">
                         <i class="bi bi-send-fill"></i> ارسال به گردش تأیید
                     </button>
                 </div>
@@ -151,8 +151,8 @@ else if (data != null && data.Person != null && data.Kpis != null)
                 <div class="col-12 col-md-9">
                     <input class="form-control form-control-sm" @bind="sComment" placeholder="پیشنهاد یا دیدگاه شما دربارهٔ دوره و مدرس…" />
                 </div>
-                <div class="col-12 col-md-3">
-                    <button class="btn btn-sm btn-warning w-100 fw-semibold" @onclick="SubmitSurveyAsync" disabled="@submittingSurvey">
+                <div class="hrm-form-actions col-12 col-md-3">
+                    <button class="btn btn-sm btn-warning fw-semibold" @onclick="SubmitSurveyAsync" disabled="@submittingSurvey">
                         <i class="bi bi-check-circle-fill"></i> ثبت نظرسنجی
                     </button>
                 </div>

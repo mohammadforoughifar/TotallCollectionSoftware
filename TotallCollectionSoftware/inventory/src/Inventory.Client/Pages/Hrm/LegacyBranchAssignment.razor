@@ -1,0 +1,111 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/legacy-branch"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IJSRuntime JS
+
+<PageTitle>تخصیص دستی شعبه به سوابق بدون شعبه</PageTitle>
+<div class="hrm-pro" dir="rtl">
+    <div class="page-head mb-4"><div><h1>تخصیص دستی شعبه</h1><div class="lead">بررسی پرسنلی که آخرین اشتغال آنها شعبه ندارد</div></div></div>
+    @if (!Auth.IsAdmin)
+    {
+        <div class="alert alert-warning">این بخش فقط برای مدیر مرکزی فعال است.</div>
+    }
+    else
+    {
+        <div class="alert alert-warning">هیچ شعبه‌ای خودکار انتخاب نمی‌شود. فقط شعبهٔ خالیِ آخرین رکورد اشتغال تغییر می‌کند؛ سایر اشتغال‌ها، تاریخ‌ها و مبلغ‌ها دست‌کاری نمی‌شوند. گزارش‌هایی که شعبه را مستقیماً از همین رکورد می‌خوانند ممکن است تغییر کنند؛ پیش از ثبت، سوابق را بررسی کنید.</div>
+        @if (_error != null) { <div class="alert alert-danger" role="alert">@_error</div> }
+        @if (_message != null) { <div class="alert alert-success" role="status">@_message</div> }
+        <div class="hrm-card mb-3"><div class="hrm-card-body">
+            <div class="hrm-form-grid"><div class="hrm-field"><label for="legacy-search">جست‌وجوی نام، کد ملی یا کد پرسنلی</label><input id="legacy-search" @bind="_search" maxlength="100" disabled="@_busy" /></div></div>
+            <div class="hrm-form-actions mt-3"><button class="hrm-btn primary" @onclick="Search" disabled="@_busy">جست‌وجو</button><button class="hrm-btn" @onclick="Refresh" disabled="@_busy">بازخوانی</button></div>
+        </div></div>
+        <div class="hrm-card mb-3"><div class="hrm-card-body">
+            <h2 class="h5">در انتظار بررسی (@_total نفر)</h2>
+            <div class="hrm-table-wrap"><table class="hrm-table"><thead><tr><th>کد پرسنلی</th><th>نام</th><th>کد ملی</th><th>شرکت اشتغال</th><th>تاریخ استخدام</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
+                @foreach (var row in _rows)
+                {
+                    <tr><td>@row.PersonnelCode</td><td>@row.FirstName @row.LastName</td><td>@row.NationalId</td><td>@(row.CompanyName ?? "نامشخص")</td><td>@(row.HireDate ?? "—")</td><td>@(row.Status ?? "—")</td><td>
+                        @if (row.EmploymentId == null) { <span>بدون اشتغال؛ نیازمند بررسی دستی</span> }
+                        else if (row.BranchId != null) { <span>شناسهٔ شعبه نامعتبر؛ نیازمند بررسی دستی</span> }
+                        else if (!row.CompanyActive) { <span>شرکت نامعتبر یا غیرفعال</span> }
+                        else { <button class="hrm-btn" @onclick="() => Select(row)" disabled="@_busy">انتخاب شعبه</button> }
+                    </td></tr>
+                }
+            </tbody></table></div>
+            @if (!_busy && _rows.Count == 0) { <p class="text-muted mt-2">موردی یافت نشد.</p> }
+            <div class="hrm-form-actions mt-3"><span>صفحه @_page</span><button class="hrm-btn" @onclick="Previous" disabled="@(_busy || _page <= 1)">قبلی</button><button class="hrm-btn" @onclick="Next" disabled="@(_busy || _page * 50 >= _total)">بعدی</button></div>
+        </div></div>
+        @if (_selected != null)
+        {
+            <div class="hrm-card mb-3"><div class="hrm-card-body">
+                <h2 class="h5">تخصیص برای @_selected.FirstName @_selected.LastName — @_selected.PersonnelCode</h2>
+                <p>شرکت: @_selected.CompanyName | شناسهٔ آخرین اشتغال: @_selected.EmploymentId</p>
+                <div class="hrm-form-grid"><div class="hrm-field"><label for="legacy-branch">شعبهٔ فعال همین شرکت *</label>
+                    <select id="legacy-branch" @bind="_branchId" disabled="@_busy"><option value="0">انتخاب شعبه</option>
+                        @foreach (var branch in _branches.Where(b => b.CompanyId == _selected.CompanyId)) { <option value="@branch.Id">@branch.Code — @branch.Name</option> }
+                    </select>
+                </div><div class="hrm-field"><label for="legacy-note">توضیح بررسی (اختیاری)</label><input id="legacy-note" @bind="_note" maxlength="300" disabled="@_busy" /></div></div>
+                @if (!_branches.Any(b => b.CompanyId == _selected.CompanyId)) { <p class="text-danger mt-2">برای این شرکت شعبهٔ فعال وجود ندارد.</p> }
+                <div class="hrm-form-actions mt-3"><button class="hrm-btn primary" @onclick="Save" disabled="@(_busy || _branchId <= 0)">ثبت تخصیص</button><button class="hrm-btn" @onclick="Cancel" disabled="@_busy">انصراف</button></div>
+            </div></div>
+        }
+        <div class="hrm-card"><div class="hrm-card-body"><h2 class="h5">تاریخچهٔ تخصیص دستی</h2>
+            <div class="hrm-table-wrap"><table class="hrm-table"><thead><tr><th>شناسه پرسنل</th><th>شناسه اشتغال</th><th>شرکت</th><th>شعبه</th><th>شناسه مدیر</th><th>زمان ثبت (UTC)</th><th>توضیح</th></tr></thead><tbody>
+                @foreach (var log in _audits) { <tr><td>@log.PersonId</td><td>@log.EmploymentId</td><td>@log.CompanyId</td><td>@log.BranchId</td><td>@log.ActorUserId</td><td>@log.AssignedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td><td>@log.Note</td></tr> }
+            </tbody></table></div>
+            <div class="hrm-form-actions mt-3"><span>صفحه @_auditPage</span><button class="hrm-btn" @onclick="PreviousAudit" disabled="@(_busy || _auditPage <= 1)">قبلی</button><button class="hrm-btn" @onclick="NextAudit" disabled="@(_busy || _auditPage * 50 >= _auditTotal)">بعدی</button></div>
+        </div></div>
+    }
+</div>
+
+@code {
+    private sealed class PersonRow { public int PersonId { get; set; } public string PersonnelCode { get; set; } = ""; public string FirstName { get; set; } = ""; public string LastName { get; set; } = ""; public string NationalId { get; set; } = ""; public int? EmploymentId { get; set; } public int? CompanyId { get; set; } public int? BranchId { get; set; } public string? CompanyName { get; set; } public bool CompanyActive { get; set; } public string? HireDate { get; set; } public string? Status { get; set; } }
+    private sealed class BranchRow { public int Id { get; set; } public int CompanyId { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
+    private sealed class AuditRow { public int PersonId { get; set; } public int EmploymentId { get; set; } public int CompanyId { get; set; } public int BranchId { get; set; } public int ActorUserId { get; set; } public DateTime AssignedAtUtc { get; set; } public string? Note { get; set; } }
+    private sealed class PageDto<T> { public int Total { get; set; } public List<T> Rows { get; set; } = new(); }
+    private List<PersonRow> _rows = new(); private List<BranchRow> _branches = new(); private List<AuditRow> _audits = new();
+    private PersonRow? _selected; private int _branchId, _page = 1, _total, _auditPage = 1, _auditTotal;
+    private string _search = "", _note = ""; private string? _error, _message; private bool _busy;
+    protected override async Task OnInitializedAsync() { if (Auth.IsAdmin) await Refresh(); }
+    private async Task Load()
+    {
+        var list = await Http.GetFromJsonAsync<PageDto<PersonRow>>($"/api/hrm/legacy-branch/unassigned?page={_page}&search={Uri.EscapeDataString(_search.Trim())}") ?? throw new InvalidOperationException("پاسخ فهرست نامعتبر است.");
+        var branches = await Http.GetFromJsonAsync<List<BranchRow>>("/api/hrm/legacy-branch/branches") ?? throw new InvalidOperationException("پاسخ شعب نامعتبر است.");
+        var audit = await Http.GetFromJsonAsync<PageDto<AuditRow>>($"/api/hrm/legacy-branch/audit?page={_auditPage}") ?? throw new InvalidOperationException("پاسخ تاریخچه نامعتبر است.");
+        _rows = list.Rows; _total = list.Total; _branches = branches; _audits = audit.Rows; _auditTotal = audit.Total;
+    }
+    private async Task Refresh()
+    {
+        _busy = true; _error = null; Cancel();
+        try { await Load(); }
+        catch { _error = "بارگذاری ناموفق بود؛ دسترسی مدیر، ارتباط سرور و نصب جدول تاریخچه را بررسی کنید."; }
+        finally { _busy = false; }
+    }
+    private async Task Search() { _page = 1; _message = null; await Refresh(); }
+    private async Task Previous() { if (_page > 1) _page--; await Refresh(); }
+    private async Task Next() { if (_page * 50 < _total) _page++; await Refresh(); }
+    private async Task PreviousAudit() { if (_auditPage > 1) _auditPage--; await Refresh(); }
+    private async Task NextAudit() { if (_auditPage * 50 < _auditTotal) _auditPage++; await Refresh(); }
+    private void Select(PersonRow row) { _selected = row; _branchId = 0; _note = ""; _message = null; }
+    private void Cancel() { _selected = null; _branchId = 0; _note = ""; }
+    private async Task Save()
+    {
+        var person = _selected; var branch = _branches.FirstOrDefault(b => b.Id == _branchId && b.CompanyId == person?.CompanyId);
+        if (person?.EmploymentId == null || branch == null) return;
+        if (!await JS.InvokeAsync<bool>("confirm", $"شعبهٔ «{branch.Name}» برای اشتغال جاری {person.FirstName} {person.LastName} تخصیص یابد؟ این عملیات انتقال نیست.")) return;
+        _busy = true; _error = null;
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"/api/hrm/legacy-branch/{person.PersonId}/assign", new { employmentId = person.EmploymentId, branchId = branch.Id, note = _note });
+            if (!res.IsSuccessStatusCode)
+            {
+                _error = res.StatusCode == System.Net.HttpStatusCode.Conflict ? "اطلاعات تغییر کرده است؛ فهرست را بازخوانی کنید." : "تخصیص ثبت نشد؛ شرکت، شعبه و وضعیت اشتغال را بررسی کنید.";
+                return;
+            }
+            Cancel(); _message = "تخصیص و تاریخچهٔ آن ثبت شد."; _auditPage = 1; await Load();
+        }
+        catch { _error = "پاسخ ثبت یا بازخوانی دریافت نشد؛ قبل از تلاش دوباره فهرست و تاریخچه را بررسی کنید."; }
+        finally { _busy = false; }
+    }
+}

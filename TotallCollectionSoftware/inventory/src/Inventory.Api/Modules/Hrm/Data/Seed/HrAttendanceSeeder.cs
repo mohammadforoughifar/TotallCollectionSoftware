@@ -50,9 +50,24 @@ public static class HrAttendanceSeeder
         await SeedExceptionsAsync(db, ct);
         await SeedPunchesAsync(db, leaves, ct);
 
+        // بذر توسعه‌دهنده (فقط دیتابیس ایزوله): تقویم مستقل همهٔ شعب دمو را صریحاً می‌سازد تا موتور fail-closed اجرا شود.
+        // هیچ تنظیمی در نسخه‌های بعدی از سال/شعبهٔ دیگر جایگزین نمی‌شود.
+        var demoBranchIds = await db.HrmBaseBranches.Select(b => b.Id).ToListAsync(ct);
+        foreach (var branchId in demoBranchIds)
+        {
+            if (!await db.HrmBranchCalendarRules.AnyAsync(r => r.BranchId == branchId && r.Year == Year, ct))
+                db.HrmBranchCalendarRules.Add(new HrmBranchCalendarRule
+                {
+                    BranchId = branchId, Year = Year, WorkingDaysMask = 127,
+                    DayStart = "08:00", DayEnd = "17:00"
+                });
+        }
+        await db.SaveChangesAsync(ct);
+
         // محاسبهٔ واقعی: تردد → کارکرد روزانه → جمع ماهانه
+        var monthEnd = HrmPersianCalendar.MonthEndDate(Year, Month) ?? $"{Year}/{Month:00}/30";
         await Inventory.Api.Modules.Hrm.Services.HrmAttendanceEngine
-            .RebuildDailyAsync(db, $"{Year}/{Month:00}/01", $"{Year}/{Month:00}/30", ct);
+            .RebuildDailyAsync(db, $"{Year}/{Month:00}/01", monthEnd, ct);
         await Inventory.Api.Modules.Hrm.Services.HrmAttendanceEngine.RebuildMonthlyAsync(db, Year, Month, ct);
     }
 

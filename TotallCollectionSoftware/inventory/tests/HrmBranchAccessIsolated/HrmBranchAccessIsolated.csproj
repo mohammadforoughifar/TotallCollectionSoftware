@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup><FrameworkReference Include="Microsoft.AspNetCore.App" /><PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" /><PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.1" /><PackageReference Include="ClosedXML" Version="0.102.2" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBranchAccessEntities.cs" Link="HrBranchAccessEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrPersonnelEntities.cs" Link="HrPersonnelEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrPersonnelImportService.cs" Link="HrPersonnelImportService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrmPersianCalendar.cs" Link="HrmPersianCalendar.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrmControllerBase.cs" Link="HrmControllerBase.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBranchCalendarEntities.cs" Link="HrBranchCalendarEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.BranchCalendar.cs" Link="HrmDbContext.BranchCalendar.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Schema/HrBranchCalendarSchema.cs" Link="HrBranchCalendarSchema.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrBranchCalendarService.cs" Link="HrBranchCalendarService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBaseEntities.cs" Link="HrBaseEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.BranchAccess.cs" Link="HrmDbContext.BranchAccess.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Schema/HrBranchAccessSchema.cs" Link="HrBranchAccessSchema.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrBranchAccessController.cs" Link="HrBranchAccessController.cs" />
+  </ItemGroup>
+</Project>

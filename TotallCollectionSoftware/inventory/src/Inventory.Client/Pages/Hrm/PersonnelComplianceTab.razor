@@ -40,7 +40,7 @@
                     @foreach (var g in _guarantees)
                     {
                         <tr>
-                            <td><strong>@g.PersonName</strong><div class="hrm-sub">@g.PersonnelCode</div></td>
+                            <td><div class="d-flex align-items-center gap-2"><HrmPersonAvatar PersonId="g.PersonId" Name="@g.PersonName" /><div><strong>@g.PersonName</strong><div class="hrm-sub">@g.PersonnelCode</div></div></div></td>
                             <td><strong>@g.Kind</strong><div class="hrm-sub" dir="ltr">@g.SerialNo</div></td>
                             <td dir="ltr"><strong>@g.AmountRial.ToString("N0")</strong></td>
                             <td>
@@ -86,7 +86,7 @@
                     {
                         var dueTone = !m.DaysLeft.HasValue ? "gray" : m.DaysLeft < 0 ? "red" : m.DaysLeft <= 30 ? "amber" : "green";
                         <tr>
-                            <td><strong>@m.PersonName</strong><div class="hrm-sub">@m.PersonnelCode</div></td>
+                            <td><div class="d-flex align-items-center gap-2"><HrmPersonAvatar PersonId="m.PersonId" Name="@m.PersonName" /><div><strong>@m.PersonName</strong><div class="hrm-sub">@m.PersonnelCode</div></div></div></td>
                             <td>@m.ExamType<div class="hrm-sub">@(m.CenterName ?? "—")</div></td>
                             <td dir="ltr">
                                 @m.ExamDate
@@ -137,7 +137,7 @@
                     <div class="hrm-field"><label>محل نگهداری</label><input @bind="_gVault" /></div>
                 </div>
                 <div class="hrm-field"><label>توضیحات</label><input @bind="_gNote" /></div>
-                <div class="d-flex gap-2 justify-content-end mt-2">
+                <div class="hrm-form-actions d-flex gap-2 justify-content-end mt-2">
                     <button class="hrm-btn ghost" @onclick="() => _showGuar = false">انصراف</button>
                     <button class="hrm-btn primary" @onclick="SaveGuaranteeAsync" disabled="@_saving">ثبت در خزانه</button>
                 </div>
@@ -184,7 +184,7 @@
                 <div class="hrm-field"><label>محدودیت شغلی (در صورت مشروط)</label><input @bind="_mRestrict" placeholder="مثلاً: عدم کار در ارتفاع" /></div>
                 <div class="hrm-field"><label>آزمایش‌ها و ارزیابی‌های انجام‌شده</label><textarea rows="2" @bind="_mTests" placeholder="مثلاً: شنوایی‌سنجی، بینایی‌سنجی، اسپیرومتری، آزمایش خون"></textarea></div>
                 <div class="hrm-field"><label>ارجاع به مرکز / تخصص</label><input @bind="_mReferral" placeholder="مثلاً: ارجاع به چشم‌پزشک — مرکز طب کار مهر" /></div>
-                <div class="d-flex gap-2 justify-content-end mt-2">
+                <div class="hrm-form-actions d-flex gap-2 justify-content-end mt-2">
                     <button class="hrm-btn ghost" @onclick="() => _showMed = false">انصراف</button>
                     <button class="hrm-btn primary" @onclick="SaveMedicalAsync" disabled="@_saving">ثبت معاینه</button>
                 </div>
@@ -285,13 +285,13 @@
     private sealed class PersonOpt { public int Id { get; set; } public string Code { get; set; } = ""; public string Name { get; set; } = ""; }
     private sealed class GuarItem
     {
-        public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public int Id { get; set; } public int PersonId { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
         public string Kind { get; set; } = ""; public string SerialNo { get; set; } = ""; public decimal AmountRial { get; set; }
         public string Status { get; set; } = ""; public string? ReturnDate { get; set; }
     }
     private sealed class MedItem
     {
-        public int Id { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
+        public int Id { get; set; } public int PersonId { get; set; } public string PersonnelCode { get; set; } = ""; public string PersonName { get; set; } = "";
         public string ExamType { get; set; } = ""; public string ExamDate { get; set; } = ""; public string? NextDueDate { get; set; }
         public int? DaysLeft { get; set; } public string? CenterName { get; set; } public string Result { get; set; } = ""; public string? Restrictions { get; set; }
         public string? TestsPerformed { get; set; } public string? ReferralTo { get; set; }

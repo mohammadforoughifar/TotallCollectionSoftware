@@ -71,8 +71,8 @@
                         </label>
                     </div>
 
-                    <div class="d-flex gap-2">
-                        <button class="btn btn-primary flex-grow-1 fw-bold" disabled="@(busy || string.IsNullOrWhiteSpace(rawText))" @onclick="RunPreview">
+                    <div class="hrm-form-actions d-flex gap-2">
+                        <button class="btn btn-primary fw-bold" disabled="@(busy || string.IsNullOrWhiteSpace(rawText))" @onclick="RunPreview">
                             @if (busy && preview == null) { <span class="spinner-border spinner-border-sm me-1"></span> }
                             <i class="bi bi-search"></i> پیش‌نمایش و کنترل تکراری‌ها
                         </button>

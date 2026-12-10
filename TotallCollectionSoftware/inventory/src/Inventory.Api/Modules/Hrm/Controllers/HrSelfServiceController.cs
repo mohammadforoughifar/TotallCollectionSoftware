@@ -1046,12 +1046,12 @@ public class HrSelfServiceController : HrmControllerBase
             CreatedByUserId = MyUserId
         };
 
+        if (await CalendarNotReadyAsync(new[] { me.Id }, workDate, workDate, ct) is { } cal) return cal;
         _db.HrmAttPunches.Add(punch);
         await _db.SaveChangesAsync(ct);
 
-        // به‌روزرسانی آنی کارکرد روزانه (فقط اگر تقویم آن روز موجود باشد)
-        try { await HrmAttendanceEngine.RebuildDailyAsync(_db, workDate, workDate, ct); }
-        catch { /* در صورت نبود تقویم آن سال، تردد خام ثبت شده است */ }
+        try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, workDate, ct); }
+        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
 
         return StatusCode(StatusCodes.Status201Created, new
         {
@@ -1118,34 +1118,17 @@ public class HrSelfServiceController : HrmControllerBase
         }
         else
         {
-            var yearFrom = short.TryParse(from[..4], out var yf) ? yf : HrmPersianCalendar.CurrentYear();
-            var yearTo = short.TryParse(to[..4], out var yt) ? yt : yearFrom;
-            var calDays = await _db.HrmBaseCalendarDays.AsNoTracking()
-                .Where(d => d.Year >= yearFrom && d.Year <= yearTo).ToListAsync(ct);
-            var holidays = (await _db.HrmBaseHolidays.AsNoTracking().ToListAsync(ct))
-                .Select(h => (h.Year, h.MonthNo, h.DayNo)).ToHashSet();
-
-            var work = 0;
-            var found = 0;
-            foreach (var d in calDays)
+            HrBranchCalendarService.RangeResult? calendar = null;
+            try { calendar = await HrBranchCalendarService.CountWorkDaysForPersonAsync(_db, me.Id, from, to, ct); }
+            catch (HrBranchCalendarService.BranchCalendarNotConfiguredException) { /* تبدیل به پاسخ شفاف در ادامه */ }
+            catch (ArgumentException) { /* ورودی نامعتبر */ }
+            if (calendar == null)
             {
-                var s = $"{d.Year}/{d.MonthNo:00}/{d.DayNo:00}";
-                if (string.CompareOrdinal(s, from) < 0 || string.CompareOrdinal(s, to) > 0) continue;
-                found++;
-                if (!d.IsHoliday && !holidays.Contains((d.Year, d.MonthNo, d.DayNo))) work++;
+                if (await CalendarNotReadyAsync(new[] { me.Id }, from, to, ct) is { } cal) return cal;
+                return BadRequest(new { message = "تاریخ بازهٔ مرخصی معتبر نیست." });
             }
-            if (found > 0)
-            {
-                if (work <= 0) return BadRequest(new { message = "بازهٔ انتخاب‌شده روز کاری ندارد." });
-                days = work;
-            }
-            else
-            {
-                // اگر تقویم آن سال هنوز تولید نشده، اختلاف تقویمی ساده محاسبه شود
-                days = from == to ? 1m : Math.Max(1m, (decimal)(string.CompareOrdinal(to, from) > 0 ? 1 : 1));
-                if (int.TryParse(from[8..10], out var d1) && int.TryParse(to[8..10], out var d2) && from[..7] == to[..7])
-                    days = Math.Max(1, d2 - d1 + 1);
-            }
+            if (calendar.WorkDays <= 0) return BadRequest(new { message = "بازهٔ انتخاب‌شده روز کاری ندارد." });
+            days = calendar.WorkDays;
             if (type.MaxPerRequestDays > 0 && days > type.MaxPerRequestDays)
                 return BadRequest(new { message = $"حداکثر مدت مجاز برای «{type.Title}» برابر {type.MaxPerRequestDays} روز است." });
         }

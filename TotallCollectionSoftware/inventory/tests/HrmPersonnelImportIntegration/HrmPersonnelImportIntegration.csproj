@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup><PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" /><PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.1" /><PackageReference Include="ClosedXML" Version="0.102.2" /><PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBranchCalendarEntities.cs" Link="HrBranchCalendarEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.BranchCalendar.cs" Link="HrmDbContext.BranchCalendar.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Schema/HrBranchCalendarSchema.cs" Link="HrBranchCalendarSchema.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrBranchCalendarController.cs" Link="HrBranchCalendarController.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrBranchCalendarService.cs" Link="HrBranchCalendarService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrAttendanceEntities.cs" Link="HrAttendanceEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.Phase3.cs" Link="HrmDbContext.Phase3.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrAttendanceEngine.cs" Link="HrAttendanceEngine.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrAttendanceExportService.cs" Link="HrAttendanceExportService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrBiometricSyncService.cs" Link="HrBiometricSyncService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrAttendanceController.cs" Link="HrAttendanceController.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/System/FileStore.cs" Link="FileStore.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrPayrollEntities.cs" Link="HrPayrollEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.Phase4.cs" Link="HrmDbContext.Phase4.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrSeniorityCalculator.cs" Link="HrSeniorityCalculator.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrIranLaborCalculator.cs" Link="HrIranLaborCalculator.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrPayrollEngine.cs" Link="HrPayrollEngine.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrStatutoryExportService.cs" Link="HrStatutoryExportService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrOfficialPayslipService.cs" Link="HrOfficialPayslipService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrPayrollController.cs" Link="HrPayrollController.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrLegacyBranchAssignment.cs" Link="HrLegacyBranchAssignment.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Schema/HrLegacyBranchSchema.cs" Link="HrLegacyBranchSchema.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Schema/HrSchemaRunner.cs" Link="HrSchemaRunner.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.LegacyBranch.cs" Link="HrmDbContext.LegacyBranch.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrLegacyBranchController.cs" Link="HrLegacyBranchController.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBranchAccessEntities.cs" Link="HrBranchAccessEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBaseEntities.cs" Link="HrBaseEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrPersonnelEntities.cs" Link="HrPersonnelEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrPersonnelEnterpriseEntities.cs" Link="HrPersonnelEnterpriseEntities.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.Phase1.cs" Link="HrmDbContext.Phase1.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.Phase2.cs" Link="HrmDbContext.Phase2.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.BranchAccess.cs" Link="HrmDbContext.BranchAccess.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrmControllerBase.cs" Link="HrmControllerBase.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Controllers/HrPersonnelController.cs" Link="HrPersonnelController.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrPersonnelImportService.cs" Link="HrPersonnelImportService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrmPersianCalendar.cs" Link="HrmPersianCalendar.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrPersonnelStatusService.cs" Link="HrPersonnelStatusService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrPersonnelSearchService.cs" Link="HrPersonnelSearchService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrRetirementService.cs" Link="HrRetirementService.cs" />
+    <Compile Include="../HrmBranchAccessIsolated/TestAuth.cs" Link="TestAuth.cs" />
+  </ItemGroup>
+</Project>

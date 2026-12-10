@@ -530,9 +530,11 @@
                                 <input type="number" class="form-control form-control-sm" @bind="newHours" />
                             </div>
                         </div>
-                        <button class="btn btn-sm ait-solid w-100 mt-3" @onclick="CreateScenario" disabled="@busy">
-                            محاسبهٔ سناریو
-                        </button>
+                        <div class="hrm-form-actions mt-3">
+                            <button class="btn btn-sm ait-solid" @onclick="CreateScenario" disabled="@busy">
+                                محاسبهٔ سناریو
+                            </button>
+                        </div>
                         <div class="ait-note mt-2">
                             بهترین گزینهٔ فعلی: @summary.Scenarios.Best (+@summary.Scenarios.BestGain٪ ماندگاری)
                         </div>

@@ -50,9 +50,13 @@ public class HrBaseController : HrmControllerBase
             }).ToListAsync(ct));
 
     [HttpGet("branches")]
-    public async Task<IActionResult> Branches(CancellationToken ct) =>
-        Ok(await _db.HrmBaseBranches.AsNoTracking().OrderBy(x => x.Code)
-            .Select(x => new { x.Id, x.CompanyId, x.Code, x.Name, x.City, x.IsActive }).ToListAsync(ct));
+    public async Task<IActionResult> Branches(CancellationToken ct)
+    {
+        var query = _db.HrmBaseBranches.AsNoTracking().AsQueryable();
+        if (!User.IsInRole("Admin")) query = query.Where(x => AllowedBranchIds.Contains(x.Id));
+        return Ok(await query.OrderBy(x => x.Code)
+            .Select(x => new { x.Id, x.CompanyId, x.Code, x.Name, x.City, x.Address, x.IsActive }).ToListAsync(ct));
+    }
 
     /// <summary>درخت واحدهای سازمانی</summary>
     [HttpGet("org-units")]
@@ -80,7 +84,7 @@ public class HrBaseController : HrmControllerBase
         Ok(await _db.HrmBasePositions.AsNoTracking().OrderBy(x => x.Code)
             .Select(p => new
             {
-                p.Id, p.Code, p.Title, p.LevelNo, p.MinSalary, p.MaxSalary, p.IsManagerial, p.IsActive,
+                p.Id, p.Code, p.Title, p.LevelNo, p.MinSalary, p.MaxSalary, p.IsManagerial, p.IsActive, p.OrgUnitId, p.GradeId,
                 unitName = _db.HrmBaseOrgUnits.Where(u => u.Id == p.OrgUnitId).Select(u => u.Name).FirstOrDefault(),
                 gradeTitle = _db.HrmBaseGrades.Where(g => g.Id == p.GradeId).Select(g => g.Title).FirstOrDefault()
             }).ToListAsync(ct));

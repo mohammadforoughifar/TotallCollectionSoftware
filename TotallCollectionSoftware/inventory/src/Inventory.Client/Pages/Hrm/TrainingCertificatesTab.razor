@@ -128,7 +128,7 @@ else if (data != null)
                         @foreach (var p in data.EligiblePending)
                         {
                             <tr>
-                                <td class="small fw-semibold">@p.PersonName <code class="ms-1">@p.PersonnelCode</code></td>
+                                <td class="small fw-semibold"><HrmPersonAvatar PersonId="p.PersonId" Name="@p.PersonName" /> @p.PersonName <code class="ms-1">@p.PersonnelCode</code></td>
                                 <td class="small">@p.CourseTitle</td>
                                 <td class="text-center small">@p.CourseHours</td>
                                 <td class="text-center small fw-bold text-success">@p.AttendancePercent%</td>
@@ -170,7 +170,7 @@ else if (data != null)
                             <td dir="ltr" class="small fw-bold font-monospace">@c.CertificateNo</td>
                             <td dir="ltr"><span class="badge text-bg-light border font-monospace">@c.VerifyCode</span></td>
                             <td>
-                                <div class="fw-semibold small">@c.PersonName</div>
+                                <div class="fw-semibold small"><HrmPersonAvatar PersonId="c.PersonId" Name="@c.PersonName" /> @c.PersonName</div>
                                 <div class="text-muted" style="font-size:11px;"><code>@c.PersonnelCode</code> · @c.OrgUnit</div>
                             </td>
                             <td>

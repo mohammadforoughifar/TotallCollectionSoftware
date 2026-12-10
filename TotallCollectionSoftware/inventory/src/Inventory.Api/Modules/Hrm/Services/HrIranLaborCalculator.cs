@@ -166,11 +166,13 @@ public static class HrIranLaborCalculator
     public static async Task<EidiSanavatReport> BuildEidiSanavatReportAsync(
         HrmDbContext db, short year, CancellationToken ct = default)
     {
+        // fail-closed: پارامترهای همین سال لازم است؛ جایگزینی سال دیگر یا مقدار فرضی ممنوع است.
         var setting = await db.HrmPaySettings.AsNoTracking().FirstOrDefaultAsync(x => x.Year == year, ct)
-                      ?? await db.HrmPaySettings.AsNoTracking().OrderByDescending(x => x.Year).FirstOrDefaultAsync(ct);
+            ?? throw new HrPayrollEngine.PayrollNotConfiguredException(
+                $"تنظیمات حقوق سال {year} ثبت نشده است؛ عیدی و سنوات سالانه قابل محاسبه نیست.");
 
-        var minWage = setting?.MinWage ?? 103_909_680m;
-        var taxExemption = setting?.TaxExemption ?? 240_000_000m;
+        var minWage = setting.MinWage;
+        var taxExemption = setting.TaxExemption;
         var daysInYear = HrmPersianCalendar.DaysInYear(year);
         var legalCap = Math.Round(minWage * 3m, 0);
         var yearStart = $"{year:0000}/01/01";
@@ -239,9 +241,10 @@ public static class HrIranLaborCalculator
         var exitDay = exitParts.Length >= 3 && int.TryParse(exitParts[2], out var ed) ? ed : HrmPersianCalendar.DaysInMonth(exitYear, exitMonth);
 
         var setting = await db.HrmPaySettings.AsNoTracking().FirstOrDefaultAsync(x => x.Year == exitYear, ct)
-                      ?? await db.HrmPaySettings.AsNoTracking().OrderByDescending(x => x.Year).FirstOrDefaultAsync(ct);
-        var minWage = setting?.MinWage ?? 103_909_680m;
-        var taxExemption = setting?.TaxExemption ?? 240_000_000m;
+            ?? throw new HrPayrollEngine.PayrollNotConfiguredException(
+                $"تنظیمات حقوق سال {exitYear} ثبت نشده است؛ تسویه قابل محاسبه نیست.");
+        var minWage = setting.MinWage;
+        var taxExemption = setting.TaxExemption;
 
         var emp = await db.HrmEmpEmployments.AsNoTracking()
             .Where(e => e.PersonId == personId).OrderByDescending(e => e.Id).FirstOrDefaultAsync(ct);

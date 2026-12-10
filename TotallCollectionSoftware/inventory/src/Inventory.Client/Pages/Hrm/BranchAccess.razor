@@ -1,0 +1,95 @@
+@namespace Inventory.Client.Pages
+@page "/hrm/branch-access"
+@inject HttpClient Http
+@inject IAuthState Auth
+@inject IToastService Toast
+
+<PageTitle>دسترسی کاربران به شعب</PageTitle>
+<div class="hrm-pro" dir="rtl">
+    <div class="page-head mb-4">
+        <div><h1><i class="bi bi-shield-lock"></i> دسترسی کاربران به شعب</h1>
+            <div class="lead">انتخاب شعب مجاز برای هر کاربر توسط مدیر سیستم</div></div>
+    </div>
+    @if (!Auth.IsAdmin)
+    {
+        <div class="alert alert-warning">این بخش فقط برای مدیر سیستم قابل دسترسی است.</div>
+    }
+    else
+    {
+        <p><a class="btn btn-outline-primary" href="/hrm/legacy-branch">تخصیص شعبه به سوابق قدیمیِ بدون شعبه</a></p>
+        <div class="alert alert-warning">در این مرحله کاربران غیرمدیر فقط می‌توانند فهرست شعب مجاز و فهرست پرسنل همان شعب را مشاهده کنند؛ سایر بخش‌های منابع انسانی تا تکمیل کنترل‌ها موقتاً بسته‌اند. دسترسی‌های عادی سامانه نیز لازم است.</div>
+        @if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger">@_error</div> }
+        <div class="hrm-card"><div class="hrm-card-body">
+            <div class="hrm-form-grid"><div class="hrm-field"><label>کاربر</label>
+                <select @bind="_userId" @bind:after="LoadGrants" disabled="@_busy">
+                    <option value="0">— انتخاب کاربر —</option>
+                    @foreach (var user in _users) { <option value="@user.Id">@user.Username — @user.FirstName @user.LastName</option> }
+                </select>
+            </div></div>
+            @if (_userId > 0 && _loadedUserId == _userId)
+            {
+                <p class="small text-muted mt-3">فقط شعب فعال قابل انتخاب‌اند. کاربر بدون شعبهٔ مجاز، پرسنلی در فهرست نمی‌بیند. تغییرات هنگام ثبت جایگزین انتخاب قبلی می‌شوند.</p>
+                <div class="hrm-form-grid">
+                    @foreach (var branch in _branches)
+                    {
+                        <label class="hrm-field"><span><input type="checkbox" class="form-check-input" checked="@_selected.Contains(branch.Id)" @onchange="e => Toggle(branch.Id, (bool)(e.Value ?? false))" disabled="@(_busy || (!branch.IsActive && !_selected.Contains(branch.Id)))" /> @branch.Name @(!branch.IsActive ? "(غیرفعال؛ برای ثبت حذف شود)" : "")</span></label>
+                    }
+                </div>
+                <div class="hrm-form-actions mt-3"><button class="hrm-btn primary" @onclick="Save" disabled="@_busy">ثبت شعب مجاز</button></div>
+            }
+        </div></div>
+    }
+</div>
+
+@code {
+    private sealed class UserRow { public int Id { get; set; } public string Username { get; set; } = ""; public string? FirstName { get; set; } public string? LastName { get; set; } }
+    private sealed class BranchRow { public int Id { get; set; } public string Name { get; set; } = ""; public bool IsActive { get; set; } }
+    private sealed class GrantResponse { public List<int> BranchIds { get; set; } = new(); }
+    private List<UserRow> _users = new();
+    private List<BranchRow> _branches = new();
+    private HashSet<int> _selected = new();
+    private int _userId, _loadedUserId;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAdmin) return;
+        _busy = true;
+        try
+        {
+            _users = await Http.GetFromJsonAsync<List<UserRow>>("/api/hrm/branch-access/users") ?? new();
+            _branches = await Http.GetFromJsonAsync<List<BranchRow>>("/api/hrm/HrBase/branches") ?? new();
+        }
+        catch (Exception ex) { _error = "بارگذاری کاربران یا شعب ناموفق بود: " + ex.Message; }
+        finally { _busy = false; }
+    }
+    private async Task LoadGrants()
+    {
+        _loadedUserId = 0; _selected.Clear(); _error = null;
+        if (_userId <= 0) return;
+        _busy = true;
+        try
+        {
+            var response = await Http.GetFromJsonAsync<GrantResponse>($"/api/hrm/branch-access/users/{_userId}");
+            if (response == null) { _error = "پاسخ سرور نامعتبر است."; return; }
+            _selected = response.BranchIds.ToHashSet(); _loadedUserId = _userId;
+        }
+        catch (Exception ex) { _error = "دریافت شعب مجاز ناموفق بود: " + ex.Message; }
+        finally { _busy = false; }
+    }
+    private void Toggle(int id, bool value) { if (value) _selected.Add(id); else _selected.Remove(id); }
+    private async Task Save()
+    {
+        if (_loadedUserId != _userId || _userId <= 0) return;
+        _busy = true; _error = null;
+        try
+        {
+            var res = await Http.PutAsJsonAsync($"/api/hrm/branch-access/users/{_userId}", new { branchIds = _selected.OrderBy(x => x).ToList() });
+            if (!res.IsSuccessStatusCode) { _error = "ثبت دسترسی انجام نشد؛ شعب فعال و اطلاعات کاربر را بررسی کنید."; return; }
+            Toast.Success("شعب مجاز ذخیره شد.");
+        }
+        catch (Exception ex) { _error = "پاسخ ثبت دریافت نشد؛ پیش از تلاش دوباره فهرست را بازخوانی کنید: " + ex.Message; }
+        finally { _busy = false; }
+    }
+}
