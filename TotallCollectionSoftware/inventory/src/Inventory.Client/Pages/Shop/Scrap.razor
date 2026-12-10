@@ -43,9 +43,19 @@ else {
     <div class="row g-3">
         <div class="col-12 col-md-6"><label class="form-label">انبار</label><select class="form-select" value="@form.WarehouseId" @onchange="WarehouseChanged"><option value="0">انتخاب انبار</option>@foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }</select></div>
         <div class="col-12 col-md-6"><label class="form-label">تاریخ سند</label><div class="form-control">@DateTime.Today.ToFa() (امروز)</div></div>
-        <div class="col-12"><label class="form-label">جست‌وجوی کالا</label><div class="input-group"><input class="form-control" placeholder="نام، کد یا بارکد" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKey" /><button type="button" class="btn btn-outline-primary" @onclick="SearchProducts" disabled="@searching">جست‌وجو</button></div></div>
-        @if (productResults.Count > 0) { <div class="col-12"><label class="form-label">انتخاب کالا</label><select class="form-select" @bind="form.ProductId"><option value="0">انتخاب کالا</option>@foreach (var p in productResults) { <option value="@p.Id">@p.Name — @p.InfoText</option> }</select></div> }
-        else if (searched) { <div class="col-12 text-muted">کالایی پیدا نشد.</div> }
+        <div class="col-12"><label class="form-label">کالا</label>
+            @if (form.WarehouseId > 0)
+            {
+                <SearchSelect @ref="productCombo" Items="productResults" Value="form.ProductId" ValueChanged="v => form.ProductId = v"
+                              SearchChanged="OnProductSearch" RemoteSearch="true" ShowAllOnFocus="true" ConstrainToModal="true"
+                              Placeholder="جست‌وجوی کالا با نام یا کد…" />
+                @if (productsLoading) { <div class="form-text">در حال دریافت کالاهای انبار…</div> }
+            }
+            else
+            {
+                <div class="form-control text-muted">ابتدا انبار را انتخاب کنید.</div>
+            }
+        </div>
         <div class="col-12 col-md-6"><label class="form-label">مقدار ضایعات</label><input type="number" min="0" step="0.01" class="form-control" @bind="form.Quantity" /></div>
         <div class="col-12"><label class="form-label">شرح (اختیاری)</label><textarea class="form-control" maxlength="300" @bind="form.Description"></textarea></div>
     </div>
@@ -60,12 +70,23 @@ else {
     private List<LookupItem> warehouses = new(), productResults = new();
     private ScrapCommand form = new();
     private ScrapDocument? viewing;
-    private string search = "";
+    private SearchSelect? productCombo;
+    private CancellationTokenSource? productSearchCts;
+    private string? loadedProductTerm;
     private int page = 1, total;
-    private bool loading, saving, searching, searched, showForm, printing;
+    private bool loading, saving, productsLoading, showForm, printing, pendingProductOpen;
     private bool CanManage => Auth.IsAdmin || Auth.HasDirect("Shop.Scrap.Manage");
     private int PageCount => Math.Max(1, (total + 19) / 20);
     protected override async Task OnInitializedAsync() { Layout.SetTitle("ضایعات"); await Load(); }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // کمبو باکس کالا بلافاصله پس از انتخاب انبار باز می‌شود تا کالاهای همان انبار دیده شوند
+        if (pendingProductOpen && showForm && form.WarehouseId > 0 && productCombo is not null)
+        {
+            pendingProductOpen = false;
+            await productCombo.OpenAsync();
+        }
+    }
     private async Task Load()
     {
         loading = true;
@@ -76,19 +97,58 @@ else {
     private async Task OnPage(int p) { page = p; await Load(); }
     private async Task OpenNew()
     {
-        try { warehouses = await Api.GetAsync<List<LookupItem>>("api/shop/scrap/warehouses"); form = new(); search = ""; searched = false; productResults.Clear(); showForm = true; }
+        try
+        {
+            warehouses = await Api.GetAsync<List<LookupItem>>("api/shop/scrap/warehouses");
+            form = new(); productResults.Clear(); loadedProductTerm = null; pendingProductOpen = false;
+            productSearchCts?.Cancel(); productSearchCts = null;
+            showForm = true;
+        }
         catch (Exception ex) { Toast.Error(ex.Message); }
     }
     private void Close() { if (!saving) showForm = false; }
-    private void WarehouseChanged(ChangeEventArgs e) { int.TryParse(e.Value?.ToString(), out var id); form.WarehouseId = id; form.ProductId = 0; productResults.Clear(); searched = false; }
-    private async Task OnSearchKey(KeyboardEventArgs e) { if (e.Key == "Enter") await SearchProducts(); }
-    private async Task SearchProducts()
+    private async Task WarehouseChanged(ChangeEventArgs e)
     {
-        if (form.WarehouseId <= 0 || string.IsNullOrWhiteSpace(search)) { Toast.Warning("ابتدا انبار و عبارت جست‌وجوی کالا را وارد کنید."); return; }
-        searching = true; form.ProductId = 0;
-        try { productResults = await Api.GetAsync<List<LookupItem>>($"api/shop/scrap/products?warehouseId={form.WarehouseId}&search={Uri.EscapeDataString(search.Trim())}"); searched = true; }
-        catch (Exception ex) { Toast.Error(ex.Message); }
-        finally { searching = false; }
+        int.TryParse(e.Value?.ToString(), out var id);
+        form.WarehouseId = id;
+        form.ProductId = 0;
+        productResults.Clear();
+        loadedProductTerm = null;
+        productSearchCts?.Cancel(); productSearchCts = null;
+        if (id <= 0) return;
+        // با انتخاب انبار، کمبو باکس کالاهای همان انبار باز می‌شود؛ جست‌وجو با نام یا کد کالا
+        if (await LoadProductsAsync("", CancellationToken.None))
+            pendingProductOpen = true;
+    }
+    private async Task OnProductSearch(string query)
+    {
+        var term = (query ?? "").Trim();
+        // همین فهرست همین حالا بارگیری شده است؛ فوکوس دوباره نیازی به درخواست تکراری ندارد
+        if (term == loadedProductTerm && !productsLoading) return;
+        productSearchCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        productSearchCts = cts;
+        try
+        {
+            await Task.Delay(250, cts.Token);
+            await LoadProductsAsync(term, cts.Token);
+        }
+        catch (OperationCanceledException) { }
+        finally { if (ReferenceEquals(productSearchCts, cts)) productSearchCts = null; cts.Dispose(); }
+    }
+    private async Task<bool> LoadProductsAsync(string term, CancellationToken cancellationToken)
+    {
+        productsLoading = true;
+        try
+        {
+            productResults = await Api.GetAsync<List<LookupItem>>(
+                $"api/shop/scrap/products?warehouseId={form.WarehouseId}&search={Uri.EscapeDataString(term)}", cancellationToken);
+            loadedProductTerm = term;
+            return true;
+        }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception ex) { Toast.Error(ex.Message); return false; }
+        finally { productsLoading = false; }
     }
     private void View(ScrapDocument document) => viewing = document;
     private void CloseView() => viewing = null;

@@ -28,12 +28,16 @@ public class ScrapController : ApiControllerBase
     [RequirePermission("Shop", "Scrap.View")]
     public async Task<ActionResult<List<LookupItem>>> Products([FromQuery] string? search, [FromQuery] int warehouseId)
     {
+        if (warehouseId <= 0) return Ok(new List<LookupItem>());
+        // جست‌وجو با نام، کد یا بارکد؛ بدون عبارت جست‌وجو، فهرست کالاهای همان انبار
+        // (به‌ترتیب نام) برای کمبو باکس انتخاب کالا برمی‌گردد.
         var term = (search ?? "").Trim().ToLowerInvariant();
-        if (term.Length == 0 || warehouseId <= 0) return Ok(new List<LookupItem>());
-        var products = await _db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService &&
-            (p.WarehouseId == null || p.WarehouseId == warehouseId) &&
-            (p.Name.ToLower().Contains(term) || p.Code.ToLower().Contains(term) || (p.Barcode != null && p.Barcode.ToLower().Contains(term))))
-            .OrderBy(p => p.Name).Take(40).Select(p => new LookupItem { Id = p.Id, Name = p.Name, InfoText = p.Code + " · " + p.Unit }).ToListAsync();
+        var query = _db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService &&
+            (p.WarehouseId == null || p.WarehouseId == warehouseId));
+        if (term.Length > 0)
+            query = query.Where(p => p.Name.ToLower().Contains(term) || p.Code.ToLower().Contains(term) || (p.Barcode != null && p.Barcode.ToLower().Contains(term)));
+        var products = await query.OrderBy(p => p.Name).Take(200)
+            .Select(p => new LookupItem { Id = p.Id, Name = p.Name, InfoText = p.Code + " · " + p.Unit, SearchText = p.Barcode == null ? p.Code : p.Code + " " + p.Barcode }).ToListAsync();
         return Ok(products);
     }
 
