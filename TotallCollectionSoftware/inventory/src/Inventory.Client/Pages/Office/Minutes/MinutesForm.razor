@@ -255,7 +255,10 @@
                             <th style="width:140px">مسئول پیگیری</th>
                             <th style="width:110px">وضعیت</th>
                             <th style="width:150px">تصمیمات</th>
-                            @if (canEdit || canWorkOrder || canInnerLetter)
+                            @*  هدر ستون «عملیات» باید با شرط رندر دکمه‌ها هم‌راستا باشد؛
+                                 وگرنه کاربری که فقط مجوز ایمیل/نامه صادره دارد،
+                                 ستونی بدون هدر می‌بیند (یا دکمه‌ها بی‌ستون می‌مانند). *@
+                            @if (canEdit || canDelete || canWorkOrder || canInnerLetter || canOutgoing || canEmail)
                             {
                                 <th style="width:170px" class="mm-actions-cell">عملیات</th>
                             }
@@ -1221,7 +1224,13 @@ private async Task DoSubmit()
             }
         }
 
-        if (canWorkOrder && row.Id > 0 && detail?.Status != "Closed")
+        /*  دکمهٔ «دستور کار برای این بند»
+            مهم: این دکمه به وضعیت Closed صورتجلسه گره نمی‌خورد.
+            بستن صورتجلسه یعنی «همهٔ بندها تعیین تکلیف شدند»، نه اینکه
+            دیگر نتوان برای یک مصوبه دستور کار ساخت.
+            (قبلاً با شرط detail?.Status != "Closed" پنهان می‌شد و کاربر
+             روی صورتجلسهٔ بسته‌شده هیچ دکمهٔ دستور کاری نمی‌دید.) */
+        if (canWorkOrder && row.Id > 0)
         {
             builder.OpenElement(seq++, "button");
             builder.AddAttribute(seq++, "type", "button");
