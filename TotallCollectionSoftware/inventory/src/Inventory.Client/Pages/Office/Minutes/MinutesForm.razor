@@ -81,9 +81,17 @@
                 </button>
                 @if (canWorkOrder)
                 {
-                    <button class="btn btn-sm btn-outline-primary" @onclick="GoWorkOrderWhole">
-                        <i class="bi bi-kanban me-1"></i>دستور کار کل صورتجلسه
-                        @if (woWholeCount > 0) { <span class="badge text-bg-info ms-1 num">@woWholeCount</span> }
+                    @*  اگر همهٔ دستور کارهای این صورتجلسه نهایی شده‌اند، ساخت دستور کار جدید لازم نیست *@
+                    <button class="btn btn-sm @(WoWholeSettled ? "btn-outline-success" : "btn-outline-primary")"
+                            disabled="@WoWholeSettled"
+                            title="@(WoWholeSettled
+                                ? $"همهٔ دستور کارهای این صورتجلسه نهایی شده‌اند ({woWholeClosedCount} مورد) — نیازی به دستور کار جدید نیست"
+                                : "دستور کار برای کل صورتجلسه")"
+                            @onclick="GoWorkOrderWhole">
+                        <i class="bi @(WoWholeSettled ? "bi-check2-circle" : "bi-kanban") me-1"></i>
+                        @(WoWholeSettled ? "دستور کار نهایی شد" : "دستور کار کل صورتجلسه")
+                        @if (woWholeCount > 0) { <span class="badge text-bg-info ms-1 num" title="دستور کار باز">@woWholeCount</span> }
+                        else if (woWholeClosedCount > 0) { <span class="badge text-bg-success ms-1 num" title="دستور کار نهایی">@woWholeClosedCount</span> }
                     </button>
                 }
                 @if (canInnerLetter)
@@ -614,7 +622,11 @@
     private bool canOutgoing => Auth.Has("MeetingMinutes.ToOutgoingLetter");
     private bool canEmail => Auth.Has("MeetingMinutes.SendEmail");
 
-    private int woWholeCount;
+    private int woWholeCount;       // دستور کارهای باز کل صورتجلسه
+    private int woWholeClosedCount; // دستور کارهای بسته کل صورتجلسه
+
+    /// <summary>همهٔ دستور کارهای صورتجلسه نهایی شده‌اند (هیچ دستور کار بازی نیست).</summary>
+    private bool WoWholeSettled => woWholeClosedCount > 0 && woWholeCount == 0;
 
     // ================== مودال بند ==================
     private bool rowModal;
@@ -668,7 +680,8 @@
         public string? FollowUpDecision;
         public DateTime? FollowUpDecidedAt;
         public string? FollowUpNote;
-        public int WoCount;
+        public int WoCount;       // تعداد دستور کارهای «باز» این بند
+        public int WoClosedCount; // تعداد دستور کارهای «بسته/نهایی» این بند
     }
 
     // ================== بارگذاری ==================
@@ -763,10 +776,12 @@
         {
             var whole = await Api.GetAsync<List<WoSrcDto>>($"api/workorders/for-source?module=MeetingMinutes&sourceId={minutesId}");
             woWholeCount = whole.Count(w => w.Status != "Closed");
+            woWholeClosedCount = whole.Count(w => w.Status == "Closed");
             foreach (var row in rows.Where(r => r.Id > 0))
             {
                 var list = await Api.GetAsync<List<WoSrcDto>>($"api/workorders/for-source?module=MeetingMinutesItem&sourceId={row.Id}");
-                row.WoCount = list.Count(w => w.Status != "Closed");
+                row.WoCount       = list.Count(w => w.Status != "Closed");   // باز
+                row.WoClosedCount = list.Count(w => w.Status == "Closed");  // بسته/نهایی
             }
         }
         catch { }
@@ -792,6 +807,10 @@
             await LoadDetail();
             if (userEditingTitle) title = detail?.Title ?? title; // عنوان کاربری حفظ می‌شود
             else if (detail != null) { title = detail.Title; lastLoadedTitle = detail.Title; }
+
+            /*  شمارنده‌های دستور کار باید بعد از بستن/بازکردن یک دستور کار هم
+                تازه شوند، وگرنه دکمهٔ بند تا رفرش دستی همچنان قابل کلیک می‌ماند. */
+            await LoadWorkOrderBadgesAsync();
         }
         catch { }
         try { await InvokeAsync(StateHasChanged); } catch { }
@@ -1229,22 +1248,51 @@ private async Task DoSubmit()
             بستن صورتجلسه یعنی «همهٔ بندها تعیین تکلیف شدند»، نه اینکه
             دیگر نتوان برای یک مصوبه دستور کار ساخت.
             (قبلاً با شرط detail?.Status != "Closed" پنهان می‌شد و کاربر
-             روی صورتجلسهٔ بسته‌شده هیچ دکمهٔ دستور کاری نمی‌دید.) */
+             روی صورتجلسهٔ بسته‌شده هیچ دکمهٔ دستور کاری نمی‌دید.)
+            - اگر بند دستور کار «بسته/نهایی» داشته باشد و هیچ دستور کار بازی
+              نداشته باشد، دوباره دستور کار ساخته نمی‌شود؛ دکمه قفل می‌شود
+              (درخواست کاربر: «وقتی یک دستور کار نهایی شد نیازی نیست دوباره
+              دستور کار بکند»).  */
         if (canWorkOrder && row.Id > 0)
         {
+            /*  بند «تعیین‌تکلیف‌شده» = حداقل یک دستور کار بسته دارد و هیچ دستور کار بازی ندارد */
+            var woSettled = row.WoClosedCount > 0 && row.WoCount == 0;
+
             builder.OpenElement(seq++, "button");
             builder.AddAttribute(seq++, "type", "button");
-            builder.AddAttribute(seq++, "class", "btn btn-outline-primary btn-sm py-0");
-            builder.AddAttribute(seq++, "title", "دستور کار برای این بند");
-            builder.AddAttribute(seq++, "onclick", Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => GoWorkOrderRow(row)));
-            builder.AddMarkupContent(seq++, "<i class=\"bi bi-kanban\"></i>");
+            builder.AddAttribute(seq++, "class", woSettled
+                ? "btn btn-outline-success btn-sm py-0"
+                : "btn btn-outline-primary btn-sm py-0");
+            builder.AddAttribute(seq++, "title", woSettled
+                ? $"این بند دستور کار نهایی دارد ({row.WoClosedCount} مورد) — نیازی به دستور کار جدید نیست"
+                : "دستور کار برای این بند");
+            builder.AddAttribute(seq++, "disabled", woSettled);
+            if (!woSettled)
+                builder.AddAttribute(seq++, "onclick",
+                    Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => GoWorkOrderRow(row)));
+
+            builder.AddMarkupContent(seq++, woSettled
+                ? "<i class=\"bi bi-check2-circle\"></i>"
+                : "<i class=\"bi bi-kanban\"></i>");
+
+            /*  شمارنده: بازها آبی، و اگر بسته‌ای هم هست با رنگ سبز کنارش */
             if (row.WoCount > 0)
             {
                 builder.OpenElement(seq++, "span");
                 builder.AddAttribute(seq++, "class", "badge text-bg-info ms-1 num");
+                builder.AddAttribute(seq++, "title", $"{row.WoCount} دستور کار باز");
                 builder.AddContent(seq++, row.WoCount.ToString());
                 builder.CloseElement();
             }
+            else if (row.WoClosedCount > 0)
+            {
+                builder.OpenElement(seq++, "span");
+                builder.AddAttribute(seq++, "class", "badge text-bg-success ms-1 num");
+                builder.AddAttribute(seq++, "title", $"{row.WoClosedCount} دستور کار نهایی");
+                builder.AddContent(seq++, row.WoClosedCount.ToString());
+                builder.CloseElement();
+            }
+
             builder.CloseElement();
         }
 
