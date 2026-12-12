@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS BackupRunLogs(
     PlanName TEXT NOT NULL DEFAULT '',
     ModuleKey TEXT NOT NULL DEFAULT 'ALL',
     ModuleName TEXT NOT NULL DEFAULT '',
-    "Trigger" TEXT NOT NULL DEFAULT 'Scheduled',
+    ""Trigger"" TEXT NOT NULL DEFAULT 'Scheduled',
     TriggeredByUserId INTEGER NULL,
     TriggeredByName TEXT NULL,
     Status TEXT NOT NULL DEFAULT 'Queued',

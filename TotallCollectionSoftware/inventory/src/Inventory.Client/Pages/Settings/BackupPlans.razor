@@ -305,28 +305,31 @@ else
                                         }
                                     </td>
                                     <td>
-                                        @switch (r.Status)
+                                        @if (r.Status == "Success")
                                         {
-                                            case "Success":
-                                                <span class="badge text-bg-success" title="@(r.VerifyPassed == true ? "تأیید شد" : "")">
-                                                    <i class="bi bi-check-circle"></i> موفق
-                                                </span>
-                                                if (r.VerifyPassed == true)
-                                                {
-                                                    <i class="bi bi-shield-check text-success ms-1" title="VERIFYONLY تأیید شد"></i>
-                                                }
-                                                break;
-                                            case "Failed":
-                                                <span class="badge text-bg-danger" title="@r.ErrorText">
-                                                    <i class="bi bi-x-circle"></i> ناموفق
-                                                </span>
-                                                break;
-                                            case "Running":
-                                                <span class="badge text-bg-warning"><span class="spinner-border spinner-border-sm me-1" style="width:.7rem;height:.7rem"></span>در حال اجرا</span>
-                                                break;
-                                            default:
-                                                <span class="badge text-bg-secondary">@r.Status</span>
-                                                break;
+                                            <span class="@StatusBadgeClass(r.Status)" title="@StatusTitle(r)">
+                                                <i class="bi bi-check-circle"></i> موفق
+                                            </span>
+                                            @if (r.VerifyPassed == true)
+                                            {
+                                                <i class="bi bi-shield-check text-success ms-1" title="VERIFYONLY تأیید شد"></i>
+                                            }
+                                        }
+                                        else if (r.Status == "Failed")
+                                        {
+                                            <span class="@StatusBadgeClass(r.Status)" title="@r.ErrorText">
+                                                <i class="bi bi-x-circle"></i> ناموفق
+                                            </span>
+                                        }
+                                        else if (r.Status == "Running")
+                                        {
+                                            <span class="@StatusBadgeClass(r.Status)">
+                                                <i class="bi bi-hourglass-split"></i> در حال اجرا
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="@StatusBadgeClass(r.Status)">@StatusFa(r.Status)</span>
                                         }
                                     </td>
                                     <td class="text-truncate" dir="ltr" style="max-width:240px" title="@r.FilePath">
@@ -728,6 +731,26 @@ else
         }
         finally { manualBusy = false; }
     }
+
+    private static string StatusBadgeClass(string? status) => status switch
+    {
+        "Success" => "badge text-bg-success",
+        "Failed" => "badge text-bg-danger",
+        "Running" => "badge text-bg-warning",
+        _ => "badge text-bg-secondary"
+    };
+
+    private static string StatusFa(string? status) => status switch
+    {
+        "Success" => "موفق",
+        "Failed" => "ناموفق",
+        "Running" => "در حال اجرا",
+        "Queued" => "در صف",
+        _ => status ?? "—"
+    };
+
+    private static string StatusTitle(BackupRunLogDto r) =>
+        r.VerifyPassed == true ? "تأیید شد (VERIFYONLY)" : "";
 
     private static string DescribePlan(BackupPlanDto p)
     {
