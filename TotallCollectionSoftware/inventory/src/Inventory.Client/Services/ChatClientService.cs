@@ -205,6 +205,9 @@ public class ChatClientService : IChatClientService, IAsyncDisposable
 
     public async Task<ChatSummaryDto> GetSummaryAsync()
     {
+        // The global layout asks for badges even when the chat page is never opened.
+        // Match ChatController's permission instead of repeatedly issuing forbidden requests.
+        if (!_auth.IsLoggedIn || !_auth.Has("Chat.View")) return new();
         return await _api.GetAsync<ChatSummaryDto>("api/chat/summary") ?? new();
     }
 
@@ -281,7 +284,12 @@ public class ChatClientService : IChatClientService, IAsyncDisposable
         try
         {
             if (_disposed) return;
-            if (string.IsNullOrWhiteSpace(_auth.Token)) { await DisposeHubAsync(); return; }
+            if (!_auth.IsLoggedIn || !_auth.Has("Chat.View") || string.IsNullOrWhiteSpace(_auth.Token))
+            {
+                lock (_rooms) _rooms.Clear();
+                await DisposeHubAsync();
+                return;
+            }
             if (_hub != null && (_hubUserId != _auth.UserId || _hubToken != _auth.Token))
             {
                 if (_hubUserId != _auth.UserId) { lock (_rooms) _rooms.Clear(); }
@@ -357,7 +365,7 @@ public class ChatClientService : IChatClientService, IAsyncDisposable
             while (!_lifetime.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(3), _lifetime.Token);
-                if (!_auth.IsLoggedIn) continue;
+                if (!_auth.IsLoggedIn || !_auth.Has("Chat.View")) continue;
                 try { await EnsureHubConnectedAsync(); } catch (OperationCanceledException) { break; }
                 if (DateTime.UtcNow - _lastSync >= TimeSpan.FromSeconds(IsConnected ? 30 : 5))
                 {
@@ -413,7 +421,7 @@ public class ChatClientService : IChatClientService, IAsyncDisposable
     {
         try
         {
-            if (_auth.IsLoggedIn) await EnsureHubConnectedAsync();
+            if (_auth.IsLoggedIn && _auth.Has("Chat.View")) await EnsureHubConnectedAsync();
             else await StopAsync();
         }
         catch (OperationCanceledException) { }
