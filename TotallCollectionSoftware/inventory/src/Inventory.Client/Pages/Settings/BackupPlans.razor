@@ -221,7 +221,7 @@ else
             @*  فیلترها *@
             <div class="row g-2 mb-3 fs-8">
                 <div class="col-6 col-md-3">
-                    <select class="form-select form-select-sm" @bind="filterModule" @bind:after="() => OnFilterChanged()">
+                    <select class="form-select form-select-sm" @bind="filterModule" @bind:after="OnFilterChanged">
                         <option value="">همهٔ ماژول‌ها</option>
                         @foreach (var m in modules)
                         {
@@ -230,7 +230,7 @@ else
                     </select>
                 </div>
                 <div class="col-6 col-md-2">
-                    <select class="form-select form-select-sm" @bind="filterStatus" @bind:after="() => OnFilterChanged()">
+                    <select class="form-select form-select-sm" @bind="filterStatus" @bind:after="OnFilterChanged">
                         <option value="">همهٔ وضعیت‌ها</option>
                         <option value="Success">موفق</option>
                         <option value="Failed">ناموفق</option>
@@ -239,7 +239,7 @@ else
                     </select>
                 </div>
                 <div class="col-6 col-md-2">
-                    <select class="form-select form-select-sm" @bind="filterTrigger" @bind:after="() => OnFilterChanged()">
+                    <select class="form-select form-select-sm" @bind="filterTrigger" @bind:after="OnFilterChanged">
                         <option value="">همهٔ انواع</option>
                         <option value="Scheduled">زمان‌بندی‌شده</option>
                         <option value="Manual">دستی</option>
@@ -248,7 +248,7 @@ else
                 <div class="col-6 col-md-3">
                     <div class="input-group input-group-sm">
                         <input class="form-control" placeholder="جستجو در نام فایل…" @bind="filterSearch" @bind:event="oninput" @onkeydown="OnSearchKey" />
-                        <button class="btn btn-outline-secondary" @onclick="() => OnFilterChanged()">
+                        <button class="btn btn-outline-secondary" @onclick="OnFilterChanged">
                             <i class="bi bi-search"></i>
                         </button>
                     </div>
@@ -436,7 +436,11 @@ else
                         }
                         <div class="col-12 col-md-4">
                             <label class="form-label">ساعت اجرا</label>
-                            <input type="time" class="form-control form-control-sm" @bind="form.RunTime" />
+                            @*  input type="time" به TimeOnly? بایند می‌شود، نه string؛
+                                 پس با @onchange و خواندن متن، رشتهٔ HH:mm نگه می‌داریم. *@
+                            <input type="time" class="form-control form-control-sm"
+                                   value="@form.RunTime"
+                                   @onchange="e => form.RunTime = Text(e)" />
                         </div>
 
                         <div class="col-12">
@@ -731,6 +735,9 @@ else
         }
         finally { manualBusy = false; }
     }
+
+    /// <summary>خواندن مقدار متنی از رویداد تغییر — برای input type="time" که string نیست.</summary>
+    private static string Text(ChangeEventArgs e) => e.Value?.ToString() ?? "";
 
     private static string StatusBadgeClass(string? status) => status switch
     {
