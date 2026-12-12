@@ -259,6 +259,10 @@ public partial class AppDbContext : DbContext
     public DbSet<BackupJob> BackupJobs => Set<BackupJob>();
     public DbSet<CentralBackupCompany> CentralBackupCompanies => Set<CentralBackupCompany>();
     public DbSet<CentralBackupReceipt> CentralBackupReceipts => Set<CentralBackupReceipt>();
+
+    // ==================== بک‌آپ زمان‌بندی‌شدهٔ ماژولی ====================
+    public DbSet<BackupPlan> BackupPlans => Set<BackupPlan>();
+    public DbSet<BackupRunLog> BackupRunLogs => Set<BackupRunLog>();
     public DbSet<RemoteSetting> RemoteSettings => Set<RemoteSetting>();
     public DbSet<RemoteDevice> RemoteDevices => Set<RemoteDevice>();
     public DbSet<RemoteSession> RemoteSessions => Set<RemoteSession>();
@@ -689,6 +693,10 @@ public partial class AppDbContext : DbContext
         mb.Entity<BackupSetting>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<BackupBrowserSession>().HasKey(x => x.Id);
         mb.Entity<BackupJob>().HasKey(x => x.Id);
+        // بک‌آپ زمان‌بندی‌شدهٔ ماژولی: هر دو Identity دارند و ایندکس زمان‌بندی لازم است.
+        mb.Entity<BackupPlan>().HasIndex(x => new { x.IsEnabled, x.NextRunAt });
+        mb.Entity<BackupRunLog>().HasIndex(x => x.CreatedAt);
+        mb.Entity<BackupRunLog>().HasIndex(x => new { x.PlanId, x.CreatedAt });
         mb.Entity<RemoteSetting>().Property(x => x.Id).ValueGeneratedNever();
         mb.Entity<RemoteDevice>().HasKey(x => x.Id);
         mb.Entity<RemoteSession>().HasKey(x => x.Id);

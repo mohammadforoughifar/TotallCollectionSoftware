@@ -438,6 +438,8 @@ builder.Services.AddScoped<Inventory.Api.Services.Backup.IBackupUploadService, I
 builder.Services.AddScoped<Inventory.Api.Services.Backup.CentralBackupAuthService>();
 builder.Services.AddScoped<Inventory.Api.Services.Backup.ICentralBackupStorageService, Inventory.Api.Services.Backup.CentralBackupStorageService>();
 builder.Services.AddHostedService<Inventory.Api.Services.Backup.BackupWorker>();
+builder.Services.AddScoped<Inventory.Api.Services.Backup.IBackupRunner, Inventory.Api.Services.Backup.BackupRunner>();
+builder.Services.AddHostedService<Inventory.Api.Services.Backup.BackupPlannerWorker>();
 
 // ================== ریموت دسکتاپ (ماژول RemoteDesktop) ==================
 builder.Services.AddScoped<Inventory.Api.Services.Remote.IRemoteAuthService, Inventory.Api.Services.Remote.RemoteAuthService>();

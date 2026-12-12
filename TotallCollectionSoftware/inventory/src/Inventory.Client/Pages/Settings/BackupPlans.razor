@@ -1,0 +1,769 @@
+@page "/settings/backup-plans"
+@inject IApiClient Api
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject IAuthState Auth
+
+<PageTitle>بک‌آپ زمان‌بندی‌شدهٔ ماژول‌ها</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>بک‌آپ زمان‌بندی‌شدهٔ ماژول‌ها</h1>
+        <p class="lead">برای هر ماژول یک برنامه با بازه و ساعت مشخص تعریف کنید؛ فایل خروجی استاندارد SQL Server (.bak) و آمادهٔ بازگردانی در SSMS است.</p>
+    </div>
+    <a href="/settings" class="btn btn-secondary me-auto"><i class="bi bi-arrow-right"></i> بازگشت به تنظیمات</a>
+</div>
+
+@if (!Auth.IsAdmin)
+{
+    <div class="alert alert-danger">این صفحه فقط برای مدیر سیستم قابل دسترسی است.</div>
+}
+else if (loading)
+{
+    <div class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+}
+else
+{
+    @*  ── کارت محیط SQL ── *@
+    <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-database-check"></i> محیط SQL Server</div>
+        <div class="card-body">
+            <div class="row g-3 fs-8">
+                <div class="col-12 col-md-3">
+                    <div class="text-muted">دیتابیس</div>
+                    <div class="fw-bold num">@(env?.DatabaseName ?? "—")</div>
+                </div>
+                <div class="col-12 col-md-3">
+                    <div class="text-muted">نسخه</div>
+                    <div class="fw-bold num">@(env?.Version ?? "—")</div>
+                </div>
+                <div class="col-12 col-md-3">
+                    <div class="text-muted">فشرده‌سازی Native</div>
+                    <div class="fw-bold">
+                        @if (env?.NativeCompressionSupported == true)
+                        {
+                            <span class="badge text-bg-success">پشتیبانی می‌شود</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">پشتیبانی نمی‌شود (Zip)</span>
+                        }
+                    </div>
+                </div>
+                <div class="col-12 col-md-3">
+                    <div class="text-muted">مسیر پیشنهادی</div>
+                    <div class="fw-bold text-truncate" dir="ltr" title="@env?.SuggestedPath">@(env?.SuggestedPath ?? "—")</div>
+                </div>
+            </div>
+            <div class="alert alert-info fs-8 mt-3 mb-0">
+                <i class="bi bi-info-circle"></i>
+                <b>مهم:</b> دستور <code class="num">BACKUP DATABASE</code> روی <b>سرور SQL</b> اجرا می‌شود و فایل را همان‌جا می‌نویسد — نه روی سرور برنامه.
+                مسیر خروجی باید روی ماشین SQL Server معتبر و برای سرویس SQL قابل نوشتن باشد.
+            </div>
+        </div>
+    </div>
+
+    @*  ── دکمهٔ بک‌آپ دستی ── *@
+    <div class="card mb-3">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <span><i class="bi bi-lightning-charge"></i> بک‌آپ دستی</span>
+            <div class="d-flex gap-2 flex-wrap">
+                <select class="form-select form-select-sm" style="width:auto" @bind="manualModuleKey">
+                    @foreach (var m in modules)
+                    {
+                        <option value="@m.Key">@m.Name</option>
+                    }
+                </select>
+                <button class="btn btn-sm btn-primary" @onclick="RunManual" disabled="@manualBusy">
+                    @if (manualBusy)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1"></span>
+                        <span>در حال گرفتن بک‌آپ…</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-camera me-1"></i>
+                        <span>همین حالا بک‌آپ بگیر</span>
+                    }
+                </button>
+            </div>
+        </div>
+        @if (manualBusy)
+        {
+            <div class="card-body">
+                <div class="alert alert-warning fs-8 mb-0">
+                    <i class="bi bi-hourglass-split"></i>
+                    بک‌آپ در حال اجراست. برای دیتابیس‌های بزرگ ممکن است چند دقیقه طول بکشد — صفحه را نبندید.
+                </div>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(manualMessage))
+        {
+            <div class="card-body">
+                <div class="alert @(manualOk ? "alert-success" : "alert-danger") fs-8 mb-0">
+                    <i class="bi @(manualOk ? "bi-check-circle" : "bi-x-circle")"></i> @manualMessage
+                </div>
+            </div>
+        }
+    </div>
+
+    @*  ── لیست برنامه‌ها ── *@
+    <div class="card mb-3">
+        <div class="card-header d-flex align-items-center justify-content-between">
+            <span><i class="bi bi-calendar-week"></i> برنامه‌های زمان‌بندی</span>
+            <button class="btn btn-sm btn-outline-primary" @onclick="OpenNew">
+                <i class="bi bi-plus-lg"></i> برنامهٔ جدید
+            </button>
+        </div>
+        <div class="card-body p-0">
+            @if (plans.Count == 0)
+            {
+                <div class="p-4 text-center text-muted fs-8">هنوز برنامه‌ای تعریف نشده است.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 fs-8">
+                        <thead class="table-light">
+                            <tr>
+                                <th>نام برنامه</th>
+                                <th>ماژول</th>
+                                <th>بازه</th>
+                                <th>اجرای بعدی</th>
+                                <th>مسیر خروجی</th>
+                                <th>آخرین وضعیت</th>
+                                <th style="width:150px">عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in plans)
+                            {
+                                <tr class="@(p.IsEnabled ? "" : "text-muted")">
+                                    <td>
+                                        <div class="fw-bold">@p.Name</div>
+                                        @if (!p.IsEnabled)
+                                        {
+                                            <span class="badge text-bg-secondary">خاموش</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="badge text-bg-primary">@p.ModuleName</span>
+                                    </td>
+                                    <td class="num">@DescribePlan(p)</td>
+                                    <td class="num">
+                                        @if (p.NextRunAt.HasValue && p.IsEnabled)
+                                        {
+                                            <div>@p.NextRunAt.Value.ToFa()</div>
+                                            <div class="text-muted">@p.NextRunAt.Value.HHMM()</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td class="text-truncate" dir="ltr" style="max-width:220px" title="@p.OutputPath">
+                                        @p.OutputPath
+                                    </td>
+                                    <td>
+                                        @if (p.LastStatus == "Success")
+                                        {
+                                            <span class="badge text-bg-success">موفق</span>
+                                            <div class="text-muted num">@FormatSize(p.LastFileMb)</div>
+                                        }
+                                        else if (p.LastStatus == "Failed")
+                                        {
+                                            <span class="badge text-bg-danger" title="@p.LastError">ناموفق</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">اجرا نشده</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="d-flex gap-1 flex-wrap">
+                                            <button class="btn btn-sm btn-outline-secondary py-0 px-1" title="ویرایش"
+                                                    @onclick="() => OpenEdit(p)">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button class="btn btn-sm py-0 px-1 @(p.IsEnabled ? "btn-outline-warning" : "btn-outline-success")"
+                                                    title="@(p.IsEnabled ? "خاموش کردن" : "روشن کردن")"
+                                                    @onclick="() => Toggle(p)">
+                                                <i class="bi @(p.IsEnabled ? "bi-pause" : "bi-play")"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-primary py-0 px-1" title="اجرای فوری"
+                                                    @onclick="() => RunPlan(p)" disabled="@manualBusy">
+                                                <i class="bi bi-play-circle"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-danger py-0 px-1" title="حذف"
+                                                    @onclick="() => AskDelete(p)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    @*  ── تاریخچه ── *@
+    <div class="card">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <span><i class="bi bi-clock-history"></i> تاریخچهٔ بک‌آپ‌ها</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="LoadHistory">
+                <i class="bi bi-arrow-clockwise"></i> بازخوانی
+            </button>
+        </div>
+        <div class="card-body">
+            @*  فیلترها *@
+            <div class="row g-2 mb-3 fs-8">
+                <div class="col-6 col-md-3">
+                    <select class="form-select form-select-sm" @bind="filterModule" @bind:after="() => OnFilterChanged()">
+                        <option value="">همهٔ ماژول‌ها</option>
+                        @foreach (var m in modules)
+                        {
+                            <option value="@m.Key">@m.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <select class="form-select form-select-sm" @bind="filterStatus" @bind:after="() => OnFilterChanged()">
+                        <option value="">همهٔ وضعیت‌ها</option>
+                        <option value="Success">موفق</option>
+                        <option value="Failed">ناموفق</option>
+                        <option value="Running">در حال اجرا</option>
+                        <option value="Queued">در صف</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <select class="form-select form-select-sm" @bind="filterTrigger" @bind:after="() => OnFilterChanged()">
+                        <option value="">همهٔ انواع</option>
+                        <option value="Scheduled">زمان‌بندی‌شده</option>
+                        <option value="Manual">دستی</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="input-group input-group-sm">
+                        <input class="form-control" placeholder="جستجو در نام فایل…" @bind="filterSearch" @bind:event="oninput" @onkeydown="OnSearchKey" />
+                        <button class="btn btn-outline-secondary" @onclick="() => OnFilterChanged()">
+                            <i class="bi bi-search"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="col-12 col-md-2 text-md-end">
+                    <span class="badge text-bg-success">@history.SuccessCount موفق</span>
+                    <span class="badge text-bg-danger ms-1">@history.FailedCount ناموفق</span>
+                </div>
+            </div>
+
+            @if (history.Items.Count == 0)
+            {
+                <div class="text-center text-muted py-4 fs-8">تاریخچه‌ای برای نمایش نیست.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0 fs-8">
+                        <thead class="table-light">
+                            <tr>
+                                <th>زمان</th>
+                                <th>ماژول</th>
+                                <th>نوع</th>
+                                <th>وضعیت</th>
+                                <th>فایل</th>
+                                <th>حجم</th>
+                                <th>مدت</th>
+                                <th>توسط</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in history.Items)
+                            {
+                                <tr>
+                                    <td class="num">
+                                        <div>@r.CreatedAt.ToFa()</div>
+                                        <div class="text-muted">@r.CreatedAt.HHMM()</div>
+                                    </td>
+                                    <td>
+                                        <span class="badge text-bg-primary">@r.ModuleName</span>
+                                        @if (!string.IsNullOrWhiteSpace(r.PlanName))
+                                        {
+                                            <div class="text-muted">@r.PlanName</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (r.Trigger == "Manual")
+                                        {
+                                            <span class="badge text-bg-info">دستی</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge text-bg-secondary">زمان‌بندی</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @switch (r.Status)
+                                        {
+                                            case "Success":
+                                                <span class="badge text-bg-success" title="@(r.VerifyPassed == true ? "تأیید شد" : "")">
+                                                    <i class="bi bi-check-circle"></i> موفق
+                                                </span>
+                                                if (r.VerifyPassed == true)
+                                                {
+                                                    <i class="bi bi-shield-check text-success ms-1" title="VERIFYONLY تأیید شد"></i>
+                                                }
+                                                break;
+                                            case "Failed":
+                                                <span class="badge text-bg-danger" title="@r.ErrorText">
+                                                    <i class="bi bi-x-circle"></i> ناموفق
+                                                </span>
+                                                break;
+                                            case "Running":
+                                                <span class="badge text-bg-warning"><span class="spinner-border spinner-border-sm me-1" style="width:.7rem;height:.7rem"></span>در حال اجرا</span>
+                                                break;
+                                            default:
+                                                <span class="badge text-bg-secondary">@r.Status</span>
+                                                break;
+                                        }
+                                    </td>
+                                    <td class="text-truncate" dir="ltr" style="max-width:240px" title="@r.FilePath">
+                                        @(r.FileName ?? "—")
+                                    </td>
+                                    <td class="num">@FormatSize(r.SizeBytes)</td>
+                                    <td class="num">@FormatDuration(r.DurationMs)</td>
+                                    <td>@(r.TriggeredByName ?? "—")</td>
+                                </tr>
+                                @if (!string.IsNullOrWhiteSpace(r.ErrorText))
+                                {
+                                    <tr class="table-danger">
+                                        <td colspan="8" class="fs-8 py-1">
+                                            <i class="bi bi-exclamation-triangle"></i> @r.ErrorText
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @*  صفحه‌بندی *@
+                <div class="d-flex align-items-center justify-content-between mt-3 fs-8">
+                    <div class="text-muted">
+                        نمایش @history.Items.Count از @history.Total — حجم کل @FormatSize(history.TotalBytes)
+                    </div>
+                    <div class="d-flex gap-1">
+                        <button class="btn btn-sm btn-outline-secondary" disabled="@(history.Page <= 1)"
+                                @onclick="() => GoPage(history.Page - 1)">
+                            <i class="bi bi-chevron-right"></i> قبلی
+                        </button>
+                        <span class="btn btn-sm btn-light disabled num">صفحه @history.Page</span>
+                        <button class="btn btn-sm btn-outline-secondary"
+                                disabled="@(history.Page * history.PageSize >= history.Total)"
+                                @onclick="() => GoPage(history.Page + 1)">
+                            بعدی <i class="bi bi-chevron-left"></i>
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@*  ── مودال ساخت/ویرایش برنامه ── *@
+@if (showForm)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background:rgba(0,0,0,.45)">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="bi bi-calendar-plus"></i>
+                        @(form.Id == 0 ? "برنامهٔ بک‌آپ جدید" : "ویرایش برنامهٔ بک‌آپ")
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseForm"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3 fs-8">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label">نام برنامه <span class="text-danger">*</span></label>
+                            <input class="form-control form-control-sm" @bind="form.Name" placeholder="مثلاً بک‌آپ روزانهٔ کالاها" />
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label">ماژول <span class="text-danger">*</span></label>
+                            <select class="form-select form-select-sm" @bind="form.ModuleKey">
+                                @foreach (var m in modules)
+                                {
+                                    <option value="@m.Key">@m.Name</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-12 col-md-4">
+                            <label class="form-label">بازه</label>
+                            <select class="form-select form-select-sm" @bind="form.Frequency">
+                                <option value="Daily">روزانه</option>
+                                <option value="Weekly">هفتگی</option>
+                                <option value="Monthly">ماهانه</option>
+                            </select>
+                        </div>
+                        @if (form.Frequency == "Weekly")
+                        {
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">روز هفته</label>
+                                <select class="form-select form-select-sm" @bind="form.WeekDay">
+                                    <option value="0">شنبه</option>
+                                    <option value="1">یکشنبه</option>
+                                    <option value="2">دوشنبه</option>
+                                    <option value="3">سه‌شنبه</option>
+                                    <option value="4">چهارشنبه</option>
+                                    <option value="5">پنجشنبه</option>
+                                    <option value="6">جمعه</option>
+                                </select>
+                            </div>
+                        }
+                        @if (form.Frequency == "Monthly")
+                        {
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">روز ماه (۱ تا ۲۸)</label>
+                                <input type="number" min="1" max="28" class="form-control form-control-sm" @bind="form.MonthDay" />
+                            </div>
+                        }
+                        <div class="col-12 col-md-4">
+                            <label class="form-label">ساعت اجرا</label>
+                            <input type="time" class="form-control form-control-sm" @bind="form.RunTime" />
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label">مسیر خروجی روی سرور SQL <span class="text-danger">*</span></label>
+                            <div class="input-group input-group-sm">
+                                <input class="form-control" dir="ltr" @bind="form.OutputPath" placeholder="D:\Backups" />
+                                <button class="btn btn-outline-secondary" @onclick="TestPath" disabled="@pathTesting">
+                                    @if (pathTesting)
+                                    {
+                                        <span class="spinner-border spinner-border-sm"></span>
+                                    }
+                                    else
+                                    {
+                                        <text>تست</text>
+                                    }
+                                </button>
+                            </div>
+                            <div class="form-text">
+                                مسیر مطلق ویندوزی. باید روی همان ماشینی باشد که SQL Server روی آن نصب است.
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(pathMessage))
+                            {
+                                <div class="alert @(pathOk ? "alert-success" : "alert-warning") py-1 px-2 mt-2 mb-0 fs-8">
+                                    @pathMessage
+                                </div>
+                            }
+                        </div>
+
+                        <div class="col-12 col-md-4">
+                            <label class="form-label">فشرده‌سازی</label>
+                            <select class="form-select form-select-sm" @bind="form.CompressionMode">
+                                <option value="Server">Server (WITH COMPRESSION)</option>
+                                <option value="Zip">Zip</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label">تعداد نسخهٔ نگه‌داری</label>
+                            <input type="number" min="1" max="500" class="form-control form-control-sm" @bind="form.KeepCount" />
+                        </div>
+                        <div class="col-12 col-md-4 d-flex align-items-end">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="verifyAfter" @bind="form.VerifyAfter" />
+                                <label class="form-check-label" for="verifyAfter">
+                                    تأیید سالم بودن فایل (VERIFYONLY)
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="planEnabled" @bind="form.IsEnabled" />
+                                <label class="form-check-label" for="planEnabled">برنامه فعال باشد</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CloseForm" disabled="@saving">انصراف</button>
+                    <button class="btn btn-primary" @onclick="Save" disabled="@saving">
+                        @if (saving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        <text>ذخیره</text>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@*  ── تأیید حذف ── *@
+@if (deleting != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background:rgba(0,0,0,.45)">
+        <div class="modal-dialog modal-sm modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title"><i class="bi bi-exclamation-triangle text-warning"></i> حذف برنامه</h6>
+                </div>
+                <div class="modal-body fs-8">
+                    برنامهٔ «<b>@deleting.Name</b>» حذف شود؟
+                    <div class="text-muted mt-2">فایل‌های بک‌آپ موجود پاک نمی‌شوند و تاریخچه حفظ می‌شود.</div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-sm btn-secondary" @onclick="() => deleting = null">انصراف</button>
+                    <button class="btn btn-sm btn-danger" @onclick="Delete" disabled="@saving">حذف</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true, saving, pathTesting;
+    private bool manualBusy, manualOk;
+    private string? manualMessage, pathMessage;
+    private bool pathOk;
+
+    private List<BackupPlanDto> plans = new();
+    private List<BackupModuleDto> modules = new();
+    private BackupEnvironmentDto? env;
+    private BackupHistoryPageDto history = new();
+
+    private BackupPlanDto form = new();
+    private bool showForm;
+    private BackupPlanDto? deleting;
+
+    private string manualModuleKey = "ALL";
+    private string filterModule = "", filterStatus = "", filterTrigger = "", filterSearch = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle("بک‌آپ زمان‌بندی‌شده");
+        if (!Auth.IsAdmin) { loading = false; return; }
+        await LoadAll();
+    }
+
+    private async Task LoadAll()
+    {
+        loading = true;
+        try
+        {
+            modules = await Api.GetAsync<List<BackupModuleDto>>("api/backup/plans/modules") ?? new();
+            plans = await Api.GetAsync<List<BackupPlanDto>>("api/backup/plans") ?? new();
+            env = await Api.GetAsync<BackupEnvironmentDto>("api/backup/plans/environment");
+            if (modules.Count > 0 && string.IsNullOrWhiteSpace(manualModuleKey))
+                manualModuleKey = modules[0].Key;
+            await LoadHistoryCore();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private async Task LoadHistory() => await LoadHistoryCore();
+    private async Task OnFilterChanged() => await LoadHistoryCore();
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await LoadHistoryCore();
+    }
+    private async Task GoPage(int p) { await LoadHistoryCore(p); }
+
+    private async Task LoadHistoryCore(int page = 1)
+    {
+        try
+        {
+            var qs = $"api/backup/history?page={page}&pageSize=25";
+            if (!string.IsNullOrWhiteSpace(filterModule)) qs += $"&moduleKey={Uri.EscapeDataString(filterModule)}";
+            if (!string.IsNullOrWhiteSpace(filterStatus)) qs += $"&status={Uri.EscapeDataString(filterStatus)}";
+            if (!string.IsNullOrWhiteSpace(filterTrigger)) qs += $"&trigger={Uri.EscapeDataString(filterTrigger)}";
+            if (!string.IsNullOrWhiteSpace(filterSearch)) qs += $"&search={Uri.EscapeDataString(filterSearch.Trim())}";
+            history = await Api.GetAsync<BackupHistoryPageDto>(qs) ?? new();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private void OpenNew()
+    {
+        form = new BackupPlanDto
+        {
+            Frequency = "Daily",
+            RunTime = "02:00",
+            ModuleKey = "ALL",
+            OutputPath = env?.SuggestedPath ?? "",
+            CompressionMode = "Server",
+            KeepCount = 14,
+            VerifyAfter = true,
+            IsEnabled = true
+        };
+        pathMessage = null;
+        showForm = true;
+    }
+
+    private void OpenEdit(BackupPlanDto p)
+    {
+        form = new BackupPlanDto
+        {
+            Id = p.Id, Name = p.Name, ModuleKey = p.ModuleKey, ModuleName = p.ModuleName,
+            IsEnabled = p.IsEnabled, Frequency = p.Frequency, RunTime = p.RunTime,
+            WeekDay = p.WeekDay, MonthDay = p.MonthDay, OutputPath = p.OutputPath,
+            CompressionMode = p.CompressionMode, KeepCount = p.KeepCount, VerifyAfter = p.VerifyAfter
+        };
+        pathMessage = null;
+        showForm = true;
+    }
+
+    private void CloseForm() { showForm = false; pathMessage = null; }
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(form.Name))
+        { Toast.Error("نام برنامه لازم است."); return; }
+
+        saving = true;
+        try
+        {
+            if (form.Id == 0)
+                await Api.PostAsync<BackupPlanDto>("api/backup/plans", form);
+            else
+                await Api.PutAsync<BackupPlanDto>($"api/backup/plans/{form.Id}", form);
+
+            Toast.Success("برنامه ذخیره شد.");
+            showForm = false;
+            plans = await Api.GetAsync<List<BackupPlanDto>>("api/backup/plans") ?? new();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+
+    private async Task TestPath()
+    {
+        pathTesting = true; pathMessage = null;
+        try
+        {
+            var r = await Api.PostAsync<PathTestResult>("api/backup/test-path",
+                new BackupRunNowDto { OutputPath = form.OutputPath });
+            pathOk = r?.Ok == true;
+            pathMessage = r?.Message;
+        }
+        catch (Exception ex) { pathOk = false; pathMessage = ex.Message; }
+        finally { pathTesting = false; }
+    }
+
+    private async Task Toggle(BackupPlanDto p)
+    {
+        try
+        {
+            await Api.PostAsync<BackupPlanDto>($"api/backup/plans/{p.Id}/toggle", null);
+            plans = await Api.GetAsync<List<BackupPlanDto>>("api/backup/plans") ?? new();
+            Toast.Success(p.IsEnabled ? "برنامه خاموش شد." : "برنامه روشن شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private void AskDelete(BackupPlanDto p) => deleting = p;
+
+    private async Task Delete()
+    {
+        if (deleting == null) return;
+        saving = true;
+        try
+        {
+            await Api.DeleteAsync($"api/backup/plans/{deleting.Id}");
+            Toast.Success("برنامه حذف شد.");
+            deleting = null;
+            plans = await Api.GetAsync<List<BackupPlanDto>>("api/backup/plans") ?? new();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+
+    private async Task RunPlan(BackupPlanDto p)
+    {
+        manualBusy = true; manualMessage = null;
+        try
+        {
+            var r = await Api.PostAsync<BackupOpResultDto>("api/backup/run-now",
+                new BackupRunNowDto { PlanId = p.Id });
+            manualOk = r?.Ok == true;
+            manualMessage = r?.Message;
+            if (manualOk) Toast.Success("بک‌آپ انجام شد.");
+            else Toast.Error(manualMessage ?? "ناموفق");
+            plans = await Api.GetAsync<List<BackupPlanDto>>("api/backup/plans") ?? new();
+            await LoadHistoryCore();
+        }
+        catch (Exception ex)
+        {
+            manualOk = false; manualMessage = ex.Message;
+            Toast.Error(ex.Message);
+        }
+        finally { manualBusy = false; }
+    }
+
+    private async Task RunManual()
+    {
+        manualBusy = true; manualMessage = null;
+        try
+        {
+            var r = await Api.PostAsync<BackupOpResultDto>("api/backup/run-now",
+                new BackupRunNowDto { ModuleKey = manualModuleKey, OutputPath = env?.SuggestedPath });
+            manualOk = r?.Ok == true;
+            manualMessage = r?.Message;
+            if (manualOk) Toast.Success("بک‌آپ انجام شد.");
+            else Toast.Error(manualMessage ?? "ناموفق");
+            plans = await Api.GetAsync<List<BackupPlanDto>>("api/backup/plans") ?? new();
+            await LoadHistoryCore();
+        }
+        catch (Exception ex)
+        {
+            manualOk = false; manualMessage = ex.Message;
+            Toast.Error(ex.Message);
+        }
+        finally { manualBusy = false; }
+    }
+
+    private static string DescribePlan(BackupPlanDto p)
+    {
+        var t = p.RunTime;
+        return p.Frequency?.ToUpperInvariant() switch
+        {
+            "WEEKLY" => $"هفتگی — {DayFa(p.WeekDay)} {t}",
+            "MONTHLY" => $"ماهانه — روز {p.MonthDay} {t}",
+            _ => $"روزانه — {t}"
+        };
+    }
+
+    private static string DayFa(int wd) => wd switch
+    {
+        0 => "شنبه", 1 => "یکشنبه", 2 => "دوشنبه", 3 => "سه‌شنبه",
+        4 => "چهارشنبه", 5 => "پنجشنبه", 6 => "جمعه", _ => "شنبه"
+    };
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / 1024.0 / 1024 / 1024:N2} GB",
+        >= 1L << 20 => $"{bytes / 1024.0 / 1024:N1} MB",
+        >= 1L << 10 => $"{bytes / 1024.0:N0} KB",
+        > 0 => $"{bytes} B",
+        _ => "—"
+    };
+
+    private static string FormatDuration(long ms) =>
+        ms <= 0 ? "—" :
+        ms < 1000 ? $"{ms} ms" :
+        ms < 60_000 ? $"{ms / 1000.0:N1} s" :
+        $"{ms / 60_000.0:N1} min";
+
+    private sealed class PathTestResult
+    {
+        public bool Ok { get; set; }
+        public string? Message { get; set; }
+    }
+}

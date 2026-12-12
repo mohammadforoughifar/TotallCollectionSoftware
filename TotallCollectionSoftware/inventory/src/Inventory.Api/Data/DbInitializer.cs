@@ -138,6 +138,7 @@ public static class DbInitializer
                     // کانال شرکت‌های راه‌دور (درخواست خدمات IT بین‌شرکتی)
                     await ItRemoteRequestSchemaV1.EnsureAsync(db);
                 await BackupSchemaV1.EnsureAsync(db);
+                await BackupPlanSchemaV1.EnsureAsync(db);
                 await RemoteSchemaV1.EnsureAsync(db);
                 }
                 else
@@ -236,6 +237,7 @@ public static class DbInitializer
                     // کانال شرکت‌های راه‌دور (درخواست خدمات IT بین‌شرکتی)
                     await ItRemoteRequestSchemaV1.EnsureAsync(db);
                 await BackupSchemaV1.EnsureAsync(db);
+                await BackupPlanSchemaV1.EnsureAsync(db);
                 await RemoteSchemaV1.EnsureAsync(db);
                 }
 
