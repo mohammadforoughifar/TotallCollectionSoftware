@@ -332,10 +332,13 @@ public class Product
     public decimal AvgCost { get; set; }
 
     /// <summary>
-    /// آدرس نسبی تصویر کالا (مثل <c>uploads/products/xxx.png</c>).
-    /// null یعنی کالا عکس ندارد و باید تصویر پیش‌فرض نمایش داده شود.
+    /// آدرس تصویر کالا (مثل <c>/uploads/products/42/xxx.png</c>).
+    /// در پاسخ، null یعنی بدون عکس؛ در ویرایش، مقدار خالی به‌تنهایی عکس قبلی را تغییر نمی‌دهد.
     /// </summary>
     public string? ImageUrl { get; set; }
+
+    /// <summary>درخواست صریح حذف عکس هنگام ذخیرهٔ ویرایش کالا.</summary>
+    public bool ClearImage { get; set; }
 
     /// <summary>آیا کالا تصویر اختصاصی دارد؟ (اگر نه، تصویر پیش‌فرض سیستمی نشان داده می‌شود)</summary>
     public bool HasImage => !string.IsNullOrWhiteSpace(ImageUrl);

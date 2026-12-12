@@ -1,4 +1,4 @@
-"""Contracts for editable initial stock and warehouse filtering on the product catalog page."""
+"""Contracts for editing and filtering products on the catalog page."""
 from pathlib import Path
 import unittest
 
@@ -21,6 +21,18 @@ EXPORT_SERVICE = read("Inventory.Api/Services/Export/ExportService.cs")
 
 
 class CatalogProductMaintenanceTests(unittest.TestCase):
+    def test_image_removal_is_pending_until_save_and_a_new_upload_cancels_it(self):
+        remove = PRODUCTS_PAGE.split("private void RemoveImage()", 1)[1].split("private void SetKind", 1)[0]
+        self.assertIn('title="حذف عکس" @onclick="RemoveImage"', PRODUCTS_PAGE)
+        self.assertIn("form.ImageUrl = null;", remove)
+        self.assertIn("form.ClearImage = editing;", remove)
+        self.assertIn("imagePreviewData = null;", remove)
+        self.assertNotIn("ProductSvc.", remove)  # Cancel must leave the saved photo untouched.
+        upload = PRODUCTS_PAGE.split("form.ImageUrl = res.Url;", 1)[1].split("else", 1)[0]
+        self.assertIn("form.ClearImage = false;", upload)
+        self.assertIn("await ProductSvc.SaveAsync(form);", PRODUCTS_PAGE)
+        self.assertIn("public bool ClearImage { get; set; }", PRODUCT_DTO)
+
     def test_initial_quantity_is_loaded_for_edit_and_can_be_set_to_zero(self):
         self.assertIn("private async Task OpenEdit(Product p)", PRODUCTS_PAGE)
         self.assertIn("details = await ProductSvc.GetByIdAsync(p.Id)", PRODUCTS_PAGE)

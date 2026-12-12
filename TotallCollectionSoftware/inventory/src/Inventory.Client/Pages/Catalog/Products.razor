@@ -244,15 +244,15 @@
                     <img src="@ImagePreviewSrc" alt="تصویر کالا"
                          onerror="this.onerror=null;this.src='@ProductImageDefaults.DataUri'" />
                 }
-                <InputFile class="pf-file" OnChange="OnImagePicked"
+                <InputFile @key="form.ImageUrl" class="pf-file" OnChange="OnImagePicked"
                            accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
-                           disabled="@uploadingImage" />
+                           disabled="@(uploadingImage || saving)" />
             </label>
             <div class="pf-media-bar">
                 <span class="pf-media-hint">@(uploadingImage ? "در حال بارگذاری…" : (HasImage ? "برای تغییر کلیک کنید" : "افزودن عکس"))</span>
                 @if (HasImage && !uploadingImage)
                 {
-                    <button type="button" class="pf-media-del" title="حذف عکس" @onclick="RemoveImage">
+                    <button type="button" class="pf-media-del" title="حذف عکس" @onclick="RemoveImage" disabled="@saving">
                         <i class="bi bi-trash3"></i>
                     </button>
                 }
@@ -1070,8 +1070,9 @@
             if (res is not null && !string.IsNullOrWhiteSpace(res.Url))
             {
                 form.ImageUrl = res.Url;
+                form.ClearImage = false;
                 imagePreviewData = null;
-                Toast.Success("عکس کالا ثبت شد.");
+                Toast.Success("عکس کالا بارگذاری شد.");
             }
             else
             {
@@ -1095,9 +1096,10 @@
     private void RemoveImage()
     {
         form.ImageUrl = null;
+        form.ClearImage = editing;
         imagePreviewData = null;
         uploadError = null;
-        Toast.Info("عکس حذف شد؛ با ذخیره نهایی می‌شود.");
+        Toast.Info("با ذخیرهٔ کالا، عکس حذف می‌شود.");
     }
 
     private void SetKind(bool isService)

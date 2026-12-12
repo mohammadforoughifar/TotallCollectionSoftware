@@ -1897,9 +1897,10 @@ public partial class InventoryService : IInventoryService
             }
 
             entity.Description = NullIfEmpty(dto.Description);
-            // تصویر کالا فقط از مسیر آپلود اختصاصی ست می‌شود (و با endpoint حذف پاک می‌شود)؛
-            // ایمپورت اکسل و کلاینت‌های قدیمی که فیلد تصویر نمی‌فرستند، عکس موجود را پاک نکنند.
-            if (!string.IsNullOrWhiteSpace(dto.ImageUrl))
+            // خالی بودن آدرس در ورود اکسل و کلاینت‌های قدیمی به معنی حذف عکس نیست.
+            if (dto.ClearImage)
+                entity.ImageUrl = null;
+            else if (!string.IsNullOrWhiteSpace(dto.ImageUrl))
                 entity.ImageUrl = dto.ImageUrl.Trim();
             var taxCode = NullIfEmpty(dto.TaxCode)?.Trim();
             if (taxCode is { Length: < 5 or > 20 })

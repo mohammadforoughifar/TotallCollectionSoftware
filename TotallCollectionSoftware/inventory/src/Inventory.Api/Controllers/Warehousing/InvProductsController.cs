@@ -61,13 +61,7 @@ public class InvProductsController : RbacControllerBase
             return StatusCode(403, new { message = "تغییر قیمت فروش به مجوز مدیریت قیمت‌گذاری نیاز دارد." });
 
         var saved = await _svc.SaveProductAsync(dto);
-
-        // اگر تصویر عوض یا حذف شد، فایل قبلی در uploads/products رها نماند.
-        var before = current?.ImageUrl;
-        if (!string.IsNullOrWhiteSpace(before) &&
-            !string.Equals(before, saved.ImageUrl, StringComparison.OrdinalIgnoreCase))
-            images.DeleteIfOwned(before);
-
+        await images.DeleteIfOwnedAsync(saved.Id, current?.ImageUrl, saved.ImageUrl);
         return Ok(saved);
     }
 
@@ -110,7 +104,7 @@ public class InvProductsController : RbacControllerBase
         var old = product.ImageUrl;
         product.ImageUrl = null;
         await Db.SaveChangesAsync();
-        images.DeleteIfOwned(old);
+        await images.DeleteIfOwnedAsync(id, old);
 
         return Ok(new { ok = true, imageUrl = (string?)null, imageUrlResolved = Inventory.Shared.Warehousing.ProductImageDefaults.Url, message = "تصویر کالا حذف شد؛ تصویر پیش‌فرض نمایش داده می‌شود." });
     }
@@ -123,7 +117,7 @@ public class InvProductsController : RbacControllerBase
         var image = await Db.Products.Where(p => p.Id == id).Select(p => p.ImageUrl).FirstOrDefaultAsync();
         await _svc.DeleteProductAsync(id);
         // تصویر کالای حذف‌شده روی دیسک رها نشود
-        images.DeleteIfOwned(image);
+        await images.DeleteIfOwnedAsync(id, image);
         return Ok(new { ok = true });
     }
 }
