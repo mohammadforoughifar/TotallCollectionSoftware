@@ -89,7 +89,7 @@ else
                 </div>
                 <div class="topbar-actions d-flex align-items-center gap-2 me-2">
                     @* ================== دکمه پیام رسان میها (Chat) ================== *@
-                    @if (Auth.CanSee("Chat"))
+                    @if (Auth.Has("Chat.View"))
                     {
                         <a href="chat" class="btn btn-sm btn-light ntf-bell" title="پیام رسان میها">
                             <i class="bi bi-chat-dots-fill text-primary"></i>
@@ -1116,7 +1116,8 @@ else
         // مدت نمایش اعلان‌ها و پیام‌ها (سراسری از تنظیمات سرور — مدیر سامانه)
         await LoadTimingAsync();
         // اتصال چت در همهٔ صفحات فعال است، نه فقط پس از باز کردن صفحهٔ پیام‌رسان.
-        await Chat.EnsureHubConnectedAsync();
+        if (Auth.Has("Chat.View"))
+            await Chat.EnsureHubConnectedAsync();
         await RefreshChatSummaryAsync();
         await RefreshNtf();
 
@@ -1272,13 +1273,20 @@ else
 
     private async Task RefreshChatSummaryAsync()
     {
-        if (!Auth.IsLoggedIn || layoutDisposed) return;
+        if (layoutDisposed) return;
+        if (!Auth.IsLoggedIn || !Auth.Has("Chat.View"))
+        {
+            ++chatSummaryVersion;
+            chatUnreadCount = 0;
+            return;
+        }
         var version = ++chatSummaryVersion;
         var userId = Auth.UserId;
         try
         {
             var summary = await Chat.GetSummaryAsync();
-            if (!layoutDisposed && version == chatSummaryVersion && userId == Auth.UserId)
+            if (!layoutDisposed && version == chatSummaryVersion && userId == Auth.UserId &&
+                Auth.IsLoggedIn && Auth.Has("Chat.View"))
                 chatUnreadCount = summary.TotalUnreadMessages;
         }
         catch { }
