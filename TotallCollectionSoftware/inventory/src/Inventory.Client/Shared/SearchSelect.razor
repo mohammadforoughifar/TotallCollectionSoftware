@@ -267,6 +267,21 @@
         open = true;
     }
 
+    /// <summary>
+    /// باز کردن منو از بیرون (مثلاً بلافاصله پس از انتخاب انبار تا فهرست کالاهای آن دیده شود).
+    /// فوکوس روی ورودی منو را باز می‌کند؛ اگر ورودی از قبل فوکوس باشد، منو مستقیم باز می‌شود.
+    /// </summary>
+    public async Task OpenAsync()
+    {
+        try { await JS.InvokeVoidAsync("appMenu.focus", _input); } catch (JSException) { }
+        if (open) return;
+        showAll = ShowAllOnFocus;
+        highlightIndex = 0;
+        RebuildMatches();
+        await OpenMenu();
+        StateHasChanged();
+    }
+
     private void CloseMenu() => open = false;
 
     private async Task OnInput(ChangeEventArgs e)

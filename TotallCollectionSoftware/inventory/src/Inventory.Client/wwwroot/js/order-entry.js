@@ -180,6 +180,8 @@
         placeAll: placeOpenMenus,
         reveal: function (menu) { if (menu) menu.style.visibility = 'visible'; },
         hide: function (menu) { if (menu) hideMenu(menu); },
+        // فوکوس بدون پرش صفحه (preventScroll) — برای باز کردن خودکار کمبو (مثلاً پس از انتخاب انبار)
+        focus: function (el) { if (el && el.focus) el.focus({ preventScroll: true }); },
         MENU_MAX_HEIGHT: MENU_MAX_HEIGHT
     };
 

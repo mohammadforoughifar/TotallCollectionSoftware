@@ -43,8 +43,17 @@ internal static class ScrapChecks
         check(doc.Number.StartsWith("SCR-") && (await service.GetScrapAsync(1, 20)).Items.Single().Id == doc.Id &&
               !(await db.Transactions.SingleAsync(t => t.Id == doc.Id)).ShopCashLedgerEnabled,
             "scrap is listed and does not create an invoice payment");
-        try { await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today.AddDays(-1), Quantity = 1 }); throw new Exception("backdate allowed"); }
-        catch (InvalidOperationException) { check(true, "scrap refuses backdating without historical costing"); }
+        // Backdated scrap posts at the chosen date and consumes the cost layer existing then.
+        var backdated = await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today.AddDays(-1), Quantity = 1, Description = "backdated" });
+        check(backdated.Date.Date == today.AddDays(-1) && backdated.Quantity == 1,
+            "scrap accepts a document dated to any chosen day");
+        check((await db.TransactionLines.AsNoTracking().SingleAsync(l => l.TransactionId == backdated.Id)).UnitCostSnapshot == 20m,
+            "backdated scrap locks the cost layer existing at its document date");
+        check((await service.GetStockQuantitiesAsOfAsync(today, warehouse.Id, new[] { product.Id }))[(warehouse.Id, product.Id)] == 4,
+            "backdated scrap reduces stock visible at every later point");
+        // Stock is validated against the chosen date: before the receipt nothing was available.
+        try { await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today.AddDays(-3), Quantity = 1 }); throw new Exception("empty-day scrap allowed"); }
+        catch (InvalidOperationException) { check(true, "scrap rejects quantity the product does not have at the chosen date"); }
         try { await service.DeleteOrderAsync(doc.Id); throw new Exception("deleted"); }
         catch (InvalidOperationException) { check(true, "scrap cannot be deleted via invoice API"); }
         // Two purchase layers prove the selected valuation method is used for the outgoing document.
