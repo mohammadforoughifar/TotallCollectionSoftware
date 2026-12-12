@@ -1,5 +1,7 @@
+using Inventory.Api.Data;
 using Inventory.Shared.Warehousing;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Api.Services.Warehousing;
 
@@ -19,8 +21,15 @@ public class ProductImageService
     public const string Module = "products";
 
     private readonly FileStore _store;
+    private readonly AppDbContext _db;
+    private readonly ILogger<ProductImageService> _log;
 
-    public ProductImageService(FileStore store) => _store = store;
+    public ProductImageService(FileStore store, AppDbContext db, ILogger<ProductImageService> log)
+    {
+        _store = store;
+        _db = db;
+        _log = log;
+    }
 
     /// <summary>(خطای فارسی، نتیجه) — یکی از دو مقدار null است.</summary>
     public async Task<(string? Error, ProductImageSaveResult? Result)> SaveAsync(
@@ -60,15 +69,36 @@ public class ProductImageService
                                                 MimeOf(format), format.ToUpperInvariant()));
     }
 
-    /// <summary>حذف فایل تصویر قبلیِ زیر uploads/products (فقط همین پوشه — مسیر بیرونی دست نمی‌خورد).</summary>
-    public void DeleteIfOwned(string? url)
+    /// <summary>پس از ثبت موفق تغییر کالا، فقط فایل قبلیِ بلااستفاده را پاک می‌کند.</summary>
+    public async Task DeleteIfOwnedAsync(int productId, string? oldUrl, string? savedUrl = null)
     {
-        if (string.IsNullOrWhiteSpace(url)) return;
-        var value = url.Trim();
-        var marker = "/uploads/" + Module + "/";
-        var idx = value.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return;                       // از پوشهٔ کالاها نیست (تصویر پیش‌فرض یا آدرس بیرونی)
-        try { _store.DeleteWebRoot(value[(idx + "/uploads/".Length)..]); } catch { /* پاک‌سازی نباید ذخیره را بشکند */ }
+        if (string.IsNullOrWhiteSpace(oldUrl) || string.Equals(oldUrl, savedUrl, StringComparison.OrdinalIgnoreCase)) return;
+
+        // فقط مسیر محلی آپلود؛ آدرس بیرونی حتی اگر شامل /uploads/products/ باشد معتبر نیست.
+        var path = oldUrl.Trim();
+        if (path.StartsWith('/')) path = path[1..];
+        const string prefix = "uploads/" + Module + "/";
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return;
+
+        // عکس انتخاب‌شده پیش از ایجاد کالا در پوشهٔ 0 می‌ماند.
+        if (path[prefix.Length..].Split('/') is not [var folder, var fileName] ||
+            (folder != "0" && folder != productId.ToString()) || fileName.Contains('\\') || fileName.Contains(':') ||
+            !ProductImageDefaults.AllowedExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase))
+            return;
+
+        try
+        {
+            // حتی اگر کالای دیگری در شرکتی دیگر همین فایل را نمایش می‌دهد، فایل باید بماند.
+            if (await _db.Products.IgnoreQueryFilters().AnyAsync(p => p.ImageUrl == path || p.ImageUrl == "/" + path))
+                return;
+
+            // برخلاف جست‌وجوی فایل‌های قدیمی در FileStore، حذف فقط در ریشهٔ واقعی آپلود مجاز است.
+            File.Delete(Path.Combine(_store.RootPath, Module, folder, fileName));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "حذف فایل تصویر قبلی کالای {ProductId} پس از ذخیره انجام نشد.", productId);
+        }
     }
 
     private static string MimeOf(string fmt) => fmt switch
