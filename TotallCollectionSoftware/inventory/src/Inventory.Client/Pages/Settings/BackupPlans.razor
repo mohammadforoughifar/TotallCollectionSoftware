@@ -4,6 +4,38 @@
 @inject LayoutState Layout
 @inject IAuthState Auth
 
+@*  استایل بخش‌بندی فرم برنامهٔ بک‌آپ *@
+<style>
+    .bp-section {
+        padding: .85rem 1rem .95rem;
+        border: 1px solid #e9ecef;
+        border-radius: .55rem;
+        background: #fcfcfd;
+        margin-bottom: .85rem;
+    }
+    .bp-section:last-of-type { margin-bottom: 0; }
+    .bp-section-title {
+        display: flex; align-items: center; gap: .45rem;
+        flex-wrap: wrap;
+        font-size: .82rem; font-weight: 600;
+        color: #374151;
+        padding-bottom: .5rem; margin-bottom: .7rem;
+        border-bottom: 1px dashed #e5e7eb;
+    }
+    .bp-section-title i { color: #6366f1; font-size: .95rem; }
+    .bp-section .form-label { font-size: .8rem; margin-bottom: .25rem; }
+    .bp-section .form-text  { font-size: .74rem; line-height: 1.5; }
+    .bp-section .form-check-label { font-size: .8rem; }
+    .bp-hint {
+        margin-inline-start: auto;
+        font-size: .74rem; font-weight: 400;
+        color: #6b7280;
+        background: #eef2ff;
+        padding: .1rem .5rem;
+        border-radius: .35rem;
+    }
+</style>
+
 <PageTitle>بک‌آپ زمان‌بندی‌شدهٔ ماژول‌ها</PageTitle>
 
 <div class="page-head">
@@ -27,8 +59,8 @@ else
     @*  ── کارت محیط SQL ── *@
     <div class="card mb-3">
         <div class="card-header"><i class="bi bi-database-check"></i> محیط SQL Server</div>
-        <div class="card-body">
-            <div class="row g-3 fs-8">
+        <div class="card-body py-2">
+            <div class="row g-2 fs-8">
                 <div class="col-12 col-md-3">
                     <div class="text-muted">دیتابیس</div>
                     <div class="fw-bold num">@(env?.DatabaseName ?? "—")</div>
@@ -55,7 +87,7 @@ else
                     <div class="fw-bold text-truncate" dir="ltr" title="@env?.SuggestedPath">@(env?.SuggestedPath ?? "—")</div>
                 </div>
             </div>
-            <div class="alert alert-info fs-8 mt-3 mb-0">
+            <div class="alert alert-info fs-8 mt-2 mb-0 py-2">
                 <i class="bi bi-info-circle"></i>
                 <b>مهم:</b> دستور <code class="num">BACKUP DATABASE</code> روی <b>سرور SQL</b> اجرا می‌شود و فایل را همان‌جا می‌نویسد — نه روی سرور برنامه.
                 مسیر خروجی باید روی ماشین SQL Server معتبر و برای سرویس SQL قابل نوشتن باشد.
@@ -88,21 +120,22 @@ else
                 </button>
             </div>
         </div>
-        @if (manualBusy)
+        @if (manualBusy || !string.IsNullOrWhiteSpace(manualMessage))
         {
-            <div class="card-body">
-                <div class="alert alert-warning fs-8 mb-0">
-                    <i class="bi bi-hourglass-split"></i>
-                    بک‌آپ در حال اجراست. برای دیتابیس‌های بزرگ ممکن است چند دقیقه طول بکشد — صفحه را نبندید.
-                </div>
-            </div>
-        }
-        @if (!string.IsNullOrWhiteSpace(manualMessage))
-        {
-            <div class="card-body">
-                <div class="alert @(manualOk ? "alert-success" : "alert-danger") fs-8 mb-0">
-                    <i class="bi @(manualOk ? "bi-check-circle" : "bi-x-circle")"></i> @manualMessage
-                </div>
+            <div class="card-body py-2">
+                @if (manualBusy)
+                {
+                    <div class="alert alert-warning fs-8 mb-2">
+                        <i class="bi bi-hourglass-split"></i>
+                        بک‌آپ در حال اجراست — برای دیتابیس‌های بزرگ ممکن است چند دقیقه طول بکشد. صفحه را نبندید.
+                    </div>
+                }
+                @if (!string.IsNullOrWhiteSpace(manualMessage))
+                {
+                    <div class="alert @(manualOk ? "alert-success" : "alert-danger") fs-8 mb-0">
+                        <i class="bi @(manualOk ? "bi-check-circle" : "bi-x-circle")"></i> @manualMessage
+                    </div>
+                }
             </div>
         }
     </div>
@@ -388,119 +421,149 @@ else
                     </h5>
                     <button type="button" class="btn-close" @onclick="CloseForm"></button>
                 </div>
+
                 <div class="modal-body">
-                    <div class="row g-3 fs-8">
-                        <div class="col-12 col-md-6">
-                            <label class="form-label">نام برنامه <span class="text-danger">*</span></label>
-                            <input class="form-control form-control-sm" @bind="form.Name" placeholder="مثلاً بک‌آپ روزانهٔ کالاها" />
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="form-label">ماژول <span class="text-danger">*</span></label>
-                            <select class="form-select form-select-sm" @bind="form.ModuleKey">
-                                @foreach (var m in modules)
-                                {
-                                    <option value="@m.Key">@m.Name</option>
-                                }
-                            </select>
-                        </div>
 
-                        <div class="col-12 col-md-4">
-                            <label class="form-label">بازه</label>
-                            <select class="form-select form-select-sm" @bind="form.Frequency">
-                                <option value="Daily">روزانه</option>
-                                <option value="Weekly">هفتگی</option>
-                                <option value="Monthly">ماهانه</option>
-                            </select>
-                        </div>
-                        @if (form.Frequency == "Weekly")
-                        {
-                            <div class="col-12 col-md-4">
-                                <label class="form-label">روز هفته</label>
-                                <select class="form-select form-select-sm" @bind="form.WeekDay">
-                                    <option value="0">شنبه</option>
-                                    <option value="1">یکشنبه</option>
-                                    <option value="2">دوشنبه</option>
-                                    <option value="3">سه‌شنبه</option>
-                                    <option value="4">چهارشنبه</option>
-                                    <option value="5">پنجشنبه</option>
-                                    <option value="6">جمعه</option>
+                    @* ── ۱) مشخصات ── *@
+                    <div class="bp-section">
+                        <div class="bp-section-title"><i class="bi bi-card-text"></i> مشخصات برنامه</div>
+                        <div class="row g-2">
+                            <div class="col-12 col-md-7">
+                                <label class="form-label">نام برنامه <span class="text-danger">*</span></label>
+                                <input class="form-control form-control-sm" @bind="form.Name"
+                                       placeholder="مثلاً بک‌آپ روزانهٔ کالاها" />
+                            </div>
+                            <div class="col-12 col-md-5">
+                                <label class="form-label">ماژول <span class="text-danger">*</span></label>
+                                <select class="form-select form-select-sm" @bind="form.ModuleKey">
+                                    @foreach (var m in modules)
+                                    {
+                                        <option value="@m.Key">@m.Name</option>
+                                    }
                                 </select>
-                            </div>
-                        }
-                        @if (form.Frequency == "Monthly")
-                        {
-                            <div class="col-12 col-md-4">
-                                <label class="form-label">روز ماه (۱ تا ۲۸)</label>
-                                <input type="number" min="1" max="28" class="form-control form-control-sm" @bind="form.MonthDay" />
-                            </div>
-                        }
-                        <div class="col-12 col-md-4">
-                            <label class="form-label">ساعت اجرا</label>
-                            @*  input type="time" به TimeOnly? بایند می‌شود، نه string؛
-                                 پس با @onchange و خواندن متن، رشتهٔ HH:mm نگه می‌داریم. *@
-                            <input type="time" class="form-control form-control-sm"
-                                   value="@form.RunTime"
-                                   @onchange="e => form.RunTime = Text(e)" />
-                        </div>
-
-                        <div class="col-12">
-                            <label class="form-label">مسیر خروجی روی سرور SQL <span class="text-danger">*</span></label>
-                            <div class="input-group input-group-sm">
-                                <input class="form-control" dir="ltr" @bind="form.OutputPath" placeholder="D:\Backups" />
-                                <button class="btn btn-outline-primary" @onclick="OpenBrowser" title="انتخاب پوشه از سرور SQL">
-                                    <i class="bi bi-folder2-open"></i>
-                                    <span class="d-none d-sm-inline">انتخاب</span>
-                                </button>
-                                <button class="btn btn-outline-secondary" @onclick="TestPath" disabled="@pathTesting" title="بررسی دسترسی">
-                                    @if (pathTesting)
-                                    {
-                                        <span class="spinner-border spinner-border-sm"></span>
-                                    }
-                                    else
-                                    {
-                                        <text>تست</text>
-                                    }
-                                </button>
-                            </div>
-                            <div class="form-text">
-                                مسیر مطلق ویندوزی. باید روی همان ماشینی باشد که SQL Server روی آن نصب است.
-                            </div>
-                            @if (!string.IsNullOrWhiteSpace(pathMessage))
-                            {
-                                <div class="alert @(pathOk ? "alert-success" : "alert-warning") py-1 px-2 mt-2 mb-0 fs-8">
-                                    @pathMessage
-                                </div>
-                            }
-                        </div>
-
-                        <div class="col-12 col-md-4">
-                            <label class="form-label">فشرده‌سازی</label>
-                            <select class="form-select form-select-sm" @bind="form.CompressionMode">
-                                <option value="Server">Server (WITH COMPRESSION)</option>
-                                <option value="Zip">Zip</option>
-                            </select>
-                        </div>
-                        <div class="col-12 col-md-4">
-                            <label class="form-label">تعداد نسخهٔ نگه‌داری</label>
-                            <input type="number" min="1" max="500" class="form-control form-control-sm" @bind="form.KeepCount" />
-                        </div>
-                        <div class="col-12 col-md-4 d-flex align-items-end">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="verifyAfter" @bind="form.VerifyAfter" />
-                                <label class="form-check-label" for="verifyAfter">
-                                    تأیید سالم بودن فایل (VERIFYONLY)
-                                </label>
-                            </div>
-                        </div>
-
-                        <div class="col-12">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="planEnabled" @bind="form.IsEnabled" />
-                                <label class="form-check-label" for="planEnabled">برنامه فعال باشد</label>
                             </div>
                         </div>
                     </div>
+
+                    @* ── ۲) زمان‌بندی ── *@
+                    <div class="bp-section">
+                        <div class="bp-section-title">
+                            <i class="bi bi-clock-history"></i> زمان‌بندی اجرا
+                            <span class="bp-hint">@DescribePlanInline()</span>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6 col-md-4">
+                                <label class="form-label">بازه</label>
+                                <select class="form-select form-select-sm" @bind="form.Frequency">
+                                    <option value="Daily">روزانه</option>
+                                    <option value="Weekly">هفتگی</option>
+                                    <option value="Monthly">ماهانه</option>
+                                </select>
+                            </div>
+                            @if (form.Frequency == "Weekly")
+                            {
+                                <div class="col-6 col-md-4">
+                                    <label class="form-label">روز هفته</label>
+                                    <select class="form-select form-select-sm" @bind="form.WeekDay">
+                                        <option value="0">شنبه</option>
+                                        <option value="1">یکشنبه</option>
+                                        <option value="2">دوشنبه</option>
+                                        <option value="3">سه‌شنبه</option>
+                                        <option value="4">چهارشنبه</option>
+                                        <option value="5">پنجشنبه</option>
+                                        <option value="6">جمعه</option>
+                                    </select>
+                                </div>
+                            }
+                            @if (form.Frequency == "Monthly")
+                            {
+                                <div class="col-6 col-md-4">
+                                    <label class="form-label">روز ماه <small class="text-muted">(۱–۲۸)</small></label>
+                                    <input type="number" min="1" max="28"
+                                           class="form-control form-control-sm" @bind="form.MonthDay" />
+                                </div>
+                            }
+                            <div class="col-6 col-md-4">
+                                <label class="form-label">ساعت اجرا</label>
+                                @*  input type="time" به TimeOnly? بایند می‌شود نه string؛
+                                     با @onchange متن HH:mm را نگه می‌داریم. *@
+                                <input type="time" class="form-control form-control-sm"
+                                       value="@form.RunTime"
+                                       @onchange="e => form.RunTime = Text(e)" />
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ── ۳) محل ذخیره‌سازی ── *@
+                    <div class="bp-section">
+                        <div class="bp-section-title"><i class="bi bi-folder2-open"></i> محل ذخیره‌سازی</div>
+                        <label class="form-label">مسیر خروجی روی سرور SQL <span class="text-danger">*</span></label>
+                        <div class="input-group input-group-sm">
+                            <input class="form-control" dir="ltr" @bind="form.OutputPath" placeholder="D:\Backups" />
+                            <button class="btn btn-outline-primary" @onclick="OpenBrowser"
+                                    title="انتخاب پوشه از سرور SQL">
+                                <i class="bi bi-folder2-open"></i>
+                                <span class="d-none d-sm-inline">انتخاب</span>
+                            </button>
+                            <button class="btn btn-outline-secondary" @onclick="TestPath"
+                                    disabled="@pathTesting" title="بررسی دسترسی">
+                                @if (pathTesting)
+                                {
+                                    <span class="spinner-border spinner-border-sm"></span>
+                                }
+                                else
+                                {
+                                    <text>تست</text>
+                                }
+                            </button>
+                        </div>
+                        <div class="form-text">
+                            مسیر مطلق ویندوزی — باید روی همان ماشینی باشد که SQL Server نصب است.
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(pathMessage))
+                        {
+                            <div class="alert @(pathOk ? "alert-success" : "alert-warning") py-1 px-2 mt-2 mb-0 fs-8">
+                                @pathMessage
+                            </div>
+                        }
+                    </div>
+
+                    @* ── ۴) گزینه‌ها ── *@
+                    <div class="bp-section">
+                        <div class="bp-section-title"><i class="bi bi-sliders"></i> گزینه‌های اجرا</div>
+                        <div class="row g-2">
+                            <div class="col-6 col-md-4">
+                                <label class="form-label">فشرده‌سازی</label>
+                                <select class="form-select form-select-sm" @bind="form.CompressionMode">
+                                    <option value="Server">Native (COMPRESSION)</option>
+                                    <option value="Zip">Zip</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <label class="form-label">نگه‌داری نسخه‌ها <small class="text-muted">(۱–۵۰۰)</small></label>
+                                <input type="number" min="1" max="500"
+                                       class="form-control form-control-sm" @bind="form.KeepCount" />
+                                <div class="form-text">نسخه‌های قدیمی‌تر خودکار حذف می‌شوند.</div>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label">حالت‌ها</label>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="verifyAfter" @bind="form.VerifyAfter" />
+                                    <label class="form-check-label" for="verifyAfter">
+                                        تأیید سلامت فایل
+                                        <small class="text-muted">(VERIFYONLY)</small>
+                                    </label>
+                                </div>
+                                <div class="form-check form-switch mt-2">
+                                    <input class="form-check-input" type="checkbox" id="planEnabled" @bind="form.IsEnabled" />
+                                    <label class="form-check-label" for="planEnabled">برنامه فعال باشد</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
+
                 <div class="modal-footer">
                     <button class="btn btn-secondary" @onclick="CloseForm" disabled="@saving">انصراف</button>
                     <button class="btn btn-primary" @onclick="Save" disabled="@saving">
@@ -955,6 +1018,36 @@ else
             Toast.Error(ex.Message);
         }
         finally { manualBusy = false; }
+    }
+
+    /// <summary>نام فارسی روز هفته — ۰=شنبه … ۶=جمعه (مطابق DTO).</summary>
+    /// <remarks>
+    /// BackupSchedule.DayName در Inventory.Api است و کلاینت به آن دسترسی ندارد؛
+    /// پس نگاشت هفت‌روزه اینجا تکرار شده.
+    /// </remarks>
+    private static string DayNameFa(int day) => day switch
+    {
+        0 => "شنبه",
+        1 => "یکشنبه",
+        2 => "دوشنبه",
+        3 => "سه‌شنبه",
+        4 => "چهارشنبه",
+        5 => "پنجشنبه",
+        6 => "جمعه",
+        _ => "—"
+    };
+
+    /// <summary>خلاصهٔ زندهٔ زمان‌بندی داخل فرم — کاربر ببیند چه تنظیمی ساخته.</summary>
+    private string DescribePlanInline()
+    {
+        // نکته: ToFa() فقط برای DateTime است؛ برای رشته/عدد از FaDigits استفاده می‌شود.
+        var time = string.IsNullOrWhiteSpace(form.RunTime) ? "—" : form.RunTime.FaDigits();
+        return form.Frequency switch
+        {
+            "Weekly" => $"هر {DayNameFa(form.WeekDay)} ساعت {time}",
+            "Monthly" => $"روز {form.MonthDay.FaDigits()} هر ماه، ساعت {time}",
+            _ => $"هر روز ساعت {time}"
+        };
     }
 
     /// <summary>خواندن مقدار متنی از رویداد تغییر — برای input type="time" که string نیست.</summary>
