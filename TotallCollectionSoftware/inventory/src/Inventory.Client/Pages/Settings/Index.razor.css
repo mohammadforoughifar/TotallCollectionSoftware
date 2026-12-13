@@ -1,0 +1,306 @@
+/* ============================================================
+   صفحهٔ تنظیمات — چیدمان دو ستونه: فهرست بخش‌ها + محتوای بخش
+   (CSS ایزوله؛ فقط روی Settings/Index.razor اثر دارد)
+   ============================================================ */
+
+.st-shell {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+/* ---------- فهرست بخش‌ها ---------- */
+.st-nav {
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    padding: .5rem;
+    background: var(--card, #fff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 14px);
+    box-shadow: var(--shadow-sm);
+}
+
+.st-tab {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    width: 100%;
+    padding: .6rem .65rem;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text, #0f172a);
+    text-align: right;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+
+.st-tab:hover { background: var(--primary-50, #eef2ff); }
+
+.st-tab-ic {
+    flex: 0 0 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--bg, #f1f5f9);
+    color: var(--text-muted, #5b6a80);
+    font-size: 1.05rem;
+    transition: background .15s, color .15s;
+}
+
+.st-tab-tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.st-tab-tx b { font-size: .88rem; font-weight: 700; }
+.st-tab-tx small {
+    font-size: .72rem;
+    color: var(--text-muted, #5b6a80);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.st-tab.on { background: var(--primary-50, #eef2ff); color: var(--primary-600, #4338ca); }
+.st-tab.on .st-tab-ic { background: var(--primary, #4f46e5); color: #fff; }
+
+.st-flag {
+    flex: 0 0 auto;
+    font-size: .65rem;
+    font-weight: 700;
+    padding: .1rem .45rem;
+    border-radius: 999px;
+}
+.st-flag.ok   { background: rgba(16, 185, 129, .12); color: #047857; }
+.st-flag.warn { background: rgba(245, 158, 11, .15); color: #b45309; }
+
+/* ---------- محتوای بخش ---------- */
+.st-body {
+    background: var(--card, #fff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 14px);
+    box-shadow: var(--shadow-sm);
+    padding: 1.25rem 1.25rem .5rem;
+    min-height: 420px;
+}
+
+.st-body-head {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding-bottom: 1rem;
+    margin-bottom: .25rem;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+}
+.st-body-head > i {
+    font-size: 1.35rem;
+    color: var(--primary, #4f46e5);
+}
+.st-body-head h2 { font-size: 1.05rem; font-weight: 800; margin: 0; }
+.st-body-head small { color: var(--text-muted, #5b6a80); font-size: .78rem; }
+
+/* بخش‌های داخل هر تب */
+.st-sec { padding: 1.1rem 0; border-bottom: 1px dashed var(--border, #e2e8f0); }
+.st-sec:last-child { border-bottom: 0; }
+
+.st-sec-h {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    margin-bottom: .9rem;
+}
+.st-sec-h > i {
+    flex: 0 0 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: var(--primary-50, #eef2ff);
+    color: var(--primary, #4f46e5);
+}
+.st-sec-h > div { display: flex; flex-direction: column; }
+.st-sec-h b { font-size: .92rem; }
+.st-sec-h small { font-size: .74rem; color: var(--text-muted, #5b6a80); }
+
+.st-sub {
+    font-size: .74rem;
+    font-weight: 700;
+    color: var(--text-muted, #5b6a80);
+    margin-bottom: .4rem;
+    letter-spacing: .02em;
+}
+
+.st-field { margin-bottom: 1rem; }
+.st-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+
+/* ---------- گزینه‌های کارتی (رادیو) ---------- */
+.st-opts { display: grid; gap: .6rem; }
+.st-opts-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.st-opts-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.st-opt {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    padding: .8rem .9rem .8rem 2.4rem;
+    border: 1.5px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.st-opt:hover { border-color: var(--primary-100, #e0e7ff); background: #fafbff; }
+.st-opt .form-check-input { position: absolute; left: .85rem; top: .95rem; margin: 0; }
+.st-opt b { font-size: .86rem; }
+.st-opt em { font-style: normal; font-size: .72rem; color: var(--text-soft, #94a3b8); }
+.st-opt small { font-size: .74rem; color: var(--text-muted, #5b6a80); line-height: 1.6; }
+.st-opt.on {
+    border-color: var(--primary, #4f46e5);
+    background: var(--primary-50, #eef2ff);
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, .08);
+}
+
+/* ---------- سوئیچ برجسته ---------- */
+.st-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    padding: .65rem .85rem;
+    border-radius: 10px;
+    background: var(--bg, #f1f5f9);
+}
+
+/* ---------- پنل‌های داخلی ---------- */
+.st-panel {
+    height: 100%;
+    padding: .9rem;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+}
+.st-panel-h { font-weight: 700; font-size: .86rem; margin-bottom: .6rem; }
+.st-panel-h i { color: var(--primary, #4f46e5); }
+
+.st-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    margin-bottom: .6rem;
+    font-size: .76rem;
+}
+.st-stats span {
+    padding: .15rem .55rem;
+    border-radius: 999px;
+    background: var(--bg, #f1f5f9);
+}
+
+/* ---------- راهنمای جمع‌شونده ---------- */
+.st-help {
+    margin-top: .9rem;
+    border-radius: 10px;
+    background: var(--bg, #f1f5f9);
+    font-size: .78rem;
+}
+.st-help summary {
+    padding: .5rem .8rem;
+    cursor: pointer;
+    color: var(--text-muted, #5b6a80);
+    font-weight: 600;
+    list-style: none;
+    user-select: none;
+}
+.st-help summary::-webkit-details-marker { display: none; }
+.st-help summary::after { content: "\F282"; font-family: "bootstrap-icons"; float: left; transition: transform .2s; }
+.st-help[open] summary::after { transform: rotate(180deg); }
+.st-help ul { margin: 0; padding: 0 2rem .7rem .8rem; line-height: 1.9; color: var(--text, #0f172a); }
+
+/* ---------- لینک‌های کارتی ---------- */
+.st-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: .6rem;
+}
+
+.st-link {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .8rem .9rem;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+    color: var(--text, #0f172a);
+    text-decoration: none;
+    transition: border-color .15s, background .15s, transform .15s;
+}
+.st-link:hover {
+    border-color: var(--primary, #4f46e5);
+    background: var(--primary-50, #eef2ff);
+    color: var(--text, #0f172a);
+}
+.st-link > i:first-child {
+    flex: 0 0 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--primary-50, #eef2ff);
+    color: var(--primary, #4f46e5);
+    font-size: 1.05rem;
+}
+.st-link > span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.st-link b { font-size: .86rem; }
+.st-link small { font-size: .74rem; color: var(--text-muted, #5b6a80); }
+.st-link-go { color: var(--text-soft, #94a3b8); transition: transform .15s; }
+.st-link:hover .st-link-go { transform: translateX(-3px); color: var(--primary, #4f46e5); }
+
+.st-link-primary { border-color: var(--primary-100, #e0e7ff); background: var(--primary-50, #eef2ff); }
+.st-link-primary > i:first-child { background: var(--primary, #4f46e5); color: #fff; }
+
+/* ---------- نوار ذخیره (چسبان پایین) ---------- */
+.st-savebar {
+    position: sticky;
+    bottom: .75rem;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1rem;
+    margin-inline-start: calc(260px + 1rem);
+    padding: .6rem .75rem .6rem 1rem;
+    background: rgba(255, 255, 255, .92);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+}
+
+/* ---------- موبایل و تبلت ---------- */
+@media (max-width: 991.98px) {
+    .st-shell { grid-template-columns: 1fr; }
+
+    .st-nav {
+        position: static;
+        flex-direction: row;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .st-nav::-webkit-scrollbar { display: none; }
+
+    .st-tab { flex: 0 0 auto; width: auto; padding: .45rem .7rem; }
+    .st-tab-tx small { display: none; }
+    .st-tab-ic { flex-basis: 28px; height: 28px; font-size: .95rem; }
+
+    .st-savebar { margin-inline-start: 0; }
+    .st-opts-3 { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 575.98px) {
+    .st-body { padding: 1rem .85rem .25rem; }
+    .st-opts-2 { grid-template-columns: 1fr; }
+    .st-savebar > span { display: none; }
+    .st-savebar { justify-content: flex-end; }
+}
