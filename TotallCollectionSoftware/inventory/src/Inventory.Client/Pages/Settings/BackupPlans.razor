@@ -447,7 +447,11 @@ else
                             <label class="form-label">مسیر خروجی روی سرور SQL <span class="text-danger">*</span></label>
                             <div class="input-group input-group-sm">
                                 <input class="form-control" dir="ltr" @bind="form.OutputPath" placeholder="D:\Backups" />
-                                <button class="btn btn-outline-secondary" @onclick="TestPath" disabled="@pathTesting">
+                                <button class="btn btn-outline-primary" @onclick="OpenBrowser" title="انتخاب پوشه از سرور SQL">
+                                    <i class="bi bi-folder2-open"></i>
+                                    <span class="d-none d-sm-inline">انتخاب</span>
+                                </button>
+                                <button class="btn btn-outline-secondary" @onclick="TestPath" disabled="@pathTesting" title="بررسی دسترسی">
                                     @if (pathTesting)
                                     {
                                         <span class="spinner-border spinner-border-sm"></span>
@@ -534,6 +538,126 @@ else
     </div>
 }
 
+@*  ── مودال انتخاب مسیر روی سرور SQL ── *@
+@if (browseOpen)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background:rgba(0,0,0,.45)">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title">
+                        <i class="bi bi-folder2-open"></i> انتخاب مسیر روی سرور SQL
+                    </h6>
+                    <button type="button" class="btn-close" @onclick="CloseBrowser"></button>
+                </div>
+                <div class="modal-body">
+                    @*  نوار مسیر جاری *@
+                    <div class="d-flex gap-1 mb-2">
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => Browse(null)"
+                                disabled="@browseLoading" title="فهرست درایوها">
+                            <i class="bi bi-hdd-stack"></i>
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="BrowseUp"
+                                disabled="@(browseLoading || string.IsNullOrEmpty(browsePath))" title="پوشهٔ بالاتر">
+                            <i class="bi bi-arrow-up"></i>
+                        </button>
+                        <input class="form-control form-control-sm" dir="ltr"
+                               value="@browsePath"
+                               @onchange="e => browsePath = Text(e)"
+                               @onkeydown="OnBrowseKey"
+                               placeholder="مسیر را وارد و Enter بزنید" />
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => Browse(browsePath)"
+                                disabled="@browseLoading" title="رفتن">
+                            <i class="bi bi-search"></i>
+                        </button>
+                    </div>
+
+                    @if (browseLoading)
+                    {
+                        <div class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(browseError))
+                    {
+                        <div class="alert alert-warning fs-8 mb-2">
+                            <i class="bi bi-exclamation-triangle"></i> @browseError
+                        </div>
+                        <div class="text-muted fs-8">
+                            می‌توانید مسیر را دستی در کادر بالا وارد کنید و دکمهٔ «رفتن» را بزنید.
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="max-height:52vh;overflow:auto;border:1px solid #e5e7eb;border-radius:.5rem">
+                            @*  حالت درایوها *@
+                            @if (browseDrives.Count > 0)
+                            {
+                                <div class="px-2 pt-2 pb-1 text-muted fs-8">درایوها</div>
+                                @foreach (var d in browseDrives)
+                                {
+                                    <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom"
+                                         style="cursor:pointer" @onclick="() => Browse(d + "\\")">
+                                        <i class="bi bi-hdd text-primary"></i>
+                                        <b class="num" dir="ltr">@d</b>
+                                    </div>
+                                }
+                            }
+                            else if (browseFolders.Count == 0)
+                            {
+                                <div class="text-center text-muted py-4 fs-8">
+                                    <i class="bi bi-folder-x"></i> پوشه‌ای در این مسیر نیست.
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var f in browseFolders)
+                                {
+                                    <div class="d-flex align-items-center justify-content-between gap-2 px-3 py-2 border-bottom">
+                                        <div class="d-flex align-items-center gap-2 flex-grow-1"
+                                             style="cursor:pointer;min-width:0" @onclick="() => Browse(f.FullPath)">
+                                            <i class="bi bi-folder-fill text-warning"></i>
+                                            <span class="text-truncate" dir="ltr">@f.Name</span>
+                                        </div>
+                                        <button class="btn btn-sm btn-outline-success py-0 px-2"
+                                                title="انتخاب همین پوشه"
+                                                @onclick="() => ChooseFolder(f.FullPath)">
+                                            <i class="bi bi-check-lg"></i>
+                                        </button>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+
+                    @*  مسیر انتخاب‌شده *@
+                    <div class="mt-3">
+                        <label class="form-label fs-8">مسیر انتخاب‌شده</label>
+                        <div class="input-group input-group-sm">
+                            <input class="form-control" dir="ltr" value="@browsePath" readonly />
+                            <button class="btn btn-success" @onclick="() => ChooseFolder(browsePath)"
+                                    disabled="@string.IsNullOrWhiteSpace(browsePath)">
+                                <i class="bi bi-check2"></i> انتخاب این پوشه
+                            </button>
+                        </div>
+                    </div>
+
+                    @*  ساخت پوشهٔ جدید *@
+                    <div class="input-group input-group-sm mt-2">
+                        <input class="form-control" dir="ltr" placeholder="نام پوشهٔ جدید"
+                               @bind="newFolderName" @bind:event="oninput" />
+                        <button class="btn btn-outline-secondary" @onclick="CreateFolder"
+                                disabled="@(string.IsNullOrWhiteSpace(newFolderName) || string.IsNullOrWhiteSpace(browsePath) || browseLoading)">
+                            <i class="bi bi-folder-plus"></i> ساخت
+                        </button>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary btn-sm" @onclick="CloseBrowser">انصراف</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private bool loading = true, saving, pathTesting;
     private bool manualBusy, manualOk;
@@ -548,6 +672,14 @@ else
     private BackupPlanDto form = new();
     private bool showForm;
     private BackupPlanDto? deleting;
+
+    // ── مرورگر مسیر روی سرور SQL ──
+    private bool browseOpen, browseLoading;
+    private string browsePath = "";
+    private string? browseError;
+    private string newFolderName = "";
+    private List<BackupFolderDto> browseFolders = new();
+    private List<string> browseDrives = new();
 
     private string manualModuleKey = "ALL";
     private string filterModule = "", filterStatus = "", filterTrigger = "", filterSearch = "";
@@ -648,6 +780,95 @@ else
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { saving = false; }
+    }
+
+    // ═══════════ مرورگر مسیر سرور SQL ═══════════
+
+    private void OpenBrowser()
+    {
+        browseOpen = true;
+        newFolderName = "";
+        // اگر مسیر فعلی فرم معتبر است، همان را باز کن؛ وگرنه فهرست درایوها
+        var start = (form.OutputPath ?? "").Trim();
+        _ = Browse(string.IsNullOrWhiteSpace(start) ? null : start);
+    }
+
+    private void CloseBrowser()
+    {
+        browseOpen = false;
+        browseError = null;
+        newFolderName = "";
+    }
+
+    private async Task Browse(string? path)
+    {
+        browseLoading = true;
+        browseError = null;
+        try
+        {
+            var qs = string.IsNullOrWhiteSpace(path)
+                ? "api/backup/browse"
+                : $"api/backup/browse?path={Uri.EscapeDataString(path)}";
+            var r = await Api.GetAsync<BackupFolderListDto>(qs);
+            if (r == null) { browseError = "پاسخی از سرور نیامد."; return; }
+
+            browsePath = r.Path ?? "";
+            browseFolders = r.Folders ?? new();
+            browseDrives = r.Drives ?? new();
+            browseError = string.IsNullOrWhiteSpace(r.Error) ? null : r.Error;
+        }
+        catch (Exception ex)
+        {
+            browseError = ex.Message;
+            browseFolders = new();
+            browseDrives = new();
+        }
+        finally { browseLoading = false; }
+    }
+
+    private async Task BrowseUp()
+    {
+        if (string.IsNullOrWhiteSpace(browsePath)) { await Browse(null); return; }
+        var p = browsePath.TrimEnd('\\', '/');
+        var i = p.LastIndexOfAny(new char[] { '\\', '/' });
+        if (i <= 0) { await Browse(null); return; }
+        var parent = p.Substring(0, i);
+        if (parent.Length == 2 && parent[1] == ':') parent += "\\";
+        await Browse(parent);
+    }
+
+    private async Task OnBrowseKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Browse(browsePath);
+    }
+
+    private void ChooseFolder(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        form.OutputPath = path;
+        pathMessage = null;
+        browseOpen = false;
+        Toast.Success("مسیر انتخاب شد: " + path);
+    }
+
+    private async Task CreateFolder()
+    {
+        if (string.IsNullOrWhiteSpace(browsePath) || string.IsNullOrWhiteSpace(newFolderName)) return;
+        var sep = browsePath.EndsWith("\") ? "" : "\";
+        var full = browsePath + sep + newFolderName.Trim();
+        try
+        {
+            var r = await Api.PostAsync<PathTestResult>("api/backup/mkdir",
+                new BackupRunNowDto { OutputPath = full });
+            if (r?.Ok == true)
+            {
+                Toast.Success("پوشه ساخته شد.");
+                newFolderName = "";
+                await Browse(browsePath);
+            }
+            else Toast.Error(r?.Message ?? "ساخت پوشه ناموفق بود.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
     }
 
     private async Task TestPath()

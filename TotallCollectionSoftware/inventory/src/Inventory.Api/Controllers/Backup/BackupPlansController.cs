@@ -351,6 +351,59 @@ public sealed class BackupPlansController : ControllerBase
         });
     }
 
+    // ─────────────────────── مرور پوشه‌های سرور SQL ───────────────────────
+
+    /// <summary>
+    /// مرور پوشه‌های روی ماشین SQL Server — برای دکمهٔ «انتخاب مسیر».
+    /// path خالی → لیست درایوها. path مشخص → لیست زیرپوشه‌ها.
+    /// </summary>
+    [HttpGet("/api/backup/browse")]
+    public async Task<ActionResult<BackupFolderListDto>> Browse([FromQuery] string? path)
+    {
+        try
+        {
+            return Ok(await _runner.BrowseFoldersAsync(path, CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            // مرور پوشه «الزامی» نیست — UI باید بتواند مسیر را دستی وارد کند
+            return Ok(new BackupFolderListDto
+            {
+                Path = path ?? "",
+                Error = ex.Message
+            });
+        }
+    }
+
+    /// <summary>ساخت پوشه روی سرور SQL — از داخل مرورگر مسیر.</summary>
+    [HttpPost("/api/backup/mkdir")]
+    public async Task<IActionResult> MakeDirectory([FromBody] BackupRunNowDto req)
+    {
+        var path = req.OutputPath?.Trim();
+        if (string.IsNullOrWhiteSpace(path))
+            return BadRequest(new { message = "مسیر خالی است." });
+
+        var (ok, message) = await _runner.TestPathAsync(path, CancellationToken.None);
+        if (ok) return Ok(new { ok = true, message = "پوشه از قبل وجود دارد." });
+
+        // ساخت پوشه فقط اگر سرویس برنامه مسیر را ببیند (همان ماشین یا share)
+        try
+        {
+            Directory.CreateDirectory(path);
+            var (ok2, msg2) = await _runner.TestPathAsync(path, CancellationToken.None);
+            return Ok(new { ok = ok2, message = ok2 ? "پوشه ساخته شد." : msg2 });
+        }
+        catch (Exception ex)
+        {
+            return Ok(new
+            {
+                ok = false,
+                message = "ساخت پوشه از سمت برنامه ممکن نشد: " + ex.Message +
+                          " — پوشه را دستی روی سرور SQL بسازید."
+            });
+        }
+    }
+
     // ─────────────────────────── اعتبارسنجی مسیر ───────────────────────────
 
     [HttpPost("/api/backup/test-path")]

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using Inventory.Api.Data;
 using Microsoft.Data.SqlClient;
+using Inventory.Shared.Dtos;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Api.Services.Backup;
@@ -26,6 +27,9 @@ public interface IBackupRunner
     Task UpdateHistoryAsync(BackupRunLog log, CancellationToken ct);
     Task<int> PruneAsync(BackupPlan plan, CancellationToken ct);
     Task<(bool ok, string message)> TestPathAsync(string path, CancellationToken ct);
+
+    /// <summary>مرور پوشه‌های روی سرور SQL — برای انتخاب مسیر خروجی از UI.</summary>
+    Task<BackupFolderListDto> BrowseFoldersAsync(string? path, CancellationToken ct);
 }
 
 /// <summary>
@@ -292,6 +296,113 @@ public sealed class BackupRunner : IBackupRunner
         return (false, $"پوشه دیده نشد. {(appErr != null ? "خطا: " + appErr + " — " : "")}" +
                        $"{(sqlErr != null ? "SQL: " + sqlErr : "")}".Trim());
     }
+
+    // ─────────────────────── مرور پوشه‌های سرور SQL ───────────────────────
+
+    /// <summary>
+    /// مرور پوشه‌های روی ماشین SQL Server.
+    ///
+    /// چرا از خود سرویس برنامه فایل‌سیستم خوانده نمی‌شود؟
+    ///   چون مسیر بک‌آپ باید روی ماشین SQL باشد و معمولاً سرویس برنامه
+    ///   و SQL Server دو ماشین جدا هستند. پس با xp_dirtree روی خود SQL
+    ///   لیست پوشه‌ها را می‌گیریم.
+    ///
+    /// اگر path خالی باشد، درایوها (C:, D:, …) برگردانده می‌شوند:
+    ///   با xp_dirtree نمی‌شود درایوها را لیست کرد، پس از
+    ///   sys.master_files (مسیر فایل‌های دیتابیس) درایوها را استخراج می‌کنیم
+    ///   و C: و D: را همیشه اضافه می‌کنیم.
+    ///
+    /// xp_dirtree برای هر پوشه برگرداندن file=1 (فایل) و file=0 (پوشه)
+    /// را برمی‌گرداند و depth=1 فقط یک سطح می‌دهد.
+    /// </summary>
+    public async Task<BackupFolderListDto> BrowseFoldersAsync(string? path, CancellationToken ct)
+    {
+        var result = new BackupFolderListDto { Path = (path ?? "").Trim() };
+
+        await using var conn = new SqlConnection(ConnectionString);
+        await conn.OpenAsync(ct);
+
+        // ── حالت ۱: مسیر خالی → لیست درایوها ──
+        if (string.IsNullOrWhiteSpace(result.Path))
+        {
+            var drives = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { "C:", "D:" };
+            try
+            {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"
+                    SELECT DISTINCT LEFT(physical_name, 2)
+                    FROM sys.master_files
+                    WHERE physical_name LIKE '[A-Za-z]:%';";
+                await using var rd = await cmd.ExecuteReaderAsync(ct);
+                while (await rd.ReadAsync(ct))
+                {
+                    var d = rd.IsDBNull(0) ? null : rd.GetString(0);
+                    if (!string.IsNullOrWhiteSpace(d)) drives.Add(d.ToUpperInvariant());
+                }
+            }
+            catch { /* اگر نشد، حداقل C: و D: را نشان بده */ }
+
+            result.Drives = drives.ToList();
+            return result;
+        }
+
+        // ── حالت ۲: مسیر مشخص → لیست زیرپوشه‌ها ──
+        ValidateOutputPath(result.Path);
+        result.ParentPath = ParentOf(result.Path);
+
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            // xp_dirtree جدول موقتی می‌سازد؛ باید داخل یک exec با INSERT ... EXEC آید
+            cmd.CommandText = @"
+                IF OBJECT_ID(N'tempdb..#dt') IS NOT NULL DROP TABLE #dt;
+                CREATE TABLE #dt (
+                    subdirectory nvarchar(512) NULL,
+                    depth        int NULL,
+                    file         int NULL
+                );
+                INSERT INTO #dt EXEC master.dbo.xp_dirtree @path, 1, 1;
+                SELECT subdirectory, file FROM #dt ORDER BY file DESC, subdirectory;";
+            cmd.Parameters.AddWithValue("@path", result.Path);
+
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct))
+            {
+                if (rd.IsDBNull(0)) continue;
+                var name = rd.GetString(0);
+                var isFile = !rd.IsDBNull(1) && rd.GetInt32(1) == 1;
+                if (isFile) continue; // فقط پوشه‌ها
+                result.Folders.Add(new BackupFolderDto
+                {
+                    Name = name,
+                    FullPath = CombinePath(result.Path, name),
+                    ParentPath = result.Path
+                });
+            }
+        }
+        catch (SqlException ex)
+        {
+            result.Error = "مرور پوشه‌های سرور SQL ممکن نشد: " + ex.Message +
+                           " — می‌توانید مسیر را دستی وارد کنید.";
+        }
+
+        return result;
+    }
+
+    /// <summary>مسیر والد — برای دکمهٔ «بالا». ریشهٔ درایو برای خودش null برمی‌گرداند.</summary>
+    private static string? ParentOf(string path)
+    {
+        var p = path.TrimEnd('\\', '/');
+        var idx = p.LastIndexOfAny(new[] { '\\', '/' });
+        if (idx <= 0) return null;
+        var parent = p[..idx];
+        // ریشهٔ درایو («D:») والد ندارد
+        if (parent.Length == 2 && parent[1] == ':') return null;
+        return parent;
+    }
+
+    private static string CombinePath(string dir, string name) =>
+        dir.TrimEnd('\\', '/') + "\\" + name;
 
     // ─────────────────────────── کمکی‌ها ───────────────────────────
 

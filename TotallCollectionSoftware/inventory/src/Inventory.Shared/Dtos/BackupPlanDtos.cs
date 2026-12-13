@@ -105,6 +105,27 @@ public sealed class BackupOpResultDto
     public long? LogId { get; set; }
 }
 
+/// <summary>یک پوشه در مرورگر مسیر سرور SQL.</summary>
+public sealed class BackupFolderDto
+{
+    public string Name { get; set; } = "";
+    public string FullPath { get; set; } = "";
+    /// <summary>پوشهٔ والد — برای دکمهٔ «بالا»</summary>
+    public string? ParentPath { get; set; }
+}
+
+/// <summary>پاسخ مرور پوشه‌ها روی سرور SQL.</summary>
+public sealed class BackupFolderListDto
+{
+    /// <summary>مسیری که نمایش داده شده</summary>
+    public string Path { get; set; } = "";
+    public string? ParentPath { get; set; }
+    public List<BackupFolderDto> Folders { get; set; } = new();
+    /// <summary>درایوهای موجود — فقط وقتی Path خالی باشد</summary>
+    public List<string> Drives { get; set; } = new();
+    public string? Error { get; set; }
+}
+
 /// <summary>اطلاعات محیط SQL برای نمایش در صفحهٔ تنظیمات.</summary>
 public sealed class BackupEnvironmentDto
 {
