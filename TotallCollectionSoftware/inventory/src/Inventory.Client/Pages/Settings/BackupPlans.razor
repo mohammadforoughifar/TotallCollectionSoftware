@@ -41,7 +41,7 @@
 <div class="page-head">
     <div>
         <h1>بک‌آپ زمان‌بندی‌شدهٔ ماژول‌ها</h1>
-        <p class="lead">برای هر ماژول یک برنامه با بازه و ساعت مشخص تعریف کنید؛ فایل خروجی استاندارد SQL Server (.bak) و آمادهٔ بازگردانی در SSMS است.</p>
+        <p class="lead">برای هر ماژول یک برنامه با بازه و ساعت مشخص تعریف کنید؛ خروجی استاندارد SQL Server (.bak) و آمادهٔ بازگردانی در SSMS است.</p>
     </div>
     <a href="/settings" class="btn btn-secondary me-auto"><i class="bi bi-arrow-right"></i> بازگشت به تنظیمات</a>
 </div>
@@ -56,356 +56,493 @@ else if (loading)
 }
 else
 {
-    @*  ── کارت محیط SQL ── *@
-    <div class="card mb-3">
-        <div class="card-header"><i class="bi bi-database-check"></i> محیط SQL Server</div>
-        <div class="card-body py-2">
-            <div class="row g-2 fs-8">
-                <div class="col-12 col-md-3">
-                    <div class="text-muted">دیتابیس</div>
-                    <div class="fw-bold num">@(env?.DatabaseName ?? "—")</div>
-                </div>
-                <div class="col-12 col-md-3">
-                    <div class="text-muted">نسخه</div>
-                    <div class="fw-bold num">@(env?.Version ?? "—")</div>
-                </div>
-                <div class="col-12 col-md-3">
-                    <div class="text-muted">فشرده‌سازی Native</div>
-                    <div class="fw-bold">
-                        @if (env?.NativeCompressionSupported == true)
-                        {
-                            <span class="badge text-bg-success">پشتیبانی می‌شود</span>
-                        }
-                        else
-                        {
-                            <span class="badge text-bg-secondary">پشتیبانی نمی‌شود (Zip)</span>
-                        }
-                    </div>
-                </div>
-                <div class="col-12 col-md-3">
-                    <div class="text-muted">مسیر پیشنهادی</div>
-                    <div class="fw-bold text-truncate" dir="ltr" title="@env?.SuggestedPath">@(env?.SuggestedPath ?? "—")</div>
+    @* ══════════ نوار وضعیت فشرده ══════════ *@
+    <div class="bp-stat">
+        <div class="bp-stat-item">
+            <i class="bi bi-database bp-stat-ico"></i>
+            <div>
+                <div class="bp-stat-lbl">دیتابیس</div>
+                <div class="bp-stat-val num" dir="ltr">@(env?.DatabaseName ?? "—")</div>
+            </div>
+        </div>
+        <div class="bp-stat-item">
+            <i class="bi bi-tag bp-stat-ico"></i>
+            <div>
+                <div class="bp-stat-lbl">نسخه</div>
+                <div class="bp-stat-val num" dir="ltr">@(env?.Version ?? "—")</div>
+            </div>
+        </div>
+        <div class="bp-stat-item">
+            <i class="bi bi-file-zip bp-stat-ico"></i>
+            <div>
+                <div class="bp-stat-lbl">فشرده‌سازی</div>
+                <div class="bp-stat-val">
+                    @if (env?.NativeCompressionSupported == true)
+                    {
+                        <span class="text-success">فعال</span>
+                    }
+                    else
+                    {
+                        <span class="text-muted">Zip</span>
+                    }
                 </div>
             </div>
-            <div class="alert alert-info fs-8 mt-2 mb-0 py-2">
-                <i class="bi bi-info-circle"></i>
-                <b>مهم:</b> دستور <code class="num">BACKUP DATABASE</code> روی <b>سرور SQL</b> اجرا می‌شود و فایل را همان‌جا می‌نویسد — نه روی سرور برنامه.
-                مسیر خروجی باید روی ماشین SQL Server معتبر و برای سرویس SQL قابل نوشتن باشد.
+        </div>
+        <div class="bp-stat-item bp-stat-grow">
+            <i class="bi bi-folder2 bp-stat-ico"></i>
+            <div style="min-width:0">
+                <div class="bp-stat-lbl">مسیر پیشنهادی</div>
+                <div class="bp-stat-val num text-truncate" dir="ltr" title="@env?.SuggestedPath">@(env?.SuggestedPath ?? "—")</div>
+            </div>
+        </div>
+        <div class="bp-stat-item">
+            <i class="bi bi-calendar-check bp-stat-ico"></i>
+            <div>
+                <div class="bp-stat-lbl">برنامه‌ها</div>
+                <div class="bp-stat-val num">@ActivePlanCount / @plans.Count</div>
             </div>
         </div>
     </div>
 
-    @*  ── دکمهٔ بک‌آپ دستی ── *@
-    <div class="card mb-3">
-        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <span><i class="bi bi-lightning-charge"></i> بک‌آپ دستی</span>
-            <div class="d-flex gap-2 flex-wrap">
-                <select class="form-select form-select-sm" style="width:auto" @bind="manualModuleKey">
-                    @foreach (var m in modules)
-                    {
-                        <option value="@m.Key">@m.Name</option>
-                    }
-                </select>
-                <button class="btn btn-sm btn-primary" @onclick="RunManual" disabled="@manualBusy">
-                    @if (manualBusy)
-                    {
-                        <span class="spinner-border spinner-border-sm me-1"></span>
-                        <span>در حال گرفتن بک‌آپ…</span>
-                    }
-                    else
-                    {
-                        <i class="bi bi-camera me-1"></i>
-                        <span>همین حالا بک‌آپ بگیر</span>
-                    }
+    @* ══════════ تب‌ها ══════════ *@
+    <ul class="nav nav-tabs bp-tabs mb-3">
+        <li class="nav-item">
+            <button class="nav-link @(tab == "plans" ? "active" : "")" @onclick="() => SwitchTab('plans')">
+                <i class="bi bi-calendar-week"></i> برنامه‌ها
+                <span class="badge text-bg-primary ms-1 num">@plans.Count</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(tab == "history" ? "active" : "")" @onclick="() => SwitchTab('history')">
+                <i class="bi bi-clock-history"></i> تاریخچه
+                <span class="badge text-bg-secondary ms-1 num">@history.Total</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(tab == "manual" ? "active" : "")" @onclick="() => SwitchTab('manual')">
+                <i class="bi bi-lightning-charge"></i> بک‌آپ دستی
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(tab == "info" ? "active" : "")" @onclick="() => SwitchTab('info')">
+                <i class="bi bi-info-circle"></i> راهنما
+            </button>
+        </li>
+    </ul>
+
+    @* ﴾── تب برنامه‌ها ── *@
+    @if (tab == "plans")
+    {
+        <div class="card">
+            <div class="card-header d-flex align-items-center justify-content-between">
+                <span><i class="bi bi-list-check"></i> برنامه‌های زمان‌بندی</span>
+                <button class="btn btn-sm btn-primary" @onclick="OpenNew">
+                    <i class="bi bi-plus-lg"></i> برنامهٔ جدید
                 </button>
             </div>
+            <div class="card-body p-0">
+                            @if (plans.Count == 0)
+                            {
+                                <div class="p-4 text-center text-muted fs-8">هنوز برنامه‌ای تعریف نشده است.</div>
+                            }
+                            else
+                            {
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0 fs-8">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>نام برنامه</th>
+                                                <th>ماژول</th>
+                                                <th>بازه</th>
+                                                <th>اجرای بعدی</th>
+                                                <th>مسیر خروجی</th>
+                                                <th>آخرین وضعیت</th>
+                                                <th style="width:150px">عملیات</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var p in plans)
+                                            {
+                                                <tr class="@(p.IsEnabled ? "" : "text-muted")">
+                                                    <td>
+                                                        <div class="fw-bold">@p.Name</div>
+                                                        @if (!p.IsEnabled)
+                                                        {
+                                                            <span class="badge text-bg-secondary">خاموش</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        <span class="badge text-bg-primary">@p.ModuleName</span>
+                                                    </td>
+                                                    <td class="num">@DescribePlan(p)</td>
+                                                    <td class="num">
+                                                        @if (p.NextRunAt.HasValue && p.IsEnabled)
+                                                        {
+                                                            <div>@p.NextRunAt.Value.ToFa()</div>
+                                                            <div class="text-muted">@p.NextRunAt.Value.HHMM()</div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-muted">—</span>
+                                                        }
+                                                    </td>
+                                                    <td class="text-truncate" dir="ltr" style="max-width:220px" title="@p.OutputPath">
+                                                        @p.OutputPath
+                                                    </td>
+                                                    <td>
+                                                        @if (p.LastStatus == "Success")
+                                                        {
+                                                            <span class="badge text-bg-success">موفق</span>
+                                                            <div class="text-muted num">@FormatSize(p.LastFileMb)</div>
+                                                        }
+                                                        else if (p.LastStatus == "Failed")
+                                                        {
+                                                            <span class="badge text-bg-danger" title="@p.LastError">ناموفق</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-muted">اجرا نشده</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        <div class="d-flex gap-1 flex-wrap">
+                                                            <button class="btn btn-sm btn-outline-secondary py-0 px-1" title="ویرایش"
+                                                                    @onclick="() => OpenEdit(p)">
+                                                                <i class="bi bi-pencil"></i>
+                                                            </button>
+                                                            <button class="btn btn-sm py-0 px-1 @(p.IsEnabled ? "btn-outline-warning" : "btn-outline-success")"
+                                                                    title="@(p.IsEnabled ? "خاموش کردن" : "روشن کردن")"
+                                                                    @onclick="() => Toggle(p)">
+                                                                <i class="bi @(p.IsEnabled ? "bi-pause" : "bi-play")"></i>
+                                                            </button>
+                                                            <button class="btn btn-sm btn-outline-primary py-0 px-1" title="اجرای فوری"
+                                                                    @onclick="() => RunPlan(p)" disabled="@manualBusy">
+                                                                <i class="bi bi-play-circle"></i>
+                                                            </button>
+                                                            <button class="btn btn-sm btn-outline-danger py-0 px-1" title="حذف"
+                                                                    @onclick="() => AskDelete(p)">
+                                                                <i class="bi bi-trash"></i>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+            </div>
         </div>
-        @if (manualBusy || !string.IsNullOrWhiteSpace(manualMessage))
-        {
-            <div class="card-body py-2">
+    }
+
+    @* ﴾── تب تاریخچه ── *@
+    @if (tab == "history")
+    {
+        <div class="card">
+            <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <span><i class="bi bi-clock-history"></i> تاریخچهٔ بک‌آپ‌ها</span>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="LoadHistory">
+                    <i class="bi bi-arrow-clockwise"></i> بازخوانی
+                </button>
+            </div>
+            <div class="card-body">
+                            @*  فیلترها *@
+                            <div class="row g-2 mb-3 fs-8">
+                                <div class="col-6 col-md-3">
+                                    <select class="form-select form-select-sm" @bind="filterModule" @bind:after="OnFilterChanged">
+                                        <option value="">همهٔ ماژول‌ها</option>
+                                        @foreach (var m in modules)
+                                        {
+                                            <option value="@m.Key">@m.Name</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <select class="form-select form-select-sm" @bind="filterStatus" @bind:after="OnFilterChanged">
+                                        <option value="">همهٔ وضعیت‌ها</option>
+                                        <option value="Success">موفق</option>
+                                        <option value="Failed">ناموفق</option>
+                                        <option value="Running">در حال اجرا</option>
+                                        <option value="Queued">در صف</option>
+                                    </select>
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <select class="form-select form-select-sm" @bind="filterTrigger" @bind:after="OnFilterChanged">
+                                        <option value="">همهٔ انواع</option>
+                                        <option value="Scheduled">زمان‌بندی‌شده</option>
+                                        <option value="Manual">دستی</option>
+                                    </select>
+                                </div>
+                                <div class="col-6 col-md-3">
+                                    <div class="input-group input-group-sm">
+                                        <input class="form-control" placeholder="جستجو در نام فایل…" @bind="filterSearch" @bind:event="oninput" @onkeydown="OnSearchKey" />
+                                        <button class="btn btn-outline-secondary" @onclick="OnFilterChanged">
+                                            <i class="bi bi-search"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-2 text-md-end">
+                                    <span class="badge text-bg-success">@history.SuccessCount موفق</span>
+                                    <span class="badge text-bg-danger ms-1">@history.FailedCount ناموفق</span>
+                                </div>
+                            </div>
+
+                            @if (history.Items.Count == 0)
+                            {
+                                <div class="text-center text-muted py-4 fs-8">تاریخچه‌ای برای نمایش نیست.</div>
+                            }
+                            else
+                            {
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0 fs-8">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>زمان</th>
+                                                <th>ماژول</th>
+                                                <th>نوع</th>
+                                                <th>وضعیت</th>
+                                                <th>فایل</th>
+                                                <th>حجم</th>
+                                                <th>مدت</th>
+                                                <th>توسط</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var r in history.Items)
+                                            {
+                                                <tr>
+                                                    <td class="num">
+                                                        <div>@r.CreatedAt.ToFa()</div>
+                                                        <div class="text-muted">@r.CreatedAt.HHMM()</div>
+                                                    </td>
+                                                    <td>
+                                                        <span class="badge text-bg-primary">@r.ModuleName</span>
+                                                        @if (!string.IsNullOrWhiteSpace(r.PlanName))
+                                                        {
+                                                            <div class="text-muted">@r.PlanName</div>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (r.Trigger == "Manual")
+                                                        {
+                                                            <span class="badge text-bg-info">دستی</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge text-bg-secondary">زمان‌بندی</span>
+                                                        }
+                                                    </td>
+                                                    <td>
+                                                        @if (r.Status == "Success")
+                                                        {
+                                                            <span class="@StatusBadgeClass(r.Status)" title="@StatusTitle(r)">
+                                                                <i class="bi bi-check-circle"></i> موفق
+                                                            </span>
+                                                            @if (r.VerifyPassed == true)
+                                                            {
+                                                                <i class="bi bi-shield-check text-success ms-1" title="VERIFYONLY تأیید شد"></i>
+                                                            }
+                                                        }
+                                                        else if (r.Status == "Failed")
+                                                        {
+                                                            <span class="@StatusBadgeClass(r.Status)" title="@r.ErrorText">
+                                                                <i class="bi bi-x-circle"></i> ناموفق
+                                                            </span>
+                                                        }
+                                                        else if (r.Status == "Running")
+                                                        {
+                                                            <span class="@StatusBadgeClass(r.Status)">
+                                                                <i class="bi bi-hourglass-split"></i> در حال اجرا
+                                                            </span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="@StatusBadgeClass(r.Status)">@StatusFa(r.Status)</span>
+                                                        }
+                                                    </td>
+                                                    <td class="text-truncate" dir="ltr" style="max-width:240px" title="@r.FilePath">
+                                                        @(r.FileName ?? "—")
+                                                    </td>
+                                                    <td class="num">@FormatSize(r.SizeBytes)</td>
+                                                    <td class="num">@FormatDuration(r.DurationMs)</td>
+                                                    <td>@(r.TriggeredByName ?? "—")</td>
+                                                </tr>
+                                                @if (!string.IsNullOrWhiteSpace(r.ErrorText))
+                                                {
+                                                    <tr class="table-danger">
+                                                        <td colspan="8" class="fs-8 py-1">
+                                                            <i class="bi bi-exclamation-triangle"></i> @r.ErrorText
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                @*  صفحه‌بندی *@
+                                <div class="d-flex align-items-center justify-content-between mt-3 fs-8">
+                                    <div class="text-muted">
+                                        نمایش @history.Items.Count از @history.Total — حجم کل @FormatSize(history.TotalBytes)
+                                    </div>
+                                    <div class="d-flex gap-1">
+                                        <button class="btn btn-sm btn-outline-secondary" disabled="@(history.Page <= 1)"
+                                                @onclick="() => GoPage(history.Page - 1)">
+                                            <i class="bi bi-chevron-right"></i> قبلی
+                                        </button>
+                                        <span class="btn btn-sm btn-light disabled num">صفحه @history.Page</span>
+                                        <button class="btn btn-sm btn-outline-secondary"
+                                                disabled="@(history.Page * history.PageSize >= history.Total)"
+                                                @onclick="() => GoPage(history.Page + 1)">
+                                            بعدی <i class="bi bi-chevron-left"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+            </div>
+        </div>
+    }
+
+    @* ﴾── تب بک‌آپ دستی ── *@
+    @if (tab == "manual")
+    {
+        <div class="card">
+            <div class="card-header"><i class="bi bi-lightning-charge"></i> بک‌آپ دستی</div>
+            <div class="card-body">
+                <p class="fs-8 text-muted">
+                    بک‌آپ فوری از ماژول انتخاب‌شده بگیرید — بی‌درنگ اجرا می‌شود و در تاریخچه ثبت می‌گردد.
+                </p>
+                <div class="row g-3 align-items-end">
+                    <div class="col-12 col-md-6">
+                        <label class="form-label fs-8">ماژول</label>
+                        <select class="form-select" @bind="manualModuleKey">
+                            @foreach (var m in modules)
+                            {
+                                <option value="@m.Key">@m.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <button class="btn btn-primary w-100" @onclick="RunManual" disabled="@manualBusy">
+                            @if (manualBusy)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                                <span>در حال گرفتن بک‌آپ…</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-camera me-1"></i>
+                                <span>همین حالا بک‌آپ بگیر</span>
+                            }
+                        </button>
+                    </div>
+                </div>
                 @if (manualBusy)
                 {
-                    <div class="alert alert-warning fs-8 mb-2">
+                    <div class="alert alert-warning fs-8 mt-3 mb-0">
                         <i class="bi bi-hourglass-split"></i>
-                        بک‌آپ در حال اجراست — برای دیتابیس‌های بزرگ ممکن است چند دقیقه طول بکشد. صفحه را نبندید.
+                        بک‌آپ در حال اجراست. برای دیتابیس‌های بزرگ ممکن است چند دقیقه طول بکشد — صفحه را نبندید.
                     </div>
                 }
                 @if (!string.IsNullOrWhiteSpace(manualMessage))
                 {
-                    <div class="alert @(manualOk ? "alert-success" : "alert-danger") fs-8 mb-0">
+                    <div class="alert @(manualOk ? "alert-success" : "alert-danger") fs-8 mt-3 mb-0">
                         <i class="bi @(manualOk ? "bi-check-circle" : "bi-x-circle")"></i> @manualMessage
                     </div>
                 }
             </div>
-        }
-    </div>
+        </div>
+    }
 
-    @*  ── لیست برنامه‌ها ── *@
-    <div class="card mb-3">
-        <div class="card-header d-flex align-items-center justify-content-between">
-            <span><i class="bi bi-calendar-week"></i> برنامه‌های زمان‌بندی</span>
-            <button class="btn btn-sm btn-outline-primary" @onclick="OpenNew">
-                <i class="bi bi-plus-lg"></i> برنامهٔ جدید
-            </button>
-        </div>
-        <div class="card-body p-0">
-            @if (plans.Count == 0)
-            {
-                <div class="p-4 text-center text-muted fs-8">هنوز برنامه‌ای تعریف نشده است.</div>
-            }
-            else
-            {
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0 fs-8">
-                        <thead class="table-light">
-                            <tr>
-                                <th>نام برنامه</th>
-                                <th>ماژول</th>
-                                <th>بازه</th>
-                                <th>اجرای بعدی</th>
-                                <th>مسیر خروجی</th>
-                                <th>آخرین وضعیت</th>
-                                <th style="width:150px">عملیات</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var p in plans)
-                            {
-                                <tr class="@(p.IsEnabled ? "" : "text-muted")">
-                                    <td>
-                                        <div class="fw-bold">@p.Name</div>
-                                        @if (!p.IsEnabled)
-                                        {
-                                            <span class="badge text-bg-secondary">خاموش</span>
-                                        }
-                                    </td>
-                                    <td>
-                                        <span class="badge text-bg-primary">@p.ModuleName</span>
-                                    </td>
-                                    <td class="num">@DescribePlan(p)</td>
-                                    <td class="num">
-                                        @if (p.NextRunAt.HasValue && p.IsEnabled)
-                                        {
-                                            <div>@p.NextRunAt.Value.ToFa()</div>
-                                            <div class="text-muted">@p.NextRunAt.Value.HHMM()</div>
-                                        }
-                                        else
-                                        {
-                                            <span class="text-muted">—</span>
-                                        }
-                                    </td>
-                                    <td class="text-truncate" dir="ltr" style="max-width:220px" title="@p.OutputPath">
-                                        @p.OutputPath
-                                    </td>
-                                    <td>
-                                        @if (p.LastStatus == "Success")
-                                        {
-                                            <span class="badge text-bg-success">موفق</span>
-                                            <div class="text-muted num">@FormatSize(p.LastFileMb)</div>
-                                        }
-                                        else if (p.LastStatus == "Failed")
-                                        {
-                                            <span class="badge text-bg-danger" title="@p.LastError">ناموفق</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="text-muted">اجرا نشده</span>
-                                        }
-                                    </td>
-                                    <td>
-                                        <div class="d-flex gap-1 flex-wrap">
-                                            <button class="btn btn-sm btn-outline-secondary py-0 px-1" title="ویرایش"
-                                                    @onclick="() => OpenEdit(p)">
-                                                <i class="bi bi-pencil"></i>
-                                            </button>
-                                            <button class="btn btn-sm py-0 px-1 @(p.IsEnabled ? "btn-outline-warning" : "btn-outline-success")"
-                                                    title="@(p.IsEnabled ? "خاموش کردن" : "روشن کردن")"
-                                                    @onclick="() => Toggle(p)">
-                                                <i class="bi @(p.IsEnabled ? "bi-pause" : "bi-play")"></i>
-                                            </button>
-                                            <button class="btn btn-sm btn-outline-primary py-0 px-1" title="اجرای فوری"
-                                                    @onclick="() => RunPlan(p)" disabled="@manualBusy">
-                                                <i class="bi bi-play-circle"></i>
-                                            </button>
-                                            <button class="btn btn-sm btn-outline-danger py-0 px-1" title="حذف"
-                                                    @onclick="() => AskDelete(p)">
-                                                <i class="bi bi-trash"></i>
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
-        </div>
-    </div>
-
-    @*  ── تاریخچه ── *@
-    <div class="card">
-        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <span><i class="bi bi-clock-history"></i> تاریخچهٔ بک‌آپ‌ها</span>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="LoadHistory">
-                <i class="bi bi-arrow-clockwise"></i> بازخوانی
-            </button>
-        </div>
-        <div class="card-body">
-            @*  فیلترها *@
-            <div class="row g-2 mb-3 fs-8">
-                <div class="col-6 col-md-3">
-                    <select class="form-select form-select-sm" @bind="filterModule" @bind:after="OnFilterChanged">
-                        <option value="">همهٔ ماژول‌ها</option>
-                        @foreach (var m in modules)
-                        {
-                            <option value="@m.Key">@m.Name</option>
-                        }
-                    </select>
-                </div>
-                <div class="col-6 col-md-2">
-                    <select class="form-select form-select-sm" @bind="filterStatus" @bind:after="OnFilterChanged">
-                        <option value="">همهٔ وضعیت‌ها</option>
-                        <option value="Success">موفق</option>
-                        <option value="Failed">ناموفق</option>
-                        <option value="Running">در حال اجرا</option>
-                        <option value="Queued">در صف</option>
-                    </select>
-                </div>
-                <div class="col-6 col-md-2">
-                    <select class="form-select form-select-sm" @bind="filterTrigger" @bind:after="OnFilterChanged">
-                        <option value="">همهٔ انواع</option>
-                        <option value="Scheduled">زمان‌بندی‌شده</option>
-                        <option value="Manual">دستی</option>
-                    </select>
-                </div>
-                <div class="col-6 col-md-3">
-                    <div class="input-group input-group-sm">
-                        <input class="form-control" placeholder="جستجو در نام فایل…" @bind="filterSearch" @bind:event="oninput" @onkeydown="OnSearchKey" />
-                        <button class="btn btn-outline-secondary" @onclick="OnFilterChanged">
-                            <i class="bi bi-search"></i>
-                        </button>
+    @* ﴾── تب راهنما ── *@
+    @if (tab == "info")
+    {
+        <div class="row g-3">
+            <div class="col-12 col-lg-7">
+                <div class="card h-100">
+                    <div class="card-header"><i class="bi bi-info-circle"></i> نکات مهم</div>
+                    <div class="card-body fs-8">
+                        <div class="alert alert-warning mb-3">
+                            <b>مسیر خروجی روی سرور SQL است، نه روی سرور برنامه.</b>
+                            <div class="mt-1">
+                                دستور <code class="num">BACKUP DATABASE</code> روی ماشین SQL Server اجرا می‌شود
+                                و فایل را همان‌جا می‌نویسد. مسیر باید روی همان ماشین معتبر و برای سرویس SQL قابل نوشتن باشد.
+                            </div>
+                        </div>
+                        <ul class="bp-list">
+                            <li><b>فایل خروجی</b> یک نسخهٔ کامل و استاندارد <code>.bak</code> است — در SSMS با
+                                <code class="num">RESTORE DATABASE</code> بازگردانی می‌شود.</li>
+                            <li><b>ماژول</b> مرز زمان‌بندی و مسیر است، نه محتوای فایل؛ هر برنامه یک بک‌آپ کامل می‌گیرد
+                                ولی کِی و کجا اجرا شود را شما تعیین می‌کنید.</li>
+                            <li><b>تعداد نسخهٔ نگه‌داری</b> از حجم دیسک محافظت می‌کند: نسخه‌های قدیمی‌تر از حد، خودکار پاک می‌شوند.</li>
+                            <li><b>تأیید سالم بودن</b> با <code class="num">RESTORE VERIFYONLY</code> انجام می‌شود و
+                                مطمئن می‌شوید فایل قابل بازگردانی است.</li>
+                        </ul>
                     </div>
-                </div>
-                <div class="col-12 col-md-2 text-md-end">
-                    <span class="badge text-bg-success">@history.SuccessCount موفق</span>
-                    <span class="badge text-bg-danger ms-1">@history.FailedCount ناموفق</span>
                 </div>
             </div>
-
-            @if (history.Items.Count == 0)
-            {
-                <div class="text-center text-muted py-4 fs-8">تاریخچه‌ای برای نمایش نیست.</div>
-            }
-            else
-            {
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover align-middle mb-0 fs-8">
-                        <thead class="table-light">
-                            <tr>
-                                <th>زمان</th>
-                                <th>ماژول</th>
-                                <th>نوع</th>
-                                <th>وضعیت</th>
-                                <th>فایل</th>
-                                <th>حجم</th>
-                                <th>مدت</th>
-                                <th>توسط</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var r in history.Items)
-                            {
+            <div class="col-12 col-lg-5">
+                <div class="card h-100">
+                    <div class="card-header"><i class="bi bi-hdd-network"></i> محیط SQL</div>
+                    <div class="card-body fs-8">
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                                <tr><td class="text-muted">دیتابیس</td><td class="num fw-bold" dir="ltr">@(env?.DatabaseName ?? "—")</td></tr>
+                                <tr><td class="text-muted">نسخه</td><td class="num" dir="ltr">@(env?.Version ?? "—")</td></tr>
+                                <tr><td class="text-muted">ویرایش</td><td class="num" dir="ltr">@(env?.Edition ?? "—")</td></tr>
                                 <tr>
-                                    <td class="num">
-                                        <div>@r.CreatedAt.ToFa()</div>
-                                        <div class="text-muted">@r.CreatedAt.HHMM()</div>
-                                    </td>
+                                    <td class="text-muted">فشرده‌سازی Native</td>
                                     <td>
-                                        <span class="badge text-bg-primary">@r.ModuleName</span>
-                                        @if (!string.IsNullOrWhiteSpace(r.PlanName))
+                                        @if (env?.NativeCompressionSupported == true)
                                         {
-                                            <div class="text-muted">@r.PlanName</div>
-                                        }
-                                    </td>
-                                    <td>
-                                        @if (r.Trigger == "Manual")
-                                        {
-                                            <span class="badge text-bg-info">دستی</span>
+                                            <span class="badge text-bg-success">پشتیبانی می‌شود</span>
                                         }
                                         else
                                         {
-                                            <span class="badge text-bg-secondary">زمان‌بندی</span>
+                                            <span class="badge text-bg-secondary">Zip</span>
                                         }
                                     </td>
-                                    <td>
-                                        @if (r.Status == "Success")
-                                        {
-                                            <span class="@StatusBadgeClass(r.Status)" title="@StatusTitle(r)">
-                                                <i class="bi bi-check-circle"></i> موفق
-                                            </span>
-                                            @if (r.VerifyPassed == true)
-                                            {
-                                                <i class="bi bi-shield-check text-success ms-1" title="VERIFYONLY تأیید شد"></i>
-                                            }
-                                        }
-                                        else if (r.Status == "Failed")
-                                        {
-                                            <span class="@StatusBadgeClass(r.Status)" title="@r.ErrorText">
-                                                <i class="bi bi-x-circle"></i> ناموفق
-                                            </span>
-                                        }
-                                        else if (r.Status == "Running")
-                                        {
-                                            <span class="@StatusBadgeClass(r.Status)">
-                                                <i class="bi bi-hourglass-split"></i> در حال اجرا
-                                            </span>
-                                        }
-                                        else
-                                        {
-                                            <span class="@StatusBadgeClass(r.Status)">@StatusFa(r.Status)</span>
-                                        }
-                                    </td>
-                                    <td class="text-truncate" dir="ltr" style="max-width:240px" title="@r.FilePath">
-                                        @(r.FileName ?? "—")
-                                    </td>
-                                    <td class="num">@FormatSize(r.SizeBytes)</td>
-                                    <td class="num">@FormatDuration(r.DurationMs)</td>
-                                    <td>@(r.TriggeredByName ?? "—")</td>
                                 </tr>
-                                @if (!string.IsNullOrWhiteSpace(r.ErrorText))
-                                {
-                                    <tr class="table-danger">
-                                        <td colspan="8" class="fs-8 py-1">
-                                            <i class="bi bi-exclamation-triangle"></i> @r.ErrorText
-                                        </td>
-                                    </tr>
-                                }
-                            }
-                        </tbody>
-                    </table>
-                </div>
-
-                @*  صفحه‌بندی *@
-                <div class="d-flex align-items-center justify-content-between mt-3 fs-8">
-                    <div class="text-muted">
-                        نمایش @history.Items.Count از @history.Total — حجم کل @FormatSize(history.TotalBytes)
-                    </div>
-                    <div class="d-flex gap-1">
-                        <button class="btn btn-sm btn-outline-secondary" disabled="@(history.Page <= 1)"
-                                @onclick="() => GoPage(history.Page - 1)">
-                            <i class="bi bi-chevron-right"></i> قبلی
-                        </button>
-                        <span class="btn btn-sm btn-light disabled num">صفحه @history.Page</span>
-                        <button class="btn btn-sm btn-outline-secondary"
-                                disabled="@(history.Page * history.PageSize >= history.Total)"
-                                @onclick="() => GoPage(history.Page + 1)">
-                            بعدی <i class="bi bi-chevron-left"></i>
-                        </button>
+                                <tr>
+                                    <td class="text-muted">مسیر پیش‌فرض</td>
+                                    <td class="num text-truncate" dir="ltr" style="max-width:220px" title="@env?.SuggestedPath">@(env?.SuggestedPath ?? "—")</td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
-            }
+            </div>
         </div>
-    </div>
+    }
+
+    <style>
+        .bp-stat {
+            display: flex; flex-wrap: wrap; gap: .5rem;
+            background: #fff; border: 1px solid #e5e7eb; border-radius: .7rem;
+            padding: .6rem .8rem; margin-bottom: 1rem;
+        }
+        .bp-stat-item {
+            display: flex; align-items: center; gap: .5rem;
+            padding: .25rem .6rem; border-left: 1px solid #f1f5f9;
+        }
+        .bp-stat-item:last-child { border-left: 0; }
+        .bp-stat-grow { flex: 1 1 220px; min-width: 0; }
+        .bp-stat-ico { color: #6366f1; font-size: 1.05rem; }
+        .bp-stat-lbl { font-size: .68rem; color: #94a3b8; line-height: 1.1; }
+        .bp-stat-val { font-size: .8rem; font-weight: 600; line-height: 1.4; }
+        .bp-tabs .nav-link {
+            border: 0; border-bottom: 2px solid transparent;
+            color: #64748b; font-size: .84rem; padding: .5rem .9rem;
+            background: transparent;
+        }
+        .bp-tabs .nav-link:hover { color: #4f46e5; }
+        .bp-tabs .nav-link.active {
+            color: #4f46e5; border-bottom-color: #4f46e5;
+            background: transparent; font-weight: 600;
+        }
+        .bp-list { padding-right: 1.1rem; margin: 0; line-height: 2; }
+        .bp-list li { margin-bottom: .3rem; }
+    </style>
 }
 
 @*  ── مودال ساخت/ویرایش برنامه ── *@
@@ -658,7 +795,7 @@ else
                                 @foreach (var d in browseDrives)
                                 {
                                     <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom"
-                                         style="cursor:pointer" @onclick="() => Browse(d + "\\")">
+                                         style="cursor:pointer" @onclick="() => Browse(d + '\\')">
                                         <i class="bi bi-hdd text-primary"></i>
                                         <b class="num" dir="ltr">@d</b>
                                     </div>
@@ -722,6 +859,11 @@ else
 }
 
 @code {
+    private int ActivePlanCount => plans.Count(p => p.IsEnabled);
+
+    /// <summary>تب فعال: plans | history | manual | info</summary>
+    private string tab = "plans";
+
     private bool loading = true, saving, pathTesting;
     private bool manualBusy, manualOk;
     private string? manualMessage, pathMessage;
@@ -768,6 +910,13 @@ else
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { loading = false; }
+    }
+
+    /// <summary>جابه‌جایی تب — تب تاریخچه داده‌اش را تازه می‌کند.</summary>
+    private async Task SwitchTab(string next)
+    {
+        tab = next;
+        if (next == "history") await LoadHistoryCore();
     }
 
     private async Task LoadHistory() => await LoadHistoryCore();
