@@ -681,13 +681,16 @@ public class TreasuryService : ITreasuryService
         return dto;
     }
 
-    public async Task<List<TrsSettlementInvoice>> GetOpenInvoicesAsync(int partyId, TreasuryKind kind)
+    public async Task<TrsOpenInvoicesResult> GetOpenInvoicesAsync(int partyId, TreasuryKind kind)
     {
-        if (partyId <= 0 || kind == TreasuryKind.Transfer) return new List<TrsSettlementInvoice>();
+        if (partyId <= 0 || kind == TreasuryKind.Transfer) return new TrsOpenInvoicesResult();
 
         var invoiceKinds = kind == TreasuryKind.Receipt
             ? new[] { InvoiceKind.Sale, InvoiceKind.PurchaseReturn }
             : new[] { InvoiceKind.Purchase, InvoiceKind.SaleReturn };
+        var oppositeKinds = kind == TreasuryKind.Receipt
+            ? new[] { InvoiceKind.Purchase, InvoiceKind.SaleReturn }
+            : new[] { InvoiceKind.Sale, InvoiceKind.PurchaseReturn };
 
         // فقط فاکتورهای قطعیِ نسیه قابل تخصیص به دریافت/پرداخت خزانه هستند.
         var invoices = await _db.FacInvoices.AsNoTracking()
@@ -708,16 +711,62 @@ public class TreasuryService : ITreasuryService
             })
             .ToListAsync();
 
-        if (invoices.Count == 0) return invoices;
-
-        var settled = await GetConfirmedInvoiceSettlementsAsync(invoices.Select(i => i.InvoiceId).ToList());
-        foreach (var invoice in invoices)
+        var result = new TrsOpenInvoicesResult();
+        if (invoices.Count > 0)
         {
-            invoice.SettledAmount = Math.Min(invoice.InvoiceTotal, settled.GetValueOrDefault(invoice.InvoiceId));
-            invoice.RemainingAmount = Math.Max(0, invoice.InvoiceTotal - invoice.SettledAmount);
+            var settled = await GetConfirmedInvoiceSettlementsAsync(invoices.Select(i => i.InvoiceId).ToList());
+            foreach (var invoice in invoices)
+            {
+                invoice.SettledAmount = Math.Min(invoice.InvoiceTotal, settled.GetValueOrDefault(invoice.InvoiceId));
+                invoice.RemainingAmount = Math.Max(0, invoice.InvoiceTotal - invoice.SettledAmount);
+            }
+
+            result.Invoices = invoices.Where(i => i.RemainingAmount > 0).ToList();
+            result.SettledCreditCount = invoices.Count - result.Invoices.Count;
         }
 
-        return invoices.Where(i => i.RemainingAmount > 0).ToList();
+        // شمارنده‌های توضیحی برای حالت «موردی یافت نشد» — تا فرم بتواند دلیل دقیق را بگوید.
+        result.CashCount = await _db.FacInvoices.AsNoTracking().CountAsync(i =>
+            i.PartyId == partyId
+            && i.Status == InvoiceStatus.Confirmed
+            && i.Settlement == SettlementType.Cash
+            && invoiceKinds.Contains(i.Kind)
+            && i.TotalNet > 0);
+
+        result.DraftCount = await _db.FacInvoices.AsNoTracking().CountAsync(i =>
+            i.PartyId == partyId
+            && i.Status == InvoiceStatus.Draft
+            && invoiceKinds.Contains(i.Kind)
+            && i.TotalNet > 0);
+
+        result.OppositeKindCount = await _db.FacInvoices.AsNoTracking().CountAsync(i =>
+            i.PartyId == partyId
+            && i.Status == InvoiceStatus.Confirmed
+            && i.Settlement == SettlementType.Credit
+            && oppositeKinds.Contains(i.Kind)
+            && i.TotalNet > 0);
+
+        result.ShopOpenCount = await GetShopOpenInvoiceCountAsync(partyId, kind);
+        return result;
+    }
+
+    /// <summary>
+    /// شمار فاکتورهای بازِ فروش/خرید فروشگاه (سند فروشگاهی) طرف حساب.
+    /// این فاکتورها در «تخصیص به فاکتورها» نمی‌آیند (ماژول جدا با تسویهٔ خودش)
+    /// و فقط برای توضیح «چرا فاکتوری نمایش داده نمی‌شود» شمرده می‌شوند.
+    /// </summary>
+    private async Task<int> GetShopOpenInvoiceCountAsync(int partyId, TreasuryKind kind)
+    {
+        var type = kind == TreasuryKind.Receipt ? TransactionType.Sale : TransactionType.Purchase;
+        var company = _db.ActiveCompanyId;
+        if (company == 0) return 0;
+        var q = _db.Transactions.AsNoTracking()
+            .Where(t => t.PartyId == partyId
+                        && t.Type == type
+                        && t.Amount - t.SettledAmount > 0
+                        && !_db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id));
+        if (company is > 0) q = q.Where(t => t.CompanyId == company);
+        return await q.CountAsync();
     }
 
     /// <summary>

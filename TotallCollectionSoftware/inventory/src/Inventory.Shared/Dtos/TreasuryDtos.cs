@@ -253,6 +253,34 @@ public class TrsSettlementInvoice
     };
 }
 
+/// <summary>
+/// نتیجهٔ «فاکتورهای باز» یک طرف حساب: فهرست تخصیص‌پذیر + شمارنده‌های توضیحی
+/// تا وقتی چیزی یافت نشد، فرم بتواند دلیل دقیق «فاکتوری نمایش داده نمی‌شود» را بگوید.
+/// </summary>
+public class TrsOpenInvoicesResult
+{
+    /// <summary>فاکتورهای نسیهٔ قطعیِ همین جهت با ماندهٔ باز — قابل تخصیص</summary>
+    public List<TrsSettlementInvoice> Invoices { get; set; } = new();
+
+    /// <summary>فاکتورهای نسیهٔ قطعیِ همین جهت که مانده‌شان صفر است (کامل تسویه شده‌اند)</summary>
+    public int SettledCreditCount { get; set; }
+
+    /// <summary>فاکتورهای قطعیِ نقدی همین جهت — در زمان صدور تسویه شده‌اند</summary>
+    public int CashCount { get; set; }
+
+    /// <summary>فاکتورهای پیش‌نویس همین جهت که هنوز قطعی نشده‌اند</summary>
+    public int DraftCount { get; set; }
+
+    /// <summary>فاکتورهای نسیهٔ قطعیِ باز در جهت مخالف سند (مثلاً فاکتور خرید برای سند دریافت)</summary>
+    public int OppositeKindCount { get; set; }
+
+    /// <summary>
+    /// فاکتورهای بازِ فروش/خرید فروشگاه (سند فروشگاهی) این طرف حساب؛
+    /// این‌ها در «تخصیص به فاکتورها» نمی‌آیند و از خودِ فاکتور تسویه می‌شوند — فقط برای راهنمایی.
+    /// </summary>
+    public int ShopOpenCount { get; set; }
+}
+
 // ============================ ۳) چک ============================
 
 /// <summary>یک برگ چک دریافتی یا پرداختی</summary>

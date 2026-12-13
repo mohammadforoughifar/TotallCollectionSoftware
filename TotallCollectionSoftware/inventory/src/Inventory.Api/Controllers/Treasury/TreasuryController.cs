@@ -101,9 +101,9 @@ public class TrsVouchersController : RbacControllerBase
     public async Task<ActionResult<TrsVoucher>> Settle(int invoiceId)
         => Ok(await _svc.NewSettlementAsync(invoiceId));
 
-    /// <summary>فاکتورهای باز و قابل تسویهٔ یک طرف حساب</summary>
+    /// <summary>فاکتورهای باز و قابل تسویهٔ یک طرف حساب + شمارنده‌های توضیحی حالت خالی</summary>
     [HttpGet("open-invoices")]
-    public async Task<ActionResult<List<TrsSettlementInvoice>>> OpenInvoices(
+    public async Task<ActionResult<TrsOpenInvoicesResult>> OpenInvoices(
         [FromQuery] int partyId, [FromQuery] TreasuryKind kind = TreasuryKind.Receipt)
         => Ok(await _svc.GetOpenInvoicesAsync(partyId, kind));
 
