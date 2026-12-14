@@ -461,6 +461,9 @@
                     <NavLink class="nav-link" href="orders/sale" @onclick="NotifyClose">
                         <i class="bi bi-cart3"></i><span>فروش</span>
                     </NavLink>
+                    <NavLink class="nav-link" href="orders/sale?tab=proforma" @onclick="NotifyClose">
+                        <i class="bi bi-file-earmark-text"></i><span>پیش‌فاکتور فروش</span>
+                    </NavLink>
                 }
                 @if (ShopAccess.CanSee(Auth, "Scrap"))
                 {
