@@ -655,13 +655,14 @@ public partial class InventoryService : IInventoryService
 
         if (amount < 0)
             throw new InvalidOperationException("مبلغ پورسانت نمی‌تواند منفی باشد.");
-        if (amount != decimal.Round(amount, 2))
-            throw new InvalidOperationException("مبلغ پورسانت حداکثر می‌تواند دو رقم اعشار داشته باشد.");
+        // مبالغ سامانه اعشار ندارند: پورسانت هم باید ریال صحیح باشد.
+        if (amount != decimal.Round(amount, 0))
+            throw new InvalidOperationException("مبلغ پورسانت باید به ریال صحیح و بدون اعشار باشد.");
         if (txn.ReferrerId is not > 0)
             throw new InvalidOperationException("برای ثبت پورسانت، ابتدا معرف سند فروش را انتخاب کنید.");
 
         txn.CommissionIsManual = true;
-        txn.CommissionOverrideAmount = decimal.Round(amount, 2);
+        txn.CommissionOverrideAmount = SaleReferrerCommission.Round(amount);
     }
 
     /// <summary>
@@ -703,7 +704,8 @@ public partial class InventoryService : IInventoryService
             if (i == order.Lines.Count - 1)
                 part = Math.Max(0m, total - assigned);
             else
-                part = decimal.Round(total * Math.Max(0m, line.Commission ?? 0m) / basis, 2);
+                // پورسانت سطری هم ریال صحیح است؛ باقی‌ماندهٔ گرد کردن به سطر آخر می‌رود.
+                part = SaleReferrerCommission.Round(total * Math.Max(0m, line.Commission ?? 0m) / basis);
             assigned += part;
             line.Commission = part;
         }
@@ -856,9 +858,12 @@ public partial class InventoryService : IInventoryService
         if (order.Type == TransactionType.Sale && order.CommissionIsManual &&
             order.CommissionOverrideAmount is decimal manualCommission)
         {
-            var cap = Math.Max(0m, order.TotalProfit ?? 0m);
-            order.CommissionClamped = manualCommission > cap;
-            order.CommissionAmount = order.CommissionClamped ? cap : manualCommission;
+            // پورسانت همیشه ریال صحیح است؛ سقف هم به ریال کامل (به پایین) گرفته می‌شود تا
+            // سود خالص هیچ‌گاه منفی نشود.
+            var cap = Math.Max(0m, decimal.Floor(order.TotalProfit ?? 0m));
+            var rounded = SaleReferrerCommission.Round(manualCommission);
+            order.CommissionClamped = rounded > cap;
+            order.CommissionAmount = order.CommissionClamped ? cap : rounded;
             DistributeManualCommission(order, order.CommissionAmount.Value);
         }
 

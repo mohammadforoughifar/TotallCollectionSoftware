@@ -702,7 +702,7 @@
                                             <div class="order-line-value">
                                                 @if (l.ProductId > 0 && l.Qty > 0)
                                                 {
-                                                    <span class="text-primary">@(CommissionRatesKnown ? LineCommission(l).MoneyExact() : "نامشخص")</span>
+                                                    <span class="text-primary">@(CommissionRatesKnown ? LineCommission(l).Money() : "نامشخص")</span>
                                                 }
                                                 else
                                                 {
@@ -776,7 +776,7 @@
                                         <div class="fs-9 text-muted mb-1">
                                             پورسانت@(HasManualCommission ? " (دستی)" : "")
                                         </div>
-                                        <div class="fw-bold fs-7 num text-primary">@effectiveCommission.MoneyExact()</div>
+                                        <div class="fw-bold fs-7 num text-primary">@effectiveCommission.Money()</div>
                                     </td>
                                 }
                             }
@@ -834,11 +834,11 @@
                                     <i class="bi bi-cpu"></i><span>سیستمی@(AutoRateText)</span>
                                 }
                             </span>
-                            <input id="orderCommissionInput" type="text" inputmode="decimal" dir="ltr"
+                            <input id="orderCommissionInput" type="text" inputmode="numeric" dir="ltr"
                                    class="form-control form-control-sm num text-primary text-center @(CommissionExceedsProfit || CommissionInputInvalid ? "border-danger is-invalid" : "")"
                                    style="max-width: 13rem;"
                                    value="@CommissionInputText"
-                                   placeholder="@(CommissionRatesKnown ? totalCommission.ToString("0.##") : "مبلغ پورسانت")"
+                                   placeholder="@(CommissionRatesKnown ? totalCommission.Money() : "مبلغ پورسانت")"
                                    @oninput="OnCommissionInput"
                                    data-order-commission-input />
                             <span class="text-muted">ریال</span>
@@ -851,7 +851,7 @@
                                 @if (CommissionRatesKnown && ManualCommissionValue is not null)
                                 {
                                     <span class="text-muted fs-9" data-commission-suggest>
-                                        پیشنهاد سیستم: @SystemTotalCommission.MoneyExact()
+                                        پیشنهاد سیستم: @SystemTotalCommission.Money()
                                     </span>
                                 }
                             }
@@ -860,7 +860,7 @@
                         {
                             <div>
                                 <span class="text-muted ms-1">سود خالص:</span>
-                                <span class="fw-700 num @(effectiveNetProfit >= 0 ? "text-success" : "text-danger")" data-order-net-profit>@effectiveNetProfit.MoneyExact()</span> ریال
+                                <span class="fw-700 num @(effectiveNetProfit >= 0 ? "text-success" : "text-danger")" data-order-net-profit>@effectiveNetProfit.Money()</span> ریال
                             </div>
                         }
                     }
@@ -869,15 +869,15 @@
                 {
                     <div class="alert alert-warning py-2 px-3 fs-8 mt-2 mb-0" role="alert" data-commission-invalid>
                         <i class="bi bi-exclamation-triangle ms-1"></i>
-                        مبلغ پورسانت واردشده معتبر نیست (منفی یا غیرعددی). یک مبلغ صفر یا مثبت وارد کنید، یا دکمهٔ «سیستمی» را بزنید تا خودکار محاسبه شود.
+                        مبلغ پورسانت واردشده معتبر نیست؛ باید عددی صحیح، بدون اعشار و صفر یا مثبت باشد. یا دکمهٔ «سیستمی» را بزنید تا خودکار محاسبه شود.
                     </div>
                 }
                 @if (referrerId > 0 && CommissionExceedsProfit)
                 {
                     <div class="alert alert-danger py-2 px-3 fs-8 mt-2 mb-0" role="alert" data-order-commission-warning>
                         <i class="bi bi-exclamation-triangle ms-1"></i>
-                        پورسانت @effectiveCommission.MoneyExact() ریال از سود سند (@totalProfit.MoneyExact() ریال) بیشتر است و سود خالص را منفی می‌کند؛
-                        ثبت سند تا اصلاح مبلغ پورسانت ممکن نیست. حداکثر مبلغ مجاز @Math.Max(0m, totalProfit).MoneyExact() ریال است.
+                        پورسانت @effectiveCommission.Money() ریال از سود سند (@totalProfit.Money() ریال) بیشتر است و سود خالص را منفی می‌کند؛
+                        ثبت سند تا اصلاح مبلغ پورسانت ممکن نیست. حداکثر مبلغ مجاز @Math.Max(0m, totalProfit).Money() ریال است.
                     </div>
                 }
             }
@@ -2318,7 +2318,7 @@
     private string CommissionInputText =>
         HasManualCommission
             ? (commissionOverrideText ?? "")
-            : (CommissionRatesKnown ? totalCommission.ToString("0.##") : "");
+            : (CommissionRatesKnown ? totalCommission.Money() : "");
 
     /// <summary>پورسانت مؤثر (همان چیزی که سرور ثبت می‌کند، پیش از نگهبان سود).</summary>
     private decimal effectiveCommission => ManualCommissionValue ?? (CommissionRatesKnown ? totalCommission : 0m);
@@ -2330,7 +2330,7 @@
     private decimal SystemTotalCommission =>
         lines.Where(l => l.ProductId > 0 && l.Qty > 0).Sum(SystemLineCommission);
 
-    /// <summary>ورودی دستی نامعتبر است (منفی/غیرعددی) — تا اصلاح، ثبت سند ممکن نیست.</summary>
+    /// <summary>ورودی دستی نامعتبر است (منفی/غیرعددی/اعشاری) — تا اصلاح، ثبت سند ممکن نیست.</summary>
     private bool CommissionInputInvalid => HasManualCommission && ManualCommissionValue is null;
 
     /// <summary>درصد معرف برای نمایش کنار نشانگر «سیستمی».</summary>
@@ -2363,8 +2363,11 @@
             else if (ch is >= '٠' and <= '٩') sb.Append((char)('0' + (ch - '٠')));
             else if (ch != ',' && ch != ' ' && ch != '٬') sb.Append(ch);
         }
-        return decimal.TryParse(sb.ToString(), System.Globalization.NumberStyles.Number,
-            System.Globalization.CultureInfo.InvariantCulture, out value) && value >= 0m;
+        if (!decimal.TryParse(sb.ToString(), System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out value) || value < 0m)
+            return false;
+        // مبالغ سامانه اعشار ندارند؛ پورسانت هم باید ریال صحیح باشد.
+        return value == decimal.Round(value, 0);
     }
 
     /// <summary>ورودی کاربر در تک‌باکس پورسانت.</summary>
@@ -2378,7 +2381,18 @@
             return;
         }
         commissionTouched = true;
-        commissionOverrideText = text;
+        // قالب‌بندی زندهٔ همان کادر: ارقام فارسی + جداکنندهٔ سه‌رقمی، همراه با
+        // اضافه/کم شدن رقم‌ها. ورودی اعشاری یا غیرعددی دست‌نخورده می‌ماند تا
+        // پیام اعتبارسنجی دیده شود (به‌جای اینکه بی‌صدا تغییر کند).
+        var digits = Fa.ToEn(text).Replace(",", "").Replace("٬", "").Replace(" ", "").Trim();
+        if (digits.Length == 0 || !digits.All(ch => ch is >= '0' and <= '9') ||
+            !decimal.TryParse(digits, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var value))
+        {
+            commissionOverrideText = text;
+            return;
+        }
+        commissionOverrideText = value.Money();
     }
 
     /// <summary>بازگشت به پورسانت محاسباتی سیستم (پیشنهاد درصد معرف).</summary>
@@ -2424,13 +2438,23 @@
     {
         var systemValue = SystemLineCommission(l);
         if (ManualCommissionValue is not decimal manual) return systemValue;
-        var basis = lines.Where(x => x.ProductId > 0 && x.Qty > 0).Sum(SystemLineCommission);
+        var eligible = lines.Where(x => x.ProductId > 0 && x.Qty > 0).ToList();
+        var basis = eligible.Sum(SystemLineCommission);
         if (basis <= 0m)
         {
-            var first = lines.FirstOrDefault(x => x.ProductId > 0 && x.Qty > 0);
+            var first = eligible.FirstOrDefault();
             return ReferenceEquals(first, l) ? manual : 0m;
         }
-        return decimal.Round(manual * systemValue / basis, 2);
+        // هر سطر ریال صحیح است؛ باقی‌ماندهٔ گرد کردن در سطر آخر نگه داشته می‌شود
+        // تا جمع سطرها دقیقاً همان پورسانت سند بماند (مثل توزیع سمت سرور).
+        if (eligible.Count > 0 && ReferenceEquals(eligible[^1], l))
+        {
+            decimal assigned = 0m;
+            foreach (var line in eligible.Take(eligible.Count - 1))
+                assigned += SaleReferrerCommission.Round(manual * SystemLineCommission(line) / basis);
+            return Math.Max(0m, manual - assigned);
+        }
+        return SaleReferrerCommission.Round(manual * systemValue / basis);
     }
 
     /// <summary>پورسانت تخمینی سطر: کالا = درصد × سود سطر (سود منفی=۰) | خدمات = درصد × مبلغ سطر.</summary>
@@ -2672,7 +2696,7 @@
                 if (o.CommissionIsManual && o.CommissionOverrideAmount is decimal savedCommission)
                 {
                     commissionTouched = true;
-                    commissionOverrideText = savedCommission.ToString("0.##");
+                    commissionOverrideText = savedCommission.Money();
                 }
 
                 // بارگذاری اطلاعات پرداخت (خرید و فروش) — اجزای ترکیبی
@@ -3301,7 +3325,7 @@
         // پورسانت دستی که سود را منفی می‌کند، اجازهٔ رفتن به مرحلهٔ پرداخت هم ندارد.
         if (Type == TransactionType.Sale && CommissionExceedsProfit)
         {
-            ShowFormError($"پورسانت {effectiveCommission.MoneyExact()} ریال از سود سند ({totalProfit.MoneyExact()} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {Math.Max(0m, totalProfit).MoneyExact()} ریال است.");
+            ShowFormError($"پورسانت {effectiveCommission.Money()} ریال از سود سند ({totalProfit.Money()} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {Math.Max(0m, totalProfit).Money()} ریال است.");
             return;
         }
         if (!saving && ValidateInvoice())
@@ -3583,12 +3607,12 @@
         // پورسانت دستی نباید سود سند را منفی کند (سرور هم همین را مستقل بررسی می‌کند).
         if (Type == TransactionType.Sale && HasManualCommission && ManualCommissionValue is null)
         {
-            ShowFormError("مبلغ پورسانت معتبر نیست؛ عددی صفر یا بزرگ‌تر وارد کنید یا آن را خالی بگذارید تا سیستم محاسبه کند.");
+            ShowFormError("مبلغ پورسانت باید عددی صحیح و بدون اعشار باشد؛ مبلغ نامعتبر را اصلاح کنید یا آن را خالی بگذارید تا سیستم محاسبه کند.");
             return;
         }
         if (Type == TransactionType.Sale && CommissionExceedsProfit)
         {
-            ShowFormError($"پورسانت {effectiveCommission.MoneyExact()} ریال از سود سند ({totalProfit.MoneyExact()} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {Math.Max(0m, totalProfit).MoneyExact()} ریال است.");
+            ShowFormError($"پورسانت {effectiveCommission.Money()} ریال از سود سند ({totalProfit.Money()} ریال) بیشتر است و سود خالص را منفی می‌کند؛ حداکثر مبلغ مجاز {Math.Max(0m, totalProfit).Money()} ریال است.");
             return;
         }
         var validLines = lines.Where(l => l.ProductId > 0 && l.Qty > 0).ToList();
