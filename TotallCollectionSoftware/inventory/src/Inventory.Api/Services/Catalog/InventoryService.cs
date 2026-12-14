@@ -1149,6 +1149,8 @@ public partial class InventoryService : IInventoryService
         ("barcode", new[] { "بارکد" }),
         ("desc", new[] { "توضیحات", "شرح" }),
         // موجودی اول دوره (فقط کالا): مقدار مثبت، سند خرید افتتاحیه در انبار انتخاب‌شده می‌سازد.
+        ("warehouse", new[] { "انبار کالا", "انبار" }),
+        ("image", new[] { "آدرس تصویر" }),
         ("initialQty", new[] { "موجودی اول دوره", "تعداد اولیه", "موجودی اولیه", "موجودی ابتدای دوره",
                                "تعداد اول دوره", "موجودی", "تعداد موجودی", "موجودی افتتاحیه", "مانده اولیه", "افتتاحیه" }),
         ("vat", new[] { "ارزش افزوده", "مالیات بر ارزش افزوده", "VAT" }),
@@ -1170,7 +1172,7 @@ public partial class InventoryService : IInventoryService
             ["barcode"] = 9, ["desc"] = 10, ["vat"] = 0, ["status"] = 0, ["taxCode"] = 0,
             ["initialQty"] = 0
         };
-        // حداکثر ۲۰ ستون کافی است (قالب رسمی ۱۴ ستون دارد). خواندن سلول خالی
+        // حداکثر ۲۰ ستون کافی است (قالب کالا ۱۶ ستون دارد). خواندن سلول خالی
         // در ClosedXML بیخطر است و وابستگی به LastCellUsed روی سطر خالی نداریم.
         var headers = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var c = 1; c <= 20; c++)
@@ -1256,6 +1258,8 @@ public partial class InventoryService : IInventoryService
         result.NextRow = endRow < lastRow ? endRow + 1 : 0;
 
         var cols = ResolveImportColumns(ws.Row(1));
+        var warehouses = await _db.Warehouses.AsNoTracking().Where(w => w.IsActive)
+            .Select(w => new { w.Id, w.Name }).ToListAsync();
         string Text(ClosedXML.Excel.IXLRow row, string key)
             => cols.TryGetValue(key, out var c) && c > 0 ? row.Cell(c).GetString().Trim() : "";
         decimal Whole(ClosedXML.Excel.IXLRow row, string key)
@@ -1287,8 +1291,18 @@ public partial class InventoryService : IInventoryService
                 var taxCode = Text(row, "taxCode");
                 var vat = Vat(row);
                 var active = Active(row);
-                // «موجودی» (نام‌های قدیمی «تعداد اولیه / موجودی اول دوره» هم پذیرفته می‌شوند)
-                // = موجودی اول دورهٔ همان سطر؛ هم روی کالا و هم به‌صورت سند خرید افتتاحیه ثبت می‌شود.
+                var warehouse = isService ? "" : Text(row, "warehouse");
+                var destination = warehouseId;
+                if (warehouse.Length > 0)
+                {
+                    var matches = warehouses.Where(w => w.Name.Trim() == warehouse).ToList();
+                    if (matches.Count != 1)
+                        throw new InvalidOperationException($"انبار فعال «{warehouse}» یافت نشد یا نام آن تکراری است.");
+                    destination = matches[0].Id;
+                }
+                var image = isService ? "" : Text(row, "image");
+                if (image.Length > 0 && !await _db.Products.AnyAsync(p => p.ImageUrl == image))
+                    throw new InvalidOperationException("آدرس تصویر باید متعلق به تصویر ثبت‌شده در همین مجموعه باشد.");
                 var openingQty = isService ? 0m : Number(row, "initialQty");
                 var initialQty = openingQty;
 
@@ -1296,12 +1310,10 @@ public partial class InventoryService : IInventoryService
                     throw new InvalidOperationException(isService ? "نام خدمت خالی است." : "نام کالا خالی است.");
                 if (purchase < 0 || sale < 0 || reorder < 0 || maxStock < 0 || initialQty < 0)
                     throw new InvalidOperationException("مقادیر عددی نمیتوانند منفی باشند.");
-                if (openingQty < 0)
-                    throw new InvalidOperationException("موجودی نمی‌تواند منفی باشد.");
-                if (openingQty != decimal.Round(openingQty, 2))
-                    throw new InvalidOperationException("موجودی حداکثر تا دو رقم اعشار قابل ثبت است.");
-                if (openingQty > 0 && warehouseId is null or <= 0)
-                    throw new InvalidOperationException("برای ثبت موجودی، انبار مقصد را در پنجرهٔ ورود اکسل انتخاب کنید.");
+                // A shared purchase has one warehouse and two decimal places.
+                // Use the manual form's atomic Initial document for other rows.
+                var manualOpening = openingQty > 0 &&
+                    (warehouse.Length > 0 || openingQty != decimal.Round(openingQty, 2));
 
                 var savedProduct = await SaveProductAsync(new Product
                 {
@@ -1319,16 +1331,12 @@ public partial class InventoryService : IInventoryService
                     InvoiceVatValue = vat,
                     IsActive = active,
                     IsService = isService,
-                    WarehouseId = isService ? null : warehouseId is > 0 ? warehouseId : null,
-                    // موجودی اول دوره از مسیر «سند خرید افتتاحیه» پایین‌تر ثبت می‌شود؛
-                    // اگر همین‌جا هم InitialQuantity داده شود موجودی دو بار جمع می‌شد.
-                    InitialQuantity = null
+                    WarehouseId = isService ? null : destination,
+                    ImageUrl = NullIfEmpty(image),
+                    InitialQuantity = manualOpening ? openingQty : null
                 }, idOnly: true);
 
-                // Send only successful products with positive opening quantity to
-                // the final purchase document. Do not create a document per row or
-                // per HTTP batch: one Excel import means one opening-stock purchase.
-                if (!isService && openingQty > 0)
+                if (!manualOpening && openingQty > 0)
                     result.StockLines.Add(new ExcelImportStockLine
                     {
                         Row = r, ProductId = savedProduct.Id, Quantity = openingQty, Price = purchase
@@ -1496,11 +1504,32 @@ public partial class InventoryService : IInventoryService
             : throw new InvalidOperationException($"مقدار «{cell.GetString()}» عدد معتبری نیست.");
     }
 
+    public async Task<Dictionary<int, Product>> GetExcelProductDetailsAsync(int[] ids, int? warehouseId)
+    {
+        var names = await _db.Warehouses.ToDictionaryAsync(w => w.Id, w => w.Name);
+        var products = await _db.Products.AsNoTracking().Where(p => ids.Contains(p.Id))
+            .Select(p => new Product { Id = p.Id, Category = p.Category, WarehouseId = p.WarehouseId,
+                ImageUrl = p.ImageUrl, InitialQuantity = 0m }).ToDictionaryAsync(p => p.Id);
+        foreach (var product in products.Values)
+            product.WarehouseName = names.GetValueOrDefault(product.WarehouseId ?? 0);
+
+        var lines = await _db.Transactions.AsNoTracking()
+            .Where(t => (!warehouseId.HasValue || t.WarehouseId == warehouseId) &&
+                (t.Type == TransactionType.Initial || (t.Type == TransactionType.Purchase &&
+                    t.Description != null && t.Description.StartsWith("[OPENING:STOCK]"))))
+            .SelectMany(t => t.Lines).Where(l => ids.Contains(l.ProductId))
+            .Select(l => new { l.ProductId, l.Quantity }).ToListAsync();
+        foreach (var line in lines)
+            if (products.TryGetValue(line.ProductId, out var product))
+                product.InitialQuantity += line.Quantity;
+        return products;
+    }
+
     internal static string[] ProductTemplateHeaders(ProductImportKind kind)
     {
         var isService = kind == ProductImportKind.Services;
         // ترتیب ۱۰ ستون اول با فایلهای قدیمی یکسان است؛ ستونهای تازه به انتها اضافه شدهاند.
-        return new[]
+        var headers = new[]
         {
             isService ? "کد خدمت" : "کد کالا",
             isService ? "نام خدمت" : "نام کالا",
@@ -1509,6 +1538,7 @@ public partial class InventoryService : IInventoryService
             isService ? "وضعیت خدمت" : "وضعیت کالا", "شناسه مالیاتی",
             isService ? "تعداد اولیه" : "موجودی اول دوره"
         };
+        return isService ? headers : headers.Concat(new[] { "انبار کالا", "آدرس تصویر" }).ToArray();
     }
 
     /// <summary>ساخت فایل اکسل نمونه برای ورود گروهی کالا «یا» خدمات (با دو سطر مثال).</summary>

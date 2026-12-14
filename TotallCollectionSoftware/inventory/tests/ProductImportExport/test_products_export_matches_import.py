@@ -24,13 +24,22 @@ class ProductExportImportFormatTests(unittest.TestCase):
         self.assertIn("BuildProductImportSheetsAsync", EXPORT_INTERFACE)
 
     def test_goods_and_service_rows_match_the_import_column_order(self):
-        self.assertIn("p.Code, p.Name, p.CategoryName, p.Unit,", EXPORT)
+        self.assertIn("p.Code, p.Name, detail.Category ?? p.CategoryName, p.Unit,", EXPORT)
         self.assertIn("p.PurchasePrice, p.SalePrice, p.ReorderPoint, p.MaxStock,", EXPORT)
         self.assertIn("p.Barcode, p.Description, p.InvoiceVatValue,", EXPORT)
         self.assertIn('p.IsActive ? "فعال" : "غیرفعال", p.TaxCode,', EXPORT)
-        self.assertIn("isService ? 0m : p.TotalStock", EXPORT)
+        self.assertIn("isService ? 0m : detail.InitialQuantity", EXPORT)
         self.assertIn('Title = isService ? "خدمات" : "کالاها"', EXPORT)
         self.assertIn('ShowRowNumbers = false', EXPORT)
+
+    def test_opening_documents_and_manual_fields(self):
+        self.assertIn("t.Type == TransactionType.Initial", INVENTORY)
+        self.assertIn('t.Description.StartsWith("[OPENING:STOCK]")', INVENTORY)
+        self.assertIn("product.InitialQuantity += line.Quantity", INVENTORY)
+        self.assertIn("cells.Add(detail.WarehouseName)", EXPORT)
+        self.assertIn("cells.Add(detail.ImageUrl)", EXPORT)
+        self.assertIn("InitialQuantity = manualOpening ? openingQty : null", INVENTORY)
+        self.assertIn("if (!manualOpening && openingQty > 0)", INVENTORY)
 
     def test_product_excel_endpoint_uses_a_raw_import_compatible_workbook(self):
         self.assertIn('isExcel && report.Key.Equals("inv-products", StringComparison.OrdinalIgnoreCase)', EXPORT_CONTROLLER)

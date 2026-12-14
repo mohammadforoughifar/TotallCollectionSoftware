@@ -52,15 +52,17 @@ public record ExportReport(string Key, string Title, string Module, string RbacM
 /// </summary>
 public class ExportService : IExportService
 {
+    private readonly IInventoryService _catalog;
     private readonly IWarehousingService _wh;
     private readonly IAccountingService _acc;
     private readonly IInvoicingService _fac;
     private readonly ITreasuryService _trs;
     private readonly IStocktakingService _stk;
 
-    public ExportService(IWarehousingService wh, IAccountingService acc,
+    public ExportService(IInventoryService catalog, IWarehousingService wh, IAccountingService acc,
         IInvoicingService fac, ITreasuryService trs, IStocktakingService stk)
     {
+        _catalog = catalog;
         _wh = wh;
         _acc = acc;
         _fac = fac;
@@ -306,14 +308,15 @@ public class ExportService : IExportService
             throw new InvalidOperationException(
                 $"تعداد ردیف‌های منطبق ({page.TotalCount}) از سقف خروجی ({page.Items.Count}) بیشتر است؛ برای جلوگیری از فایل ناقص، فیلترها را محدودتر کنید.");
 
+        var details = await _catalog.GetExcelProductDetailsAsync(page.Items.Select(p => p.Id).ToArray(), q.WarehouseId);
         return new[]
         {
-            ProductImportSheet(ProductImportKind.Goods, page.Items.Where(p => !p.IsService)),
-            ProductImportSheet(ProductImportKind.Services, page.Items.Where(p => p.IsService))
+            ProductImportSheet(ProductImportKind.Goods, page.Items.Where(p => !p.IsService), details),
+            ProductImportSheet(ProductImportKind.Services, page.Items.Where(p => p.IsService), details)
         };
     }
 
-    private static ExportSpec ProductImportSheet(ProductImportKind kind, IEnumerable<InvProduct> products)
+    private static ExportSpec ProductImportSheet(ProductImportKind kind, IEnumerable<InvProduct> products, Dictionary<int, Product> details)
     {
         var isService = kind == ProductImportKind.Services;
         var headers = InventoryService.ProductTemplateHeaders(kind);
@@ -332,9 +335,11 @@ public class ExportService : IExportService
             (ExportValueKind.Number, 16, false, true),
             (ExportValueKind.Text, 16, false, false),
             (ExportValueKind.Text, 22, false, false),
-            (ExportValueKind.Number, 20, false, true)
+            (ExportValueKind.Number, 20, false, true),
+            (ExportValueKind.Text, 24, false, false),
+            (ExportValueKind.Text, 48, false, false)
         };
-        if (headers.Length != formats.Length)
+        if (headers.Length != formats.Length - (isService ? 2 : 0))
             throw new InvalidOperationException("تعداد ستون‌های قالب ورود کالا با خروجی اکسل سازگار نیست.");
 
         var spec = new ExportSpec
@@ -356,12 +361,21 @@ public class ExportService : IExportService
 
         foreach (var p in products)
         {
-            spec.Rows.Add(new ExportRow(
-                p.Code, p.Name, p.CategoryName, p.Unit,
+            var detail = details[p.Id];
+            var cells = new List<object?>
+            {
+                p.Code, p.Name, detail.Category ?? p.CategoryName, p.Unit,
                 p.PurchasePrice, p.SalePrice, p.ReorderPoint, p.MaxStock,
                 p.Barcode, p.Description, p.InvoiceVatValue,
                 p.IsActive ? "فعال" : "غیرفعال", p.TaxCode,
-                isService ? 0m : p.TotalStock));
+                isService ? 0m : detail.InitialQuantity
+            };
+            if (!isService)
+            {
+                cells.Add(detail.WarehouseName);
+                cells.Add(detail.ImageUrl);
+            }
+            spec.Rows.Add(new ExportRow(cells.ToArray()));
         }
         return spec;
     }

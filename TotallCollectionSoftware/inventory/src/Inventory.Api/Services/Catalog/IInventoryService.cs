@@ -39,6 +39,7 @@ public interface IInventoryService
     Task DeleteUnitAsync(int id);
 
     // ---------------- ورود اکسل کالا ----------------
+    Task<Dictionary<int, Product>> GetExcelProductDetailsAsync(int[] ids, int? warehouseId);
     Task<ExcelImportResult> ImportProductsAsync(Stream excelStream, int? warehouseId = null,
         ProductImportKind kind = ProductImportKind.Goods);
     Task<ExcelImportResult> ImportProductsBatchAsync(Stream excelStream, int? warehouseId,
