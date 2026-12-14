@@ -465,7 +465,7 @@
                                 data-costing-settings
                                 @onclick="OpenCostingMethodDialog">
                             <i class="bi bi-calculator" aria-hidden="true"></i>
-                            <span class="costing-badge-label">روش قیمت‌گذاری:</span>
+                            <span class="costing-badge-label">روش قیمت‌گذاری خروج انبار:</span>
                             <b>@saleCostMethodTitle</b>
                             <i class="bi bi-pencil-square costing-badge-edit" aria-hidden="true"></i>
                             <span class="visually-hidden">— تغییر روش قیمت‌گذاری</span>
@@ -1244,8 +1244,8 @@
     </Footer>
 </Modal>
 
-@* روش قیمت‌گذاری — همان بخش «تنظیمات ← انبار و کالا»؛ انتخاب اینجا همان‌جا هم ذخیره و
-   انتخاب‌شده است، چون از همان API تنظیمات استفاده می‌کند. *@
+@* روش قیمت‌گذاری خروج انبار؛ انتخاب اینجا از همان API تنظیمات ذخیره می‌شود، پس در صفحهٔ
+   تنظیمات هم همان گزینه انتخاب‌شده است. *@
 <Modal Visible="showCostingDialog" Title="روش قیمت‌گذاری خروج انبار" Size="modal-sm" OnClose="CloseCostingMethodDialog">
     <ChildContent>
         <div data-order-child="@formKey" data-costing-dialog>
@@ -2628,7 +2628,7 @@
     // ---------------- کادر روش قیمت‌گذاری بالای اقلام فاکتور ----------------
     // منبع روش: همان اندپوینت تاریخچهٔ بهای تمام‌شده (روش مؤثر تنظیمات) — نه حدس کلاینت.
     // تا وقتی تاریخچه نرسیده، کادر وضعیت «در حال تعیین…» را نشان می‌دهد.
-    // کلیک روی کادر، دیالوگ کوچک همان بخش «تنظیمات ← انبار و کالا» را باز می‌کند و انتخاب
+    // کلیک روی کادر، دیالوگ کوچک «روش قیمت‌گذاری خروج انبار» را باز می‌کند و انتخاب
     // کاربر با همان API تنظیمات ذخیره می‌شود؛ پس در صفحهٔ تنظیمات هم همان گزینه انتخاب‌شده است.
     private const string CostingSettingsPath = "/settings?tab=inventory";
 

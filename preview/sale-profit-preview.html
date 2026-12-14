@@ -178,7 +178,7 @@
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <span class="lines-title">🧾 اقلام فاکتور</span>
         <button class="costing-badge" id="costingBadge" title="">
-          🧮 <span>روش قیمت‌گذاری:</span> <b id="badgeMethod">—</b> <span class="edit">✏️</span>
+          🧮 <span>روش قیمت‌گذاری خروج انبار:</span> <b id="badgeMethod">—</b> <span class="edit">✏️</span>
         </button>
       </div>
       <div class="row-actions">
@@ -230,7 +230,7 @@
 <div class="overlay" id="overlay">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-head">
-      <b id="modalTitle">تنظیمات ← انبار و کالا — روش قیمت‌گذاری خروج انبار</b>
+      <b id="modalTitle">روش قیمت‌گذاری خروج انبار</b>
       <button class="btn ghost sm" id="closeModal" aria-label="بستن">✕</button>
     </div>
     <div class="modal-body">
@@ -535,7 +535,7 @@ function renderInvoice() {
   const badge = $('costingBadge');
   badge.classList.toggle('is-pending', false);
   $('badgeMethod').textContent = state.method === 'Average' ? 'میانگین موزون' : state.method;
-  badge.title = `سود این فاکتور بر مبنای «${TITLE(state.method)}» محاسبه می‌شود (تنظیمات ← انبار و کالا). برای تغییر، کلیک کنید.`;
+  badge.title = `سود بر مبنای «${TITLE(state.method)}» — برای تغییر کلیک کنید`;
 
 
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>تنظیمات ← انبار و کالا (پیش‌نمایش)</title>
+<title>روش قیمت‌گذاری خروج انبار (پیش‌نمایش)</title>
 <style>
   :root { --line:#dbe3ee; --ink:#16233a; --muted:#64748b; --brand:#4338ca; --brand-soft:#eef2ff; --brand-line:#c7d2fe; }
   * { box-sizing: border-box; }
@@ -36,8 +36,8 @@
 <body>
 <div class="wrap">
   <div>
-    <h1>تنظیمات ← انبار و کالا</h1>
-    <p class="sub">همان بخشی که کادر روش قیمت‌گذاری در فاکتور فروش به آن لینک است (<code>/settings?tab=inventory</code>).</p>
+    <h1>روش قیمت‌گذاری خروج انبار</h1>
+    <p class="sub">همان تنظیمی که فاکتور فروش برای محاسبهٔ بهای تمام‌شده و سود استفاده می‌کند.</p>
   </div>
 
   <div class="card">
@@ -79,6 +79,7 @@ function readSettings() {
 function writeSettings(next) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...readSettings(), ...next }));
 }
+/* ?tab=inventory همان پارامتری است که لینک «این بخش در تنظیمات هم قابل تغییر است» می‌فرستد. */
 const requestedTab = new URLSearchParams(location.search).get('tab');
 let current = readSettings().costingMethod;
 
