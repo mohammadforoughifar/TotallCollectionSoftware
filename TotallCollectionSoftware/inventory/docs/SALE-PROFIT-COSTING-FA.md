@@ -42,6 +42,12 @@
    موزون). اگر تاریخچه در دسترس نباشد یا ناقص باشد، فرم همان بهای میانگین کالا را با برچسب
    **«تخمینی»** نشان می‌دهد و هرگز عدد تخمینی را به‌جای عدد قطعی جا نمی‌زند.
 
+۵. **کادر روش قیمت‌گذاری بالای اقلام:** در فرم فاکتور فروش، کنار عنوان «اقلام فاکتور»
+   یک کادر کوچک روش مؤثر را نشان می‌دهد (میانگین موزون / FIFO / LIFO). همین کادر لینک
+   `‎/settings?tab=inventory` است، پس کاربر با یک کلیک به همان بخش «انبار و کالا» در تنظیمات
+   می‌رود و روش را عوض می‌کند. تا وقتی روش از سرور نیامده، کادر خنثی و با متن
+   «در حال تعیین…» یا «پس از انتخاب کالا و انبار» نمایش داده می‌شود تا شبیه عدد قطعی نباشد.
+
 ## قواعد ثابت (قفل‌شده با تست)
 
 - **تاریخ سند مبناست:** خریدی که بعد از تاریخ فاکتور ثبت شده، بهای فروش آن تاریخ را عوض نمی‌کند.
@@ -75,7 +81,9 @@ dotnet run --project tests/SaleCostLayers/SaleCostLayers.csproj
 | `src/Inventory.Api/Controllers/Sales/OrdersController.cs` | `GET sale-cost-history` با مجوز سود |
 | `src/Inventory.Client/Services/IInventoryApi.cs` + `InventoryApiServices.cs` | فراخوانی اندپوینت |
 | `src/Inventory.Client/Pages/Orders/SaleCostPreview.cs` | **جدید** — کش، درخواست یکتا، بازپخش سطرهای فرم |
-| `src/Inventory.Client/Pages/Orders/OrderForm.razor` | ستون/خلاصهٔ سود بر مبنای روش، برچسب «تخمینی» |
+| `src/Inventory.Client/Pages/Orders/OrderForm.razor` | ستون/خلاصهٔ سود بر مبنای روش، برچسب «تخمینی»، کادر روش قیمت‌گذاری بالای اقلام |
+| `src/Inventory.Client/Pages/Orders/OrderForm.razor.css` | استایل کادر روش قیمت‌گذاری |
+| `src/Inventory.Client/Pages/Settings/Index.razor` | پشتیبانی از لینک مستقیم `?tab=inventory` |
 | `tests/SaleCostLayers/` | **جدید** — تست منطق و قراردادها |
 
 ## محدودیت شناخته‌شده

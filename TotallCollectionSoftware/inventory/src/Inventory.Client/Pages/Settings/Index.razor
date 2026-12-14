@@ -1,5 +1,6 @@
 @page "/settings"
 @inject ISettingsService SettingsSvc
+@inject NavigationManager Nav
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject HttpClient Http
@@ -677,6 +678,21 @@
         try { await JS.InvokeVoidAsync("localStorage.setItem", TabStorageKey, key); } catch { }
     }
 
+    /// <summary>بخش درخواستی از آدرس (?tab=inventory) — بدون وابستگی به بستهٔ QueryHelpers.</summary>
+    private string? QueryTab()
+    {
+        var url = Nav.Uri;
+        var index = url.IndexOf("?tab=", StringComparison.OrdinalIgnoreCase);
+        if (index < 0) return null;
+        var value = url[(index + "?tab=".Length)..];
+        var amp = value.IndexOf('&');
+        if (amp >= 0) value = value[..amp];
+        var hash = value.IndexOf('#');
+        if (hash >= 0) value = value[..hash];
+        value = Uri.UnescapeDataString(value).Trim().ToLowerInvariant();
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
     /// <summary>برچسب کوچک وضعیت کنار نام بخش (null = بدون برچسب).</summary>
     private string? TabFlag(string key) => key switch
     {
@@ -696,12 +712,23 @@
     protected override async Task OnInitializedAsync()
     {
         Layout.SetTitle("تنظیمات");
-        try
+        // لینک مستقیم به یک بخش (مثل «/settings?tab=inventory» از فاکتور فروش) بر بخش
+        // ذخیره‌شده در حافظهٔ مرورگر اولویت دارد.
+        var requested = QueryTab();
+        if (!string.IsNullOrWhiteSpace(requested) && Tabs.Any(x => x.Key == requested))
         {
-            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", TabStorageKey);
-            if (!string.IsNullOrWhiteSpace(saved) && Tabs.Any(x => x.Key == saved)) tab = saved;
+            tab = requested;
+            try { await JS.InvokeVoidAsync("localStorage.setItem", TabStorageKey, requested); } catch { }
         }
-        catch { }
+        else
+        {
+            try
+            {
+                var saved = await JS.InvokeAsync<string?>("localStorage.getItem", TabStorageKey);
+                if (!string.IsNullOrWhiteSpace(saved) && Tabs.Any(x => x.Key == saved)) tab = saved;
+            }
+            catch { }
+        }
         try { model = await SettingsSvc.GetAsync(); }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { loading = false; }

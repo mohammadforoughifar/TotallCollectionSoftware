@@ -452,7 +452,24 @@
             @if (!UseInvoiceWizard || invoiceStep == 1)
             {
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                <span class="fw-700 fs-7"><i class="bi bi-list-ul text-primary ms-1"></i>اقلام فاکتور</span>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="fw-700 fs-7"><i class="bi bi-list-ul text-primary ms-1"></i>اقلام فاکتور</span>
+                    @if (Type == TransactionType.Sale)
+                    {
+                        @* روش قیمت‌گذاری سود همین فاکتور؛ کاربر می‌بیند بر چه مبنایی سود حساب شده و
+                           در صورت نیاز مستقیم به تنظیمات همان بخش می‌رود. *@
+                        <a class="costing-badge @(saleCostMethod is null ? "is-pending" : "")"
+                           href="@WarehousingSettingsHref"
+                           title="@costingBadgeTitle"
+                           data-costing-method="@(saleCostMethod ?? "pending")">
+                            <i class="bi bi-calculator" aria-hidden="true"></i>
+                            <span class="costing-badge-label">روش قیمت‌گذاری:</span>
+                            <b>@saleCostMethodTitle</b>
+                            <i class="bi bi-pencil-square costing-badge-edit" aria-hidden="true"></i>
+                            <span class="visually-hidden">— تغییر روش قیمت‌گذاری در تنظیمات</span>
+                        </a>
+                    }
+                </div>
                 <div class="d-flex flex-wrap gap-2">
                     @* «آخرین خرید کالاها» دیگر دکمهٔ سراسری نیست و در هر ردیف کالا، برای همان کالا قرار دارد (سطر اقدامات، F8). *@
                     <button class="btn btn-sm btn-outline-primary" data-order-add-line data-hotkey="f2" title="کلید میانبر: F2" @onclick="AddLine">
@@ -2570,6 +2587,40 @@
     /// <summary>آیا سود کل، بخشی تخمینی دارد (تاریخچه در دسترس نیست یا تاریخچه ناقص است)؟</summary>
     private bool profitHasFallback => Type == TransactionType.Sale && CanSeeProfit &&
         TotalLines.Any(l => l.ProductId > 0 && !IsServiceProduct(l.ProductId) && !LineCostIsMethodBased(l));
+
+    // ---------------- کادر روش قیمت‌گذاری بالای اقلام فاکتور ----------------
+    // منبع روش: همان اندپوینت تاریخچهٔ بهای تمام‌شده (روش مؤثر تنظیمات) — نه حدس کلاینت.
+    // تا وقتی تاریخچه نرسیده، کادر وضعیت «در حال تعیین…» را نشان می‌دهد و لینک تنظیمات باز است.
+    private const string CostingSettingsPath = "/settings?tab=inventory";
+
+    private string WarehousingSettingsHref => CostingSettingsPath;
+
+    private string saleCostMethodTitle
+    {
+        get
+        {
+            var title = saleCost.MethodTitleOf(MethodBadgeProductId, warehouseId, date?.Date ?? DateTime.Today);
+            if (title is not null) return title;
+            return MethodBadgeProductId > 0 && warehouseId > 0 ? "در حال تعیین…" : "پس از انتخاب کالا و انبار";
+        }
+    }
+
+    private string? saleCostMethod => saleCost.MethodOf(MethodBadgeProductId, warehouseId, date?.Date ?? DateTime.Today);
+
+    /// <summary>روش از روی اولین کالای فاکتور خوانده می‌شود؛ تنظیمات یک روش سراسری دارد.</summary>
+    private int MethodBadgeProductId => TotalLines.FirstOrDefault(l => l.ProductId > 0 && !IsServiceProduct(l.ProductId))?.ProductId ?? 0;
+
+    private string costingBadgeTitle
+    {
+        get
+        {
+            var title = saleCost.MethodTitleOf(MethodBadgeProductId, warehouseId, date?.Date ?? DateTime.Today);
+            var basis = title is null
+                ? "روش قیمت‌گذاری هنوز از سرور خوانده نشده است."
+                : $"سود این فاکتور بر مبنای «{title}» محاسبه می‌شود (تنظیمات ← انبار و کالا).";
+            return basis + " برای تغییر، کلیک کنید.";
+        }
+    }
 
     /// <summary>برچسب کوتاه روش قیمت‌گذاری برای سرستون سود و خلاصهٔ پایین فرم.</summary>
     private string profitMethodCaption

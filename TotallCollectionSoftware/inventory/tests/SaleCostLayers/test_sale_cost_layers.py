@@ -26,6 +26,8 @@ API_SERVICE = ROOT / "src/Inventory.Api/Services/Catalog/InventoryService.cs"
 API_CONTROLLER = ROOT / "src/Inventory.Api/Controllers/Sales/OrdersController.cs"
 CLIENT_PREVIEW = ROOT / "src/Inventory.Client/Pages/Orders/SaleCostPreview.cs"
 CLIENT_FORM = ROOT / "src/Inventory.Client/Pages/Orders/OrderForm.razor"
+CLIENT_FORM_CSS = ROOT / "src/Inventory.Client/Pages/Orders/OrderForm.razor.css"
+SETTINGS_PAGE = ROOT / "src/Inventory.Client/Pages/Settings/Index.razor"
 
 
 def layers_compute(moves: list[tuple[str, Decimal, Decimal, Decimal | None, bool]], targets: set[int],
@@ -271,6 +273,27 @@ class ContractTests(unittest.TestCase):
         project = (ROOT / "tests/SaleCostLayers/SaleCostLayers.csproj").read_text(encoding="utf-8")
         self.assertIn("Inventory.Shared.csproj", project)
         self.assertNotIn("Inventory.Api.csproj", project, "the pure engine test needs no API/EF dependency")
+
+    def test_costing_badge_above_invoice_lines(self):
+        form = CLIENT_FORM.read_text(encoding="utf-8")
+        # the badge lives in the "اقلام فاکتور" header row, only for sales
+        header = form[form.index("اقلام فاکتور"):form.index("اقلام فاکتور") + 2000]
+        self.assertIn("costing-badge", header)
+        self.assertIn("href=\"@WarehousingSettingsHref\"", header)
+        self.assertIn("data-costing-method", header)
+        self.assertIn("saleCostMethodTitle", header)
+        # the method comes from the server history endpoint, never guessed on the client
+        self.assertIn("saleCost.MethodOf(MethodBadgeProductId, warehouseId", form)
+        css = CLIENT_FORM_CSS.read_text(encoding="utf-8")
+        self.assertIn(".costing-badge", css)
+        self.assertIn(".costing-badge.is-pending", css)
+        self.assertIn("@media (max-width: 576px)", css)
+
+    def test_settings_page_accepts_a_direct_tab_link(self):
+        settings = SETTINGS_PAGE.read_text(encoding="utf-8")
+        self.assertIn("QueryTab()", settings)
+        self.assertIn('?tab=', settings)
+        self.assertIn("Tabs.Any(x => x.Key == requested)", settings)
 
     def test_profit_column_shows_the_method(self):
         form = CLIENT_FORM.read_text(encoding="utf-8")
