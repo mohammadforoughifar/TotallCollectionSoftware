@@ -2378,6 +2378,13 @@ public partial class InventoryService : IInventoryService
         => (await ReadStockAvailabilityAsync(db, asOf, warehouseId, productIds, excludeTransactionId, includeFuture: false))
             .ToDictionary(p => p.Key, p => p.Value.Quantity);
 
+    /// <summary>موجودی دقیقاً پیش از درج سند برگشت در همان ساعت؛ گردش‌های بعداز آن ساعت دیده نمی‌شوند.</summary>
+    internal static async Task<Quantities> ReadStockAtInstantAsync(Db.AppDbContext db, DateTime asOf, int? warehouseId,
+        IReadOnlyCollection<int>? productIds)
+        => (await ReadStockAvailabilityAsync(db, asOf, warehouseId, productIds, excludeTransactionId: null,
+                includeFuture: false, exactInstant: true))
+            .ToDictionary(p => p.Key, p => p.Value.Quantity);
+
     public async Task<Quantities> GetSellableQuantitiesAsync(DateTime asOf, int? warehouseId = null,
         IReadOnlyCollection<int>? productIds = null, int? excludeTransactionId = null)
         => (await ReadStockAvailabilityAsync(_db, asOf, warehouseId, productIds, excludeTransactionId, includeFuture: true))
@@ -2507,21 +2514,55 @@ public partial class InventoryService : IInventoryService
 
     private static async Task<Dictionary<(int WarehouseId, int ProductId), InvoiceStockItem>> ReadStockAvailabilityAsync(
         Db.AppDbContext db, DateTime asOf, int? warehouseId, IReadOnlyCollection<int>? productIds, int? excludeTransactionId, bool includeFuture,
-        int? previewReturnForSaleId = null)
+        int? previewReturnForSaleId = null, bool exactInstant = false)
     {
         var day = Inventory.Api.Helpers.DateQuery.Normalize(asOf);
         if (day == DateTime.MaxValue.Date) throw new InvalidOperationException("تاریخ مبنای موجودی معتبر نیست.");
-        var end = day.AddDays(1); // end-exclusive: all movements on the invoice day count
+        var dayEnd = day.AddDays(1);
+        var instant = asOf.Date == day ? asOf : day.Add(asOf.TimeOfDay); // also preserve time if Normalize converted a Jalali date
+        // Day-based invoice lookups include the whole day. A return snapshot instead
+        // includes existing documents through its exact instant (its future ID sorts last
+        // on a tie), never later movements from the same afternoon.
+        var end = exactInstant ? instant.AddTicks(1) : dayEnd;
         var ids = productIds?.ToArray();
         if (ids is { Length: 0 }) return new();
 
         var docs = db.Transactions.AsNoTracking().AsQueryable();
         if (warehouseId.HasValue) docs = docs.Where(t => t.WarehouseId == warehouseId);
-        if (!includeFuture) docs = docs.Where(t => t.Date < end);
+        if (!includeFuture)
+        {
+            // Load the whole day for an instant lookup because a recovered legacy return
+            // may move from 00:00 to its persisted registration time within that day.
+            if (exactInstant) docs = docs.Where(t => t.Date < dayEnd);
+            else docs = docs.Where(t => t.Date < end);
+        }
         if (excludeTransactionId is > 0) docs = docs.Where(t => t.Id != excludeTransactionId.Value);
-        var rows = from t in docs from l in t.Lines where !l.NonStockReturn select new { t.Date, t.Id, LineId = l.Id, t.WarehouseId, l.ProductId, t.Type, l.Quantity };
+        var rows = from t in docs from l in t.Lines where !l.NonStockReturn
+                   select new { t.Date, t.CreatedAt, t.Id, t.ReturnOfOrderId, LineId = l.Id, t.WarehouseId, l.ProductId, t.Type, l.Quantity };
         if (ids is not null) rows = rows.Where(l => ids.Contains(l.ProductId));
-        var moves = await rows.Select(l => new StockMove(l.Date, l.Id, l.LineId, l.WarehouseId, l.ProductId, l.Type, l.Quantity)).ToListAsync();
+        List<StockMove> moves;
+        if (exactInstant)
+        {
+            var timed = await rows.Select(l => new
+            {
+                l.Date, l.CreatedAt, l.Id, l.LineId, l.WarehouseId, l.ProductId, l.Type, l.Quantity,
+                SourceDate = l.ReturnOfOrderId.HasValue
+                    ? db.Transactions.Where(s => s.Id == l.ReturnOfOrderId.Value).Select(s => (DateTime?)s.Date).FirstOrDefault()
+                    : l.Type == TransactionType.SaleReturn
+                        ? db.SaleChequeReturns.Where(r => r.ReturnTransactionId == l.Id)
+                              .Select(r => (DateTime?)r.SaleTransaction.Date).FirstOrDefault()
+                          ?? db.SaleChequeCancellations.Where(c => c.ReturnTransactionId == l.Id)
+                              .Select(c => (DateTime?)c.SaleTransaction.Date).FirstOrDefault()
+                        : null
+            }).ToListAsync();
+            moves = timed.Select(l => new StockMove(
+                ShopStockChronology.Resolve(l.Date, l.CreatedAt, l.SourceDate).SortDate,
+                l.Id, l.LineId, l.WarehouseId, l.ProductId, l.Type, l.Quantity)).ToList();
+        }
+        else
+        {
+            moves = await rows.Select(l => new StockMove(l.Date, l.Id, l.LineId, l.WarehouseId, l.ProductId, l.Type, l.Quantity)).ToListAsync();
+        }
         if (previewReturnForSaleId is > 0)
         {
             var projectedReturn = moves.Where(m => m.DocId == previewReturnForSaleId && m.ShopType == TransactionType.Sale)
@@ -3463,7 +3504,7 @@ public partial class InventoryService : IInventoryService
             {
                 Id = r.Id,
                 ReturnNumber = r.ReturnTransaction.Number,
-                Date = r.Date,
+                Date = r.ReturnTransaction.Date,
                 GoodsAmount = r.GoodsAmount,
                 VatAmount = r.VatAmount,
                 IncomeAmount = r.IncomeAmount,
@@ -4276,31 +4317,58 @@ public partial class InventoryService : IInventoryService
             .Where(t => !warehouseId.HasValue || t.WarehouseId == warehouseId.Value)
             .SelectMany(t => t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn), (t, l) => new
             {
-                TransactionId = t.Id, LineId = l.Id, t.Date, t.Type, t.Number, t.PartyId, t.Description,
-                l.Quantity, l.Price, l.UnitCostSnapshot
+                TransactionId = t.Id, LineId = l.Id, t.Date, t.CreatedAt, t.Type, t.Number, t.PartyId, t.Description,
+                l.Quantity, l.Price, l.UnitCostSnapshot,
+                SourceDate = t.ReturnOfOrderId.HasValue
+                    ? _db.Transactions.Where(s => s.Id == t.ReturnOfOrderId.Value).Select(s => (DateTime?)s.Date).FirstOrDefault()
+                    : t.Type == TransactionType.SaleReturn
+                        ? _db.SaleChequeReturns.Where(r => r.ReturnTransactionId == t.Id)
+                              .Select(r => (DateTime?)r.SaleTransaction.Date).FirstOrDefault()
+                          ?? _db.SaleChequeCancellations.Where(c => c.ReturnTransactionId == t.Id)
+                              .Select(c => (DateTime?)c.SaleTransaction.Date).FirstOrDefault()
+                        : null
             });
-        var filtered = source;
-        if (from.HasValue) { var start = from.Value.Date; filtered = filtered.Where(r => r.Date >= start); }
+        // Old returns were saved at 00:00 and could therefore sort before a same-day
+        // invoice at 14:11. Recover a valid persisted registration time, or at least
+        // floor the sort key at the source invoice. Display never invents a clock time.
+        var chronological = source.Select(r => new
+        {
+            r.TransactionId, r.LineId, r.Date, r.CreatedAt, r.Type, r.Number, r.PartyId, r.Description,
+            r.Quantity, r.Price, r.UnitCostSnapshot,
+            SourceFloor = r.SourceDate.HasValue && r.Date < r.SourceDate.Value && r.Date.Date == r.SourceDate.Value.Date
+                ? r.SourceDate : null
+        }).Select(r => new
+        {
+            r.TransactionId, r.LineId, r.Type, r.Number, r.PartyId, r.Description, r.Quantity, r.Price, r.UnitCostSnapshot,
+            SortDate = r.SourceFloor.HasValue
+                ? r.CreatedAt.Date == r.Date.Date && r.CreatedAt >= r.SourceFloor.Value ? r.CreatedAt : r.SourceFloor.Value
+                : r.Date,
+            DisplayDate = r.SourceFloor.HasValue && r.CreatedAt.Date == r.Date.Date && r.CreatedAt >= r.SourceFloor.Value
+                ? r.CreatedAt : r.Date
+        });
+        var filtered = chronological;
+        if (from.HasValue) { var start = from.Value.Date; filtered = filtered.Where(r => r.SortDate >= start); }
         if (to.HasValue && to.Value.Date < DateTime.MaxValue.Date)
         {
             var end = to.Value.Date.AddDays(1);
-            filtered = filtered.Where(r => r.Date < end);
+            filtered = filtered.Where(r => r.SortDate < end);
         }
-        var selected = await filtered.OrderBy(r => r.Date).ThenBy(r => r.TransactionId).ThenBy(r => r.LineId)
+        var selected = await filtered.OrderBy(r => r.SortDate).ThenBy(r => r.TransactionId).ThenBy(r => r.LineId)
             .ToPageListAsync(pagination);
         if (selected.Count == 0) return new();
 
         // The first row's opening balance includes history before both the date
         // filter and offset. Adjustment/Initial replace (rather than add to) stock.
+        // Use the exact same chronology as the visible rows, including legacy returns.
         var first = selected[0];
-        var preceding = source.Where(r => r.Date < first.Date || (r.Date == first.Date &&
+        var preceding = chronological.Where(r => r.SortDate < first.SortDate || (r.SortDate == first.SortDate &&
             (r.TransactionId < first.TransactionId || (r.TransactionId == first.TransactionId && r.LineId < first.LineId))));
         var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Scrap && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn)
-            .OrderByDescending(r => r.Date).ThenByDescending(r => r.TransactionId).ThenByDescending(r => r.LineId)
+            .OrderByDescending(r => r.SortDate).ThenByDescending(r => r.TransactionId).ThenByDescending(r => r.LineId)
             .FirstOrDefaultAsync();
         decimal balance = reset?.Quantity ?? 0;
         if (reset != null)
-            preceding = preceding.Where(r => r.Date > reset.Date || (r.Date == reset.Date &&
+            preceding = preceding.Where(r => r.SortDate > reset.SortDate || (r.SortDate == reset.SortDate &&
                 (r.TransactionId > reset.TransactionId || (r.TransactionId == reset.TransactionId && r.LineId > reset.LineId))));
         var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn)
             .Select(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn ? -r.Quantity : r.Quantity);
@@ -4324,7 +4392,7 @@ public partial class InventoryService : IInventoryService
             }
             rows.Add(new KardexRow
             {
-                Date = r.Date, Type = r.Type, DocumentNo = r.Number,
+                Date = r.DisplayDate, Type = r.Type, DocumentNo = r.Number,
                 PartyName = r.PartyId.HasValue && parties.TryGetValue(r.PartyId.Value, out var name) ? name : "",
                 Description = r.Description ?? "", InQty = inQty, OutQty = outQty,
                 Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn or TransactionType.Scrap ? (r.UnitCostSnapshot ?? r.Price) : r.Price
@@ -5215,7 +5283,7 @@ public partial class InventoryService : IInventoryService
         await RejectLinkedWarrantyInvoiceMutationAsync(saleId);
         var inputs = req.Lines.Select(l => new SaleChequeReturnLineInput(l.OriginalLineId, l.Quantity)).ToList();
         var computed = await SaleChequeReturnService.PreviewAsync(_db, saleId, req.Date, inputs);
-        var stock = await ReturnStockAtDateAsync(_db, computed.Sale.WarehouseId, req.Date,
+        var stock = await ReturnStockAtInstantAsync(_db, computed.Sale.WarehouseId, req.Date,
             computed.Items.Where(i => !i.Product.IsService).Select(i => i.Product.Id));
         var details = new List<OrderReturnItemDto>();
         foreach (var item in computed.Items.OrderBy(i => i.OriginalLine.Id))
@@ -5254,7 +5322,7 @@ public partial class InventoryService : IInventoryService
         {
             Id = record.Id,
             ReturnNumber = returnNumber,
-            Date = record.Date,
+            Date = record.ReturnTransaction.Date,
             GoodsAmount = record.GoodsAmount,
             VatAmount = record.VatAmount,
             IncomeAmount = record.IncomeAmount,
@@ -5579,8 +5647,8 @@ public partial class InventoryService : IInventoryService
         var txns = await _db.Transactions.AsNoTracking()
             .Include(t => t.Lines.Where(l => l.ProductId == productId))
             .Where(t => t.WarehouseId == warehouseId && t.Lines.Any(l => l.ProductId == productId))
-            .OrderBy(t => t.Date).ThenBy(t => t.Id)
             .ToListAsync();
+        txns = await ShopStockChronology.OrderForReplayAsync(_db, txns);
 
         decimal qty = 0, cost = 0;
         var product = await _db.Products.FindAsync(productId);

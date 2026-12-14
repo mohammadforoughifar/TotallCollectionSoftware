@@ -2021,8 +2021,8 @@ public class WarehousingService : IWarehousingService
     {
         var txns = await _db.Transactions.Include(t => t.Lines)
             .Where(t => t.WarehouseId == warehouseId && t.Lines.Any(l => l.ProductId == productId))
-            .OrderBy(t => t.Date).ThenBy(t => t.Id)
             .ToListAsync();
+        txns = await ShopStockChronology.OrderForReplayAsync(_db, txns);
 
         decimal qty = 0;
         foreach (var t in txns)
@@ -2099,6 +2099,7 @@ public class WarehousingService : IWarehousingService
                 Source = 1,
                 SortId = e.Id,
                 Date = e.Date,
+                SortDate = e.Date,
                 DocId = e.DocId,
                 Number = e.Number,
                 DocTypeName = type?.Name ?? "—",
@@ -2123,14 +2124,34 @@ public class WarehousingService : IWarehousingService
         var txns = await txnQuery
             .Select(t => new
             {
-                t.Id, t.Date, t.Type, t.Number, t.Description, t.PartyId, t.WarehouseId,
+                t.Id, t.Date, t.CreatedAt, t.ReturnOfOrderId, t.Type, t.Number, t.Description, t.PartyId, t.WarehouseId,
                 Lines = t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn)
                     .Select(l => new { l.Id, l.Quantity, l.Price, l.UnitCostSnapshot, l.Description }).ToList()
             })
             .ToListAsync();
 
+        var transactionDates = txns.ToDictionary(t => t.Id, t => t.Date);
+        var dedicatedReturnIds = txns.Where(t => t.Type == TransactionType.SaleReturn && !t.ReturnOfOrderId.HasValue)
+            .Select(t => t.Id).ToList();
+        var dedicatedSourceDates = new Dictionary<int, DateTime>();
+        if (dedicatedReturnIds.Count > 0)
+        {
+            var charged = await _db.SaleChequeReturns.AsNoTracking()
+                .Where(r => dedicatedReturnIds.Contains(r.ReturnTransactionId))
+                .Select(r => new { r.ReturnTransactionId, r.SaleTransaction.Date }).ToListAsync();
+            foreach (var r in charged) dedicatedSourceDates[r.ReturnTransactionId] = r.Date;
+            var cancelled = await _db.SaleChequeCancellations.AsNoTracking()
+                .Where(c => c.ReturnTransactionId.HasValue && dedicatedReturnIds.Contains(c.ReturnTransactionId.Value))
+                .Select(c => new { ReturnTransactionId = c.ReturnTransactionId!.Value, c.SaleTransaction.Date }).ToListAsync();
+            foreach (var c in cancelled) dedicatedSourceDates[c.ReturnTransactionId] = c.Date;
+        }
+
         foreach (var t in txns)
         {
+            DateTime? sourceDate = null;
+            if (t.ReturnOfOrderId is int sourceId && transactionDates.TryGetValue(sourceId, out var sourceAt)) sourceDate = sourceAt;
+            else if (dedicatedSourceDates.TryGetValue(t.Id, out var dedicatedAt)) sourceDate = dedicatedAt;
+            var chronology = ShopStockChronology.Resolve(t.Date, t.CreatedAt, sourceDate);
             foreach (var l in t.Lines)
             {
                 // قیمت واحد: بهای قفل‌شده (تعمیر/گارانتی/برگشت) وگرنه قیمت سطر سند.
@@ -2139,7 +2160,8 @@ public class WarehousingService : IWarehousingService
                 {
                     Source = 0,
                     SortId = l.Id,
-                    Date = t.Date,
+                    Date = chronology.DisplayDate,
+                    SortDate = chronology.SortDate,
                     DocId = t.Id,
                     Number = t.Number,
                     DocTypeName = TransactionTypeTitle(t.Type),
@@ -2193,7 +2215,7 @@ public class WarehousingService : IWarehousingService
         // ---------- ۳) بازپخش خط زمانی و ساخت ردیف‌ها ----------
         // ترتیب پایدار: تاریخ → منبع → شناسه (ردیف‌های دفتر انبار و سند فروش هرگز قاطی نمی‌شوند).
         var ordered = events
-            .OrderBy(e => e.Date).ThenBy(e => e.Source).ThenBy(e => e.SortId)
+            .OrderBy(e => e.SortDate).ThenBy(e => e.Source).ThenBy(e => e.SortId)
             .ToList();
 
         var result = new InvKardexResult
@@ -2320,6 +2342,7 @@ public class WarehousingService : IWarehousingService
         /// </summary>
         public long SortId { get; set; }
         public DateTime Date { get; set; }
+        public DateTime SortDate { get; set; }
         public int DocId { get; set; }
         public int DocTypeId { get; set; }
         public string Number { get; set; } = "";

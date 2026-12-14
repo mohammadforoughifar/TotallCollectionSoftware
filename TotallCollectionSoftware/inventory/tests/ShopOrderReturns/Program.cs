@@ -144,6 +144,189 @@ var firstStock = (await svc.GetOrderAsync(sale.Id))!.ChequeReturns.Single(r => r
 Check(firstStock.StockBefore == 7m && firstStock.StockAfter == 8.125m && kardex.Last().Balance == 0m,
       "later stock movements do not rewrite the first return's before/after quantities");
 
+// Reproduce a sale at 14:11 followed by a return on the same day. The return document
+// must retain the browser's wall-clock time and therefore follow the sale in Kardex.
+var clockProduct = new Db.Product { Code = "CLOCK", Name = "Clock goods", Unit = "عدد", PurchasePrice = 50m };
+db.Add(clockProduct);
+await db.SaveChangesAsync();
+var clockDay = day.AddDays(20);
+var clockPurchaseAt = clockDay.AddHours(9);
+var clockSaleAt = clockDay.AddHours(14).AddMinutes(11);
+var clockSaleReturnAt = clockDay.AddHours(14).AddMinutes(12).AddSeconds(30);
+var clockPurchaseReturnAt = clockDay.AddHours(14).AddMinutes(20);
+var clockPurchase = new Db.Transaction { Number = "B-CLOCK", Type = TransactionType.Purchase, Date = clockPurchaseAt,
+    WarehouseId = wh.Id, PartyId = supplier.Id, PaymentMethod = PaymentMethod.Credit, Amount = 1000m,
+    Lines = new() { new() { ProductId = clockProduct.Id, Quantity = 20m, Price = 50m, GrossAmount = 1000m } } };
+var clockSale = new Db.Transaction { Number = "S-CLOCK", Type = TransactionType.Sale, Date = clockSaleAt,
+    WarehouseId = wh.Id, PartyId = customer.Id, PaymentMethod = PaymentMethod.Credit, Amount = 400m,
+    Lines = new() { new() { ProductId = clockProduct.Id, Quantity = 4m, Price = 100m, GrossAmount = 400m, UnitCostSnapshot = 50m } } };
+db.AddRange(clockPurchase, clockSale);
+await db.SaveChangesAsync();
+var clockPurchaseLine = clockPurchase.Lines.Single().Id;
+var clockSaleLine = clockSale.Lines.Single().Id;
+SaleChequeReturnPreviewRequest TimedRequest(DateTime at, int line) => new()
+{
+    Date = at, Lines = new() { new SaleChequeReturnLineDto { OriginalLineId = line, Quantity = 1m } }
+};
+await Reject(() => svc.PreviewOrderReturnAsync(clockSale.Id, TimedRequest(clockSaleAt.AddMinutes(-1), clockSaleLine)),
+    "same-day sale return cannot precede the invoice timestamp");
+var timedSaleReq = TimedRequest(clockSaleReturnAt, clockSaleLine);
+var timedSalePreview = await svc.PreviewOrderReturnAsync(clockSale.Id, timedSaleReq);
+Check(timedSalePreview.Items.Single().StockBefore == 16m && timedSalePreview.Items.Single().StockAfter == 17m,
+    "same-day sale return preview sees the earlier timed sale");
+var timedSaleCommand = Confirm(timedSaleReq, timedSalePreview.TotalCredit);
+var timedSalePosted = await svc.PostOrderReturnAsync(clockSale.Id, timedSaleCommand, "clock-test");
+var storedTimedSale = await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == timedSalePosted.Id);
+Check(timedSalePosted.Date == clockSaleReturnAt && storedTimedSale.Date == clockSaleReturnAt && storedTimedSale.Date.TimeOfDay != TimeSpan.Zero,
+    "ordinary sale return persists the exact user timestamp");
+Check((await svc.PostOrderReturnAsync(clockSale.Id, timedSaleCommand, "clock-test")).Id == timedSalePosted.Id,
+    "timestamped sale return retry remains idempotent");
+var midnightRetry = Confirm(timedSaleReq, timedSalePreview.TotalCredit);
+midnightRetry.OperationId = timedSaleCommand.OperationId;
+midnightRetry.Date = clockSaleReturnAt.Date;
+await Reject(() => svc.PostOrderReturnAsync(clockSale.Id, midnightRetry, "clock-test"),
+    "return idempotency distinguishes different timestamps on the same day");
+await Reject(() => svc.PreviewOrderReturnAsync(clockSale.Id, TimedRequest(clockSaleReturnAt.AddSeconds(-1), clockSaleLine)),
+    "another return cannot be placed before an earlier same-day return");
+var timedPurchaseReq = TimedRequest(clockPurchaseReturnAt, clockPurchaseLine);
+var timedPurchasePreview = await svc.PreviewOrderReturnAsync(clockPurchase.Id, timedPurchaseReq);
+var timedPurchasePosted = await svc.PostOrderReturnAsync(clockPurchase.Id,
+    Confirm(timedPurchaseReq, timedPurchasePreview.TotalCredit), "clock-test");
+Check(timedPurchasePosted.Date == clockPurchaseReturnAt &&
+      (await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == timedPurchasePosted.Id)).Date == clockPurchaseReturnAt,
+    "ordinary purchase return also persists the exact user timestamp");
+var timedKardex = await svc.GetKardexAsync(clockProduct.Id, wh.Id, null, null);
+Check(timedKardex.Select(r => r.DocumentNo).SequenceEqual(new[]
+          { "B-CLOCK", "S-CLOCK", timedSalePosted.ReturnNumber, timedPurchasePosted.ReturnNumber }) &&
+      timedKardex.Select(r => r.Balance).SequenceEqual(new[] { 20m, 16m, 17m, 16m }),
+    "same-day Kardex orders purchase, sale, sale return and purchase return by timestamp");
+await svc.ReceiveOrderCreditAsync(clockSale.Id, new() { OperationId = Guid.NewGuid(), Amount = 50m,
+    TrsAccountId = cash.Id, Date = clockDay }, "cashier");
+Check((await svc.GetOrderCreditStateAsync(clockSale.Id)).Outstanding == 250m,
+    "a calendar-day credit receipt still works after a timestamped return on that day");
+
+// Exact acceptance example: 19092 - 200 + 100 must be replayed as 19092 -> 18892 -> 18992,
+// both for a new browser-timed return and for an old row whose time was truncated to 00:00.
+var balanceDay = day.AddDays(30);
+var balanceSaleAt = balanceDay.AddHours(14).AddMinutes(11);
+var balanceReturnAt = balanceDay.AddHours(14).AddMinutes(12).AddSeconds(30);
+async Task<(Db.Product Product, Db.Transaction Opening, Db.Transaction Sale)> BalanceFixture(string code)
+{
+    var product = new Db.Product { Code = code, Name = code, Unit = "عدد", PurchasePrice = 50m, SalePrice = 100m };
+    db.Add(product);
+    await db.SaveChangesAsync();
+    var opening = new Db.Transaction
+    {
+        Number = $"INIT-{code}", Type = TransactionType.Initial, Date = balanceDay.AddHours(9), CreatedAt = balanceDay.AddHours(9),
+        WarehouseId = wh.Id, Amount = 0m, PaymentMethod = PaymentMethod.Cash,
+        Lines = new() { new() { ProductId = product.Id, Quantity = 19092m, Price = 50m } }
+    };
+    var fixtureSale = new Db.Transaction
+    {
+        Number = $"SL-{code}", Type = TransactionType.Sale, Date = balanceSaleAt, CreatedAt = balanceSaleAt,
+        WarehouseId = wh.Id, PartyId = customer.Id, Amount = 20000m, PaymentMethod = PaymentMethod.Credit,
+        Lines = new() { new() { ProductId = product.Id, Quantity = 200m, Price = 100m, GrossAmount = 20000m, UnitCostSnapshot = 50m } }
+    };
+    db.AddRange(opening, fixtureSale);
+    await db.SaveChangesAsync();
+    return (product, opening, fixtureSale);
+}
+
+var (timedBalanceProduct, _, timedBalanceSale) = await BalanceFixture("TIMED-BALANCE");
+var timedBalanceLine = timedBalanceSale.Lines.Single().Id;
+var balanceRequest = new SaleChequeReturnPreviewRequest
+{
+    Date = balanceReturnAt,
+    Lines = new() { new SaleChequeReturnLineDto { OriginalLineId = timedBalanceLine, Quantity = 100m } }
+};
+var balancePreview = await svc.PreviewOrderReturnAsync(timedBalanceSale.Id, balanceRequest);
+Check(balancePreview.Items.Single().StockBefore == 18892m && balancePreview.Items.Single().StockAfter == 18992m,
+    "19092 stock less a timed 200 sale is the exact return preview baseline");
+var balancePosted = await svc.PostOrderReturnAsync(timedBalanceSale.Id, Confirm(balanceRequest, balancePreview.TotalCredit), "balance-test");
+var expectedBalanceDocuments = new[] { $"INIT-{timedBalanceProduct.Code}", $"SL-{timedBalanceProduct.Code}", balancePosted.ReturnNumber };
+var expectedBalances = new[] { 19092m, 18892m, 18992m };
+var timedBalanceKardex = await svc.GetKardexAsync(timedBalanceProduct.Id, wh.Id, null, null);
+Check(timedBalanceKardex.Select(r => r.DocumentNo).SequenceEqual(expectedBalanceDocuments) &&
+      timedBalanceKardex.Select(r => r.Balance).SequenceEqual(expectedBalances),
+    "timed Kardex balances are exactly 19092, 18892 and 18992");
+var pagedSaleBalance = await svc.GetKardexAsync(timedBalanceProduct.Id, wh.Id, null, null, new Paging.Request(1, 1));
+var pagedReturnBalance = await svc.GetKardexAsync(timedBalanceProduct.Id, wh.Id, null, null, new Paging.Request(2, 1));
+Check(pagedSaleBalance.Single().DocumentNo == expectedBalanceDocuments[1] && pagedSaleBalance.Single().Balance == 18892m &&
+      pagedReturnBalance.Single().DocumentNo == expectedBalanceDocuments[2] && pagedReturnBalance.Single().Balance == 18992m,
+    "database-paged Kardex rows retain their full-history running balances");
+
+var (legacyBalanceProduct, _, legacyBalanceSale) = await BalanceFixture("LEGACY-BALANCE");
+var legacyReturn = new Db.Transaction
+{
+    Number = "SR-LEGACY-BALANCE", Type = TransactionType.SaleReturn, Date = balanceDay, CreatedAt = balanceReturnAt,
+    ReturnOfOrderId = legacyBalanceSale.Id, ReturnOperationId = Guid.NewGuid(), WarehouseId = wh.Id, PartyId = customer.Id,
+    Amount = 10000m, PaymentMethod = PaymentMethod.Credit,
+    Lines = new()
+    {
+        new()
+        {
+            ProductId = legacyBalanceProduct.Id, ReturnOfLineId = legacyBalanceSale.Lines.Single().Id, Quantity = 100m,
+            Price = 100m, GrossAmount = 10000m, UnitCostSnapshot = 50m, StockBeforeReturn = 18892m
+        }
+    }
+};
+db.Add(legacyReturn);
+await db.SaveChangesAsync();
+var legacyBalanceKardex = await svc.GetKardexAsync(legacyBalanceProduct.Id, wh.Id, null, null);
+Check(legacyBalanceKardex.Select(r => r.DocumentNo).SequenceEqual(new[]
+          { $"INIT-{legacyBalanceProduct.Code}", $"SL-{legacyBalanceProduct.Code}", legacyReturn.Number }) &&
+      legacyBalanceKardex.Select(r => r.Balance).SequenceEqual(expectedBalances) &&
+      legacyBalanceKardex[2].Date == balanceReturnAt,
+    "legacy midnight return follows its 14:11 sale and recovers its persisted registration time");
+var legacyPagedReturn = await svc.GetKardexAsync(legacyBalanceProduct.Id, wh.Id, null, null, new Paging.Request(2, 1));
+Check(legacyPagedReturn.Single().DocumentNo == legacyReturn.Number && legacyPagedReturn.Single().Balance == 18992m,
+    "a paged legacy return also rebuilds its opening balance with effective chronology");
+var legacyRialKardex = await new WarehousingService(db).GetKardexAsync(legacyBalanceProduct.Id, wh.Id, null, null);
+Check(legacyRialKardex.Rows.Select(r => r.BalanceQty).SequenceEqual(expectedBalances) &&
+      legacyRialKardex.Rows.Select(r => r.Number).SequenceEqual(legacyBalanceKardex.Select(r => r.DocumentNo)),
+    "quantity and rial Kardex replay the same legacy return chronology");
+legacyReturn.CreatedAt = balanceDay.AddHours(10).AddMinutes(42); // server in UTC, not a usable browser clock
+await db.SaveChangesAsync();
+var offsetServerKardex = await svc.GetKardexAsync(legacyBalanceProduct.Id, wh.Id, null, null);
+Check(offsetServerKardex.Select(r => r.DocumentNo).SequenceEqual(legacyBalanceKardex.Select(r => r.DocumentNo)) &&
+      offsetServerKardex.Select(r => r.Balance).SequenceEqual(expectedBalances) && offsetServerKardex[2].Date == balanceDay,
+    "server timezone cannot put a legacy return before its sale or invent a browser time");
+
+// A second, unrelated sale later that afternoon must not leak into a 14:12 return snapshot.
+var instantProduct = new Db.Product { Code = "INSTANT", Name = "Instant stock", Unit = "عدد", PurchasePrice = 50m };
+db.Add(instantProduct);
+await db.SaveChangesAsync();
+Db.Transaction InstantSale(string number, DateTime at, decimal quantity) => new()
+{
+    Number = number, Type = TransactionType.Sale, Date = at, CreatedAt = at, WarehouseId = wh.Id, PartyId = customer.Id,
+    Amount = quantity * 100m, PaymentMethod = PaymentMethod.Credit,
+    Lines = new() { new() { ProductId = instantProduct.Id, Quantity = quantity, Price = 100m, GrossAmount = quantity * 100m, UnitCostSnapshot = 50m } }
+};
+var instantOpening = new Db.Transaction
+{
+    Number = "INIT-INSTANT", Type = TransactionType.Initial, Date = balanceDay.AddHours(9), WarehouseId = wh.Id,
+    Lines = new() { new() { ProductId = instantProduct.Id, Quantity = 100m, Price = 50m } }
+};
+var instantSource = InstantSale("SL-INSTANT-SOURCE", balanceSaleAt, 10m);
+var instantLater = InstantSale("SL-INSTANT-LATER", balanceDay.AddHours(15), 20m);
+db.AddRange(instantOpening, instantSource, instantLater);
+await db.SaveChangesAsync();
+var instantRequest = new SaleChequeReturnPreviewRequest
+{
+    Date = balanceReturnAt,
+    Lines = new() { new SaleChequeReturnLineDto { OriginalLineId = instantSource.Lines.Single().Id, Quantity = 5m } }
+};
+var instantPreview = await svc.PreviewOrderReturnAsync(instantSource.Id, instantRequest);
+Check(instantPreview.Items.Single().StockBefore == 90m && instantPreview.Items.Single().StockAfter == 95m,
+    "return preview excludes an unrelated sale later on the same day");
+var instantPosted = await svc.PostOrderReturnAsync(instantSource.Id, Confirm(instantRequest, instantPreview.TotalCredit), "instant-test");
+var instantKardex = await svc.GetKardexAsync(instantProduct.Id, wh.Id, null, null);
+Check((await db.TransactionLines.AsNoTracking().SingleAsync(l => l.TransactionId == instantPosted.Id)).StockBeforeReturn == 90m &&
+      instantKardex.Select(r => r.Balance).SequenceEqual(new[] { 100m, 90m, 95m, 75m }) &&
+      instantKardex.Select(r => r.DocumentNo).SequenceEqual(new[]
+          { instantOpening.Number, instantSource.Number, instantPosted.ReturnNumber, instantLater.Number }),
+    "persisted return snapshot and every subsequent Kardex balance share the exact instant");
+
 // The unit decision is company-owned. Even a built-in name can have a configured override;
 // older count-only/unknown units may have a fractional residual which must still be exhaustible.
 var countProduct = new Db.Product { Code = "COUNT", Name = "کالای بسته‌ای", Unit = "متر" };
