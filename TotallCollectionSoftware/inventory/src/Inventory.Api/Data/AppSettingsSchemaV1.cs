@@ -23,6 +23,9 @@ public static class AppSettingsSchemaV1
     private static async Task EnsureSqlServerAsync(AppDbContext db)
     {
         await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSettings', N'ProformaValidityDays') IS NULL
+    ALTER TABLE dbo.AppSettings ADD ProformaValidityDays int NOT NULL DEFAULT(7);");
+        await SafeAsync(db, @"
 IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSettings', N'NotifyBannerMs') IS NULL
     ALTER TABLE dbo.AppSettings ADD NotifyBannerMs int NOT NULL DEFAULT(120000);");
 
@@ -46,6 +49,8 @@ IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSetti
     // ==================== SQLite ====================
     private static async Task EnsureSqliteAsync(AppDbContext db)
     {
+        if (!await ColumnExistsAsync(db, "AppSettings", "ProformaValidityDays"))
+            await SafeAsync(db, "ALTER TABLE AppSettings ADD COLUMN ProformaValidityDays INTEGER NOT NULL DEFAULT 7;");
         if (!await ColumnExistsAsync(db, "AppSettings", "NotifyBannerMs"))
             await SafeAsync(db, "ALTER TABLE AppSettings ADD COLUMN NotifyBannerMs INTEGER NOT NULL DEFAULT 120000;");
 

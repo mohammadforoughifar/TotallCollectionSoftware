@@ -113,7 +113,7 @@ public static class ShopPermissionAuthorizer
             return !write && (Section(permissions, "Sale", false) || Section(permissions, "Purchase", false) ||
                 Section(permissions, "Installments", false) || Section(permissions, "OpeningBalance", false) ||
                 Section(permissions, "OrderReports", false));
-        if (name is "ListProformas" or "CreateProforma" or "ConvertProforma")
+        if (name is "ListProformas" or "CreateProforma" or "ConvertProforma" or "UpdateProforma" or "CancelProforma" or "DeleteProforma" or "ProformaSettings")
             return Section(permissions, "Sale", write);
         if (name == "LastPurchase" || name == "PurchasePriceHistory") return !write && Section(permissions, "Sale", false);
         if (name is "ReceiveCheque" or "ReverseChequeReceipt")

@@ -58,6 +58,7 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
             ["ShopTradeIn.Use"] = new("Repairs", "Update"),
             ["Orders.CreateProforma"] = new("Orders", "Create"),
             ["Orders.ConvertProforma"] = new("Orders", "Create"),
+            ["Orders.CancelProforma"] = new("Orders", "Update"),
             ["Orders.ReconcileCash"] = new("Orders", "Update"),
             ["Orders.ReceiveCredit"] = new("Orders", "Update"),
             ["Orders.ReverseCreditReceipt"] = new("Orders", "Update"),

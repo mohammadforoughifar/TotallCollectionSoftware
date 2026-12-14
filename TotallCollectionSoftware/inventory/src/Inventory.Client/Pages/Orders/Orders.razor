@@ -45,21 +45,48 @@
 {
     <div class="card mb-3">
         <div class="card-body">
-            <h2 class="h5">پیش‌فاکتورهای فروش</h2>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <h2 class="h5 mb-0">پیش‌فاکتورهای فروش <span class="badge bg-light text-dark">تعداد: @proformas.Count.Num()</span></h2>
+                @if (Auth.CanSee("Settings"))
+                { <a class="btn btn-sm btn-outline-secondary" href="settings?tab=inventory"><i class="bi bi-gear" aria-hidden="true"></i> تنظیم اعتبار پیش‌فاکتور</a> }
+            </div>
             @if (proformas.Count == 0) { <div class="text-muted">پیش‌فاکتوری ثبت نشده است.</div> }
             else
             {
                 <div class="table-responsive"><table class="table table-sm align-middle">
-                    <thead><tr><th>شماره</th><th>تاریخ</th><th>مشتری</th><th>مبلغ (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                    <thead><tr><th>شماره</th><th>تاریخ</th><th>اعتبار تا</th><th>مشتری</th><th>مبلغ (ریال)</th><th>وضعیت</th><th>عملیات</th></tr></thead>
                     <tbody>
                     @foreach (var q in proformas)
                     {
-                        <tr><td>@q.Number</td><td>@q.Document.Date.ToFa()</td><td>@q.PartyName</td>
+                        <tr><td>@q.Number</td><td>@q.Document.Date.ToFa()</td><td>@(q.Document.ValidUntil?.ToFa() ?? "—")</td><td>@q.PartyName</td>
                             <td class="num">@q.Document.Lines.Sum(l => l.Total).MoneyExact()</td>
-                            <td>@(q.SaleOrderId is > 0 ? "تبدیل‌شده" : "پیش‌فاکتور")</td>
-                            <td><button type="button" class="btn btn-sm btn-light" @onclick="() => PrintProforma(q)" title="چاپ"><i class="bi bi-printer"></i></button>
-                                @if (q.SaleOrderId is not > 0)
-                                { <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ConvertProforma(q)">تبدیل به فروش</button> }
+                            <td>@ProformaStatus(q)</td>
+                            <td>
+                                <div class="proforma-actions">
+                                    <button type="button" class="proforma-icon proforma-icon-view" @onclick="() => viewingProforma = q" title="مشاهده جزئیات" aria-label="مشاهده جزئیات پیش‌فاکتور @q.Number">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                                    </button>
+                                    <button type="button" class="proforma-icon" @onclick="() => PrintProforma(q)" title="چاپ" aria-label="چاپ پیش‌فاکتور @q.Number">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6zM18 12h.01"/></svg>
+                                    </button>
+                                    @if (q.SaleOrderId is not > 0 && !q.Document.IsCancelled && Auth.Has("Orders.Create"))
+                                    { <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ConvertProforma(q)">تبدیل به فروش</button> }
+                                    @if ((q.SaleOrderId is > 0 || q.Document.IsCancelled) && Auth.Has("Orders.Create"))
+                                    {
+                                        <button type="button" class="proforma-icon proforma-icon-view" @onclick="() => CopyProforma(q)" title="کپی پیش‌فاکتور" aria-label="کپی پیش‌فاکتور @q.Number">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3"/></svg>
+                                        </button>
+                                    }
+                                    @if (q.SaleOrderId is not > 0 && !q.Document.IsCancelled && Auth.Has("Orders.Update"))
+                                    {
+                                        <button type="button" class="proforma-icon" @onclick="() => EditProforma(q)" title="ویرایش" aria-label="ویرایش پیش‌فاکتور @q.Number"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg></button>
+                                        <button type="button" class="proforma-icon" @onclick="() => CancelProforma(q)" title="لغو پیش‌فاکتور" aria-label="لغو پیش‌فاکتور @q.Number"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 8.5l7 7m0-7l-7 7"/></svg></button>
+                                    }
+                                    @if (q.SaleOrderId is not > 0 && Auth.Has("Orders.Delete"))
+                                    {
+                                        <button type="button" class="proforma-icon proforma-icon-danger" @onclick="() => DeleteProforma(q)" title="حذف" aria-label="حذف پیش‌فاکتور @q.Number"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+                                    }
+                                </div>
                             </td></tr>
                     }
                     </tbody></table></div>
@@ -295,8 +322,54 @@
 
 @if (showForm)
 {
-    <OrderForm Type="@txnType" EditOrder="editingOrder" CopyTemplate="copyTemplate" IsProforma="isProformaForm" ConversionQuote="conversionQuote" OnSaved="OnFormSaved" OnCancel="CloseForm" />
+    <OrderForm Type="@txnType" EditOrder="editingOrder" CopyTemplate="copyTemplate" IsProforma="isProformaForm" ConversionQuote="conversionQuote" ProformaCopy="proformaCopy" EditProforma="editingProforma" OnSaved="OnFormSaved" OnCancel="CloseForm" />
 }
+
+<Modal Visible="viewingProforma is not null" Title="جزئیات پیش‌فاکتور فروش" Size="modal-lg" OnClose="() => viewingProforma = null">
+    <ChildContent>
+        @if (viewingProforma is { } quote)
+        {
+            var detail = ProformaOrder(quote);
+            <div class="d-flex flex-wrap gap-3 mb-3">
+                <div><div class="text-muted">شماره پیش‌فاکتور</div><strong>@quote.Number</strong></div>
+                <div><div class="text-muted">تاریخ</div><strong>@quote.Document.Date.ToFa()</strong></div>
+                <div><div class="text-muted">اعتبار تا</div><strong>@(quote.Document.ValidUntil?.ToFa() ?? "بدون تاریخ اعتبار")</strong></div>
+                <div><div class="text-muted">مشتری</div><strong>@quote.PartyName</strong></div>
+                <div><div class="text-muted">انبار</div><strong>@quote.WarehouseName</strong></div>
+                <div><div class="text-muted">معرف</div><strong>@(quote.Document.ReferrerId is > 0 ? quote.ReferrerName ?? "نامشخص" : "ندارد")</strong></div>
+                <div><div class="text-muted">وضعیت</div><strong>@ProformaStatus(quote)</strong></div>
+                @if (quote.Document.LastEditedAtUtc is { } editedAt)
+                {
+                    <div><div class="text-muted">آخرین ویرایش</div><strong>@editedAt.ToLocalTime().ToFa() @editedAt.ToLocalTime().ToString("HH:mm").FaDigits() — @(quote.Document.LastEditedBy ?? "نامشخص")</strong></div>
+                }
+            </div>
+            <div class="mb-3">توضیحات: @(string.IsNullOrWhiteSpace(quote.Document.Description) ? "—" : quote.Document.Description)</div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>کالا / خدمت</th><th>واحد</th><th>مقدار</th><th>قیمت واحد (ریال)</th><th>تخفیف</th><th>پس از تخفیف (ریال)</th><th>ارزش افزوده</th><th>جمع (ریال)</th></tr></thead>
+                    <tbody>
+                    @foreach (var line in detail.Lines)
+                    {
+                        <tr><td>@line.ProductName</td><td>@line.Unit</td><td>@line.Quantity.Qty()</td><td>@line.Price.MoneyExact()</td>
+                            <td>@(line.DiscountIsAmount ? $"{line.DiscountAmount.MoneyExact()} ریال" : $"{line.DiscountPercent.Qty()}٪ ({line.DiscountAmount.MoneyExact()} ریال)")</td>
+                            <td>@line.AfterDiscount.MoneyExact()</td>
+                            <td>@(line.VatValue <= 100 ? $"{line.VatValue.Qty()}٪ ({line.VatAmount.MoneyExact()} ریال)" : $"{line.VatAmount.MoneyExact()} ریال")</td>
+                            <td>@line.Total.MoneyExact()</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="fw-bold">جمع کل: @detail.TotalAmount.MoneyExact() ریال</div>
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn btn-light" @onclick="() => viewingProforma = null">بستن</button>
+        @if (viewingProforma is { SaleOrderId: not > 0 } quote && !quote.Document.IsCancelled && Auth.Has("Orders.Create"))
+        {
+            <button type="button" class="btn btn-primary" @onclick="() => ConvertProforma(quote)">تبدیل به فروش</button>
+        }
+    </Footer>
+</Modal>
 
 <Modal Visible="viewing is not null" Title="جزئیات سند" Size="modal-lg" OnClose="() => viewing = null">
     <ChildContent>
@@ -810,6 +883,7 @@
             loadedTypeKey = typeKey;
             ++routeVersion; ++loadVersion;
             CloseForm();
+            viewingProforma = null;
             viewing = historyOrder = creditOrder = cancellingOrder = orderCreditOrder = null;
             orderCreditState = null;
             loading = true; canSeeProfit = false;
@@ -868,13 +942,51 @@
     }
 
     private List<SalesProformaDto> proformas = new();
+    private SalesProformaDto? viewingProforma;
     private bool isProformaForm;
     private SalesProformaDto? conversionQuote;
+    private SalesProformaDto? proformaCopy;
+    private SalesProformaDto? editingProforma;
 
     private void OpenNewProforma()
     {
-        editingOrder = null; copyTemplate = null; conversionQuote = null; isProformaForm = true; showForm = true;
+        editingOrder = null; copyTemplate = null; conversionQuote = null; proformaCopy = null; editingProforma = null; isProformaForm = true; showForm = true;
     }
+
+    private void CopyProforma(SalesProformaDto quote)
+    {
+        editingOrder = null; conversionQuote = null; viewingProforma = null; editingProforma = null;
+        proformaCopy = quote;
+        copyTemplate = InvoiceCopyTemplate.From(ProformaOrder(quote));
+        isProformaForm = true; showForm = true;
+    }
+
+    private void EditProforma(SalesProformaDto quote)
+    {
+        if (quote.SaleOrderId is > 0 || quote.Document.IsCancelled) return;
+        editingOrder = null; conversionQuote = null; viewingProforma = null; proformaCopy = null;
+        editingProforma = quote;
+        copyTemplate = InvoiceCopyTemplate.From(ProformaOrder(quote));
+        isProformaForm = true; showForm = true;
+    }
+
+    private async Task CancelProforma(SalesProformaDto quote)
+    {
+        var version = routeVersion;
+        if (!await JS.InvokeAsync<bool>("confirm", "پیش‌فاکتور لغو شود؟ پس از لغو امکان ویرایش آن وجود ندارد.") || version != routeVersion) return;
+        try { await ApiClient.PostAsync<object>($"api/orders/proformas/{quote.Id}/cancel?revision={quote.Document.Revision}"); if (version == routeVersion) await Load(); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
+    }
+
+    private async Task DeleteProforma(SalesProformaDto quote)
+    {
+        var version = routeVersion;
+        if (!await JS.InvokeAsync<bool>("confirm", "پیش‌فاکتور حذف شود؟ شماره آن دوباره استفاده نخواهد شد.") || version != routeVersion) return;
+        try { await ApiClient.DeleteAsync($"api/orders/proformas/{quote.Id}?revision={quote.Document.Revision}"); if (version == routeVersion) await Load(); }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
+    }
+
+    private static string ProformaStatus(SalesProformaDto quote) => quote.SaleOrderId is > 0 ? "تبدیل‌شده به فاکتور" : quote.Document.IsCancelled ? "لغوشده" : IsExpired(quote) ? "منقضی" : "باز";
 
     private static Order ProformaOrder(SalesProformaDto quote)
     {
@@ -896,9 +1008,15 @@
         return result;
     }
 
-    private void ConvertProforma(SalesProformaDto quote)
+    private static bool IsExpired(SalesProformaDto quote) => quote.Document.ValidUntil is { } until && until.Date < DateTime.Today;
+
+    private async Task ConvertProforma(SalesProformaDto quote)
     {
-        if (quote.SaleOrderId is > 0) return;
+        if (quote.SaleOrderId is > 0 || quote.Document.IsCancelled) return;
+        var version = routeVersion;
+        if (IsExpired(quote) && !await JS.InvokeAsync<bool>("confirm", "اعتبار پیش‌فاکتور تمام شده است؛ قیمت‌ها را بررسی کنید. آیا می‌خواهید ادامه دهید؟")) return;
+        if (version != routeVersion) return;
+        viewingProforma = null; proformaCopy = null; editingProforma = null;
         editingOrder = null; isProformaForm = false; conversionQuote = quote;
         copyTemplate = InvoiceCopyTemplate.From(ProformaOrder(quote));
         showForm = true;
@@ -914,7 +1032,7 @@
             var profile = await ProfileSvc.GetAsync();
             var settings = await PrintSettingsClient.GetAsync();
             if (version != routeVersion) return;
-            var html = ShopSaleInvoicePrint.BuildProforma(ProformaOrder(quote), profile, paper, settings);
+            var html = ShopSaleInvoicePrint.BuildProforma(ProformaOrder(quote), profile, paper, settings, quote.Document.ValidUntil);
             if (!await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", html)) Toast.Error("پیش‌نمایش چاپ باز نشد.");
         }
         catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
@@ -967,7 +1085,7 @@
 
     private void OpenNew()
     {
-        isProformaForm = false; conversionQuote = null;
+        isProformaForm = false; conversionQuote = null; proformaCopy = null; editingProforma = null;
         editingOrder = null;
         copyTemplate = null;
         showForm = true;
@@ -975,7 +1093,7 @@
 
     private async Task OpenEdit(Order o)
     {
-        isProformaForm = false; conversionQuote = null;
+        isProformaForm = false; conversionQuote = null; proformaCopy = null; editingProforma = null;
         var version = routeVersion;
         if (o.IsOpeningDocument)
         {
@@ -1002,7 +1120,7 @@
 
     private async Task OpenCopy(Order source)
     {
-        isProformaForm = false; conversionQuote = null;
+        isProformaForm = false; conversionQuote = null; proformaCopy = null; editingProforma = null;
         if (copyingId != 0) return;
         copyingId = source.Id;
         var version = routeVersion;
@@ -1028,7 +1146,7 @@
 
     private void CloseForm()
     {
-        isProformaForm = false; conversionQuote = null;
+        isProformaForm = false; conversionQuote = null; proformaCopy = null; editingProforma = null;
         showForm = false;
         editingOrder = null;
         copyTemplate = null;
@@ -1036,7 +1154,7 @@
 
     private async Task OnFormSaved()
     {
-        isProformaForm = false; conversionQuote = null;
+        isProformaForm = false; conversionQuote = null; proformaCopy = null; editingProforma = null;
         showForm = false;
         editingOrder = null;
         copyTemplate = null;

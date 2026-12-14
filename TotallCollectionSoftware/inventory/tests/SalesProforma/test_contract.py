@@ -42,7 +42,7 @@ class PersistenceAndWorkflowContracts(unittest.TestCase):
         self.assertNotIn('CreateOrderAsync', save)
         convert = controller[controller.index('ConvertProforma('):controller.index('/// <summary>ویرایش سند خرید/فروش.')]
         for required in ['IsolationLevel.Serializable', 'q.CompanyId == db.ActiveCompanyId', 'row.SaleOrderId is > 0',
-                         'SalesProformaConversion.CreateSale(ReadProforma(row), payment)',
+                         'SalesProformaConversion.CreateSale(document, payment)',
                          '_service.CreateOrderAsync(cmd, CurrentActor)', 'row.SaleOrderId = order.Id', 'transaction.CommitAsync()']:
             self.assertIn(required, convert)
         self.assertLess(convert.index('row.SaleOrderId = order.Id'), convert.index('transaction.CommitAsync()'))
@@ -58,6 +58,46 @@ class PersistenceAndWorkflowContracts(unittest.TestCase):
             self.assertIn(required, listing)
         self.assertIn('BuildProforma', printing)
         self.assertIn('proforma ? "" : Payments', printing)
+
+class LifecycleSourceContracts(unittest.TestCase):
+    """Static checks only: these do not replace HTTP/database concurrency tests."""
+    def test_mutations_are_company_scoped_serialized_and_guard_state(self):
+        controller = (SRC.parents[2] / 'Inventory.Api/Controllers/Sales/OrdersController.cs').read_text(encoding='utf-8')
+        for name, end in [('UpdateProforma(', '[HttpPost("proformas/{id:guid}/cancel")]'),
+                          ('CancelProforma(', '[HttpDelete("proformas/{id:guid}")]'),
+                          ('DeleteProforma(', '[HttpPost("proformas/{id:guid}/convert")]')]:
+            section = controller[controller.index(name):controller.index(end)]
+            self.assertIn('IsolationLevel.Serializable', section)
+            self.assertIn('q.CompanyId == db.ActiveCompanyId', section)
+            self.assertIn('ProformaHasActiveSale(db, row)', section)
+            self.assertIn('Revision', section)
+            self.assertIn('transaction.CommitAsync()', section)
+        self.assertIn('doc.IsDeleted = true', controller)
+        self.assertIn('doc.IsCancelled = true', controller)
+        self.assertIn('cmd.LastEditedBy = CurrentActor', controller)
+        self.assertIn('cmd.LastEditedAtUtc = DateTime.UtcNow', controller)
+        self.assertIn('cmd.IsCancelled = false; cmd.IsDeleted = false; cmd.Revision = 0', controller)
+        self.assertIn('cancelledSales.Contains(result.SaleOrderId.Value)', controller)
+
+    def test_permissions_settings_and_presentation_contract(self):
+        api = SRC.parents[2] / 'Inventory.Api'
+        client = SRC.parents[2] / 'Inventory.Client/Pages/Orders'
+        authorizer = (api / 'Infrastructure/ShopPermissionAuthorizer.cs').read_text(encoding='utf-8')
+        for operation in ('UpdateProforma', 'DeleteProforma', 'CancelProforma', 'ProformaSettings'):
+            self.assertIn(operation, authorizer)
+        settings = (api / 'Data/AppSettingsSchemaV1.cs').read_text(encoding='utf-8')
+        self.assertIn('ProformaValidityDays INTEGER NOT NULL DEFAULT 7', settings)
+        self.assertIn('ADD ProformaValidityDays int NOT NULL DEFAULT(7)', settings)
+        form = (client / 'OrderForm.razor').read_text(encoding='utf-8')
+        for expected in ('EditProforma', 'ProformaCopy', 'OnProformaValidityChanged', 'proformas/settings',
+                         'api/orders/proformas/{EditProforma.Id}', 'ConversionQuote.Document.Revision'):
+            self.assertIn(expected, form)
+        listing = (client / 'Orders.razor').read_text(encoding='utf-8')
+        for expected in ('Auth.Has("Orders.Update")', 'Auth.Has("Orders.Delete")', 'Document.IsCancelled',
+                         'DeleteProforma', 'CancelProforma', 'CopyProforma', 'ProformaStatus', 'aria-label="مشاهده جزئیات'):
+            self.assertIn(expected, listing)
+        printing = (client / 'ShopSaleInvoicePrint.cs').read_text(encoding='utf-8')
+        self.assertIn('اعتبار تا', printing)
 
 if __name__ == '__main__':
     unittest.main()

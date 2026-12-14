@@ -6,6 +6,13 @@ public sealed class SalesProformaCommand
     public int WarehouseId { get; set; }
     public int PartyId { get; set; }
     public DateTime Date { get; set; }
+    public DateTime? ValidUntil { get; set; }
+    // مقادیر زیر فقط توسط سرور تعیین می‌شوند؛ Revision برای جلوگیری از ویرایش هم‌زمان است.
+    public bool IsCancelled { get; set; }
+    public bool IsDeleted { get; set; }
+    public int Revision { get; set; }
+    public DateTime? LastEditedAtUtc { get; set; }
+    public string? LastEditedBy { get; set; }
     public string? Description { get; set; }
     public int? ReferrerId { get; set; }
     public List<SalesProformaLine> Lines { get; set; } = new();
@@ -39,6 +46,7 @@ public sealed class SalesProformaDto
     public string? PartyAddress { get; set; }
     public string? PartyTaxId { get; set; }
     public string WarehouseName { get; set; } = "";
+    public string? ReferrerName { get; set; }
     public SalesProformaCommand Document { get; set; } = new();
     public int? SaleOrderId { get; set; }
 }

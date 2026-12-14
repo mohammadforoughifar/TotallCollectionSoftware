@@ -1,5 +1,6 @@
 @inject IApiClient ApiClient
 @inject IOrderService OrderSvc
+@inject ISettingsService SettingsSvc
 @inject IWarehouseService WarehouseSvc
 @inject IPartyService PartySvc
 @inject IProductService ProductSvc
@@ -60,11 +61,11 @@
                 {
                     <span data-order-wizard="@formKey"></span>
                 }
-                @if (CopyTemplate is not null && ConversionQuote is null && invoiceStep == 1)
+                @if (CopyTemplate is not null && ConversionQuote is null && EditProforma is null && invoiceStep == 1)
                 {
                     <div class="invoice-copy-notice" role="status">
                         <i class="bi bi-copy" aria-hidden="true"></i>
-                        <span>این فاکتور جدید است؛ اقلام را بازبینی کنید. اطلاعات پرداخت و گردش فاکتور قبلی کپی نشده است.
+                        <span>@(IsProforma ? "این پیش‌فاکتور جدید است؛ اقلام و قیمت‌ها را بازبینی کنید." : "این فاکتور جدید است؛ اقلام را بازبینی کنید. اطلاعات پرداخت و گردش فاکتور قبلی کپی نشده است.")
                             @if (CopyTemplate.Lines.Any(l => l.DiscountIsAmount && l.DiscountAmount != Math.Round(l.DiscountAmount, 0)))
                             {
                                 <br /><strong>@(Type == TransactionType.Purchase
@@ -77,6 +78,10 @@
                 @if (invoiceStep == 2 && InvalidPurchasePaymentInputs)
                 {
                     <div class="text-danger fs-8" role="alert">مبلغ نقد، چک و اقساط خرید را به ریال صحیح وارد کنید.</div>
+                }
+                @if (EditProforma?.Document.ValidUntil is { } expiredAt && expiredAt.Date < DateTime.Today)
+                {
+                    <div class="alert alert-warning py-2" role="status">این پیش‌فاکتور منقضی است؛ برای ویرایش، تاریخ اعتبار را تمدید یا خالی کنید.</div>
                 }
                 <div class="purchase-section-heading">
                     <h3>@(IsProforma ? "اطلاعات پیش‌فاکتور" : invoiceStep == 1 ? "اطلاعات فاکتور" : "پرداخت و تأیید نهایی")</h3>
@@ -103,6 +108,13 @@
                     <label class="form-label">تاریخ سند <span class="text-danger">*</span></label>
                     <DatePicker @bind-Value="date" @bind-Value:after="OnInvoiceDateChanged" OpenOnFocus="UseInvoiceWizard" />
                 </div>
+                @if (IsProforma)
+                {
+                    <div class="col-md-4">
+                        <label class="form-label">تاریخ اعتبار (اختیاری)</label>
+                        <DatePicker @bind-Value="proformaValidUntil" @bind-Value:after="OnProformaValidityChanged" AllowClear="true" />
+                    </div>
+                }
                 <div class="col-12">
                     <label class="form-label">توضیحات</label>
                     <input class="form-control" @bind="description" placeholder="اختیاری" />
@@ -912,7 +924,7 @@
         {
             @if (IsProforma)
             {
-                <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SaveProforma" disabled="@saving">ثبت پیش‌فاکتور (F1)</button>
+                <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SaveProforma" disabled="@saving">@(EditProforma is null ? "ثبت پیش‌فاکتور (F1)" : "ذخیره ویرایش (F1)")</button>
             }
             else
             {
@@ -1467,6 +1479,8 @@
     [Parameter] public TransactionType Type { get; set; } = TransactionType.Sale;
     [Parameter] public bool IsProforma { get; set; }
     [Parameter] public SalesProformaDto? ConversionQuote { get; set; }
+    [Parameter] public SalesProformaDto? ProformaCopy { get; set; }
+    [Parameter] public SalesProformaDto? EditProforma { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
@@ -1526,7 +1540,7 @@
 
     private bool IsEdit => EditOrder is not null;
 
-    private string FormTitle => IsProforma ? "ثبت پیش‌فاکتور فروش" : ConversionQuote is not null ? "تبدیل پیش‌فاکتور به فروش" : IsEdit
+    private string FormTitle => IsProforma ? (EditProforma is null ? "ثبت پیش‌فاکتور فروش" : "ویرایش پیش‌فاکتور فروش") : ConversionQuote is not null ? "تبدیل پیش‌فاکتور به فروش" : IsEdit
         ? (Type == TransactionType.Sale ? $"ویرایش فاکتور فروش {EditOrder!.Number}" : $"ویرایش فاکتور خرید {EditOrder!.Number}")
         : (Type == TransactionType.Sale ? "صدور فاکتور فروش" : "ثبت فاکتور خرید");
 
@@ -1603,6 +1617,10 @@
     private readonly InvoiceWarehouseStock warehouseStock = new();
     private int warehouseId, partyId, referrerId;
     private DateTime? date;
+    private DateTime? proformaValidUntil;
+    private int proformaValidityDays = 7;
+    private bool proformaValidityManuallyChanged;
+    private void OnProformaValidityChanged() => proformaValidityManuallyChanged = true;
     private string description = "";
     // ---------- پورسانت دستی (توافقی) ----------
     // متن تکست‌باکس پورسانت؛ تا وقتی کاربر آن را دست نزده، پیشنهاد محاسباتی سیستم
@@ -2892,7 +2910,14 @@
         {
             // Independent requests start together; existing/copy warehouse stock can also load immediately.
             // تاریخ سند باید پیش از عکس فوری موجودی مشخص باشد: موجودی «تا همین تاریخ» خوانده میشود.
-            date = IsEdit ? EditOrder!.Date : ConversionQuote?.Document.Date ?? DateTime.Now;
+            date = IsEdit ? EditOrder!.Date : EditProforma?.Document.Date ?? ConversionQuote?.Document.Date ?? DateTime.Now;
+            if (IsProforma)
+            {
+                try { proformaValidityDays = Math.Clamp(await ApiClient.GetAsync<int>("api/orders/proformas/settings"), 0, 3650); }
+                catch { proformaValidityDays = 7; }
+                proformaValidUntil = EditProforma is not null ? EditProforma.Document.ValidUntil : date.Value.Date.AddDays(proformaValidityDays);
+                proformaValidityManuallyChanged = EditProforma is not null;
+            }
             if (IsEdit) warehouseId = EditOrder!.WarehouseId;
             else if (CopyTemplate is not null) warehouseId = CopyTemplate.WarehouseId;
             var profitTask = Type == TransactionType.Sale ? OrderSvc.CanViewProfitAsync() : Task.FromResult(false);
@@ -3079,6 +3104,8 @@
                     warehouseId = copy.WarehouseId;
                     OnPartyChanged(copy.PartyId); // current customer/referrer, not the old commission snapshot
                     description = copy.Description;
+                    if (ProformaCopy is not null) referrerId = ProformaCopy.Document.ReferrerId ?? 0;
+                    if (EditProforma is not null) referrerId = EditProforma.Document.ReferrerId ?? 0;
                     if (ConversionQuote is not null)
                     {
                         referrerId = ConversionQuote.Document.ReferrerId ?? 0;
@@ -3159,6 +3186,8 @@
     private async Task OnInvoiceDateChanged()
     {
         if (loading) return;
+        if (IsProforma && !proformaValidityManuallyChanged)
+            proformaValidUntil = date?.Date.AddDays(proformaValidityDays);
         if (warehouseId <= 0)
         {
             // بدون انبار هم تاریخ سند مبنای قیمت است؛ قیمت خودکار باید تازه شود.
@@ -3874,7 +3903,8 @@
         if (saving || !IsProforma || !ValidateInvoice()) return;
         var cmd = new SalesProformaCommand
         {
-            WarehouseId = warehouseId, PartyId = partyId, Date = InvoiceDocumentDate,
+            WarehouseId = warehouseId, PartyId = partyId, Date = InvoiceDocumentDate, ValidUntil = proformaValidUntil,
+            Revision = EditProforma?.Document.Revision ?? 0,
             Description = description, ReferrerId = referrerId > 0 ? referrerId : null,
             Lines = lines.Where(l => l.ProductId > 0 && l.Qty > 0).Select(l => new SalesProformaLine
             {
@@ -3886,8 +3916,11 @@
         saving = true;
         try
         {
-            await ApiClient.PostAsync<SalesProformaDto>("api/orders/proformas", cmd);
-            InvoiceSuccess("پیش‌فاکتور ثبت شد.");
+            if (EditProforma is null)
+                await ApiClient.PostAsync<SalesProformaDto>("api/orders/proformas", cmd);
+            else
+                await ApiClient.PutAsync<SalesProformaDto>($"api/orders/proformas/{EditProforma.Id}", cmd);
+            InvoiceSuccess(EditProforma is null ? "پیش‌فاکتور ثبت شد." : "پیش‌فاکتور ویرایش شد.");
             await OnSaved.InvokeAsync();
         }
         catch (Exception ex) { ShowFormError(ex.Message); }
@@ -4110,6 +4143,8 @@
             }
         }
 
+        if (ConversionQuote?.Document.ValidUntil is { } validUntil && validUntil.Date < DateTime.Today &&
+            !await JS.InvokeAsync<bool>("confirm", "اعتبار پیش‌فاکتور تمام شده است؛ قیمت‌ها را بررسی کنید. آیا می‌خواهید ادامه دهید؟")) return;
         if (ConversionQuote is not null && !await JS.InvokeAsync<bool>("confirm", "پیش‌فاکتور به فاکتور فروش قطعی تبدیل شود؟")) return;
         saving = true;
         try
@@ -4117,7 +4152,7 @@
             Order saved;
             if (ConversionQuote is not null)
             {
-                saved = await ApiClient.PostAsync<Order>($"api/orders/proformas/{ConversionQuote.Id}/convert", cmd);
+                saved = await ApiClient.PostAsync<Order>($"api/orders/proformas/{ConversionQuote.Id}/convert?revision={ConversionQuote.Document.Revision}", cmd);
                 InvoiceSuccess("پیش‌فاکتور به فاکتور فروش تبدیل شد.");
             }
             else if (IsEdit && EditOrder!.HasChequeCharge)

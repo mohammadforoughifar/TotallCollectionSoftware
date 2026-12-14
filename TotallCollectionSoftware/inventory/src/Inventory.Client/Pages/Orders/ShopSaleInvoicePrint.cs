@@ -14,12 +14,12 @@ public static class ShopSaleInvoicePrint
     {
         return BuildDocument(order, profile, paperSize, settings, false, false);
     }
-    public static string BuildProforma(Order order, CompanyProfileDto? profile, string? paperSize = null, ShopPrintSettingsDto? settings = null)
-        => BuildDocument(order, profile, paperSize, settings, false, true);
+    public static string BuildProforma(Order order, CompanyProfileDto? profile, string? paperSize = null, ShopPrintSettingsDto? settings = null, DateTime? validUntil = null)
+        => BuildDocument(order, profile, paperSize, settings, false, true, validUntil);
     internal static string BuildPurchase(Order order, CompanyProfileDto? profile, string? paperSize)
         => BuildDocument(order, profile, paperSize, null, true, false);
 
-    private static string BuildDocument(Order order, CompanyProfileDto? profile, string? paperSize, ShopPrintSettingsDto? settings, bool purchase, bool proforma)
+    private static string BuildDocument(Order order, CompanyProfileDto? profile, string? paperSize, ShopPrintSettingsDto? settings, bool purchase, bool proforma, DateTime? validUntil = null)
     {
         if (purchase ? !order.IsPurchase : !order.IsSale) throw new ArgumentException("نوع سند با قالب چاپ مطابقت ندارد.", nameof(order));
         var a5 = string.Equals(paperSize, "A5", StringComparison.OrdinalIgnoreCase);
@@ -67,7 +67,7 @@ public static class ShopSaleInvoicePrint
             ["__TITLE__"] = proforma ? "پیش‌فاکتور فروش" : purchase ? "فاکتور خرید" : "فاکتور فروش",
             ["__NUMBER_LABEL__"] = proforma ? "شماره پیش‌فاکتور" : purchase ? "شماره سند خرید" : "شماره فاکتور",
             // No supplier invoice number exists in Order DTO. Do not invent a value.
-            ["__SUPPLIER_META__"] = purchase ? "<div><dt>شماره فاکتور تأمین‌کننده</dt><dd>-</dd></div>" : "",
+            ["__SUPPLIER_META__"] = purchase ? "<div><dt>شماره فاکتور تأمین‌کننده</dt><dd>-</dd></div>" : proforma ? "<div><dt>اعتبار تا</dt><dd>" + (validUntil.HasValue ? Text(validUntil.Value.ToFa().FaDigits()) : "بدون تاریخ اعتبار") + "</dd></div>" : "",
             ["__PARTY_LABEL__"] = purchase ? "فروشنده / تأمین‌کننده" : "اطلاعات خریدار",
             ["__ITEM_CAPTION__"] = purchase ? "اقلام خرید از تأمین‌کننده" : "شرح کالاها و خدمات",
             ["__UNIT_LABEL__"] = purchase ? "بهای واحد خرید" : "فی واحد",

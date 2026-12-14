@@ -3,6 +3,7 @@ namespace Inventory.Shared.Dtos;
 /// <summary>تنظیمات برنامه.</summary>
 public class AppSettings
 {
+    public int ProformaValidityDays { get; set; } = 7;
     /// <summary>روش قیمت‌گذاری خروج انبار: Average | FIFO | LIFO</summary>
     public string CostingMethod { get; set; } = "Average";
 
