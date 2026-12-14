@@ -9,7 +9,7 @@
 <div class="page-head">
     <div>
         <h1>تسویه فاکتورها</h1>
-        <p class="lead">دریافت/پرداخت نسیهٔ فاکتورهای فروش و خرید فروشگاه — طرف حساب را انتخاب کنید و یک مبلغ را بین چند فاکتور باز تقسیم کنید</p>
+        <p class="lead">دریافت/پرداخت نسیهٔ فاکتورهای فروش و خرید فروشگاه و مانده‌های اول دوره — طرف حساب را انتخاب کنید و یک مبلغ را بین چند مورد باز تقسیم کنید</p>
     </div>
 </div>
 
@@ -90,7 +90,13 @@
                         @foreach (var item in items)
                         {
                             <tr class="@(item.AvailableCredit <= 0 ? "table-light" : "")">
-                                <td class="num">@item.Number</td>
+                                <td class="num">
+                                    @item.Number
+                                    @if (item.IsOpening)
+                                    {
+                                        <span class="badge badge-soft-warning ms-1">ماندهٔ اول دوره</span>
+                                    }
+                                </td>
                                 <td class="num">@item.Date.ToFa()</td>
                                 <td class="text-end num">@item.TotalAmount.Money()</td>
                                 <td class="text-end num">@item.SettledAmount.Money()</td>

@@ -1,11 +1,12 @@
 """Source regression contracts for the party-centric shop invoice settlement.
 
 «تسویه فاکتورها» (منوی عملیات) now opens `/shop/settlement`: pick a
-counterparty, see their open فروش/خرید invoices with the free-credit balance,
-split one receipt/payment across several invoices, and post every share through
-the existing «تسویهٔ نسیهٔ بدون سند» ledger (ShopOrderCreditPosting) so account
-balances and shop reports stay consistent — never through ERP FacInvoices or
-TrsVouchers.
+counterparty, see their open فروش/خرید invoices AND opening-balance entries
+(سند طلب/بدهی افتتاح حساب، برچسب «ماندهٔ اول دوره») with the free-credit
+balance, split one receipt/payment across several rows, and post every share
+through the existing «تسویهٔ نسیهٔ بدون سند» ledger (ShopOrderCreditPosting) so
+account balances and shop reports stay consistent — never through ERP
+FacInvoices or TrsVouchers.
 
 These are static contracts; they do not replace a Razor build, a live API test
 or a browser test. The .NET SDK is not available in this environment.
@@ -98,6 +99,7 @@ class ServerContract(unittest.TestCase):
     def test_dto_shapes(self):
         self.assertIn('class ShopOrderCreditOpenItem', DTOS)
         self.assertIn('public decimal AvailableCredit', DTOS)
+        self.assertIn('public bool IsOpening', DTOS)
         self.assertIn('class ShopOrderCreditBatchCommand', DTOS)
         self.assertIn('class ShopOrderCreditBatchItem', DTOS)
         self.assertIn('public Guid OperationId', DTOS)
@@ -117,13 +119,21 @@ class ServerContract(unittest.TestCase):
         self.assertIn('api/orders/open-credit?partyId=', CLIENT_SVC)
         self.assertIn('api/orders/settle-credit', CLIENT_SVC)
 
-    def test_open_list_uses_shop_ledger_and_excludes_noise(self):
+    def test_open_list_uses_shop_ledger_and_includes_opening_balances(self):
         block = method_block(SERVICE, 'public async Task<List<ShopOrderCreditOpenItem>> GetOpenOrderCreditAsync')
         self.assertIn('ShopOrderCreditPosting.GetStateAsync', block)
         self.assertIn('IsolationLevel.Serializable', block)
         self.assertIn('SaleChequeCancellations.Any', block)
-        self.assertIn('[OPENING:', block)  # اسناد افتتاحیه کنار گذاشته می‌شوند
         self.assertIn('t.Amount - t.SettledAmount > 0', block)
+        # مانده‌های اول دوره (سند طلب/بدهی افتتاح حساب) هم تسویه می‌شوند؛
+        # با قاعدهٔ رسمی StrictSectionOf برچسب می‌خورند، نه حذف.
+        self.assertIn('OpeningBalanceEdit.StrictSectionOf', block)
+        self.assertIn('IsOpening', block)
+        self.assertNotIn('Description.StartsWith("[OPENING:")', block)
+
+    def test_opening_rows_are_labelled_in_ui(self):
+        self.assertIn('ماندهٔ اول دوره', PAGE)
+        self.assertIn('item.IsOpening', PAGE)
 
     def test_batch_posts_only_shop_receipts_in_one_transaction(self):
         block = method_block(SERVICE, 'public async Task ReceiveOrderCreditBatchAsync')

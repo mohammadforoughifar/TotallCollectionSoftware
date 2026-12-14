@@ -227,6 +227,8 @@ public class ShopOrderCreditOpenItem
     /// <summary>ماندهٔ نسیهٔ آزاد — حداکثر مبلغ قابل تسویه</summary>
     public decimal AvailableCredit { get; set; }
     public bool IsCancelled { get; set; }
+    /// <summary>سند ماندهٔ اول دوره (افتتاح حساب) است؛ نه فاکتور واقعی فروش/خرید</summary>
+    public bool IsOpening { get; set; }
 }
 
 /// <summary>تقسیم یک دریافت/پرداخت بین چند فاکتور بازِ یک طرف حساب؛ از مسیر تسویهٔ نسیهٔ بدون سند</summary>

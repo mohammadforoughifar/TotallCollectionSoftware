@@ -3557,19 +3557,27 @@ public partial class InventoryService : IInventoryService
         try
         {
             var company = _db.ActiveCompanyId;
-            // همان قاعدهٔ فهرست فروش/خرید: فقط فاکتور واقعی با مانده، بدون اسناد افتتاحیه و ابطالی.
+            // فاکتور واقعی و ماندهٔ اول دوره (سند طلب/بدهی افتتاح حساب) — هر دو با ماندهٔ باز
+            // این‌جا تسویه می‌شوند؛ فقط اسناد ابطالی کنار می‌روند. ماندهٔ اقساطیِ اول دوره
+            // را منطق «مانده نسیه آزاد» از تعهد قسط‌ها محافظت می‌کند.
             var q = _db.Transactions.AsNoTracking()
                 .Where(t => t.PartyId == partyId && t.Type == type
                             && t.Amount - t.SettledAmount > 0
-                            && !_db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id)
-                            && !((t.Description != null &&
-                                    (t.Description.StartsWith("[OPENING:") ||
-                                     t.Description == "مانده اقساط بدهی باز اول دوره" ||
-                                     t.Description == "موجودی اولیه اول دوره انبار")) ||
-                                t.Lines.Any(l => _db.Products.Any(p => p.Id == l.ProductId &&
-                                    (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))));
+                            && !_db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id));
             if (company is > 0) q = q.Where(t => t.CompanyId == company);
             var orders = await q.OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync();
+
+            // برچسب «ماندهٔ اول دوره» با همان قاعدهٔ OpeningBalanceEdit.StrictSectionOf.
+            var orderIds = orders.Select(o => o.Id).ToList();
+            var openingLineIds = orderIds.Count == 0 ? new List<int>() :
+                await _db.TransactionLines.AsNoTracking()
+                    .Where(l => orderIds.Contains(l.TransactionId) &&
+                                _db.Products.Any(p => p.Id == l.ProductId &&
+                                    (p.Code == OpeningBalanceEdit.ServiceProductCode ||
+                                     p.Code == OpeningBalanceEdit.GoodsProductCode)))
+                    .Select(l => l.TransactionId)
+                    .Distinct()
+                    .ToListAsync();
 
             var items = new List<ShopOrderCreditOpenItem>();
             foreach (var order in orders)
@@ -3587,7 +3595,10 @@ public partial class InventoryService : IInventoryService
                     ReservedForCheques = state.ReservedForCheques,
                     ReservedForInstallments = state.ReservedForInstallments,
                     AvailableCredit = state.AvailableCredit,
-                    IsCancelled = state.IsCancelled
+                    IsCancelled = state.IsCancelled,
+                    IsOpening = OpeningBalanceEdit.StrictSectionOf(
+                        order.Description, order.PaymentMethod, openingLineIds.Contains(order.Id))
+                        != OpeningBalanceSection.None
                 });
             }
             await tx.CommitAsync();
