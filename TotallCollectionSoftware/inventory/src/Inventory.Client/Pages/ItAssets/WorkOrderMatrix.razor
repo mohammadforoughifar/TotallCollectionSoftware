@@ -1,0 +1,651 @@
+@namespace Inventory.Client.Pages
+@using Inventory.Shared
+@using Inventory.Shared.Dtos
+@inject HttpClient Http
+@inject IToastService Toast
+@inject IJSRuntime JS
+@inject RealtimeService Rt
+@implements IDisposable
+
+@{
+    var buckets = Buckets;
+    var visible = buckets.Values.Sum(l => l.Count);
+}
+
+<div class="wom">
+    @* ================== سربرگ و ابزارها ================== *@
+    <div class="wom-head">
+        <div class="wom-head-title">
+            <span class="wom-logo"><i class="bi bi-grid-3x3-gap-fill"></i></span>
+            <div>
+                <h2>ماتریس آیزنهاور</h2>
+                <p>
+                    دستور کارهای باز را بر پایهٔ <b>اهمیت</b> و <b>فوریت</b> در چهار خانه بچینید.
+                    کارت‌ها را بکشید و رها کنید، یا از دکمهٔ «⋯» روی کارت جابه‌جا کنید.
+                </p>
+            </div>
+        </div>
+        <div class="wom-tools">
+            <div class="wom-seg" role="group" aria-label="دامنهٔ دستور کارها">
+                <button type="button" class="@(scope == "all" ? "active" : "")" @onclick='() => SetScopeAsync("all")'>همه</button>
+                <button type="button" class="@(scope == "mine" ? "active" : "")" @onclick='() => SetScopeAsync("mine")'>دستورهای من</button>
+                <button type="button" class="@(scope == "assigned" ? "active" : "")" @onclick='() => SetScopeAsync("assigned")'>محول به من</button>
+            </div>
+            <div class="wom-search">
+                <i class="bi bi-search"></i>
+                <input class="form-control form-control-sm" placeholder="جستجو در عنوان، شماره یا نام…"
+                       value="@search" @oninput="OnSearchInput" />
+                @if (!string.IsNullOrEmpty(search))
+                {
+                    <button type="button" class="wom-search-clear" title="پاک کردن جستجو" @onclick="ClearSearch">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                }
+            </div>
+            <label class="wom-hours" title="مبنای «فوری» در چیدمان خودکار">
+                <span>فوری یعنی مهلت کمتر از</span>
+                <select class="form-select form-select-sm" @bind="urgentHours" @bind:after="OnHoursChanged">
+                    <option value="24">۲۴ ساعت</option>
+                    <option value="48">۴۸ ساعت</option>
+                    <option value="72">۷۲ ساعت</option>
+                    <option value="168">یک هفته</option>
+                </select>
+            </label>
+            <button type="button" class="wom-reset" @onclick="ResetAllAsync" disabled="@(busy || items.Count == 0)"
+                    title="حذف چیدمان دستیِ همهٔ کارت‌های این دامنه و بازگشت به چیدمان خودکار">
+                <i class="bi bi-magic"></i> بازنشانی به خودکار
+            </button>
+        </div>
+    </div>
+
+    @* ================== خلاصهٔ وضعیت ================== *@
+    <div class="wom-summary">
+        @foreach (var q in Quadrants)
+        {
+            var c = buckets[q.Id].Count;
+            <div class="wom-stat q@(q.Id)" @key="q.Id">
+                <span class="wom-stat-ic"><i class="bi @q.Icon"></i></span>
+                <span class="wom-stat-txt">
+                    <b>@q.Action</b>
+                    <small>@q.Name</small>
+                </span>
+                <span class="wom-stat-num">@Fa.Digits(c)</span>
+            </div>
+        }
+    </div>
+    @if (visible > 0)
+    {
+        <div class="wom-bar" title="سهم هر خانه از دستور کارهای نمایش‌داده‌شده">
+            @foreach (var q in Quadrants)
+            {
+                var c = buckets[q.Id].Count;
+                if (c > 0)
+                {
+                    <span class="q@(q.Id)" style="width:@WidthPct(c, visible)%"></span>
+                }
+            }
+        </div>
+        <div class="wom-tip">
+            <i class="bi bi-lightbulb-fill"></i>
+            <span>هرچه بیشتر در خانهٔ «مهم و غیرفوری» کار کنید، خانهٔ «مهم و فوری» کوچک‌تر می‌شود.</span>
+        </div>
+    }
+
+    @* ================== صفحهٔ ماتریس ================== *@
+    @if (loading)
+    {
+        <div class="wom-state">
+            <div class="spinner-border text-primary"></div>
+            <span>در حال چیدن ماتریس…</span>
+        </div>
+    }
+    else if (error != null)
+    {
+        <div class="wom-state error">
+            <i class="bi bi-wifi-off"></i>
+            <span>@error</span>
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ReloadAsync(true)">تلاش دوباره</button>
+        </div>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="wom-state">
+            <i class="bi bi-inbox"></i>
+            <span>در این دامنه هیچ دستور کارِ بازی وجود ندارد.</span>
+        </div>
+    }
+    else
+    {
+        <div class="wom-board @(refreshing ? "refreshing" : "")">
+            @foreach (var q in Quadrants)
+            {
+                var list = buckets[q.Id];
+                @* سرستون‌ها: یک‌بار، پیش از خانهٔ اول *@
+                if (q.Id == WorkOrderMatrixRules.DoNow)
+                {
+                    <div class="wom-corner"></div>
+                    <div class="wom-axiscol urgent"><i class="bi bi-alarm-fill"></i> فوری</div>
+                    <div class="wom-axiscol calm"><i class="bi bi-hourglass-split"></i> غیرفوری</div>
+                }
+                @* سرسطرها: پیش از خانه‌های ستون «فوری» *@
+                if (q.Id == WorkOrderMatrixRules.DoNow || q.Id == WorkOrderMatrixRules.Delegate)
+                {
+                    var important = q.Id == WorkOrderMatrixRules.DoNow;
+                    <div class="wom-axisrow @(important ? "important" : "normal")">@(important ? "مهم" : "غیرمهم")</div>
+                }
+
+                <section class="wom-q q@(q.Id) @(dragOver == q.Id ? "dragover" : "")" @key="q.Id"
+                         @ondragenter:preventDefault @ondragover:preventDefault
+                         @ondragenter="() => dragOver = q.Id" @ondrop="() => DropAsync(q.Id)">
+                    <header class="wom-q-head">
+                        <span class="wom-q-ic"><i class="bi @q.Icon"></i></span>
+                        <div class="wom-q-title">
+                            <h3>@q.Action</h3>
+                            <small>@q.Name · @q.Hint</small>
+                        </div>
+                        <span class="wom-q-count">@Fa.Digits(list.Count)</span>
+                    </header>
+                    <div class="wom-q-body">
+                        @if (list.Count == 0)
+                        {
+                            <div class="wom-q-empty">
+                                <i class="bi @q.Icon"></i>
+                                <span>@q.Empty</span>
+                            </div>
+                        }
+                        @foreach (var it in list)
+                        {
+                            var item = it;
+                            var overdue = item.DueAt < now;
+                            <article class="wom-card @(overdue ? "overdue" : "") @(dragId == item.Id ? "dragging" : "")" @key="item.Id"
+                                     draggable="true"
+                                     @ondragstart="() => dragId = item.Id"
+                                     @ondragend="EndDrag"
+                                     @onclick="() => OpenAsync(item.Id)"
+                                     title="@item.Number — @item.Title">
+                                <div class="wom-card-top">
+                                    <span class="wom-card-title">@item.Title</span>
+                                    <span class="wom-num">@item.Number</span>
+                                    <button type="button" class="wom-card-menu" title="جابجایی به خانهٔ دیگر"
+                                            @onclick="() => ToggleMenu(item.Id)" @onclick:stopPropagation="true">
+                                        <i class="bi bi-three-dots"></i>
+                                    </button>
+                                </div>
+                                <div class="wom-card-meta">
+                                    <span class="wom-due @(overdue ? "late" : "")"
+                                          title="مهلت: @item.DueAt.ToFa() ساعت @item.DueAt.ToString("HH:mm")">
+                                        <i class="bi bi-clock"></i> @DueText(item.DueAt)
+                                    </span>
+                                    <span class="wom-chip pri-@item.Priority">@PriorityFa(item.Priority)</span>
+                                    <span class="wom-chip @(item.MatrixQuadrant != null ? "manual" : "auto")"
+                                          title="@(item.MatrixQuadrant != null ? "این کارت را دستی در این خانه گذاشته‌اید" : "بر اساس اولویت و مهلت، خودکار چیده شده")">
+                                        @(item.MatrixQuadrant != null ? "دستی" : "خودکار")
+                                    </span>
+                                </div>
+                                <div class="wom-card-foot">
+                                    <span class="wom-people">
+                                        @if (item.OwnerUserId == meId)
+                                        {
+                                            @foreach (var a in item.Assignees.Take(3))
+                                            {
+                                                <UserAvatar LoginUserId="a.UserId" Size="22" CssClass="user-avatar-sm" @key="a.UserId" />
+                                            }
+                                            @if (item.Assignees.Count == 0)
+                                            {
+                                                <span class="wom-owner"><i class="bi bi-person"></i> برای خودم</span>
+                                            }
+                                            else if (item.Assignees.Count > 3)
+                                            {
+                                                <span class="wom-more">+@Fa.Digits(item.Assignees.Count - 3)</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <UserAvatar LoginUserId="item.OwnerUserId" Size="22" CssClass="user-avatar-sm" />
+                                            <span class="wom-owner">@item.OwnerName</span>
+                                        }
+                                    </span>
+                                    <span class="wom-badges">
+                                        @if (item.ChecklistTotal > 0)
+                                        {
+                                            <span title="چک‌لیست"><i class="bi bi-check2-square"></i> @Fa.Digits(item.ChecklistDone)/@Fa.Digits(item.ChecklistTotal)</span>
+                                        }
+                                        @if (item.CommentCount > 0)
+                                        {
+                                            <span title="گفت‌وگو"><i class="bi bi-chat-dots"></i> @Fa.Digits(item.CommentCount)</span>
+                                        }
+                                        @if (item.Assignees.Count > 0)
+                                        {
+                                            <span title="پاسخ گیرندگان"><i class="bi bi-reply"></i> @Fa.Digits(item.Assignees.Count(a => a.Replied))/@Fa.Digits(item.Assignees.Count)</span>
+                                        }
+                                    </span>
+                                </div>
+                                @if (item.Tags.Count > 0 || !string.IsNullOrWhiteSpace(item.ProjectName))
+                                {
+                                    <div class="wom-tags">
+                                        @if (!string.IsNullOrWhiteSpace(item.ProjectName))
+                                        {
+                                            <span class="wom-tag proj"><i class="bi bi-folder2"></i> @item.ProjectName</span>
+                                        }
+                                        @foreach (var t in item.Tags.Take(4))
+                                        {
+                                            <span class="wom-tag">@t</span>
+                                        }
+                                    </div>
+                                }
+                            </article>
+                        }
+                    </div>
+                </section>
+            }
+        </div>
+        @if (truncated)
+        {
+            <div class="wom-note">
+                <i class="bi bi-info-circle"></i>
+                <span>فقط @Fa.Digits(items.Count) دستور از @Fa.Digits(totalCount) دستورِ این دامنه نمایش داده شده است.</span>
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(search) && visible == 0)
+        {
+            <div class="wom-note">
+                <i class="bi bi-search"></i>
+                <span>هیچ دستور کاری با عبارت «@search» پیدا نشد.</span>
+            </div>
+        }
+    }
+
+    @* ================== پنجرهٔ جابه‌جایی کارت ================== *@
+    @if (MenuItem is { } mi)
+    {
+        var current = QuadrantOf(mi);
+        <div class="wom-backdrop" @onclick="CloseMenu">
+            <div class="wom-dialog" @onclick:stopPropagation="true">
+                <div class="wom-dialog-head">
+                    <span class="wom-dialog-title">انتقال «@mi.Title»</span>
+                    <button type="button" class="wom-dialog-x" title="بستن" @onclick="CloseMenu"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="wom-dialog-body">
+                    @foreach (var t in Quadrants)
+                    {
+                        <button type="button" class="wom-pick q@(t.Id) @(t.Id == current ? "current" : "")" @key="t.Id"
+                                disabled="@busy" @onclick="() => MoveAsync(mi, t.Id)">
+                            <span class="wom-pick-ic"><i class="bi @t.Icon"></i></span>
+                            <span class="wom-pick-txt"><b>@t.Action</b><small>@t.Name</small></span>
+                            @if (t.Id == current)
+                            {
+                                <span class="wom-pick-cur">خانهٔ فعلی</span>
+                            }
+                        </button>
+                    }
+                    @if (mi.MatrixQuadrant != null)
+                    {
+                        <button type="button" class="wom-pick auto" disabled="@busy" @onclick="() => MoveAsync(mi, null)">
+                            <span class="wom-pick-ic"><i class="bi bi-magic"></i></span>
+                            <span class="wom-pick-txt"><b>چیدمان خودکار</b><small>بر اساس اولویت و مهلت</small></span>
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .wom { --wom-r: 16px; }
+
+    /* ---------- سربرگ ---------- */
+    .wom-head { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;
+        background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%); border: 1px solid #dbeafe;
+        border-radius: var(--wom-r); padding: 1rem 1.25rem; margin-bottom: .85rem; }
+    .wom-head-title { display: flex; gap: .85rem; align-items: center; min-width: 260px; flex: 1 1 320px; }
+    .wom-logo { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #fff; font-size: 1.35rem; flex: none;
+        background: linear-gradient(135deg, #2563eb, #7c3aed); box-shadow: 0 8px 18px rgba(37, 99, 235, .28); }
+    .wom-head h2 { font-size: 1.08rem; font-weight: 800; margin: 0 0 .2rem; color: #0f172a; }
+    .wom-head p { margin: 0; font-size: .8rem; color: #475569; line-height: 1.8; max-width: 62ch; }
+    .wom-tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .wom-seg { display: inline-flex; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 3px; }
+    .wom-seg button { border: 0; background: transparent; padding: .35rem .8rem; border-radius: 9px; font-size: .8rem; font-weight: 600; color: #475569; cursor: pointer; transition: all .15s; }
+    .wom-seg button:hover { color: #2563eb; }
+    .wom-seg button.active { background: #2563eb; color: #fff; box-shadow: 0 2px 8px rgba(37, 99, 235, .3); }
+    .wom-search { position: relative; flex: 1 1 200px; min-width: 200px; max-width: 280px; }
+    .wom-search > i { position: absolute; inset-inline-start: .65rem; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: .85rem; pointer-events: none; }
+    .wom-search input { padding-inline-start: 2rem; padding-inline-end: 2rem; border-radius: 12px; border-color: #e2e8f0; font-size: .82rem; }
+    .wom-search input:focus { border-color: #93c5fd; box-shadow: 0 0 0 .2rem rgba(37, 99, 235, .12); }
+    .wom-search-clear { position: absolute; inset-inline-end: .35rem; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: #94a3b8; font-size: .75rem; cursor: pointer; padding: .2rem; }
+    .wom-hours { display: inline-flex; align-items: center; gap: .35rem; font-size: .76rem; color: #64748b; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: .2rem .35rem .2rem .6rem; margin: 0; }
+    .wom-hours select { width: auto; border: 0; font-size: .78rem; font-weight: 700; color: #2563eb; padding-block: .25rem; background-color: transparent; }
+    .wom-hours select:focus { box-shadow: none; }
+    .wom-reset { border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; padding: .4rem .8rem; font-size: .78rem; font-weight: 600; color: #475569; cursor: pointer; transition: all .15s; }
+    .wom-reset:hover:not(:disabled) { border-color: #c4b5fd; color: #7c3aed; }
+    .wom-reset:disabled { opacity: .55; cursor: default; }
+
+    /* ---------- خلاصه ---------- */
+    .wom-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin-bottom: .6rem; }
+    .wom-stat { display: flex; align-items: center; gap: .6rem; background: #fff; border: 1px solid var(--b); border-radius: 14px; padding: .55rem .7rem; }
+    .wom-stat-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--a); color: #fff; font-size: .95rem; flex: none; }
+    .wom-stat-txt { display: flex; flex-direction: column; min-width: 0; }
+    .wom-stat-txt b { font-size: .8rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wom-stat-txt small { font-size: .7rem; color: #64748b; }
+    .wom-stat-num { margin-inline-start: auto; font-size: 1.15rem; font-weight: 800; color: var(--a); }
+    .wom-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: #e2e8f0; margin-bottom: .55rem; }
+    .wom-bar span { display: block; height: 100%; transition: width .3s; }
+    .wom-tip { font-size: .76rem; color: #64748b; display: flex; align-items: center; gap: .4rem; margin-bottom: .8rem; }
+    .wom-tip i { color: #f59e0b; }
+
+    /* ---------- رنگ چهار خانه ---------- */
+    .wom .q1, .wom-stat.q1 { --bg: #fff1f2; --hb: #ffe4e6; --b: #fecdd3; --a: #e11d48; --t: #9f1239; }
+    .wom .q2, .wom-stat.q2 { --bg: #f0fdf4; --hb: #dcfce7; --b: #bbf7d0; --a: #16a34a; --t: #166534; }
+    .wom .q3, .wom-stat.q3 { --bg: #fffbeb; --hb: #fef3c7; --b: #fde68a; --a: #d97706; --t: #92400e; }
+    .wom .q4, .wom-stat.q4 { --bg: #f8fafc; --hb: #f1f5f9; --b: #e2e8f0; --a: #64748b; --t: #334155; }
+    .wom-bar .q1 { background: #e11d48; }
+    .wom-bar .q2 { background: #16a34a; }
+    .wom-bar .q3 { background: #d97706; }
+    .wom-bar .q4 { background: #94a3b8; }
+
+    /* ---------- صفحهٔ ماتریس ---------- */
+    .wom-board { display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(0, 1fr); gap: .7rem; align-items: stretch; }
+    .wom-board.refreshing { opacity: .6; transition: opacity .2s; }
+    .wom-axiscol { display: flex; align-items: center; justify-content: center; gap: .4rem; font-size: .82rem; font-weight: 800; border-radius: 12px; padding: .45rem; }
+    .wom-axiscol.urgent { background: #fee2e2; color: #b91c1c; }
+    .wom-axiscol.calm { background: #e0f2fe; color: #0369a1; }
+    .wom-axisrow { display: grid; place-items: center; writing-mode: vertical-rl; font-size: .85rem; font-weight: 800; border-radius: 12px; padding: .4rem 0; letter-spacing: .05em; }
+    .wom-axisrow.important { background: #ede9fe; color: #6d28d9; }
+    .wom-axisrow.normal { background: #f1f5f9; color: #475569; }
+    .wom-q { display: flex; flex-direction: column; min-height: 280px; background: var(--bg); border: 1px solid var(--b); border-radius: var(--wom-r); transition: box-shadow .15s; }
+    .wom-q.dragover { box-shadow: 0 0 0 3px var(--a); }
+    .wom-q-head { display: flex; align-items: center; gap: .6rem; padding: .65rem .85rem; background: var(--hb); border-bottom: 1px solid var(--b); border-radius: var(--wom-r) var(--wom-r) 0 0; }
+    .wom-q-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--a); color: #fff; font-size: 1rem; flex: none; }
+    .wom-q-title { min-width: 0; }
+    .wom-q-title h3 { margin: 0; font-size: .9rem; font-weight: 800; color: var(--t); }
+    .wom-q-title small { display: block; font-size: .7rem; color: #64748b; }
+    .wom-q-count { margin-inline-start: auto; min-width: 30px; height: 30px; padding: 0 .5rem; border-radius: 999px; background: #fff; border: 1px solid var(--b); color: var(--a); font-weight: 800; font-size: .82rem; display: grid; place-items: center; flex: none; }
+    .wom-q-body { flex: 1; display: flex; flex-direction: column; gap: .5rem; padding: .6rem; overflow-y: auto; max-height: 60vh; }
+    .wom-q-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; text-align: center; color: #94a3b8; font-size: .76rem; padding: 1.5rem .75rem; border: 1.5px dashed var(--b); border-radius: 12px; }
+    .wom-q-empty i { font-size: 1.4rem; opacity: .7; }
+
+    /* ---------- کارت ---------- */
+    .wom-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: .6rem .7rem; cursor: grab; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); transition: box-shadow .15s, transform .15s, border-color .15s; }
+    .wom-card:hover { border-color: #93c5fd; box-shadow: 0 8px 18px rgba(37, 99, 235, .12); transform: translateY(-1px); }
+    .wom-card:active { cursor: grabbing; }
+    .wom-card.dragging { opacity: .4; transform: scale(.98); }
+    .wom-card.overdue { border-inline-start: 3px solid #ef4444; }
+    .wom-card-top { display: flex; align-items: flex-start; gap: .4rem; }
+    .wom-card-title { font-size: .84rem; font-weight: 700; color: #0f172a; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
+    .wom-num { font-size: .68rem; color: #94a3b8; white-space: nowrap; direction: ltr; padding-top: .15rem; }
+    .wom-card-menu { border: 0; background: transparent; color: #94a3b8; border-radius: 8px; width: 26px; height: 26px; display: grid; place-items: center; cursor: pointer; flex: none; }
+    .wom-card-menu:hover { background: #f1f5f9; color: #2563eb; }
+    .wom-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .45rem; font-size: .72rem; }
+    .wom-due { display: inline-flex; align-items: center; gap: .25rem; color: #475569; font-weight: 600; }
+    .wom-due.late { color: #dc2626; }
+    .wom-chip { display: inline-flex; align-items: center; border-radius: 999px; padding: .08rem .5rem; font-size: .68rem; font-weight: 700; border: 1px solid transparent; }
+    .wom-chip.pri-0 { background: #f1f5f9; color: #64748b; }
+    .wom-chip.pri-1 { background: #eff6ff; color: #2563eb; }
+    .wom-chip.pri-2 { background: #fff7ed; color: #c2410c; }
+    .wom-chip.pri-3 { background: #fef2f2; color: #dc2626; }
+    .wom-chip.auto { background: #f8fafc; color: #64748b; border-color: #e2e8f0; }
+    .wom-chip.manual { background: #f5f3ff; color: #7c3aed; border-color: #ddd6fe; }
+    .wom-card-foot { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-top: .5rem; }
+    .wom-people { display: inline-flex; align-items: center; gap: .2rem; min-width: 0; }
+    .wom-people .user-avatar-sm { margin-inline-end: -6px; border: 2px solid #fff; border-radius: 50%; }
+    .wom-owner { font-size: .7rem; color: #64748b; margin-inline-start: .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+    .wom-more { font-size: .68rem; color: #64748b; margin-inline-start: .45rem; }
+    .wom-badges { display: inline-flex; align-items: center; gap: .5rem; font-size: .7rem; color: #64748b; }
+    .wom-tags { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .45rem; }
+    .wom-tag { font-size: .66rem; background: #f1f5f9; color: #475569; border-radius: 6px; padding: .05rem .4rem; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wom-tag.proj { background: #ecfeff; color: #0e7490; }
+
+    /* ---------- حالت‌ها ---------- */
+    .wom-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7rem; padding: 3rem 1rem; color: #64748b; font-size: .85rem; text-align: center; background: #fff; border: 1px dashed #cbd5e1; border-radius: var(--wom-r); }
+    .wom-state > i { font-size: 2rem; color: #94a3b8; }
+    .wom-state.error > i { color: #ef4444; }
+    .wom-note { display: flex; align-items: center; gap: .4rem; font-size: .76rem; color: #64748b; margin-top: .6rem; }
+
+    /* ---------- پنجرهٔ جابه‌جایی ---------- */
+    .wom-backdrop { position: fixed; inset: 0; z-index: 1080; background: rgba(15, 23, 42, .45); display: grid; place-items: center; padding: 1rem; animation: womFade .15s ease-out; }
+    .wom-dialog { width: min(420px, 100%); background: #fff; border-radius: 18px; box-shadow: 0 24px 60px rgba(15, 23, 42, .35); overflow: hidden; }
+    .wom-dialog-head { display: flex; align-items: center; gap: .5rem; padding: .8rem 1rem; border-bottom: 1px solid #e2e8f0; }
+    .wom-dialog-title { font-size: .86rem; font-weight: 800; color: #0f172a; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wom-dialog-x { border: 0; background: transparent; color: #94a3b8; cursor: pointer; border-radius: 8px; width: 28px; height: 28px; flex: none; }
+    .wom-dialog-x:hover { background: #f1f5f9; color: #ef4444; }
+    .wom-dialog-body { padding: .7rem; display: flex; flex-direction: column; gap: .4rem; }
+    .wom-pick { display: flex; align-items: center; gap: .65rem; width: 100%; text-align: start; border: 1px solid var(--b); background: var(--bg); border-radius: 12px; padding: .55rem .7rem; cursor: pointer; transition: all .15s; }
+    .wom-pick:hover:not(:disabled) { box-shadow: 0 6px 14px rgba(15, 23, 42, .1); transform: translateX(-2px); }
+    .wom-pick.current { outline: 2px solid var(--a); outline-offset: 1px; }
+    .wom-pick:disabled { opacity: .6; cursor: default; }
+    .wom-pick-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--a); color: #fff; font-size: 1rem; flex: none; }
+    .wom-pick-txt { display: flex; flex-direction: column; min-width: 0; }
+    .wom-pick-txt b { font-size: .84rem; color: var(--t); }
+    .wom-pick-txt small { font-size: .7rem; color: #64748b; }
+    .wom-pick-cur { margin-inline-start: auto; font-size: .66rem; font-weight: 700; color: var(--a); background: #fff; border: 1px solid var(--b); border-radius: 999px; padding: .1rem .5rem; white-space: nowrap; }
+    .wom-pick.auto { --bg: #f5f3ff; --b: #ddd6fe; --a: #7c3aed; --t: #5b21b6; }
+    @@keyframes womFade { from { opacity: 0; } to { opacity: 1; } }
+
+    /* ---------- واکنش‌گرا ---------- */
+    @@media (max-width: 992px) { .wom-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @@media (max-width: 768px) {
+        .wom-board { grid-template-columns: minmax(0, 1fr); }
+        .wom-corner, .wom-axiscol, .wom-axisrow { display: none; }
+        .wom-q { min-height: 0; }
+        .wom-q-body { max-height: none; }
+        .wom-head { padding: .85rem; }
+        .wom-search { max-width: none; flex-basis: 100%; }
+    }
+</style>
+
+@code {
+    /// <summary>کلیک روی کارت → باز کردن جزئیات دستور کار در صفحهٔ والد.</summary>
+    [Parameter] public EventCallback<int> OnOpen { get; set; }
+
+    private sealed record QuadrantInfo(int Id, string Action, string Name, string Hint, string Icon, string Empty);
+
+    private static readonly QuadrantInfo[] Quadrants =
+    {
+        new(WorkOrderMatrixRules.DoNow,    "همین حالا انجام بده",     "مهم و فوری",      "بحران و مهلتِ نزدیک",        "bi-lightning-charge-fill", "هیچ کار مهم و فوری‌ای باز نیست."),
+        new(WorkOrderMatrixRules.Schedule, "برنامه‌ریزی کن",          "مهم و غیرفوری",   "هدف‌های بلندمدت و پیشگیری",  "bi-calendar2-check-fill",  "کار مهمی که هنوز فوری نشده نیست؛ اینجا سرمایه‌گذاری کنید."),
+        new(WorkOrderMatrixRules.Delegate, "واگذار کن یا محدود کن",   "غیرمهم و فوری",   "درخواست‌ها و وقفه‌های دیگران", "bi-person-check-fill",     "کار فوریِ کم‌اهمیتی نیست که وقت شما را بگیرد."),
+        new(WorkOrderMatrixRules.Later,    "حذف کن یا بگذار برای بعد", "غیرمهم و غیرفوری", "اتلاف وقت و کارهای بی‌اثر",  "bi-trash3-fill",           "هیچ کار بی‌اهمیتی در صف نیست."),
+    };
+
+    private bool loading = true, refreshing, busy;
+    private string? error;
+    private string scope = "all";
+    private string search = "";
+    private int urgentHours = WorkOrderMatrixRules.DefaultUrgentHours;
+    private int meId, totalCount;
+    private bool truncated;
+    private List<WorkOrderMatrixItemDto> items = new();
+    private DateTime now = DateTime.Now;
+
+    // درگ‌اند‌دراپ و پنجرهٔ جابه‌جایی
+    private int dragId, dragOver, menuOpenId;
+
+    private WorkOrderMatrixItemDto? MenuItem => menuOpenId == 0 ? null : items.FirstOrDefault(i => i.Id == menuOpenId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Rt.DataChanged += OnRtChanged;
+        await ReloadAsync(true);
+    }
+
+    public void Dispose() => Rt.DataChanged -= OnRtChanged;
+
+    /// <summary>تغییر دادهٔ دستور کار در سرور (بلادرنگ) → چیدمان دوباره، بدون پرش صفحه.</summary>
+    private async void OnRtChanged(string s)
+    {
+        if (s != "workorders" || busy) return;
+        try
+        {
+            await ReloadAsync(false);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch { /* رفرش کمکی است؛ خطای آن نباید صفحه را به هم بریزد */ }
+    }
+
+    private async Task ReloadAsync(bool showSpinner)
+    {
+        if (showSpinner) loading = true; else refreshing = true;
+        error = null;
+        try
+        {
+            var resp = await Http.GetFromJsonAsync<WorkOrderMatrixResponse>($"/api/workorders/matrix?scope={scope}&take=500");
+            items = resp?.Items ?? new();
+            meId = resp?.UserId ?? 0;
+            totalCount = resp?.TotalCount ?? items.Count;
+            truncated = resp?.Truncated ?? false;
+            now = DateTime.Now;
+            if (menuOpenId != 0 && MenuItem == null) menuOpenId = 0;
+        }
+        catch
+        {
+            error = "بارگذاری ماتریس انجام نشد. اتصال را بررسی کنید و دوباره تلاش کنید.";
+        }
+        finally { loading = false; refreshing = false; }
+    }
+
+    private async Task SetScopeAsync(string s)
+    {
+        if (scope == s) return;
+        scope = s;
+        menuOpenId = 0;
+        await ReloadAsync(true);
+    }
+
+    private void OnSearchInput(ChangeEventArgs e) => search = e.Value?.ToString() ?? "";
+    private void ClearSearch() => search = "";
+    private void OnHoursChanged() => now = DateTime.Now;
+
+    // ---------- محاسبهٔ خانه‌ها ----------
+    private int QuadrantOf(WorkOrderMatrixItemDto i) =>
+        WorkOrderMatrixRules.Resolve(i.MatrixQuadrant, i.Priority, i.DueAt, now, urgentHours);
+
+    private Dictionary<int, List<WorkOrderMatrixItemDto>> Buckets
+    {
+        get
+        {
+            var map = Quadrants.ToDictionary(q => q.Id, _ => new List<WorkOrderMatrixItemDto>());
+            var term = Norm(search);
+            foreach (var i in items)
+            {
+                if (term.Length > 0 && !Matches(i, term)) continue;
+                if (map.TryGetValue(QuadrantOf(i), out var list)) list.Add(i);
+            }
+            foreach (var list in map.Values)
+                list.Sort((a, b) => a.DueAt != b.DueAt ? a.DueAt.CompareTo(b.DueAt) : b.Priority.CompareTo(a.Priority));
+            return map;
+        }
+    }
+
+    /// <summary>یکسان‌سازی حروف عربی و ارقام فارسی برای جستجوی سمت کلاینت.</summary>
+    private static string Norm(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return "";
+        return Fa.ToEn(s)
+            .Replace('\u064A', '\u06CC')   // ي عربی → ی فارسی
+            .Replace('\u0643', '\u06A9')   // ك عربی → ک فارسی
+            .Replace('\u200C', ' ')         // نیم‌فاصله → فاصله
+            .Trim().ToLowerInvariant();
+    }
+
+    private static bool Matches(WorkOrderMatrixItemDto i, string term) =>
+        Norm(i.Title).Contains(term) || Norm(i.Number).Contains(term) || Norm(i.OwnerName).Contains(term)
+        || i.Tags.Any(t => Norm(t).Contains(term)) || i.Assignees.Any(a => Norm(a.Name).Contains(term));
+
+    private static string WidthPct(int c, int total) =>
+        total <= 0 ? "0" : (100.0 * c / total).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string PriorityFa(int p) => p switch { 0 => "کم", 2 => "بالا", 3 => "فوری", _ => "عادی" };
+
+    /// <summary>مهلت به زبان ساده: «۳ ساعت مانده» / «۲ روز از مهلت گذشته».</summary>
+    private string DueText(DateTime due)
+    {
+        var diff = due - now;
+        if (diff.TotalSeconds < 0)
+        {
+            var late = now - due;
+            if (late.TotalHours < 1) return "مهلت گذشته (کمتر از ۱ ساعت)";
+            if (late.TotalHours < 24) return $"{Fa.Digits((int)late.TotalHours)} ساعت از مهلت گذشته";
+            return $"{Fa.Digits((int)late.TotalDays)} روز از مهلت گذشته";
+        }
+        if (diff.TotalHours < 1) return "کمتر از ۱ ساعت مانده";
+        if (diff.TotalHours < 24) return $"{Fa.Digits((int)diff.TotalHours)} ساعت مانده";
+        return $"{Fa.Digits((int)diff.TotalDays)} روز مانده";
+    }
+
+    // ---------- تعامل ----------
+    private Task OpenAsync(int id) => OnOpen.InvokeAsync(id);
+
+    private void ToggleMenu(int id) => menuOpenId = menuOpenId == id ? 0 : id;
+    private void CloseMenu() => menuOpenId = 0;
+
+    private void EndDrag() { dragId = 0; dragOver = 0; }
+
+    private Task DropAsync(int quadrant)
+    {
+        var id = dragId;
+        EndDrag();
+        var item = items.FirstOrDefault(x => x.Id == id);
+        if (item == null || QuadrantOf(item) == quadrant) return Task.CompletedTask;
+        return MoveAsync(item, quadrant);
+    }
+
+    /// <summary>ثبت خانهٔ دستی (۱..۴) یا بازگشت به خودکار (null) — خوش‌بینانه، با برگشت در خطا.</summary>
+    private async Task MoveAsync(WorkOrderMatrixItemDto item, int? quadrant)
+    {
+        menuOpenId = 0;
+        if (busy || item.MatrixQuadrant == quadrant) return;
+        var old = item.MatrixQuadrant;
+        item.MatrixQuadrant = quadrant;
+        busy = true;
+        try
+        {
+            var resp = await Http.PostAsJsonAsync($"/api/workorders/{item.Id}/matrix", new WorkOrderMatrixSetDto { Quadrant = quadrant });
+            if (!resp.IsSuccessStatusCode)
+            {
+                item.MatrixQuadrant = old;
+                await ShowApiError(resp, "جابجایی کارت انجام نشد.");
+            }
+        }
+        catch
+        {
+            item.MatrixQuadrant = old;
+            Toast.Error("جابجایی کارت انجام نشد.");
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ResetAllAsync()
+    {
+        if (busy) return;
+        if (items.All(i => i.MatrixQuadrant == null))
+        {
+            Toast.Info("همهٔ کارت‌ها هم‌اکنون خودکار چیده شده‌اند.");
+            return;
+        }
+        if (!await JS.InvokeAsync<bool>("confirm", "چیدمان دستیِ همهٔ کارت‌های این دامنه حذف شود و به حالت خودکار برگردد؟")) return;
+        busy = true;
+        try
+        {
+            var resp = await Http.PostAsJsonAsync("/api/workorders/matrix/reset", new { scope });
+            if (resp.IsSuccessStatusCode)
+            {
+                foreach (var i in items) i.MatrixQuadrant = null;
+                Toast.Success("چیدمان همهٔ کارت‌ها خودکار شد.");
+            }
+            else await ShowApiError(resp, "بازنشانی انجام نشد.");
+        }
+        catch { Toast.Error("بازنشانی انجام نشد."); }
+        finally { busy = false; }
+    }
+
+    /// <summary>نمایش پیام خطای برگشتی از API (message فارسی سرور) یا پیام پیش‌فرض.</summary>
+    private async Task ShowApiError(HttpResponseMessage resp, string fallback)
+    {
+        try
+        {
+            var err = await resp.Content.ReadFromJsonAsync<Dictionary<string, string>>();
+            Toast.Error(err != null && err.TryGetValue("message", out var m) && !string.IsNullOrWhiteSpace(m) ? m : fallback);
+        }
+        catch { Toast.Error(fallback); }
+    }
+}
