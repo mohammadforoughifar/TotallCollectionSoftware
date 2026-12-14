@@ -12,11 +12,11 @@ class InvoiceEnhancements(unittest.TestCase):
         form = read('Inventory.Client/Pages/Orders/OrderForm.razor')
         js = read('Inventory.Client/wwwroot/js/order-entry.js')
         self.assertIn('Type == TransactionType.Sale && CanSeeProfit && l.ProductId > 0 && !IsServiceProduct(l.ProductId)', form)
-        self.assertIn('data-order-last-purchase', form)
+        self.assertIn('data-order-purchase-price-history', form)
         self.assertIn("target.closest('[data-order-line]')", js)
-        self.assertIn("row.querySelector('[data-order-last-purchase]')", js)
+        self.assertIn("row.querySelector('[data-order-purchase-price-history]')", js)
         self.assertIn('row && modal.contains(row)', js)
-        self.assertIn('if (lastPurchase) actions = [lastPurchase]', js)
+        self.assertIn('if (priceHistory) actions = [priceHistory]', js)
 
     def test_manual_cheque_interest_and_amount_reset(self):
         form = read('Inventory.Client/Pages/Orders/OrderForm.razor')

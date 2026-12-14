@@ -177,6 +177,9 @@ public interface IOrderService
 
     /// <summary>آخرین فاکتور خریدی که شامل این کالاست.</summary>
     Task<Order?> GetLastPurchaseAsync(int productId);
+
+    /// <summary>تاریخچهٔ کامل قیمت خرید کالا از نخستین خرید تا امروز.</summary>
+    Task<ProductPurchasePriceHistoryDto> GetPurchasePriceHistoryAsync(int productId, int take = 200);
 }
 
 /// <summary>سرویس گزارش‌ها (کاردکس و نقطه سفارش).</summary>

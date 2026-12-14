@@ -717,8 +717,8 @@
                                         @if (Type == TransactionType.Sale && CanSeeProfit && l.ProductId > 0 && !IsServiceProduct(l.ProductId))
                                         {
                                             <button type="button" class="btn btn-sm btn-light order-line-last-purchase"
-                                                    data-order-last-purchase title="آخرین فاکتور خرید این کالا"
-                                                    aria-label="آخرین خرید این کالا" @onclick="() => ShowLastPurchase(l.ProductId)">
+                                                    data-order-purchase-price-history title="تاریخچهٔ کامل قیمت خرید این کالا"
+                                                    aria-label="تاریخچهٔ قیمت خرید این کالا" @onclick="() => ShowPurchasePriceHistory(l.ProductId)">
                                                 <i class="bi bi-clock-history text-primary" aria-hidden="true"></i>
                                             </button>
                                         }
@@ -983,64 +983,143 @@
     </Footer>
 </Modal>
 
-@if (showLastPurchasesModal)
+@if (showPurchasePriceHistory)
 {
-    <Modal Visible="true" Title="@LastPurchaseModalTitle" Size="modal-lg" OnClose="CloseLastPurchases">
+    <Modal Visible="true" Title="@PurchasePriceHistoryTitle" Size="modal-xl" OnClose="ClosePurchasePriceHistory">
         <ChildContent>
-            <input type="search" class="form-control mb-3" placeholder="جستجوی کالا، تأمین‌کننده یا شماره سند…" aria-label="جستجو در آخرین خریدها"
-                   @bind="lastPurchaseSearch" @bind:event="oninput" />
-            @if (lastPurchaseRows.Count == 0)
+            @if (priceHistoryLoading)
             {
-                <div class="text-muted text-center py-4">کالایی در فاکتور انتخاب نشده است.</div>
+                <div class="text-center py-5" data-price-history-loading>
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <div class="text-muted fs-8 mt-2">در حال خواندن تاریخچهٔ قیمت خرید…</div>
+                </div>
+            }
+            else if (priceHistoryError is not null)
+            {
+                <div class="alert alert-danger mb-0" role="alert">@priceHistoryError</div>
+            }
+            else if (priceHistory is null || priceHistory.Rows.Count == 0)
+            {
+                <div class="text-center text-muted py-4" data-price-history-empty>
+                    <i class="bi bi-clock-history d-block fs-3 mb-2" aria-hidden="true"></i>
+                    برای این کالا هنوز هیچ سند خرید واقعی ثبت نشده است.
+                </div>
             }
             else
             {
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
+                <div class="price-history-summary" data-price-history-summary>
+                    <div>
+                        <span>تعداد خرید</span>
+                        <strong class="num">@priceHistory.TotalCount.Num() نوبت</strong>
+                    </div>
+                    <div>
+                        <span>نخستین خرید</span>
+                        <strong class="num">@PurchaseDateText(priceHistory.FirstPurchase)</strong>
+                        @if (priceHistory.FirstPurchase is { } firstRow)
+                        {
+                            <small class="num">@firstRow.UnitPrice.MoneyExact() ریال</small>
+                        }
+                    </div>
+                    <div>
+                        <span>آخرین خرید</span>
+                        <strong class="num">@PurchaseDateText(priceHistory.LastPurchase)</strong>
+                        @if (priceHistory.LastPurchase is { } lastRow)
+                        {
+                            <small class="num">@lastRow.UnitPrice.MoneyExact() ریال</small>
+                        }
+                    </div>
+                    <div>
+                        <span>میانگین موزون بهای خالص</span>
+                        <strong class="num">@priceHistory.AverageUnitCost.MoneyExact() <small>ریال</small></strong>
+                    </div>
+                    <div>
+                        <span>کمترین / بیشترین قیمت واحد</span>
+                        <strong class="num">@priceHistory.MinUnitPrice.MoneyExact() — @priceHistory.MaxUnitPrice.MoneyExact() <small>ریال</small></strong>
+                    </div>
+                </div>
+                @if (priceHistory.Truncated)
+                {
+                    <div class="alert alert-warning py-2 px-3 fs-8" role="status">
+                        <i class="bi bi-info-circle ms-1"></i>
+                        این کالا @priceHistory.TotalCount.Num() نوبت خرید دارد؛ برای پاسخ سریع فقط @priceHistory.Rows.Count.Num() خرید جدیدتر فهرست شده است.
+                        اطلاعات نخستین خرید در خلاصهٔ بالا آمده و برای دیدن همهٔ ردیف‌ها از کاردکس کالا استفاده کنید.
+                    </div>
+                }
+                <input type="search" class="form-control form-control-sm mb-2" placeholder="جستجو در شماره سند، تأمین‌کننده یا تاریخ…"
+                       aria-label="جستجو در تاریخچهٔ قیمت خرید" @bind="priceHistorySearch" @bind:event="oninput" data-price-history-search />
+                <div class="table-responsive price-history-table">
+                    <table class="table table-sm table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
-                                <th>کالا</th>
-                                <th class="text-start">آخرین قیمت خرید (ریال)</th>
+                                <th>#</th>
                                 <th>تاریخ</th>
                                 <th>شماره سند</th>
+                                <th class="text-start">قیمت واحد (ریال)</th>
+                                <th class="text-start">بهای خالص هر واحد</th>
+                                <th class="text-start">تغییر نسبت به خرید قبل</th>
+                                <th>مقدار</th>
                                 <th>تأمین‌کننده</th>
+                                <th></th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var row in FilteredLastPurchaseRows)
+                            @foreach (var row in FilteredPurchasePriceRows)
                             {
-                                <tr>
-                                    <td class="fw-500">@row.ProductName</td>
-                                    <td class="text-start num fw-700">
-                                        @if (!row.Done) { <span class="spinner-border spinner-border-sm text-primary" role="status"></span> }
-                                        else if (row.Line is { } line) { @line.Price.Money() }
+                                // شمارهٔ سطر بر اساس همان ترتیبی است که نمایش داده می‌شود (جدید → قدیم).
+                                var rowNumber = priceHistory.Rows.IndexOf(row) + 1;
+                                <tr data-price-history-row="@row.LineId" class="@(row.IsLast ? "table-primary-subtle" : null)">
+                                    <td class="num text-muted">@rowNumber.Num()</td>
+                                    <td class="num text-nowrap">@row.Date.ToFa()</td>
+                                    <td>
+                                        <button type="button" class="btn btn-link p-0 fw-700 text-primary doc-number"
+                                                disabled="@openingPurchaseForm" @onclick="() => OpenPurchaseForm(row.OrderId)"
+                                                title="باز کردن فرم خرید">@row.DocumentNumber <i class="bi bi-box-arrow-up-left" aria-hidden="true"></i></button>
+                                    </td>
+                                    <td class="text-start num fw-700">@row.UnitPrice.MoneyExact()</td>
+                                    <td class="text-start num">
+                                        @if (row.NetUnitPrice is { } netUnit) { @netUnit.MoneyExact() }
                                         else { <span class="text-muted">—</span> }
                                     </td>
-                                    <td class="num">@(row.Purchase is { } purchase ? purchase.Date.ToFa() : "—")</td>
-                                    <td>
-                                        @if (row.Purchase is { } doc)
+                                    <td class="text-start num">
+                                        @if (row.ChangeFromPrevious is not { } change) { <span class="text-muted">—</span> }
+                                        else if (change == 0m) { <span class="text-muted">بدون تغییر</span> }
+                                        else
                                         {
-                                            <button type="button" class="btn btn-link p-0 fw-700 text-primary doc-number" disabled="@openingPurchaseForm" @onclick="() => OpenPurchaseForm(doc.Id)" title="باز کردن فرم خرید">@doc.Number <i class="bi bi-box-arrow-up-left" aria-hidden="true"></i></button>
-                                        }
-                                        else if (row.Done)
-                                        {
-                                            <span class="text-muted">ثبت نشده</span>
+                                            <span class="@(change > 0 ? "text-danger" : "text-success")">
+                                                <i class="bi @(change > 0 ? "bi-arrow-up-short" : "bi-arrow-down-short")" aria-hidden="true"></i>
+                                                @Math.Abs(change).MoneyExact()
+                                                @if (row.ChangePercentFromPrevious is { } percent)
+                                                {
+                                                    <small>(@Fa.Number(Math.Abs(percent))٪)</small>
+                                                }
+                                            </span>
                                         }
                                     </td>
-                                    <td>@(row.Purchase?.PartyName ?? "—")</td>
+                                    <td class="num">
+                                        @row.Quantity.Qty() @priceHistory.Unit
+                                        @if (row.ReturnedQuantity > 0m)
+                                        {
+                                            <small class="d-block text-warning" title="برگشت‌خورده از همین خرید">@row.ReturnedQuantity.Qty() برگشتی</small>
+                                        }
+                                    </td>
+                                    <td>@(string.IsNullOrWhiteSpace(row.PartyName) ? "—" : row.PartyName)</td>
+                                    <td class="text-nowrap">
+                                        @if (row.IsFirst) { <span class="badge bg-secondary-subtle text-secondary-emphasis">نخستین</span> }
+                                        @if (row.IsLast) { <span class="badge bg-primary-subtle text-primary-emphasis">آخرین</span> }
+                                    </td>
                                 </tr>
                             }
                         </tbody>
                     </table>
-                    @if (lastPurchaseRows.Count > 0 && FilteredLastPurchaseRows.Count() == 0)
+                    @if (!FilteredPurchasePriceRows.Any())
                     {
-                        <div class="text-muted text-center py-3">موردی یافت نشد</div>
+                        <div class="text-muted text-center py-3">موردی با این جستجو یافت نشد.</div>
                     }
                 </div>
             }
         </ChildContent>
         <Footer>
-            <button class="btn btn-light" @onclick="CloseLastPurchases">بستن (Esc)</button>
+            <button class="btn btn-light" @onclick="ClosePurchasePriceHistory">بستن (Esc)</button>
         </Footer>
     </Modal>
 }
@@ -2367,44 +2446,45 @@
         return SaleReferrerCommission.Goods(LineProfit(l), p.IsService ? serviceRate.Value : goodsRate.Value);
     }
 
-    // ---------- آخرین خرید کالاهای فاکتور فروش ----------
+    // ---------- تاریخچهٔ قیمت خرید کالا در فاکتور فروش ----------
     private Order? purchaseFormOrder;
     private bool openingPurchaseForm;
-    private bool showLastPurchasesModal, lastPurchasesLoading;
-    private int lastPurchasesVersion;
-    private int lastPurchaseProductId;
-    private string lastPurchaseSearch = "";
-    private List<LastPurchaseRow> lastPurchaseRows = new();
+    private bool showPurchasePriceHistory, priceHistoryLoading;
+    private int priceHistoryVersion;
+    private int priceHistoryProductId;
+    private string? priceHistoryError;
+    private ProductPurchasePriceHistoryDto? priceHistory;
+    private string priceHistorySearch = "";
 
-    private string LastPurchaseModalTitle
+    private string PurchasePriceHistoryTitle
     {
         get
         {
-            if (lastPurchaseProductId <= 0) return "آخرین خرید کالاهای این فاکتور";
-            var productName = lastPurchaseRows.FirstOrDefault(r => r.ProductId == lastPurchaseProductId)?.ProductName;
-            return string.IsNullOrWhiteSpace(productName) ? "آخرین خرید کالا" : $"آخرین خرید: {productName}";
+            var name = priceHistory?.ProductName;
+            if (string.IsNullOrWhiteSpace(name))
+                name = productLookup.FirstOrDefault(p => p.Id == priceHistoryProductId)?.Name;
+            return string.IsNullOrWhiteSpace(name) ? "تاریخچهٔ قیمت خرید" : $"تاریخچهٔ قیمت خرید: {name}";
         }
     }
 
-    private sealed class LastPurchaseRow
-    {
-        public int ProductId { get; init; }
-        public string ProductName { get; init; } = "";
-        public Order? Purchase { get; set; }
-        public OrderLine? Line { get; set; }
-        public bool Done { get; set; }
-    }
+    /// <summary>تاریخ شمسی یک ردیف تاریخچه؛ نبودِ ردیف با خط تیره نمایش داده می‌شود.</summary>
+    private static string PurchaseDateText(ProductPurchasePriceHistoryRow? row)
+        => row is null ? "—" : row.Date.ToFa();
 
-    private List<LastPurchaseRow> FilteredLastPurchaseRows
+    private IEnumerable<ProductPurchasePriceHistoryRow> FilteredPurchasePriceRows
     {
         get
         {
-            var q = (lastPurchaseSearch ?? "").Trim();
-            if (q.Length == 0) return lastPurchaseRows;
-            return lastPurchaseRows.Where(r =>
-                r.ProductName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || (r.Purchase?.PartyName ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
-                || (r.Purchase?.Number ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+            var rows = priceHistory?.Rows ?? new List<ProductPurchasePriceHistoryRow>();
+            var q = (priceHistorySearch ?? "").Trim();
+            if (q.Length == 0) return rows;
+            // شماره سند/تأمین‌کننده لاتین یا فارسی و تاریخ شمسی هر دو پشتیبانی می‌شوند.
+            var latin = Fa.ToEn(q);
+            return rows.Where(r =>
+                r.DocumentNumber.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || r.DocumentNumber.Contains(latin, StringComparison.OrdinalIgnoreCase)
+                || r.PartyName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || r.Date.ToFa().Contains(q));
         }
     }
 
@@ -2417,50 +2497,52 @@
             ?? false;
     }
 
-    private async Task ShowLastPurchase(int productId)
+    /// <summary>
+    /// باز کردن تاریخچهٔ کامل قیمت خرید یک کالا (از نخستین خرید) برای بررسی بهای
+    /// تمام‌شدهٔ سطر فروش. برخلاف «آخرین خرید»، همهٔ نوبت‌های خرید و تغییر قیمت‌ها دیده می‌شوند.
+    /// </summary>
+    private async Task ShowPurchasePriceHistory(int productId)
     {
         if (Type != TransactionType.Sale || !CanSeeProfit || productId <= 0 || IsServiceProduct(productId)) return;
-        lastPurchaseProductId = productId;
-        await LoadLastPurchaseRowsAsync(new[] { productId });
-    }
-
-    private async Task LoadLastPurchaseRowsAsync(IEnumerable<int> productIds)
-    {
-        var version = ++lastPurchasesVersion;
-        lastPurchaseSearch = "";
-        lastPurchaseRows = productIds.Where(id => id > 0 && !IsServiceProduct(id)).Distinct()
-            .Select(id => new LastPurchaseRow
-            {
-                ProductId = id,
-                ProductName = productLookup.FirstOrDefault(x => x.Id == id)?.Name ?? ""
-            })
-            .ToList();
-        lastPurchasesLoading = true;
-        showLastPurchasesModal = true;
+        priceHistoryProductId = productId;
+        var version = ++priceHistoryVersion;
+        priceHistorySearch = "";
+        priceHistory = null;
+        priceHistoryError = null;
+        priceHistoryLoading = true;
+        showPurchasePriceHistory = true;
         StateHasChanged();
-
-        await Task.WhenAll(lastPurchaseRows.Select(async row =>
+        try
         {
-            try { row.Purchase = await OrderSvc.GetLastPurchaseAsync(row.ProductId); }
-            catch { row.Purchase = null; } // no purchase document for this product
-            row.Line = row.Purchase?.Lines.FirstOrDefault(x => x.ProductId == row.ProductId);
-            row.Done = true;
-            if (version == lastPurchasesVersion) StateHasChanged();
-        }));
-
-        if (version == lastPurchasesVersion) lastPurchasesLoading = false;
+            var loaded = await OrderSvc.GetPurchasePriceHistoryAsync(productId);
+            if (version != priceHistoryVersion) return;
+            priceHistory = loaded;
+        }
+        catch (Exception ex)
+        {
+            if (version != priceHistoryVersion) return;
+            priceHistoryError = "دریافت تاریخچهٔ قیمت خرید ناموفق بود: " + ex.Message;
+        }
+        finally
+        {
+            if (version == priceHistoryVersion)
+            {
+                priceHistoryLoading = false;
+                StateHasChanged();
+            }
+        }
     }
 
     private async Task OpenPurchaseForm(int purchaseId)
     {
         if (openingPurchaseForm || purchaseId <= 0) return;
         openingPurchaseForm = true;
-        var version = lastPurchasesVersion;
+        var version = priceHistoryVersion;
         try
         {
             // Use the normal API, including its current-company and purchase read permissions.
             var order = await OrderSvc.GetAsync(purchaseId);
-            if (version != lastPurchasesVersion || !showLastPurchasesModal) return;
+            if (version != priceHistoryVersion || !showPurchasePriceHistory) return;
             if (order is null || order.Type != TransactionType.Purchase)
             {
                 InvoiceError("سند خرید در دسترس نیست.");
@@ -2477,19 +2559,20 @@
     private async Task OnPurchaseFormSaved()
     {
         purchaseFormOrder = null;
-        // Refresh the purchase summary/basis without replacing any sale lines or payment data.
-        if (!showLastPurchasesModal || lastPurchaseProductId <= 0) return;
-        await ShowLastPurchase(lastPurchaseProductId);
+        // Refresh the price history without replacing any sale lines or payment data.
+        if (!showPurchasePriceHistory || priceHistoryProductId <= 0) return;
+        await ShowPurchasePriceHistory(priceHistoryProductId);
     }
 
-    private void CloseLastPurchases()
+    private void ClosePurchasePriceHistory()
     {
-        lastPurchasesVersion++;
-        showLastPurchasesModal = false;
-        lastPurchasesLoading = false;
-        lastPurchaseProductId = 0;
-        lastPurchaseRows = new();
-        lastPurchaseSearch = "";
+        priceHistoryVersion++;
+        showPurchasePriceHistory = false;
+        priceHistoryLoading = false;
+        priceHistoryProductId = 0;
+        priceHistory = null;
+        priceHistoryError = null;
+        priceHistorySearch = "";
     }
 
     /// <summary>سود تخمینی سطر: (قیمت فروش − بهای تمام‌شده میانگین) × مقدار. خدمات = کل مبلغ.</summary>

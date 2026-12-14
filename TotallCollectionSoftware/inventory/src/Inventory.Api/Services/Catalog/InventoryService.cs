@@ -3902,6 +3902,165 @@ public partial class InventoryService : IInventoryService
         return await ToOrderDtoAsync(t);
     }
 
+    /// <summary>
+    /// تاریخچهٔ کامل قیمت خرید کالا از نخستین خرید. برخلاف «آخرین خرید»، همهٔ ردیف‌های
+    /// خرید معتبر (به‌جز برگشت‌های خدماتی و اسناد افتتاحیه) را برمی‌گرداند — فهرست از
+    /// جدیدترین خرید به قدیمی‌ترین، ولی تغییر هر ردیف نسبت به خرید قبلیِ خودش در زمان
+    /// محاسبه می‌شود. تخفیف خرید به بهای خالص هر واحد تبدیل می‌شود تا همان مبنایی باشد
+    /// که کنترل حداقل سود به کار می‌برد.
+    /// </summary>
+    public async Task<ProductPurchasePriceHistoryDto> GetPurchasePriceHistoryAsync(int productId, int take = 200)
+    {
+        if (productId <= 0) throw new InvalidOperationException("کالای تاریخچهٔ قیمت معتبر نیست.");
+        take = Math.Clamp(take, 1, 500);
+        var product = await _db.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == productId)
+            ?? throw new InvalidOperationException("کالا یافت نشد.");
+        var result = new ProductPurchasePriceHistoryDto
+        {
+            ProductId = product.Id, ProductName = product.Name, ProductCode = product.Code, Unit = product.Unit
+        };
+        // خدمات خرید انباری ندارند؛ تاریخچهٔ بهای خرید برایشان معنا ندارد.
+        if (product.IsService) return result;
+
+        // برگشت‌های خدماتی سهم انبار ندارند (NonStockReturn) و در تاریخچهٔ بهای خرید نمی‌آیند.
+        // شماره/تاریخ/شرح سند نیز خوانده می‌شود تا اسناد افتتاحیه کنار گذاشته شوند.
+        // ردیف‌ها ابتدا زمانی (قدیمی → جدید) چیده می‌شوند تا سقف «جدیدترین‌ها» و درصد
+        // تغییر هر خرید نسبت به خرید قبلی درست حساب شود؛ معکوس‌سازی در پایان انجام می‌شود.
+        var rows = (await (from l in _db.TransactionLines.AsNoTracking()
+                           join t in _db.Transactions.AsNoTracking() on l.TransactionId equals t.Id
+                           where l.ProductId == productId && !l.NonStockReturn && t.Type == TransactionType.Purchase
+                           select new
+                           {
+                               LineId = l.Id, l.Quantity, l.Price, l.GrossAmount, l.DiscountAmount,
+                               OrderId = t.Id, t.Number, t.Date, t.PartyId, t.WarehouseId, t.Description
+                           }).ToListAsync())
+            .Select(r => new PurchasePriceHistorySource
+            {
+                LineId = r.LineId, Quantity = r.Quantity, Price = r.Price, GrossAmount = r.GrossAmount,
+                DiscountAmount = r.DiscountAmount, OrderId = r.OrderId, Number = r.Number, Date = r.Date,
+                PartyId = r.PartyId, WarehouseId = r.WarehouseId, Description = r.Description
+            })
+            // اسناد افتتاحیه (ماندهٔ اول دوره) خرید واقعی از تأمین‌کننده نیستند.
+            .Where(r => !IsOpeningDocument(r.Description))
+            // سندهای هم‌روز با ترتیب شناسه (ترتیب ثبت) مرتب می‌شوند تا تغییر قیمت روزانه هم دیده شود.
+            .OrderBy(r => r.Date.Date).ThenBy(r => r.OrderId).ThenBy(r => r.LineId)
+            .ToList();
+
+        result.TotalCount = rows.Count;
+        // سقف ردیف‌ها برای پاسخ سبک: نزدیک‌ترین خریدها به امروز می‌مانند و «نخستین خرید»
+        // جداگانه در خلاصه برمی‌گردد تا تاریخ شروع همیشه دیده شود.
+        result.Truncated = rows.Count > take;
+        var kept = result.Truncated ? rows.Skip(rows.Count - take).ToList() : rows;
+
+        // خلاصهٔ نخستین/آخرین خرید ممکن است بیرون از فهرست کوتاه‌شده بیفتد؛ برای همان
+        // ردیف‌ها هم نام تأمین‌کننده/انبار و مقدار برگشتی خوانده می‌شود تا خلاصه ناقص نباشد.
+        var referenced = new List<PurchasePriceHistorySource>(kept);
+        if (rows.Count > 0) { referenced.Add(rows[0]); referenced.Add(rows[^1]); }
+        var partyIds = referenced.Where(r => r.PartyId.HasValue).Select(r => r.PartyId!.Value).Distinct().ToList();
+        var parties = partyIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
+        var warehouseIds = referenced.Select(r => r.WarehouseId).Distinct().ToList();
+        var warehouses = warehouseIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.Warehouses.AsNoTracking().Where(w => warehouseIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var returned = new Dictionary<int, decimal>();
+        // برگشت فقط وقتی به این خرید نسبت داده می‌شود که سند برگشت واقعاً برگشتِ همان سند باشد.
+        var orderOfLine = new Dictionary<int, int>();
+        foreach (var source in referenced) orderOfLine[source.LineId] = source.OrderId;
+        foreach (var chunk in orderOfLine.Keys.Chunk(500))
+        {
+            var part = await (from r in _db.Transactions.AsNoTracking()
+                              join l in _db.TransactionLines.AsNoTracking() on r.Id equals l.TransactionId
+                              where r.ReturnOfOrderId != null && l.ReturnOfLineId != null && chunk.Contains(l.ReturnOfLineId.Value)
+                              select new { LineId = l.ReturnOfLineId!.Value, ReturnOrderId = r.ReturnOfOrderId!.Value, l.Quantity }).ToListAsync();
+            foreach (var item in part)
+                if (orderOfLine.TryGetValue(item.LineId, out var sourceOrder) && sourceOrder == item.ReturnOrderId)
+                    returned[item.LineId] = returned.GetValueOrDefault(item.LineId) + item.Quantity;
+        }
+
+        ProductPurchasePriceHistoryRow? previous = null;
+        foreach (var source in kept)
+        {
+            var row = ToPurchasePriceHistoryRow(source, parties, warehouses, returned);
+            if (previous is not null && previous.UnitPrice > 0m)
+            {
+                row.ChangeFromPrevious = row.UnitPrice - previous.UnitPrice;
+                row.ChangePercentFromPrevious = decimal.Round(
+                    (row.UnitPrice - previous.UnitPrice) * 100m / previous.UnitPrice, 2);
+            }
+            previous = row;
+            result.Rows.Add(row);
+        }
+        if (result.Rows.Count > 0)
+        {
+            // برچسب‌ها پیش از معکوس‌سازی روی ترتیب زمانی (قدیمی → جدید) گذاشته می‌شوند.
+            // اگر سقف اعمال شده باشد، قدیمی‌ترین ردیفِ فهرست نخستین خرید واقعی نیست.
+            result.Rows[0].IsFirst = !result.Truncated;
+            result.Rows[^1].IsLast = true;
+        }
+        // نمایش از جدیدترین به قدیمی‌ترین؛ ترتیب زمانی فقط برای محاسبهٔ تغییر قیمت لازم بود.
+        result.Rows.Reverse();
+
+        // خلاصه روی همهٔ خریدها (نه فقط ردیف‌های نمایش‌داده‌شده) محاسبه می‌شود.
+        var totalQuantity = rows.Where(r => r.Quantity > 0m).Sum(r => r.Quantity);
+        result.AverageUnitCost = totalQuantity > 0m
+            ? decimal.Round(rows.Where(r => r.Quantity > 0m)
+                .Sum(r => Math.Max(0m, (r.GrossAmount ?? OrderLineAmounts.Gross(r.Quantity, r.Price)) - r.DiscountAmount))
+                / totalQuantity, 2)
+            : 0m;
+        var unitPrices = rows.Select(r => r.Price).Where(price => price > 0m).ToList();
+        if (unitPrices.Count > 0) { result.MinUnitPrice = unitPrices.Min(); result.MaxUnitPrice = unitPrices.Max(); }
+        if (rows.Count > 0)
+        {
+            result.FirstPurchase = ToPurchasePriceHistoryRow(rows[0], parties, warehouses, returned);
+            result.FirstPurchase.IsFirst = true;
+            result.FirstPurchase.IsLast = rows.Count == 1;
+            result.LastPurchase = rows.Count == 1 ? result.FirstPurchase
+                : ToPurchasePriceHistoryRow(rows[^1], parties, warehouses, returned);
+            if (rows.Count > 1) result.LastPurchase.IsLast = true;
+        }
+        return result;
+    }
+
+    /// <summary>ردیف خام خرید برای تاریخچهٔ قیمت؛ فقط ستون‌های لازم، بدون navigation.</summary>
+    private sealed class PurchasePriceHistorySource
+    {
+        public int LineId { get; init; }
+        public int OrderId { get; init; }
+        public decimal Quantity { get; init; }
+        public decimal Price { get; init; }
+        public decimal? GrossAmount { get; init; }
+        public decimal DiscountAmount { get; init; }
+        public string Number { get; init; } = "";
+        public DateTime Date { get; init; }
+        public int? PartyId { get; init; }
+        public int WarehouseId { get; init; }
+        public string? Description { get; init; }
+    }
+
+    private static ProductPurchasePriceHistoryRow ToPurchasePriceHistoryRow(PurchasePriceHistorySource source,
+        Dictionary<int, string> parties, Dictionary<int, string> warehouses, Dictionary<int, decimal> returned)
+    {
+        var gross = source.GrossAmount ?? OrderLineAmounts.Gross(source.Quantity, source.Price);
+        // مبنای کنترل حداقل سود، بهای خالص پس از تخفیف خرید است.
+        var net = Math.Max(0m, gross - source.DiscountAmount);
+        return new ProductPurchasePriceHistoryRow
+        {
+            OrderId = source.OrderId,
+            LineId = source.LineId,
+            DocumentNumber = source.Number,
+            Date = source.Date,
+            PartyName = source.PartyId.HasValue ? parties.GetValueOrDefault(source.PartyId.Value) ?? "" : "",
+            WarehouseName = warehouses.GetValueOrDefault(source.WarehouseId),
+            Quantity = source.Quantity,
+            UnitPrice = source.Price,
+            NetAmount = net,
+            NetUnitPrice = source.Quantity > 0m ? net / source.Quantity : null,
+            ReturnedQuantity = returned.GetValueOrDefault(source.LineId)
+        };
+    }
+
     public async Task<decimal> SuggestPriceAsync(int productId, TransactionType type)
     {
         var p = await _db.Products.FindAsync(productId);

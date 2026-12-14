@@ -192,3 +192,26 @@
 
 /* مبنای تاریخ موجودی: موجودی هر کالا «تا تاریخ سند» نمایش داده می‌شود. */
 .invoice-stock-asof { font-size: .68rem; font-weight: 600; opacity: .85; white-space: nowrap; }
+
+/* تاریخچهٔ قیمت خرید: نوار خلاصهٔ «از نخستین تا آخرین خرید» بالای جدول. */
+.price-history-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: .5rem;
+    margin-bottom: .85rem;
+}
+.price-history-summary > div {
+    min-width: 0;
+    padding: .5rem .7rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+.price-history-summary span { display: block; color: #64748b; font-size: .71rem; line-height: 1.6; }
+.price-history-summary strong { display: block; color: #1e293b; font-size: .84rem; font-weight: 700; overflow-wrap: anywhere; }
+.price-history-summary small { display: block; margin-top: .1rem; color: #64748b; font-size: .69rem; }
+.price-history-table table { font-size: .8rem; }
+.price-history-table thead th { white-space: nowrap; font-size: .73rem; color: #475569; }
+.price-history-table tbody td { vertical-align: middle; }
+.price-history-table .doc-number { white-space: nowrap; text-decoration: none; }
+.price-history-table .badge { font-size: .66rem; font-weight: 600; }

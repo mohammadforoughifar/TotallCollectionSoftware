@@ -43,8 +43,8 @@ const fixture = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="u
     <div class="modal-body"><div data-order-wizard="invoice-key">
        <input id="invoice-field"><div class="ss" id="search"><input id="search-field"></div>
        <div class="date-picker"><input id="date-field"></div>
-       <div data-order-line="a"><input id="line-a"><button id="last-a" data-order-last-purchase>آخرین خرید الف</button></div>
-       <div data-order-line="b"><input id="line-b"><button id="last-b" data-order-last-purchase>آخرین خرید ب</button></div>
+       <div data-order-line="a"><input id="line-a"><button id="last-a" data-order-purchase-price-history>تاریخچهٔ قیمت الف</button></div>
+       <div data-order-line="b"><input id="line-b"><button id="last-b" data-order-purchase-price-history>تاریخچهٔ قیمت ب</button></div>
        <div data-order-line="service"><input id="line-service"></div>
     </div></div><div class="modal-footer">
        <button id="invoice-add" data-hotkey="f2">افزودن</button><button id="invoice-back" data-hotkey="f3">قبل</button>

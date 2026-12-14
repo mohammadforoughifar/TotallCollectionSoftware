@@ -126,8 +126,8 @@ test('payment choices have no shortcuts, including the former Alt keys', () => {
 
 test('F8 alone opens focused row last purchase; removed F7 and covering dialogs cannot', () => {
     const f = fixture(), firstPurchase = button(), secondPurchase = button();
-    const firstRow = { querySelector: selector => selector === '[data-order-last-purchase]' ? firstPurchase : null };
-    const secondRow = { querySelector: selector => selector === '[data-order-last-purchase]' ? secondPurchase : null };
+    const firstRow = { querySelector: selector => selector === '[data-order-purchase-price-history]' ? firstPurchase : null };
+    const secondRow = { querySelector: selector => selector === '[data-order-purchase-price-history]' ? secondPurchase : null };
     f.modal.contains = el => el === firstRow || el === secondRow;
     const target = row => ({ closest: selector => selector === '[data-order-line]' ? row : null });
     let e = event({ key: 'F7', target: target(firstRow) }); f.handler(e);

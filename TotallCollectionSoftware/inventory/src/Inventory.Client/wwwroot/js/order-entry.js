@@ -296,8 +296,9 @@
                 if (isInvoice && modal) {
                     const row = target && target.closest && target.closest('[data-order-line]');
                     if (row && modal.contains(row)) {
-                        const lastPurchase = row.querySelector('[data-order-last-purchase]');
-                        if (lastPurchase) actions = [lastPurchase];
+                        // F8 opens the full purchase-price history of the focused row's product.
+                        const priceHistory = row.querySelector('[data-order-purchase-price-history]');
+                        if (priceHistory) actions = [priceHistory];
                     }
                 }
                 actions = actions.filter(action => !action.disabled && action.getClientRects().length > 0);
