@@ -53,6 +53,11 @@
         {
             @* ================== انبار و کالا ================== *@
             <section class="st-sec">
+                <div class="st-sec-h"><i class="bi bi-calendar-check"></i><div><b>اعتبار پیش‌فاکتور فروش</b><small>تعداد روز پیش‌فرض پس از تاریخ صدور؛ هر پیش‌فاکتور جداگانه قابل تغییر است.</small></div></div>
+                <label class="form-label" for="proforma-validity-days">مدت اعتبار پیش‌فرض (روز)</label>
+                <input id="proforma-validity-days" class="form-control" style="max-width:180px" type="number" min="0" max="3650" @bind="model.ProformaValidityDays" />
+            </section>
+            <section class="st-sec">
                 <div class="st-sec-h">
                     <i class="bi bi-calculator"></i>
                     <div><b>روش قیمت‌گذاری خروج انبار</b><small>مبنای محاسبهٔ بهای تمام‌شده و سود فروش</small></div>

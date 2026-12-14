@@ -1052,6 +1052,9 @@ namespace Inventory.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int>("ProformaValidityDays")
+                        .HasColumnType("int");
+
                     b.Property<bool>("AllowNegativeStock")
                         .HasColumnType("bit");
 

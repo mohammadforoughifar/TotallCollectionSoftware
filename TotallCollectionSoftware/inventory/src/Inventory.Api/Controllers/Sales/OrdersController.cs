@@ -287,19 +287,34 @@ public class OrdersController : ApiControllerBase
         Document = ReadProforma(row), SaleOrderId = row.SaleOrderId
     };
 
+    [HttpGet("proformas/settings")]
+    public async Task<ActionResult<int>> ProformaSettings([FromServices] Inventory.Api.Data.AppDbContext db)
+        => Ok((await db.AppSettings.AsNoTracking().Select(s => (int?)s.ProformaValidityDays).FirstOrDefaultAsync()) ?? 7);
+
     [HttpGet("proformas")]
     public async Task<ActionResult<List<SalesProformaDto>>> ListProformas([FromServices] Inventory.Api.Data.AppDbContext db)
     {
         if (db.ActiveCompanyId is not > 0) return Forbid();
         var rows = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
-            db.SalesProformas.Where(q => q.CompanyId == db.ActiveCompanyId).OrderByDescending(q => q.CreatedAt).Take(500));
-        var results = rows.Select(ProformaDto).ToList();
+            db.SalesProformas.Where(q => q.CompanyId == db.ActiveCompanyId).OrderByDescending(q => q.CreatedAt));
+        var results = rows.Select(ProformaDto).Where(x => !x.Document.IsDeleted).ToList();
+        // A voided or removed invoice no longer locks its quotation. Keep the historical
+        // id in storage until a subsequent conversion replaces it.
+        var saleIds = results.Where(x => x.SaleOrderId is > 0).Select(x => x.SaleOrderId!.Value).ToArray();
+        var existingSales = await db.Transactions.AsNoTracking().Where(t => saleIds.Contains(t.Id) && t.CompanyId == db.ActiveCompanyId).Select(t => t.Id).ToListAsync();
+        var cancelledSales = await db.SaleChequeCancellations.AsNoTracking().Where(c => saleIds.Contains(c.SaleTransactionId)).Select(c => c.SaleTransactionId).ToListAsync();
+        foreach (var result in results)
+            if (result.SaleOrderId is > 0 && (!existingSales.Contains(result.SaleOrderId.Value) || cancelledSales.Contains(result.SaleOrderId.Value))) result.SaleOrderId = null;
         var partyIds = results.Select(x => x.Document.PartyId).Distinct().ToArray();
         var warehouseIds = results.Select(x => x.Document.WarehouseId).Distinct().ToArray();
         var parties = await db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
         var warehouses = await db.Warehouses.Where(w => warehouseIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var referrerIds = results.Where(x => x.Document.ReferrerId.HasValue).Select(x => x.Document.ReferrerId!.Value).Distinct().ToArray();
+        var referrers = await db.Referrers.AsNoTracking().Where(r => referrerIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Name);
         foreach (var result in results)
         {
+            if (result.Document.ReferrerId is > 0)
+                result.ReferrerName = referrers.GetValueOrDefault(result.Document.ReferrerId.Value);
             if (parties.TryGetValue(result.Document.PartyId, out var party))
             {
                 result.PartyName = party.Name;
@@ -317,6 +332,9 @@ public class OrdersController : ApiControllerBase
         [FromServices] Inventory.Api.Data.AppDbContext db)
     {
         if (db.ActiveCompanyId is not > 0) return Forbid();
+        // Ignore client-supplied lifecycle/audit values on creation.
+        cmd.IsCancelled = false; cmd.IsDeleted = false; cmd.Revision = 0;
+        cmd.LastEditedAtUtc = null; cmd.LastEditedBy = null;
         _ = SalesProformaConversion.CreateSale(cmd, new OrderCommand()); // validate without any inventory or ledger action
         if (cmd.Description?.Length > 500) return BadRequest(new { message = "توضیحات بیش از حد طولانی است." });
         var warehouse = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
@@ -340,7 +358,7 @@ public class OrdersController : ApiControllerBase
         var row = new Inventory.Api.Data.SalesProforma
         {
             Id = id.ToString("N"), CompanyId = db.ActiveCompanyId.Value,
-            Number = "PF-" + id.ToString("N")[..12].ToUpperInvariant(), CreatedAt = DateTime.UtcNow,
+            Number = "PF-" + id.ToString("N").ToUpperInvariant(), CreatedAt = DateTime.UtcNow,
             DocumentJson = System.Text.Json.JsonSerializer.Serialize(cmd, ProformaJson)
         };
         db.SalesProformas.Add(row);
@@ -351,8 +369,95 @@ public class OrdersController : ApiControllerBase
         return Ok(result);
     }
 
+    private static async Task<bool> ProformaHasActiveSale(Inventory.Api.Data.AppDbContext db, Inventory.Api.Data.SalesProforma row)
+    {
+        if (row.SaleOrderId is not > 0) return false;
+        var id = row.SaleOrderId.Value;
+        return await db.Transactions.AnyAsync(t => t.Id == id && t.CompanyId == db.ActiveCompanyId)
+            && !await db.SaleChequeCancellations.AnyAsync(c => c.SaleTransactionId == id);
+    }
+
+    [HttpPut("proformas/{id:guid}")]
+    public async Task<ActionResult<SalesProformaDto>> UpdateProforma(Guid id, [FromBody] SalesProformaCommand cmd,
+        [FromServices] Inventory.Api.Data.AppDbContext db)
+    {
+        if (db.ActiveCompanyId is not > 0) return Forbid();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var key = id.ToString("N");
+        var row = await db.SalesProformas.FirstOrDefaultAsync(q => q.Id == key && q.CompanyId == db.ActiveCompanyId);
+        if (row is null) return NotFound();
+        var old = ReadProforma(row);
+        if (old.IsDeleted) return NotFound();
+        if (old.IsCancelled || await ProformaHasActiveSale(db, row)) return Conflict(new { message = "این پیش‌فاکتور قفل است." });
+        if (old.Revision != cmd.Revision) return Conflict(new { message = "پیش‌فاکتور تغییر کرده است؛ فهرست را تازه کنید." });
+        if (old.ValidUntil is { } expiry && expiry.Date < DateTime.Today && cmd.ValidUntil is { } next && next.Date < DateTime.Today)
+            return BadRequest(new { message = "برای ویرایش پیش‌فاکتور منقضی، تاریخ اعتبار را تمدید یا خالی کنید." });
+        try { _ = SalesProformaConversion.CreateSale(cmd, new OrderCommand()); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        if (cmd.Description?.Length > 500) return BadRequest(new { message = "توضیحات بیش از حد طولانی است." });
+        if (!await db.Warehouses.AnyAsync(w => w.Id == cmd.WarehouseId && w.IsActive) ||
+            !await db.Parties.AnyAsync(p => p.Id == cmd.PartyId && p.IsActive && p.Type == PartyType.Customer))
+            return BadRequest(new { message = "مشتری یا انبار فعال یافت نشد." });
+        if (cmd.ReferrerId is > 0 && !await db.Referrers.AnyAsync(r => r.Id == cmd.ReferrerId))
+            return BadRequest(new { message = "معرف یافت نشد." });
+        var ids = cmd.Lines.Select(l => l.ProductId).Distinct().ToArray();
+        var products = await db.Products.Where(p => ids.Contains(p.Id) && p.IsActive).ToDictionaryAsync(p => p.Id);
+        if (products.Count != ids.Length || products.Values.Any(p => !p.IsService && p.WarehouseId is > 0 && p.WarehouseId != cmd.WarehouseId))
+            return BadRequest(new { message = "کالا برای انبار یا شرکت فعال معتبر نیست." });
+        foreach (var line in cmd.Lines)
+        {
+            var product = products[line.ProductId];
+            line.ProductName = product.Name; line.Unit = product.Unit; line.IsService = product.IsService;
+        }
+        cmd.IsCancelled = false; cmd.IsDeleted = false; cmd.Revision = checked(old.Revision + 1);
+        cmd.LastEditedAtUtc = DateTime.UtcNow; cmd.LastEditedBy = CurrentActor;
+        row.SaleOrderId = null;
+        row.DocumentJson = System.Text.Json.JsonSerializer.Serialize(cmd, ProformaJson);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return Ok(ProformaDto(row));
+    }
+
+    [HttpPost("proformas/{id:guid}/cancel")]
+    public async Task<IActionResult> CancelProforma(Guid id, [FromQuery] int revision, [FromServices] Inventory.Api.Data.AppDbContext db)
+    {
+        if (db.ActiveCompanyId is not > 0) return Forbid();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var key = id.ToString("N");
+        var row = await db.SalesProformas.FirstOrDefaultAsync(q => q.Id == key && q.CompanyId == db.ActiveCompanyId);
+        if (row is null) return NotFound();
+        var doc = ReadProforma(row);
+        if (doc.IsDeleted) return NotFound();
+        if (doc.Revision != revision) return Conflict(new { message = "پیش‌فاکتور تغییر کرده است؛ فهرست را تازه کنید." });
+        if (doc.IsCancelled || await ProformaHasActiveSale(db, row)) return Conflict(new { message = "این پیش‌فاکتور قفل است." });
+        doc.IsCancelled = true; doc.Revision = checked(doc.Revision + 1);
+        row.SaleOrderId = null;
+        row.DocumentJson = System.Text.Json.JsonSerializer.Serialize(doc, ProformaJson);
+        await db.SaveChangesAsync(); await transaction.CommitAsync();
+        return Ok(new { ok = true });
+    }
+
+    [HttpDelete("proformas/{id:guid}")]
+    public async Task<IActionResult> DeleteProforma(Guid id, [FromQuery] int revision, [FromServices] Inventory.Api.Data.AppDbContext db)
+    {
+        if (db.ActiveCompanyId is not > 0) return Forbid();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var key = id.ToString("N");
+        var row = await db.SalesProformas.FirstOrDefaultAsync(q => q.Id == key && q.CompanyId == db.ActiveCompanyId);
+        if (row is null) return NotFound();
+        var doc = ReadProforma(row);
+        if (doc.IsDeleted) return NotFound();
+        if (doc.Revision != revision) return Conflict(new { message = "پیش‌فاکتور تغییر کرده است؛ فهرست را تازه کنید." });
+        if (await ProformaHasActiveSale(db, row)) return Conflict(new { message = "پیش‌فاکتور تبدیل‌شده قابل حذف نیست." });
+        // Tombstone preserves the issued number permanently.
+        doc.IsDeleted = true; doc.Revision = checked(doc.Revision + 1);
+        row.DocumentJson = System.Text.Json.JsonSerializer.Serialize(doc, ProformaJson);
+        await db.SaveChangesAsync(); await transaction.CommitAsync();
+        return Ok(new { ok = true });
+    }
+
     [HttpPost("proformas/{id:guid}/convert")]
-    public async Task<ActionResult<Order>> ConvertProforma(Guid id, [FromBody] OrderCommand payment,
+    public async Task<ActionResult<Order>> ConvertProforma(Guid id, [FromBody] OrderCommand payment, [FromQuery] int revision,
         [FromServices] Inventory.Api.Data.AppDbContext db)
     {
         if (db.ActiveCompanyId is not > 0) return Forbid();
@@ -361,8 +466,12 @@ public class OrdersController : ApiControllerBase
         var row = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
             db.SalesProformas.Where(q => q.Id == key && q.CompanyId == db.ActiveCompanyId));
         if (row is null) return NotFound();
-        if (row.SaleOrderId is > 0) return Conflict(new { message = "این پیش‌فاکتور قبلاً به فروش تبدیل شده است." });
-        var cmd = SalesProformaConversion.CreateSale(ReadProforma(row), payment);
+        var document = ReadProforma(row);
+        if (document.IsDeleted) return NotFound();
+        if (document.IsCancelled) return Conflict(new { message = "پیش‌فاکتور لغوشده قابل تبدیل نیست." });
+        if (row.SaleOrderId is > 0 && await ProformaHasActiveSale(db, row)) return Conflict(new { message = "این پیش‌فاکتور قبلاً به فروش تبدیل شده است." });
+        if (revision != document.Revision) return Conflict(new { message = "پیش‌فاکتور تغییر کرده است؛ دوباره آن را بررسی کنید." });
+        var cmd = SalesProformaConversion.CreateSale(document, payment);
         var permissionError = await PricingPermissionErrorAsync(cmd);
         if (permissionError is not null) return StatusCode(403, new { message = permissionError });
         var trackingError = TrackingError(cmd, TransactionType.Sale, null);
@@ -370,6 +479,8 @@ public class OrdersController : ApiControllerBase
         var revealProfit = await MayReturnSaleProfitAsync(TransactionType.Sale);
         var order = await _service.CreateOrderAsync(cmd, CurrentActor);
         row.SaleOrderId = order.Id;
+        document.Revision = checked(document.Revision + 1);
+        row.DocumentJson = System.Text.Json.JsonSerializer.Serialize(document, ProformaJson);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return Ok(revealProfit ? order : RemoveSaleProfit(order));

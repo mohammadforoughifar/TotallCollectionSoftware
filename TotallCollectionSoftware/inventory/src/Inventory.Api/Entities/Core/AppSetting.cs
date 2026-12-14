@@ -4,6 +4,7 @@ namespace Inventory.Api.Data;
 public class AppSetting
 {
     public int Id { get; set; }
+    public int ProformaValidityDays { get; set; } = 7;
     [MaxLength(20)] public string CostingMethod { get; set; } = "Average";
     public bool AllowNegativeStock { get; set; }
 

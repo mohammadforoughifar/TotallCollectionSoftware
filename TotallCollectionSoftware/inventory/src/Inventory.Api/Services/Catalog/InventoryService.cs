@@ -36,7 +36,7 @@ public partial class InventoryService : IInventoryService
         var s = await _db.AppSettings.FirstOrDefaultAsync();
         return s is null
             ? new AppSettings()
-            : new AppSettings { CostingMethod = s.CostingMethod, AllowNegativeStock = s.AllowNegativeStock, ItServerUrl = s.ItServerUrl, ItCompanyName = s.ItCompanyName, BaleBotToken = s.BaleBotToken, BaleSafirApiAccessKey = s.BaleSafirApiAccessKey, BaleSafirBotId = s.BaleSafirBotId, EitaaToken = s.EitaaToken, MessengerSenderNumber = s.MessengerSenderNumber, NotifyBannerMs = s.NotifyBannerMs, NotifyToastMs = s.NotifyToastMs,
+            : new AppSettings { ProformaValidityDays = s.ProformaValidityDays, CostingMethod = s.CostingMethod, AllowNegativeStock = s.AllowNegativeStock, ItServerUrl = s.ItServerUrl, ItCompanyName = s.ItCompanyName, BaleBotToken = s.BaleBotToken, BaleSafirApiAccessKey = s.BaleSafirApiAccessKey, BaleSafirBotId = s.BaleSafirBotId, EitaaToken = s.EitaaToken, MessengerSenderNumber = s.MessengerSenderNumber, NotifyBannerMs = s.NotifyBannerMs, NotifyToastMs = s.NotifyToastMs,
                 // کلید پیامک هرگز بیرون نمی‌رود؛ فقط نشانهٔ کوتاه آن تا مدیر بداند ذخیره شده است.
                 KavenegarApiKey = null, KavenegarApiKeyHint = MaskKey(s.KavenegarApiKey),
                 KavenegarSender = s.KavenegarSender, KavenegarSdkSendEnabled = s.KavenegarSdkSendEnabled };
@@ -54,6 +54,9 @@ public partial class InventoryService : IInventoryService
             s = new Db.AppSetting();
             _db.AppSettings.Add(s);
         }
+        if (dto.ProformaValidityDays < 0 || dto.ProformaValidityDays > 3650)
+            throw new InvalidOperationException("مدت اعتبار پیش‌فاکتور باید بین صفر و ۳۶۵۰ روز باشد.");
+        s.ProformaValidityDays = dto.ProformaValidityDays;
         s.CostingMethod = method;
         s.AllowNegativeStock = dto.AllowNegativeStock;
         s.ItServerUrl = string.IsNullOrWhiteSpace(dto.ItServerUrl) ? null : dto.ItServerUrl.Trim().TrimEnd('/');
