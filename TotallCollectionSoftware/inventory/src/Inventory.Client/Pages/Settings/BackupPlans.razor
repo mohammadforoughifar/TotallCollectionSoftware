@@ -107,24 +107,24 @@ else
     @* ══════════ تب‌ها ══════════ *@
     <ul class="nav nav-tabs bp-tabs mb-3">
         <li class="nav-item">
-            <button class="nav-link @(tab == "plans" ? "active" : "")" @onclick="() => SwitchTab('plans')">
+            <button class="nav-link @(tab == "plans" ? "active" : "")" @onclick='() => SwitchTab("plans")'>
                 <i class="bi bi-calendar-week"></i> برنامه‌ها
                 <span class="badge text-bg-primary ms-1 num">@plans.Count</span>
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(tab == "history" ? "active" : "")" @onclick="() => SwitchTab('history')">
+            <button class="nav-link @(tab == "history" ? "active" : "")" @onclick='() => SwitchTab("history")'>
                 <i class="bi bi-clock-history"></i> تاریخچه
                 <span class="badge text-bg-secondary ms-1 num">@history.Total</span>
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(tab == "manual" ? "active" : "")" @onclick="() => SwitchTab('manual')">
+            <button class="nav-link @(tab == "manual" ? "active" : "")" @onclick='() => SwitchTab("manual")'>
                 <i class="bi bi-lightning-charge"></i> بک‌آپ دستی
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(tab == "info" ? "active" : "")" @onclick="() => SwitchTab('info')">
+            <button class="nav-link @(tab == "info" ? "active" : "")" @onclick='() => SwitchTab("info")'>
                 <i class="bi bi-info-circle"></i> راهنما
             </button>
         </li>
@@ -1066,7 +1066,7 @@ else
     private async Task CreateFolder()
     {
         if (string.IsNullOrWhiteSpace(browsePath) || string.IsNullOrWhiteSpace(newFolderName)) return;
-        var sep = browsePath.EndsWith("\") ? "" : "\";
+        var sep = browsePath.EndsWith("\\") ? "" : "\\";
         var full = browsePath + sep + newFolderName.Trim();
         try
         {
