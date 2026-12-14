@@ -2548,6 +2548,139 @@ public class WorkOrdersController : ControllerBase
         return Ok();
     }
 
+    // ================== ماتریس آیزنهاور (مهم/فوری) ==================
+
+    /// <summary>دامنهٔ ماتریس: mine = دستورهای من | assigned = محول به من | all = هر دو. فقط دستورهای باز.</summary>
+    private IQueryable<WorkOrder> MatrixScopeQuery(int companyId, string? scope)
+    {
+        var myOrderIds = _db.WorkOrderAssignees.Where(a => a.UserId == MyUserId).Select(a => a.OrderId);
+        var open = _db.WorkOrders.Where(w => w.CompanyId == companyId && w.Status == "Open");
+        return (scope ?? "all").Trim().ToLowerInvariant() switch
+        {
+            "mine" => open.Where(w => w.OwnerUserId == MyUserId),
+            "assigned" => open.Where(w => myOrderIds.Contains(w.Id)),
+            _ => open.Where(w => w.OwnerUserId == MyUserId || myOrderIds.Contains(w.Id))
+        };
+    }
+
+    /// <summary>فهرست دستورهای بازِ دامنه به‌همراه خانهٔ دستیِ کاربر جاری (null = چیدمان خودکار).</summary>
+    [HttpGet("matrix")]
+    public async Task<IActionResult> Matrix([FromQuery] string scope = "all", [FromQuery] int skip = 0, [FromQuery] int? take = null)
+    {
+        var companyId = await ActiveCompanyIdAsync();
+        if (companyId is null) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
+
+        var limit = Math.Clamp(take ?? 500, 1, 1000);
+        var q = MatrixScopeQuery(companyId.Value, scope);
+        var total = await q.CountAsync();
+        var orders = await q.OrderBy(w => w.DueAt).ThenByDescending(w => w.Priority).ThenByDescending(w => w.Id)
+            .Skip(Math.Max(0, skip)).Take(limit).ToListAsync();
+        var ids = orders.Select(w => w.Id).ToList();
+
+        var placements = await _db.WorkOrderMatrixPlacements.AsNoTracking()
+            .Where(p => p.UserId == MyUserId && ids.Contains(p.OrderId))
+            .ToDictionaryAsync(p => p.OrderId, p => p.Quadrant);
+        var asgs = await _db.WorkOrderAssignees.AsNoTracking().Where(a => ids.Contains(a.OrderId)).ToListAsync();
+        var clStats = await _db.WorkOrderChecklistItems.AsNoTracking().Where(c => ids.Contains(c.OrderId))
+            .GroupBy(c => c.OrderId)
+            .Select(g => new { g.Key, Total = g.Count(), Done = g.Count(x => x.IsDone) }).ToListAsync();
+        var cmCounts = await _db.WorkOrderComments.AsNoTracking().Where(c => ids.Contains(c.OrderId) && !c.IsDeleted)
+            .GroupBy(c => c.OrderId).Select(g => new { g.Key, C = g.Count() }).ToListAsync();
+        var projIds = orders.Where(w => w.ProjectId is > 0).Select(w => w.ProjectId!.Value).Distinct().ToList();
+        var projNames = projIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.WorkProjects.IgnoreQueryFilters().AsNoTracking().Where(p => projIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.Title);
+
+        return Ok(new WorkOrderMatrixResponse
+        {
+            UserId = MyUserId,
+            TotalCount = total,
+            Truncated = total > orders.Count + Math.Max(0, skip),
+            Items = orders.Select(w => new WorkOrderMatrixItemDto
+            {
+                Id = w.Id,
+                Number = w.Number,
+                Title = w.Title,
+                OwnerUserId = w.OwnerUserId,
+                OwnerName = w.OwnerName,
+                DueAt = w.DueAt,
+                Priority = w.Priority,
+                Status = w.Status,
+                MatrixQuadrant = placements.TryGetValue(w.Id, out var quad) ? (int?)quad : null,
+                Tags = TagsToList(w.Tags),
+                ChecklistTotal = clStats.FirstOrDefault(c => c.Key == w.Id)?.Total ?? 0,
+                ChecklistDone = clStats.FirstOrDefault(c => c.Key == w.Id)?.Done ?? 0,
+                CommentCount = cmCounts.FirstOrDefault(c => c.Key == w.Id)?.C ?? 0,
+                ProjectName = w.ProjectId is int pid && projNames.TryGetValue(pid, out var pname) ? pname : null,
+                Assignees = asgs.Where(a => a.OrderId == w.Id)
+                    .Select(a => new WorkOrderMatrixAssigneeDto { UserId = a.UserId, Name = a.Name, Replied = a.RepliedAt != null })
+                    .ToList()
+            }).ToList()
+        });
+    }
+
+    /// <summary>ثبت خانهٔ دستی (۱..۴) یا بازگشت به چیدمان خودکار (null) برای کاربر جاری.</summary>
+    [HttpPost("{id:int}/matrix")]
+    public async Task<IActionResult> SetMatrix(int id, [FromBody] WorkOrderMatrixSetDto dto)
+    {
+        var companyId = await ActiveCompanyIdAsync();
+        if (companyId is null) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
+        if (dto.Quadrant is int qv && !WorkOrderMatrixRules.IsValid(qv))
+            return BadRequest(new { message = "خانهٔ انتخابی نامعتبر است." });
+
+        var wo = await _db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id && w.CompanyId == companyId.Value);
+        if (wo == null) return NotFound(new { message = "دستور کار پیدا نشد." });
+        // چیدمان شخصی است؛ فقط دستوردهنده یا یکی از گیرندگان حق تغییر خانهٔ آن را دارد.
+        if (wo.OwnerUserId != MyUserId &&
+            !await _db.WorkOrderAssignees.AnyAsync(a => a.OrderId == id && a.UserId == MyUserId))
+            return Forbid();
+
+        var row = await _db.WorkOrderMatrixPlacements.FirstOrDefaultAsync(p => p.OrderId == id && p.UserId == MyUserId);
+        if (dto.Quadrant == null)
+        {
+            if (row != null)
+            {
+                _db.WorkOrderMatrixPlacements.Remove(row);
+                await _db.SaveChangesAsync();
+            }
+            return Ok(new { quadrant = (int?)null });
+        }
+
+        var quadrant = dto.Quadrant.Value;
+        if (row == null)
+            _db.WorkOrderMatrixPlacements.Add(new WorkOrderMatrixPlacement
+            {
+                OrderId = id, UserId = MyUserId, Quadrant = quadrant, UpdatedAt = DateTime.Now
+            });
+        else
+        {
+            row.Quadrant = quadrant;
+            row.UpdatedAt = DateTime.Now;
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { quadrant });
+    }
+
+    public class MatrixResetDto { public string Scope { get; set; } = "all"; }
+
+    /// <summary>حذف چیدمان دستیِ همهٔ دستورهای دامنه برای کاربر جاری (بازگشت به خودکار).</summary>
+    [HttpPost("matrix/reset")]
+    public async Task<IActionResult> ResetMatrix([FromBody] MatrixResetDto? dto)
+    {
+        var companyId = await ActiveCompanyIdAsync();
+        if (companyId is null) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
+        var orderIds = MatrixScopeQuery(companyId.Value, dto?.Scope).Select(w => w.Id);
+        var rows = await _db.WorkOrderMatrixPlacements
+            .Where(p => p.UserId == MyUserId && orderIds.Contains(p.OrderId)).ToListAsync();
+        if (rows.Count > 0)
+        {
+            _db.WorkOrderMatrixPlacements.RemoveRange(rows);
+            await _db.SaveChangesAsync();
+        }
+        return Ok(new { removed = rows.Count });
+    }
+
     // ================== برچسب/دسته‌بندی ==================
 
     /// <summary>

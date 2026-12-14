@@ -56,6 +56,10 @@
     <button class="wo-tab @(tab == "kanban" ? "active" : "")" @onclick='() => SwitchTab("kanban")'>
         <i class="bi bi-kanban"></i> کانبان
     </button>
+    <button class="wo-tab @(tab == "matrix" ? "active" : "")" @onclick='() => SwitchTab("matrix")'
+            title="چیدمان دستور کارهای باز بر اساس اهمیت و فوریت">
+        <i class="bi bi-grid-3x3-gap"></i> ماتریس آیزنهاور
+    </button>
     <button class="wo-tab @(tab == "calendar" ? "active" : "")" @onclick='() => SwitchTab("calendar")'>
         <i class="bi bi-calendar3"></i> تقویم
     </button>
@@ -71,7 +75,7 @@
 </div>
 
 @* ================== نوار جستجو و فیلتر ================== *@
-@if (!loading && tab != "calendar" && tab != "stats" && tab != "kanban" && tab != "perf" && tab != "guide")
+@if (!loading && tab != "calendar" && tab != "stats" && tab != "kanban" && tab != "matrix" && tab != "perf" && tab != "guide")
 {
     <div class="wo-filterbar mb-3">
         <div class="wo-flt-search">
@@ -175,6 +179,11 @@
 else if (tab == "guide")
 {
     <WorkOrdersGuide OnBack="BackFromGuide" />
+}
+else if (tab == "matrix")
+{
+    @* ================== ماتریس آیزنهاور — چیدمان دستور کارهای باز بر اساس اهمیت و فوریت ================== *@
+    <WorkOrderMatrix OnOpen="OpenById" />
 }
 else if (tab == "kanban")
 {
@@ -3633,6 +3642,8 @@ else
         if (qs["tab"] == "calendar" && tab != "calendar") { tab = "calendar"; await LoadCal(); }
         // باز شدن مستقیم تب آمار با لینک (مثلاً از داشبورد) هم باید داده‌ها را بارگذاری کند.
         if (qs["tab"] == "stats" && tab != "stats") { tab = "stats"; await LoadStats(); }
+        // لینک مستقیم به تب ماتریس آیزنهاور (داده‌ها را خودِ کامپوننت می‌خواند).
+        if (qs["tab"] == "matrix" && tab != "matrix") tab = "matrix";
 
         // باز کردن فرم «دستور کار جدید» برای یک پروژه کاری (از صفحه پروژه‌ها)
         if (int.TryParse(qs["projectId"], out var preProjectId) && preProjectId > 0 && !_sourceHandled)
@@ -3817,6 +3828,8 @@ else
         if (t == "stats") { _ = LoadStats(); return; }
         if (t == "perf") { _ = LoadPerf(); return; }
         if (t == "guide") return;
+        // ماتریس آیزنهاور داده‌اش را خودش از اندپوینت اختصاصی می‌خواند؛ فهرست تب‌ها لازم نیست.
+        if (t == "matrix") return;
         // فهرست فقط برای همین تب از سرور خوانده می‌شود (نه هر سه تب).
         ScheduleFilterLoad(immediate: true);
     }

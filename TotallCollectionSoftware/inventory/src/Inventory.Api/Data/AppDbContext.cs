@@ -296,6 +296,7 @@ public partial class AppDbContext : DbContext
     public DbSet<WorkOrderChecklistItem> WorkOrderChecklistItems => Set<WorkOrderChecklistItem>();
     public DbSet<WorkOrderComment> WorkOrderComments => Set<WorkOrderComment>();
     public DbSet<WorkOrderTemplate> WorkOrderTemplates => Set<WorkOrderTemplate>();
+    public DbSet<WorkOrderMatrixPlacement> WorkOrderMatrixPlacements => Set<WorkOrderMatrixPlacement>();
 
     // ================== پروژه کاری (داخل دستور کار) ==================
     public DbSet<WorkProject> WorkProjects => Set<WorkProject>();
@@ -1409,6 +1410,9 @@ public partial class AppDbContext : DbContext
             .IsUnique();                                                    // هر آستانه فقط یک‌بار به‌ازای هر مهلت
         mb.Entity<WorkOrderChecklistItem>().HasIndex(c => c.OrderId);       // چک‌لیست زیرکار
         mb.Entity<WorkOrderTemplate>().HasIndex(t => t.OwnerUserId);        // قالب‌های آماده — فهرست هر کاربر
+        // ماتریس آیزنهاور: چیدمان شخصی هر کاربر؛ هر (دستور، کاربر) حداکثر یک خانه
+        mb.Entity<WorkOrderMatrixPlacement>().HasIndex(p => new { p.OrderId, p.UserId }).IsUnique();
+        mb.Entity<WorkOrderMatrixPlacement>().HasIndex(p => p.UserId);
 
         // ---------- پروژه کاری (داخل دستور کار) ----------
         mb.Entity<WorkProject>().HasQueryFilter(p => p.DeletedAt == null);
