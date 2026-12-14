@@ -89,6 +89,12 @@ public interface IInventoryService
     /// </summary>
     Task<PagedResult<InvoiceStockItem>> GetInvoiceStockPageAsync(
         DateTime asOf, int warehouseId, int page, int pageSize, int? editingSaleId = null);
+    /// <summary>
+    /// تاریخچهٔ حرکات یک کالا در یک انبار تا تاریخ سند، همراه با روش قیمت‌گذاری مؤثر.
+    /// فرم فاکتور با همین داده و کلاس مشترک <see cref="SaleCostLayers"/> بهای تمام‌شده را
+    /// می‌سازد، تا ستون سود پیش از ثبت با سود ثبت‌شده یکی باشد.
+    /// </summary>
+    Task<SaleCostHistoryDto> GetSaleCostHistoryAsync(int productId, int warehouseId, DateTime asOf);
     Task AdjustStockAsync(AdjustmentCommand cmd);
     /// <summary>خروج واقعی گارانتی؛ فقط داخل تراکنش سریال‌پذیر پذیرش گارانتی فراخوانی شود.</summary>
     Task<int?> ConsumeWarrantyStockAsync(int warehouseId, int partyId, string warrantyNumber, DateTime at, IReadOnlyCollection<ShopWarrantyItemDto> supplied);

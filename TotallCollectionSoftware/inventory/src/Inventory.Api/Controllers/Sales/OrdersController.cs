@@ -206,6 +206,22 @@ public class OrdersController : ApiControllerBase
         return Ok(await pricing.GetMinimumProfitBasisAsync(productId, date, saleId));
     }
 
+    /// <summary>
+    /// تاریخچهٔ حرکات کالا تا تاریخ سند + روش قیمت‌گذاری مؤثر، برای پیش‌نمایش بهای تمام‌شده.
+    /// اطلاعات هزینه‌ای است، پس همان مجوز «مشاهده سود» را می‌خواهد.
+    /// </summary>
+    [HttpGet("sale-cost-history")]
+    public async Task<ActionResult<SaleCostHistoryDto>> SaleCostHistory([FromQuery] int productId,
+        [FromQuery] int warehouseId, [FromQuery] string? date = null)
+    {
+        if (!await CanSeeProfitAsync())
+            return StatusCode(403, new { message = "پیش‌نمایش بهای تمام‌شده به مجوز «مشاهده سود» نیاز دارد." });
+        var parsed = DateQuery.Parse(date);
+        if (productId <= 0 || warehouseId <= 0 || parsed is null || parsed == DateTime.MaxValue.Date)
+            return BadRequest(new { message = "کالا، انبار یا تاریخ سند معتبر نیست." });
+        return Ok(await _service.GetSaleCostHistoryAsync(productId, warehouseId, parsed.Value));
+    }
+
     /// <summary>آخرین فاکتور خریدی که شامل این کالاست.</summary>
     [HttpGet("last-purchase")]
     public async Task<ActionResult<Order>> LastPurchase([FromQuery] int productId)
