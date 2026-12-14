@@ -1806,18 +1806,14 @@ public partial class InventoryService : IInventoryService
             var initialLines = initialTransactions
                 .SelectMany(t => t.Lines.Where(l => l.ProductId == id).Select(l => (Transaction: t, Line: l)))
                 .ToList();
-            if (initialLines.Count == 1 && initialTransactions.Count == 1 &&
-                IsEditableProductInitialStockTransaction(initialTransactions[0]))
+            if (initialLines.Count == 1 && initialTransactions.Count == 1)
             {
-                var transaction = initialTransactions[0];
-                var hasLinkedHistory = await _db.Cheques.AsNoTracking().AnyAsync(c => c.TransactionId == transaction.Id)
-                    || await _db.Installments.AsNoTracking().AnyAsync(i => i.TransactionId == transaction.Id)
-                    || await _db.ShopOrderCashEntries.IgnoreQueryFilters().AsNoTracking()
-                        .AnyAsync(e => e.TransactionId == transaction.Id);
-                dto.InitialQuantity = hasLinkedHistory ? null : initialLines[0].Line.Quantity;
+                // Return the real opening quantity so the basic-info form can display and edit it.
+                // Stock-safety (e.g. negative stock after invoices) is enforced when saving.
+                dto.InitialQuantity = initialLines[0].Line.Quantity;
             }
             else if (initialLines.Count > 0)
-                dto.InitialQuantity = null; // ambiguous or not owned by this product form
+                dto.InitialQuantity = null; // multiple opening docs for this product — ambiguous
             else
             {
                 var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
@@ -2026,18 +2022,8 @@ public partial class InventoryService : IInventoryService
         return code;
     }
 
-    /// <summary>فقط سند تک‌سطر و بدون گردش جانبیِ ساخته‌شده از فرم کالا را در همان فرم ویرایش می‌کنیم.</summary>
-    private static bool IsEditableProductInitialStockTransaction(Db.Transaction transaction)
-        => transaction.Type == TransactionType.Initial
-            && transaction.Description?.StartsWith(ProductInitialStockDescriptionPrefix, StringComparison.Ordinal) == true
-            && !transaction.ShopCashLedgerEnabled
-            && transaction.PartyId is null
-            && transaction.Amount == 0m
-            && transaction.CashAmount == 0m
-            && transaction.SettledAmount == 0m
-            && transaction.Lines.Count == 1;
 
-    /// <summary>فقط سند اولیهٔ تک‌قلمیِ ساخته‌شده از فرم کالا را ویرایش و مانده را در همان تراکنش بازسازی می‌کند.</summary>
+    /// <summary>ویرایش موجودی اول دوره از فرم اطلاعات پایه: مقدار سند اولیهٔ کالا را اصلاح و موجودی را بازمحاسبه می‌کند.</summary>
     private async Task ApplyEditedInitialQuantityAsync(Db.Product entity, Product dto)
     {
         if (!dto.InitialQuantity.HasValue) return;
@@ -2061,7 +2047,7 @@ public partial class InventoryService : IInventoryService
             .ToList();
         if (initialLines.Count > 1)
             throw new InvalidOperationException(
-                "برای این کالا بیش از یک سند موجودی اول دوره وجود دارد؛ مقدار آن را از سوابق انبار ویرایش کنید.");
+                "برای این کالا بیش از یک سند موجودی اول دوره ثبت شده است. ابتدا سندهای موجودی اول دوره این کالا را بررسی کنید.");
 
         if (initialLines.Count == 0)
         {
@@ -2072,8 +2058,19 @@ public partial class InventoryService : IInventoryService
                 || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == entity.Id)
                 || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == entity.Id);
             if (hasStockHistory)
+            {
+                // A wizard/Excel opening-stock Purchase exists (or other movements without an Initial tx).
+                // Creating a second opening record would double-count stock.
+                var hasOpeningPurchase = await _db.Transactions.AsNoTracking()
+                    .AnyAsync(t => t.Type == TransactionType.Purchase
+                        && t.Description != null && t.Description.StartsWith("[OPENING:STOCK]")
+                        && t.Lines.Any(l => l.ProductId == entity.Id));
+                if (hasOpeningPurchase)
+                    throw new InvalidOperationException(
+                        "موجودی اول دوره این کالا از بخش «افتتاح حساب و مانده‌های اولیه» ثبت شده است. برای اصلاح، از همان بخش استفاده کنید.");
                 throw new InvalidOperationException(
-                    "برای این کالا گردش یا موجودی قبلی ثبت شده و سند موجودی اول دوره از این فرم وجود ندارد؛ موجودی را از سوابق انبار ویرایش کنید.");
+                    "برای این کالا قبلاً گردش موجودی ثبت شده و سند موجودی اول دوره قابل شناسایی نیست. ابتدا گردش‌ها را بررسی کنید.");
+            }
 
             // اجازه می‌دهد برای کالای تازه‌ای که هنوز هیچ گردش موجودی ندارد، سند اولیه ثبت شود.
             await ApplyInitialQuantityAsync(entity, dto);
@@ -2081,24 +2078,24 @@ public partial class InventoryService : IInventoryService
         }
 
         var (transaction, line) = initialLines[0];
-        var hasLinkedHistory = await _db.Cheques.AnyAsync(c => c.TransactionId == transaction.Id)
-            || await _db.Installments.AnyAsync(i => i.TransactionId == transaction.Id)
-            || await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == transaction.Id);
-        if (!IsEditableProductInitialStockTransaction(transaction) || hasLinkedHistory)
-            throw new InvalidOperationException(
-                "این سند موجودی اول دوره سوابق یا سطرهای دیگری دارد؛ آن را از سوابق انبار ویرایش کنید.");
         if (line.Quantity == quantity) return;
-        // Returns and scrap have immutable quantity/cost snapshots. Editing the
-        // opening layer afterwards could invalidate those historical documents.
+
+        // Returns/scrap keep frozen cost snapshots; changing the opening layer would invalidate them.
         if (await _db.Transactions.AnyAsync(t => t.WarehouseId == transaction.WarehouseId &&
             (t.Type == TransactionType.Scrap || t.Type == TransactionType.SaleReturn || t.Type == TransactionType.PurchaseReturn) &&
             t.Lines.Any(l => l.ProductId == entity.Id)))
-            throw new InvalidOperationException("پس از ثبت برگشت یا ضایعات برای کالا، ویرایش موجودی اولیه پشتیبانی نمی‌شود.");
+            throw new InvalidOperationException("برای این کالا برگشت یا ضایعات ثبت شده است و ویرایش موجودی اول دوره ممکن نیست؛ چون بر بهای اسناد بعدی اثر می‌گذارد.");
+
+        // Update the opening line, then recalculate stock and block negative stock.
+        // This keeps kardex/reports consistent while preventing negative inventory when invoices exist.
         line.Quantity = quantity;
         await _db.SaveChangesAsync();
         await RecalcStockAsync(transaction.WarehouseId, entity.Id);
         await _db.SaveChangesAsync();
-        await EnsureNoNegativeStockAsync(new[] { (transaction.WarehouseId, entity.Id) });
+        var st = await _db.Stocks.FirstOrDefaultAsync(s => s.WarehouseId == transaction.WarehouseId && s.ProductId == entity.Id);
+        if (st is not null && st.Quantity < 0)
+            throw new InvalidOperationException(
+                $"با این تغییر، موجودی «{entity.Name}» در انبار منفی می‌شود ({st.Quantity:0.##}). ابتدا گردش‌ها یا فاکتورهای ثبت‌شده برای این کالا را بررسی کنید.");
     }
 
     private async Task ValidateInitialQuantityAsync(Db.Product entity, decimal quantity)
@@ -2183,7 +2180,7 @@ public partial class InventoryService : IInventoryService
             var used = await _db.TransactionLines.AnyAsync(l => l.ProductId == id) ||
                 await _db.ShopWarrantyItems.AnyAsync(i => i.ProductId == id) ||
                 await _db.RepairItems.AnyAsync(i => i.ProductId == id && i.WarrantyDecision != WarrantyDecision.Unspecified);
-            if (used) throw new InvalidOperationException("این کالا دارای سوابق انبار است و قابل حذف نیست؛ می‌توانید آن را غیرفعال کنید.");
+            if (used) throw new InvalidOperationException("این کالا دارای گردش/سابقه موجودی است و قابل حذف نیست؛ می‌توانید آن را غیرفعال کنید.");
             var p = await _db.Products.FirstOrDefaultAsync(p => p.Id == id);
             if (p is null) { await transaction.CommitAsync(); return; }
             var stocks = await _db.Stocks.Where(s => s.ProductId == id).ToListAsync();

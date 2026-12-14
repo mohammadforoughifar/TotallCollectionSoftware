@@ -393,15 +393,14 @@
                     <div class="pf-field">
                         <label class="form-label">موجودی اول دوره</label>
                         <input class="form-control num" value="@fInitial" @oninput="@(e => fInitial = FormatMoney(e.Value))"
-                               inputmode="decimal" dir="ltr" placeholder="۰" data-initial-quantity
-                               disabled="@(editing && !initialQuantityEditable)" />
+                               inputmode="decimal" dir="ltr" placeholder="۰" data-initial-quantity />
                         @if (editing && !initialQuantityEditable)
                         {
-                            <div class="fs-8 text-warning mt-1">برای این کالا سند تک‌قلمیِ بدون گردش جانبی برای ویرایش در این فرم وجود ندارد؛ از سوابق انبار ویرایش کنید.</div>
+                            <div class="fs-8 text-muted mt-1">برای این کالا سابقه موجودی ثبت شده است. در صورت نیاز مقدار موجودی اول دوره را وارد و ذخیره کنید؛ هنگام ذخیره موجودی نهایی بررسی می‌شود و منفی نخواهد شد.</div>
                         }
                         else if (editing)
                         {
-                            <div class="fs-8 text-muted mt-1">با ذخیره، سند موجودی اول دوره در همان انبار اصلاح و موجودی پس از گردش‌ها بازمحاسبه می‌شود.</div>
+                            <div class="fs-8 text-muted mt-1">با ذخیره، موجودی اول دوره اصلاح و موجودی کالا بازمحاسبه می‌شود. اگر برای این کالا فاکتور ثبت شده باشد، موجودی انبار منفی نخواهد شد.</div>
                         }
                     </div>
                     <div class="pf-field">
@@ -601,6 +600,7 @@
     private Product form = new();
     private bool showModal, saving, initialQuantityEditable = true;
     private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "", fVat = "0";
+    private string originalFInitial = "";
     private bool editing => form.Id != 0;
 
     private string ModalTitle => form.IsService
@@ -982,6 +982,7 @@
         form = new Product { IsActive = true, Unit = "عدد", InvoiceVatValue = 0 };
         initialQuantityEditable = true;
         fSale = fPurchase = fReorder = fMax = fInitial = "";
+        originalFInitial = fInitial;
         fVat = "0";
         prodWarehouseIdStr = "";
         imagePreviewData = null; uploadError = null; uploadingImage = false;
@@ -1017,6 +1018,7 @@
         fInitial = details.InitialQuantity is > 0
             ? Fa.Digits(details.InitialQuantity.Value.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture))
             : "";
+        originalFInitial = fInitial;
         fVat = (details.InvoiceVatValue ?? 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         imagePreviewData = null; uploadError = null; uploadingImage = false;
         ResetInlineCat(); ResetInlineUnit();
@@ -1291,8 +1293,10 @@
             }
             if (!editing)
                 form.InitialQuantity = initial > 0 ? initial : null;
+            else if (initialQuantityEditable)
+                form.InitialQuantity = initial;
             else
-                form.InitialQuantity = initialQuantityEditable ? initial : null;
+                form.InitialQuantity = (fInitial?.Trim() ?? "") != (originalFInitial?.Trim() ?? "") ? initial : null;
         }
 
         form.InvoiceVatValue = string.IsNullOrWhiteSpace(fVat) ? 0 : Fa.ParseDecimal(fVat);
