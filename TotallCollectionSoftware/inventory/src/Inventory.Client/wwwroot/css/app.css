@@ -4169,6 +4169,10 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
 }
 .mi-detail .mi-type-badge.real { background: #ecfdf5; color: #047857; border-color: #d1fae5; }
 .mi-detail .mi-type-badge.legal { background: var(--primary-50); color: var(--primary-600); border-color: var(--primary-100); }
+/* مشارکت مدنی — رنگ کهربایی تا از حقوقی/حقیقی در یک نگاه جدا شود */
+.mi-detail .mi-type-badge.partnership { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+/* اتباع غیرایرانی */
+.mi-detail .mi-type-badge.foreign { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 /* کارت مشتری به‌صورت فهرست «برچسب — مقدار» در یک خط (کوتاه‌تر و خواناتر) */
 .mi-detail .mi-kv-tight .mi-kv-row {
     flex-direction: row; align-items: center; justify-content: space-between;

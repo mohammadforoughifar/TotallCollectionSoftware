@@ -40,10 +40,17 @@ namespace Inventory.Api.Services.Moadian
 {
     public class ConnectService(AppDbContext context, IHttpContextAccessor httpContextAccessor) : IConnectService
     {
-        /// <summary>یکتایِ «لحظهٔ صدور صورتحساب» برای همهٔ مسیرها (ارسال عادی/برگشت/اصلاحی/ابطال).
-        /// سامانهٔ مودیان زمان صدورِ «در آینده» را با خطای ۰۲۰۰۲۰۱ رد می‌کند و ساعت سرور مشتری
-        /// عملاً چند ده ثانیه جلوتر از ساعت سامانه دریفت دارد؛ پس ۶۰ ثانیه در گذشته مهر می‌کنیم.
-        /// TaxID و Indatim هر دو از همین یک مقدار مشتق شوند تا قاعدهٔ یک‌سانی آن‌ها حفظ بماند.</summary>
+        /// <summary>«لحظهٔ جاری» برای مهرِ TaxID و ثبت زمانی.
+        ///
+        /// ⚠️ توجه: این متد **تاریخ صدور** را تولید نمی‌کند. پیش‌تر در ۶ نقطه
+        /// <c>indatim</c> از همین مقدار ساخته می‌شد، یعنی «تاریخ صدور» مساوی
+        /// «لحظهٔ ارسال» می‌شد و تاریخ واقعی فاکتور از بین می‌رفت. از این پس
+        /// تاریخ صدور از <c>Invoice.DateOrder</c> و توسط
+        /// <see cref="MoadianIssueTime.Build"/> ساخته می‌شود.
+        ///
+        /// این مقدار فقط برای TaxID و زمان ثبت (<c>indati2m</c>) استفاده می‌شود —
+        /// ۶۰ ثانیه عقب، چون سامانهٔ مودیان زمانِ جلوتر از سرور خودش را با
+        /// خطای ۰۲۰۰۲۰۱ رد می‌کند و ساعت ماشین مشتری دریفت دارد.</summary>
         private static DateTimeOffset SafeIssueTime() => DateTimeOffset.UtcNow.AddSeconds(-60);
         // ================== تفکیک بر اساس شرکت فعال کاربر ==================
         // هر خدمات‌دهندهٔ مودیان (CpInfo) به یک شرکت داخلی سیستم (SystemCompany) وصل است.
@@ -319,7 +326,8 @@ namespace Inventory.Api.Services.Moadian
                         var invoice = new Invoice()
                         {
                             CustomerId = IsNoBuyerDisclosureType(SafeInvoiceType(TypePatternToCode(modeldata.TypePattern))) ? null : modeldata.CustomerId,
-                            DateOrder = DateOnly.FromDateTime(DateTime.Now),
+                            // تاریخ فاکتور را کاربر در فرم انتخاب می‌کند — همین تاریخ به مودیان می‌رود (indatim)
+                            DateOrder = modeldata.DateOrder ?? DateOnly.FromDateTime(DateTime.Now),
                             CpInfo = modeldata.CPInfoId,
                             PaymentType = modeldata.PaymentType,
                             Description = modeldata.Description,
@@ -417,7 +425,8 @@ namespace Inventory.Api.Services.Moadian
                             var invoice = new Invoice()
                             {
                                 CustomerId = IsNoBuyerDisclosureType(SafeInvoiceType(TypePatternToCode(modeldata.TypePattern))) ? null : modeldata.CustomerId,
-                                DateOrder = DateOnly.FromDateTime(DateTime.Now),
+                                // تاریخ فاکتور را کاربر در فرم انتخاب می‌کند — همین تاریخ به مودیان می‌رود (indatim)
+                                DateOrder = modeldata.DateOrder ?? DateOnly.FromDateTime(DateTime.Now),
                                 CpInfo = modeldata.CPInfoId,
                                 PaymentType = modeldata.PaymentType,
                                 Description = modeldata.Description,
@@ -458,7 +467,18 @@ namespace Inventory.Api.Services.Moadian
                             conection.TaxMemoryID,
                             invoice.Id, now.DateTime);
                             string inno = invoice.Id.ToString("X").PadLeft(10, '0');
-                            long indatim = now.ToUnixTimeMilliseconds();
+
+                            // ── تاریخ صدور: تاریخ واقعی فاکتور (DateOrder) + ساعت لحظهٔ ثبت ──
+                            // پیش‌تر اینجا «لحظهٔ ارسال» مهر می‌شد و تاریخ واقعی فاکتور از بین می‌رفت.
+                            long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
+
+                            // آیا خارج از مهلت مجاز است؟ → صورتحساب موضوع ماده ۹
+                            bool isArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                            long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
+                            if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
+
+                            if (MoadianIssueTime.Validate(indatim, indati2m, DateTimeOffset.UtcNow) is { } timeErr)
+                                return new ApiModel { Data = null, Status = 400, Success = false, Message = timeErr };
 
                             var invoiceItem = (from ii in context.InvoiceItems
                                                join g in context.GoodsOrServices on ii.GoodsOrServicesId equals g.Id
@@ -508,13 +528,15 @@ namespace Inventory.Api.Services.Moadian
                                 Taxid = taxId,
                                 Inno = inno,
                                 Indatim = indatim,
+                                // تاریخ و زمان ثبت — فقط برای صورتحساب موضوع ماده ۹ لازم است
+                                Indati2m = isArticle9 ? indati2m : null,
                                 Inty = SafeInvoiceType(invoice.TypePattern), // نوع صورتحساب (سرادم): ۱/۲/۳
                                 Inp = 1, // الگوی فروش عادی
                                 Ins = 1,
                                 Tins = cpInfo.EconomicNumber,
                                 Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.PostalCode,
                                 Tprdis = bodyItems.Sum(x => x.Prdis),
                                 Tdis = bodyItems.Sum(x => x.Dis),
@@ -540,6 +562,7 @@ namespace Inventory.Api.Services.Moadian
                             var response = TaxApiService.Instance.TaxApis.SendInvoices(
                           invoiceList,
                           null);
+                            MoadianArticle9.Clear(); // حالت ماده ۹ برای درخواست بعدی پاک شود
                             var packetResponse = response?.Body?.Result?.FirstOrDefault();
                         if (packetResponse is null)
                         {
@@ -573,8 +596,8 @@ namespace Inventory.Api.Services.Moadian
                             Invoice newInvoice = new Invoice()
                             {
                                 CustomerId = IsNoBuyerDisclosureType(SafeInvoiceType(TypePatternToCode(modeldata.TypePattern))) ? null : modeldata.CustomerId,
-                                //  DateOrder = GetDate(DateTime.Now),
-                                DateOrder = DateOnly.FromDateTime(DateTime.Now),
+                                // تاریخ فاکتور را کاربر در فرم انتخاب می‌کند
+                                DateOrder = modeldata.DateOrder ?? DateOnly.FromDateTime(DateTime.Now),
                                 PaymentType = modeldata.PaymentType,
                                 Description = modeldata.Description,
                                 StatusSentToSystem = modeldata.StatusSentToSystem,
@@ -603,7 +626,15 @@ namespace Inventory.Api.Services.Moadian
 
 
                             string inno = modeldata.Id.ToString("X").PadLeft(10, '0');
-                            long indatim = now.ToUnixTimeMilliseconds();
+
+                            // ── تاریخ صدور: تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت ──
+                            long indatim = MoadianIssueTime.Build(newInvoice.DateOrder, DateTimeOffset.UtcNow);
+                            bool isArticle9 = MoadianIssueTime.IsArticle9(newInvoice.DateOrder, DateTimeOffset.UtcNow);
+                            long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
+                            if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
+
+                            if (MoadianIssueTime.Validate(indatim, indati2m, DateTimeOffset.UtcNow) is { } timeErr)
+                                return new ApiModel { Data = null, Status = 400, Success = false, Message = timeErr };
 
                             var invoiceItem = (from ii in context.InvoiceItems
                                                join g in context.GoodsOrServices on ii.GoodsOrServicesId equals g.Id
@@ -654,13 +685,14 @@ namespace Inventory.Api.Services.Moadian
                                 Taxid = taxId,
                                 Inno = inno,
                                 Indatim = indatim,
+                                Indati2m = isArticle9 ? indati2m : null, // تاریخ ثبت — فقط ماده ۹
                                 Inty = SafeInvoiceType(newInvoice.TypePattern), // نوع صورتحساب (سرادم): ۱/۲/۳
                                 Inp = 1, // الگوی فروش عادی
                                 Ins = 4,
                                 Tins = cpInfo.EconomicNumber,
                                 Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : customer.PostalCode,
                                 Tprdis = bodyItems.Sum(x => x.Prdis),
                                 Tdis = bodyItems.Sum(x => x.Dis),
@@ -682,6 +714,7 @@ namespace Inventory.Api.Services.Moadian
                             var response = TaxApiService.Instance.TaxApis.SendInvoices(
                       invoiceList,
                       null);
+                            MoadianArticle9.Clear(); // حالت ماده ۹ برای درخواست بعدی پاک شود
                             var packetResponse = response?.Body?.Result?.FirstOrDefault();
                         if (packetResponse is null)
                         {
@@ -1357,6 +1390,7 @@ context.Customers.Any(x =>
                         i.StatusSentToSystem == "8" ? "رد شده" : "وضعیت نامشخص",
                     TaxNumber = i.TaxNumber,
                     NewTaxNumber = i.NewTaxNumber,
+                    IsArticle9 = i.IsArticle9,
                     ReferenceId = i.ReferenceId,
                     CustomerName = context.Customers.Where(c => c.Id == i.CustomerId).Select(c => c.Name).FirstOrDefault(),
                     CustomerId = i.CustomerId,
@@ -1476,7 +1510,20 @@ context.Customers.Any(x =>
                 string taxId = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
                     fiscalId, invoiceSerial, issueTime.UtcDateTime);
                 string inno = invoiceSerial.ToString("X").PadLeft(10, '0');
-                long indatim = issueTime.ToUnixTimeMilliseconds(); // همان لحظهٔ استفاده‌شده برای TaxID
+
+                // ── تاریخ صدور: تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت ──
+                // «برگشت از فروش» صورتحساب جدیدی نیست که تاریخ صدور مستقل داشته باشد؛
+                // تاریخ سند اصلی (Invoice.DateOrder) ملاک است.
+                long indatim = MoadianIssueTime.Build(invoiceForEdit.DateOrder, DateTimeOffset.UtcNow);
+                long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
+
+                // ماده ۹ فقط برای «ارسال عادی» معنا دارد (نوع ۱/۲، موضوع اصلی).
+                bool isArticle9 = isNormalSend
+                                  && MoadianIssueTime.IsArticle9(invoiceForEdit.DateOrder, DateTimeOffset.UtcNow);
+                if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
+
+                if (MoadianIssueTime.Validate(indatim, indati2m, DateTimeOffset.UtcNow) is { } timeErr)
+                    return new ApiModel { Data = null, Status = 400, Success = false, Message = timeErr };
                 if (isNormalSend)
                     {
 
@@ -1536,6 +1583,9 @@ context.Customers.Any(x =>
 
                             var customer = context.Customers.Where(c => c.Id == invoiceForEdit.CustomerId).FirstOrDefault();
                             var cpInfo = context.CPInfos.Where(c => c.Id == invoiceForEdit.CpInfo).FirstOrDefault();
+                            var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoiceForEdit.TypePattern));
+                            if (buyerIdErr is not null)
+                                return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
                             ////
                             //foreach (var c in invoiceItem)
                             //{
@@ -1584,14 +1634,14 @@ context.Customers.Any(x =>
                                 Taxid = taxId,
                                 Inno = inno,
                                 Indatim = indatim,
-                                Indati2m = indatim,
+                                Indati2m = isArticle9 ? indati2m : null, // تاریخ ثبت — فقط ماده ۹
                                 Inty = SafeInvoiceType(invoiceForEdit.TypePattern), // نوع صورتحساب (سرادم): ۱/۲/۳
                                 Inp = 1, // الگوی فروش عادی
                                 Ins = 1,///invoiceSubject
                                 Tins = cpInfo.EconomicNumber,
                                 Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.PostalCode,
                                 Tprdis = bodyItems.Sum(x => x.Prdis),
                                 Tdis = bodyItems.Sum(x => x.Dis),
@@ -1634,6 +1684,7 @@ context.Customers.Any(x =>
                             var response = TaxApiService.Instance.TaxApis.SendInvoices(
                                 invoiceList,
                                 null);
+                            MoadianArticle9.Clear(); // حالت ماده ۹ برای درخواست بعدی پاک شود
                             responseJsonSnapshot = JsonConvert.SerializeObject(response?.Body, Formatting.Indented);
                             var packetResponse = response?.Body?.Result?.FirstOrDefault();
                         if (packetResponse is null)
@@ -1662,6 +1713,9 @@ context.Customers.Any(x =>
                             newInvoiceForEdit.TaxNumber = taxId;
                             newInvoiceForEdit.StatusSentToSystem = "1";
                             newInvoiceForEdit.ReferenceId = referenceId;
+                            // ثبت دائمیِ «موضوع ماده ۹» برای گزارش‌گیری و نشانگر فهرست
+                            newInvoiceForEdit.IsArticle9 = isArticle9;
+                            newInvoiceForEdit.Article9RegistrationEpochMs = isArticle9 ? indati2m : null;
 
                             context.SaveChanges();
                             model.Data = modelInvoiceVM;
@@ -1724,7 +1778,11 @@ context.Customers.Any(x =>
                             fiscalId, invoice.Id, returnIssueTime.UtcDateTime);
                         // TaxID و Inno باید از یک سریال داخلی ساخته شوند.
                         string inno1 = invoice.Id.ToString("X").PadLeft(10, '0');
-                        long indatim1 = returnIssueTime.ToUnixTimeMilliseconds();
+
+                        // ── تاریخ صدور: تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت ──
+                        // برگشت از فروش سند جدید است (Ins=4) و همین حالا ثبت می‌شود؛
+                        // پس تاریخ صدورش همان تاریخ امروزِ خودش است، نه تاریخ فاکتور مرجع.
+                        long indatim1 = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
 
 
@@ -1773,7 +1831,9 @@ context.Customers.Any(x =>
 
                         var customer = context.Customers.Where(c => c.Id == invoiceForEdit.CustomerId).FirstOrDefault();
                         var cpInfo = context.CPInfos.Where(c => c.Id == invoice.CpInfo).FirstOrDefault();
-
+                        var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoiceForEdit.TypePattern));
+                        if (buyerIdErr is not null)
+                            return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
                         string taxNumber = string.IsNullOrEmpty(invoiceForEdit.NewTaxNumber) ? invoiceForEdit.TaxNumber : invoiceForEdit.NewTaxNumber;
 
                         var bodyItems = invoiceItem.Select(item =>
@@ -1808,7 +1868,7 @@ context.Customers.Any(x =>
                             Tins = cpInfo.EconomicNumber,
                             Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.PostalCode,
                             Tprdis = bodyItems.Sum(x => x.Prdis),
                             Tdis = bodyItems.Sum(x => x.Dis),
@@ -1830,6 +1890,7 @@ context.Customers.Any(x =>
                         var response = TaxApiService.Instance.TaxApis.SendInvoices(
                   invoiceList,
                   null);
+                        MoadianArticle9.Clear(); // حالت ماده ۹ برای درخواست بعدی پاک شود
                         var packetResponse = response?.Body?.Result?.FirstOrDefault();
                         if (packetResponse is null)
                         {
@@ -1921,6 +1982,40 @@ context.Customers.Any(x =>
         {
             if (IsNoBuyerDisclosureType(SafeInvoiceType(typePattern)) && pamentType != 1)
                 return "صورتحساب نوع دوم/سوم (بدون افشای اطلاعات خریدار) فقط با نوع پرداخت «نقدی» قابل ارسال است؛ نوع پرداخت را «نقدی» کنید.";
+            return null;
+        }
+
+        /// <summary>
+        /// اعتبارسنجی شناسهٔ خریدار پیش از ارسال.
+        ///
+        /// چرا لازم است؟ SDK هیچ اعتبارسنجی‌ای روی tob/bid ندارد و مقدار
+        /// اشتباه را بی‌صدا می‌فرستد؛ مودیان هم ممکن است بپذیرد ولی نوع شخص
+        /// را اشتباه ثبت کند. این متد جلوی آن را می‌گیرد.
+        ///
+        /// قواعد (مطابق مشخصات سرادم):
+        ///   • حقوقی و مشارکت مدنی → شناسه ۱۱ رقمی + شمارهٔ اقتصادی الزامی
+        ///   • حقیقی و اتباع غیرایرانی → شناسه ۱۰ رقمی (+ کد پستی در نوع اول)
+        /// </summary>
+        private static string? ValidateBuyerIdentity(
+            string? customerType, string? nationalId, string? economicNumber, int invoiceType)
+        {
+            // نوع ۲/۳ اطلاعات خریدار را افشا نمی‌کند → بررسی لازم نیست
+            if (IsNoBuyerDisclosureType(invoiceType)) return null;
+
+            var type = MoadianPersonType.Normalize(customerType);
+            var id = (nationalId ?? "").Trim();
+            var econ = (economicNumber ?? "").Trim();
+
+            if (id.Length == 0)
+                return $"شناسهٔ خریدار ({MoadianPersonType.IdLabel(type)}) برای صورتحساب نوع اول الزامی است.";
+
+            var expected = MoadianPersonType.IdLength(type);
+            if (!id.All(char.IsDigit) || id.Length != expected)
+                return $"برای «{type}» مقدار {MoadianPersonType.IdLabel(type)} باید دقیقاً {expected} رقم عددی باشد (مقدار فعلی: «{id}»).";
+
+            if (MoadianPersonType.NeedsEconomicNumber(type) && econ.Length == 0)
+                return $"برای خریدار «{type}» درج «شماره اقتصادی» الزامی است.";
+
             return null;
         }
 
@@ -3135,7 +3230,12 @@ context.Customers.Any(x =>
                         conection.TaxMemoryID,
                         invoice.Id, now.DateTime);
                         string inno = invoice.Id.ToString("X").PadLeft(10, '0');
-                        long indatim = now.ToUnixTimeMilliseconds();
+
+                        // ── تاریخ صدور: تاریخ واقعی سند اصلاحی + ساعت لحظهٔ ثبت ──
+                        long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
+
+                        // صورتحساب اصلاحی ماده ۹ نمی‌شود: سند مرجع باید از قبل در سامانه
+                        // باشد و تاریخِ صدور اصلاحی، تاریخ همین سند جدید است.
 
                         var invoiceItem = (from ii in context.InvoiceItems
                                            join g in context.GoodsOrServices on ii.GoodsOrServicesId equals g.Id
@@ -3171,7 +3271,9 @@ context.Customers.Any(x =>
 
                         var customer = context.Customers.Where(c => c.Id == invoice.CustomerId).FirstOrDefault();
                         var cpInfo = context.CPInfos.Where(c => c.Id == invoice.CpInfo).FirstOrDefault();
-
+                        var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoice.TypePattern));
+                        if (buyerIdErr is not null)
+                            return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
 
                         var bodyItems = invoiceItem.Select(item =>
                         {
@@ -3223,7 +3325,7 @@ context.Customers.Any(x =>
                             Tins = cpInfo.EconomicNumber,
                             Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.PostalCode,
                             Tprdis = bodyItems.Sum(x => x.Prdis),
                             Tdis = bodyItems.Sum(x => x.Dis),
@@ -3249,6 +3351,7 @@ context.Customers.Any(x =>
                         var response = TaxApiService.Instance.TaxApis.SendInvoices(
                       invoiceList,
                       null);
+                        MoadianArticle9.Clear(); // حالت ماده ۹ برای درخواست بعدی پاک شود
                         var packetResponse = response?.Body?.Result?.FirstOrDefault();
                         if (packetResponse is null)
                         {
@@ -3367,7 +3470,11 @@ context.Customers.Any(x =>
                         conection.TaxMemoryID,
                         invoice.Id, now.DateTime);
                         string inno = modeldata.Id.ToString("X").PadLeft(10, '0');
-                        long indatim = now.ToUnixTimeMilliseconds();
+
+                        // ── تاریخ صدور: تاریخ واقعی سند ابطالی + ساعت لحظهٔ ثبت ──
+                        long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
+
+                        // صورتحساب ابطالی ماده ۹ نمی‌شود (سند مرجع از قبل در سامانه است).
 
                         var invoiceItem = (from ii in context.InvoiceItems
                                            join g in context.GoodsOrServices on ii.GoodsOrServicesId equals g.Id
@@ -3403,7 +3510,9 @@ context.Customers.Any(x =>
 
                         var customer = context.Customers.Where(c => c.Id == invoice.CustomerId).FirstOrDefault();
                         var cpInfo = context.CPInfos.Where(c => c.Id == invoice.CpInfo).FirstOrDefault();
-
+                        var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoice.TypePattern));
+                        if (buyerIdErr is not null)
+                            return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
 
                         var bodyItems = invoiceItem.Select(item =>
                         {
@@ -3455,7 +3564,7 @@ context.Customers.Any(x =>
                             Tins = cpInfo.EconomicNumber,
                             Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.PostalCode,
                             Tprdis = bodyItems.Sum(x => x.Prdis),
                             Tdis = bodyItems.Sum(x => x.Dis),
@@ -3481,6 +3590,7 @@ context.Customers.Any(x =>
                         var response = TaxApiService.Instance.TaxApis.SendInvoices(
                       invoiceList,
                       null);
+                        MoadianArticle9.Clear(); // حالت ماده ۹ برای درخواست بعدی پاک شود
                         var packetResponse = response?.Body?.Result?.FirstOrDefault();
                         if (packetResponse is null)
                         {
@@ -4333,9 +4443,22 @@ context.Customers.Any(x =>
                 if (await context.CPInfos.AnyAsync(c => c.Nationalid == modeldata.Nationalid && !c.IsDelete && c.Id != modeldata.cpinfoid))
                     return new ApiModel { Data = null, Status = 400, Success = false, Message = "شرکتی با این شناسهٔ ملی قبلاً ثبت شده است." };
 
-                // نوع شرکت — فقط دو مقدار معتبر؛ خالی = «حقیقی» (فرم هم همین را پیشنهاد می‌دهد)
-                var type = modeldata.Type == "حقوقی" ? "حقوقی" : "حقیقی";
-                modeldata.Type = type;
+                // نوع شخص — چهار مقدار مجاز سامانه مودیان (حقیقی/حقوقی/مشارکت مدنی/اتباع غیرایرانی).
+                // مقدار ناشناخته با MoadianPersonType.Normalize به «حقیقی» نرمال می‌شود
+                // (رکوردهای قدیمی و ارسال‌های ناقص) و مقدار خالی همیشه «حقیقی» است.
+                modeldata.Type = MoadianPersonType.Normalize(modeldata.Type);
+
+                // اعتبارسنجی شناسهٔ فروشنده — همان قاعدهٔ خریدار:
+                // حقوقی/مشارکت مدنی → شناسهٔ ۱۱ رقمی + شمارهٔ اقتصادی؛ حقیقی → ۱۰ رقمی.
+                var cpId = (modeldata.Nationalid ?? "").Trim();
+                var cpEcon = (modeldata.EconomicNumber ?? "").Trim();
+                var cpExpected = MoadianPersonType.IdLength(modeldata.Type);
+                if (!cpId.All(char.IsDigit) || cpId.Length != cpExpected)
+                    return new ApiModel { Data = null, Status = 400, Success = false,
+                        Message = $"برای «{modeldata.Type}» مقدار {MoadianPersonType.IdLabel(modeldata.Type)} باید دقیقاً {cpExpected} رقم عددی باشد." };
+                if (MoadianPersonType.NeedsEconomicNumber(modeldata.Type) && cpEcon.Length == 0)
+                    return new ApiModel { Data = null, Status = 400, Success = false,
+                        Message = $"برای «{modeldata.Type}» درج «شماره اقتصادی» الزامی است." };
 
                 // CompanyId باید صریحاً در payload ثبت باشد. fallback به شرکت پیش‌فرض باعث
                 // می‌شد در نسخه‌های قدیمی/در شروع برنامه، ثبت موفق اعلام شود ولی رکورد زیر

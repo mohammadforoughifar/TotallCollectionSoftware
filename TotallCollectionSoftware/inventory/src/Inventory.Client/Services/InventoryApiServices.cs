@@ -395,6 +395,12 @@ public class OrderService : IOrderService
     public async Task ReverseCreditReceiptAsync(int id, int receiptId, ShopOrderCreditReversalCommand cmd)
         => await _api.PostAsync<object>($"api/orders/{id}/credit-receipts/{receiptId}/reversal", cmd);
 
+    public Task<List<ShopOrderCreditOpenItem>> GetOpenOrderCreditAsync(int partyId, TransactionType type)
+        => _api.GetAsync<List<ShopOrderCreditOpenItem>>($"api/orders/open-credit?partyId={partyId}&type={type}");
+
+    public async Task SettleOrderCreditAsync(ShopOrderCreditBatchCommand cmd)
+        => await _api.PostAsync<object>("api/orders/settle-credit", cmd);
+
     public Task<SaleChequeReschedulePreview> PreviewChequeRescheduleAsync(int chequeId, DateTime expectedDueDate, DateTime newDueDate)
         => _api.GetAsync<SaleChequeReschedulePreview>($"api/orders/cheques/{chequeId}/reschedule-preview?expectedDueDate={expectedDueDate:yyyy-MM-dd}&newDueDate={newDueDate:yyyy-MM-dd}");
 
@@ -475,6 +481,9 @@ public class OrderService : IOrderService
 
     public Task<Order?> GetLastPurchaseAsync(int productId)
         => _api.GetAsync<Order?>($"api/orders/last-purchase?productId={productId}");
+
+    public Task<ProductPurchasePriceHistoryDto> GetPurchasePriceHistoryAsync(int productId, int take = 200)
+        => _api.GetAsync<ProductPurchasePriceHistoryDto>($"api/orders/purchase-price-history?productId={productId}&take={take}");
 }
 
 /// <summary>پیاده‌سازی سرویس گزارش‌ها.</summary>

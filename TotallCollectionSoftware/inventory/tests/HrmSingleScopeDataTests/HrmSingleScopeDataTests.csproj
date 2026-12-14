@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <!-- Compile selected original regression tests against the real HRM source assembly
+       built by the isolated HTTP harness. The small fixture replaces only core DB/RBAC
+       and initializes SQLite via EnsureCreated; this does NOT replace the full Inventory.Hrm.DataTests suite. -->
+  <ItemGroup>
+    <ProjectReference Include="../HrmPersonnelImportIntegration/HrmPersonnelImportIntegration.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Seed/HrBaseSeeder.cs" Link="HrBaseSeeder.cs" />
+    <Compile Include="../Inventory.Hrm.DataTests/PersonnelBranchCreateTests.cs" Link="PersonnelBranchCreateTests.cs" />
+    <Compile Include="../Inventory.Hrm.DataTests/PayrollSeniorityTests.cs" Link="PayrollSeniorityTests.cs" />
+    <Compile Include="../Inventory.Hrm.DataTests/BulkContractTests.cs" Link="BulkContractTests.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+</Project>

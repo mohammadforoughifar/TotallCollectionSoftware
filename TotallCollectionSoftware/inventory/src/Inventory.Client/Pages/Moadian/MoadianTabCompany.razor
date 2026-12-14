@@ -157,12 +157,21 @@
                         <select class="form-select" value="@newCp.Type" @onchange="e => newCp.Type = e.Value?.ToString()">
                             <option value="حقیقی">حقیقی</option>
                             <option value="حقوقی">حقوقی</option>
+                            <option value="مشارکت مدنی">مشارکت مدنی</option>
+                            <option value="اتباع غیرایرانی">اتباع غیرایرانی</option>
                         </select>
                     </div>
                 </div>
                 <div class="row g-2 mt-1">
                     <div class="col-12">
-                        <label class="form-label">شماره اقتصادی @(newCp.Type == "حقوقی" ? "(اختیاری)" : "")</label>
+                        <label class="form-label">
+                            شماره اقتصادی
+                            @if (newCp.Type is "حقوقی" or "مشارکت مدنی")
+                            {
+                                <span class="text-danger" title="برای حقوقی و مشارکت مدنی الزامی است">*</span>
+                            }
+                            else { <span class="text-muted">(اختیاری)</span> }
+                        </label>
                         <input class="form-control num" dir="ltr" value="@newCp.EconomicNumber" @oninput="e => newCp.EconomicNumber = e.Value?.ToString()" />
                     </div>
                 </div>
@@ -407,10 +416,17 @@
 
     private void OnNewCpNationalId(ChangeEventArgs e)
     {
-        // پیشنهاد خودکار نوع از روی طول شناسه: ۱۱ رقم → حقوقی | ۱۰ رقم → حقیقی
+        // پیشنهاد خودکار نوع از روی طول شناسه:
+        //   ۱۱ رقم → حقوقی (یا مشارکت مدنی، اگر کاربر قبلاً انتخاب کرده باشد)
+        //   ۱۰ رقم → حقیقی
+        // توجه: ۱۱ رقمی فقط «حقوقی یا مشارکت مدنی» را نشان می‌دهد و از هم
+        // تشخیص‌دادنشان از روی طول ممکن نیست — پس انتخاب قبلی کاربر حفظ می‌شود.
         newCp.Nationalid = e.Value?.ToString();
         var digits = new string(newCp.Nationalid?.Where(char.IsDigit).ToArray()) ?? "";
-        if (digits.Length == 11) newCp.Type = "حقوقی";
+        if (digits.Length == 11)
+        {
+            if (newCp.Type is not ("حقوقی" or "مشارکت مدنی")) newCp.Type = "حقوقی";
+        }
         else if (digits.Length == 10) newCp.Type = "حقیقی";
     }
 

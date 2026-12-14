@@ -12,7 +12,8 @@ public sealed class TestAuth(IOptionsMonitor<AuthenticationSchemeOptions> option
         var id = Request.Headers["X-Test-Id"].ToString();
         if (string.IsNullOrEmpty(id)) return Task.FromResult(AuthenticateResult.NoResult());
         var role = Request.Headers["X-Test-Role"].ToString();
-        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, id), new Claim(ClaimTypes.Role, role) };
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, id), new(ClaimTypes.Role, role) };
+        if (role != "NoAccess") claims.Add(new Claim("permission", "Hrm.Access"));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
     }

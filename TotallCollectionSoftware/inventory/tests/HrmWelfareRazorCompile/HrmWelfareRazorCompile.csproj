@@ -13,5 +13,14 @@
     <Content Include="../../src/Inventory.Client/Pages/Hrm/MyWelfareTab.razor" Link="MyWelfareTab.razor" />
     <Content Include="../../src/Inventory.Client/Pages/Hrm/WelfareInsuranceTab.razor" Link="WelfareInsuranceTab.razor" />
     <Content Include="../../src/Inventory.Client/Pages/Hrm/WelfareVouchersBookingsTab.razor" Link="WelfareVouchersBookingsTab.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/BaseOrg.razor" Link="BaseOrg.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/Personnel.razor" Link="Personnel.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/PersonnelContractsTab.razor" Link="PersonnelContractsTab.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/AttendanceHub.razor" Link="AttendanceHub.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/HrmEntryDrawer.razor" Link="HrmEntryDrawer.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/HrmThemeBar.razor" Link="HrmThemeBar.razor" />
+    <Content Include="../../src/Inventory.Client/Pages/Hrm/HrmChartCanvas.razor" Link="HrmChartCanvas.razor" />
+    <Compile Include="../../src/Inventory.Client/Pages/Hrm/AttendanceContracts.cs" Link="AttendanceContracts.cs" />
+    <Compile Include="../../src/Inventory.Client/Services/HrmNavigation.cs" Link="HrmNavigation.cs" />
   </ItemGroup>
 </Project>

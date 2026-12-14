@@ -12,10 +12,9 @@
 <div class="page-head">
     <div>
         <h1>اسناد دریافت و پرداخت</h1>
-        <p class="lead">دریافت از مشتری، پرداخت به تأمین‌کننده و انتقال بین حساب‌ها</p>
+        <p class="lead">دریافت از مشتری و پرداخت به تأمین‌کننده برای تسویه فاکتورها</p>
     </div>
     <div class="ms-auto d-flex gap-2">
-        <a class="btn btn-outline-primary" href="/trs/vouchers/new/Transfer"><i class="bi bi-arrow-left-right"></i> انتقال وجه</a>
         <a class="btn btn-outline-danger" href="/trs/vouchers/new/Payment"><i class="bi bi-box-arrow-up"></i> پرداخت</a>
         <a class="btn btn-primary" href="/trs/vouchers/new/Receipt"><i class="bi bi-box-arrow-in-down"></i> دریافت</a>
     </div>
@@ -29,9 +28,6 @@
     </button>
     <button class="mtab @(kind == TreasuryKind.Payment ? "active" : "")" @onclick="() => SetKind(TreasuryKind.Payment)">
         <i class="bi bi-box-arrow-up"></i> پرداخت
-    </button>
-    <button class="mtab @(kind == TreasuryKind.Transfer ? "active" : "")" @onclick="() => SetKind(TreasuryKind.Transfer)">
-        <i class="bi bi-arrow-left-right"></i> انتقال
     </button>
 </div>
 

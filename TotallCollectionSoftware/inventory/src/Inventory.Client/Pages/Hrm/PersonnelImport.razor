@@ -221,9 +221,9 @@
         </div>
 
         <div class="imp-card">
-            <div class="imp-card-head">شرکت و شعبهٔ مقصد همهٔ ردیف‌ها <span class="text-danger">*</span></div>
+            <div class="imp-card-head">شرکت مقصد و شعبهٔ اختیاری</div>
             <div class="imp-card-body">
-                <p>همهٔ پرسنل این فایل در همین شعبه ثبت می‌شوند. برای شعب دیگر، فایل جداگانه ثبت کنید.</p>
+                <p>شرکت مقصد را انتخاب کنید. انتخاب شعبه صرفاً اطلاعاتی و اختیاری است؛ بدون شعبه نیز می‌توانید ثبت کنید.</p>
                 <div class="hrm-form-grid">
                     <div class="hrm-field"><label for="import-company">شرکت</label>
                         <select id="import-company" @bind="companyId" @bind:after="CompanyChanged" disabled="@busy">
@@ -231,9 +231,9 @@
                             @foreach (var company in companies) { <option value="@company.Id">@company.Name</option> }
                         </select>
                     </div>
-                    <div class="hrm-field"><label for="import-branch">شعبه</label>
+                    <div class="hrm-field"><label for="import-branch">شعبه (اختیاری)</label>
                         <select id="import-branch" @bind="branchId" disabled="@(busy || companyId == 0)">
-                            <option value="0">انتخاب شعبه</option>
+                            <option value="0">بدون شعبه</option>
                             @foreach (var branch in branches.Where(b => b.CompanyId == companyId)) { <option value="@branch.Id">@branch.Name</option> }
                         </select>
                     </div>
@@ -258,7 +258,7 @@
                 }
             </div>
             <button class="imp-btn primary" @onclick="Commit"
-                    disabled="@(busy || preview.ValidRows == 0 || !canWrite || companyId <= 0 || branchId <= 0)">
+                    disabled="@(busy || preview.ValidRows == 0 || !canWrite || companyId <= 0)">
                 @if (busy) { <span class="imp-spin sm"></span> }
                 <i class="bi bi-check2-circle"></i> ثبت نهایی
             </button>
@@ -455,7 +455,7 @@
             if (data == null) { error = "اطلاعات شرکت و شعب دریافت نشد."; return; }
             companies = data.Companies; branches = data.Branches;
         }
-        catch { error = "دریافت شرکت و شعب ناموفق بود؛ در مرحلهٔ انتقالی این بخش فقط برای مدیر مرکزی در دسترس است."; }
+        catch { error = "دریافت اطلاعات سازمان ناموفق بود؛ مجوز دسترسی HRM و اتصال را بررسی کنید."; }
     }
 
     // ---------------------------------------------------------------- بارگذاری
@@ -528,12 +528,12 @@
 
     private async Task Commit()
     {
-        if (preview == null || companyId <= 0 || branchId <= 0) return;
+        if (preview == null || companyId <= 0) return;
         busy = true; error = null;
         try
         {
             var res = await Http.PostAsJsonAsync("/api/hrm/HrPersonnel/import/commit",
-                new { rows = preview.Rows.Where(r => r.IsValid).ToList(), onlyValid = true, companyId, branchId });
+                new { rows = preview.Rows.Where(r => r.IsValid).ToList(), onlyValid = true, companyId, branchId = branchId > 0 ? (int?)branchId : null });
 
             if (!res.IsSuccessStatusCode) { error = await ErrorOf(res); return; }
 

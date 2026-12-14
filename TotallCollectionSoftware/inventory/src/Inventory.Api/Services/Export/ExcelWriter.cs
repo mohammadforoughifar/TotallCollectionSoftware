@@ -24,7 +24,12 @@ public static class ExcelWriter
     private const string SuccessBg = "#E9F8F0";
 
     private const string MoneyFormat = "#,##0;[Red]-#,##0";
-    private const string NumberFormat = "#,##0.###;[Red]-#,##0.###";
+    // Excel displays the separator even when every optional fractional digit is absent.
+    private static string NumberFormat(decimal value, bool forImport)
+    {
+        if (value == decimal.Truncate(value)) return forImport ? "0" : MoneyFormat;
+        return forImport ? "0.0###########################" : "#,##0.0##;[Red]-#,##0.0##";
+    }
     private const string PercentFormat = "0.0\"٪\"";
 
     public static byte[] Build(ExportSpec spec)
@@ -135,6 +140,9 @@ public static class ExcelWriter
             ws.Style.Font.FontSize = 10;
 
             var colCount = spec.Columns.Count;
+            for (var i = 0; i < colCount; i++)
+                if (spec.Columns[i].Kind == ExportValueKind.Text)
+                    ws.Column(i + 1).Style.NumberFormat.Format = "@";
             WriteHeader(ws, spec, 1);
 
             var r = 2;
@@ -362,7 +370,7 @@ public static class ExcelWriter
                 if (ExportSpec.TryDecimal(value, out var money))
                 {
                     cell.Value = money;
-                    cell.Style.NumberFormat.Format = preserveFractionalDigits ? NumberFormat : MoneyFormat;
+                    cell.Style.NumberFormat.Format = preserveFractionalDigits ? NumberFormat(money, true) : MoneyFormat;
                 }
                 else cell.Value = value.ToString();
                 cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
@@ -372,7 +380,7 @@ public static class ExcelWriter
                 if (ExportSpec.TryDecimal(value, out var num))
                 {
                     cell.Value = num;
-                    cell.Style.NumberFormat.Format = NumberFormat;
+                    cell.Style.NumberFormat.Format = NumberFormat(num, preserveFractionalDigits);
                 }
                 else cell.Value = value.ToString();
                 cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;

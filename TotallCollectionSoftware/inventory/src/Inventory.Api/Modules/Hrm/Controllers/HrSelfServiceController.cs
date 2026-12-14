@@ -1051,7 +1051,7 @@ public class HrSelfServiceController : HrmControllerBase
         await _db.SaveChangesAsync(ct);
 
         try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, workDate, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
 
         return StatusCode(StatusCodes.Status201Created, new
         {
@@ -1118,9 +1118,9 @@ public class HrSelfServiceController : HrmControllerBase
         }
         else
         {
-            HrBranchCalendarService.RangeResult? calendar = null;
-            try { calendar = await HrBranchCalendarService.CountWorkDaysForPersonAsync(_db, me.Id, from, to, ct); }
-            catch (HrBranchCalendarService.BranchCalendarNotConfiguredException) { /* تبدیل به پاسخ شفاف در ادامه */ }
+            HrWorkCalendarService.RangeResult? calendar = null;
+            try { calendar = await HrWorkCalendarService.CountWorkDaysForPersonAsync(_db, me.Id, from, to, ct); }
+            catch (HrWorkCalendarService.WorkCalendarNotConfiguredException) { /* تبدیل به پاسخ شفاف در ادامه */ }
             catch (ArgumentException) { /* ورودی نامعتبر */ }
             if (calendar == null)
             {

@@ -188,13 +188,13 @@
             قرارداد جدید حتی با وجود قرارداد فعال ثبت می‌شود و در ابتدا امضانشده است. حداکثر ۲۰۰ نفر در هر نوبت.
         </div>
         <div class="hrm-form-grid">
-            <div class="hrm-field"><label>شعبه *</label>
-                <select @bind="_bulkBranchId" @bind:after="OnBulkBranchChanged" disabled="@_saving"><option value="0">— انتخاب شعبه —</option>
+            <div class="hrm-field"><label>شعبه (فیلتر اختیاری)</label>
+                <select @bind="_bulkBranchId" @bind:after="OnBulkBranchChanged" disabled="@_saving"><option value="0">همهٔ پرسنل، با یا بدون شعبه</option>
                     @foreach (var b in _branches.Where(x => x.IsActive)) { <option value="@b.Id">@b.Name</option> }
                 </select>
             </div>
             <div class="hrm-field"><label>واحد فعلی</label>
-                <select @bind="_bulkUnitId" @bind:after="ResetBulkPreview" disabled="@_saving"><option value="0">تمام واحدهای شعبه</option>
+                <select @bind="_bulkUnitId" @bind:after="ResetBulkPreview" disabled="@_saving"><option value="0">تمام واحدها</option>
                     @foreach (var u in _units.Where(x => x.IsActive)) { <option value="@u.Id">@u.Name</option> }
                 </select>
             </div>
@@ -456,7 +456,6 @@
     }
     private async Task LoadBulkCandidates()
     {
-        if (_bulkBranchId <= 0) { _bulkError = "ابتدا شعبه را انتخاب کنید."; return; }
         _saving = true;
         _bulkError = null;
         try
@@ -488,7 +487,7 @@
         {
             var res = await Http.PostAsJsonAsync("/api/hrm/personnel-enterprise/contracts/bulk-create", new
             {
-                requestId = _bulkRequestId, branchId = _bulkBranchId, unitId = _bulkUnitId > 0 ? (int?)_bulkUnitId : null,
+                requestId = _bulkRequestId, branchId = _bulkBranchId > 0 ? (int?)_bulkBranchId : null, unitId = _bulkUnitId > 0 ? (int?)_bulkUnitId : null,
                 people = chosen.Select(c => new { personId = c.PersonId, decreeId = c.DecreeId!.Value,
                     expectedGross = c.Gross!.Value, expectedActiveContracts = c.ActiveContracts }).ToList(),
                 contractType = _bulkType, startDate = _bulkStart, endDate = _bulkEnd, workHoursPerWeek = _bulkHours,

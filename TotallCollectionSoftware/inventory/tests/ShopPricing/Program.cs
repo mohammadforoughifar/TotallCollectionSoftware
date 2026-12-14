@@ -158,9 +158,9 @@ Check(await db.Transactions.CountAsync() == count, "rejected sale rolls back ato
 await Rejected(async () => { await inventory.CreateOrderAsync(Sale(goods.Id, 120, customer.Id, discount: 1), "clerk"); }, "line discount is considered");
 var vatSale = await inventory.CreateOrderAsync(Sale(goods.Id, 120, customer.Id, vat: 10), "clerk");
 Check(vatSale.Lines.Single().Price == 120 && vatSale.TotalAmount == 132, "VAT is excluded from the minimum profit");
-await Rejected(async () => { await inventory.CreateOrderAsync(Sale(goods.Id, 122m, referred.Id), "clerk"); }, "referrer commission cannot consume minimum markup");
-var commissionSale = await inventory.CreateOrderAsync(Sale(goods.Id, 123m, referred.Id), "clerk");
-Check(commissionSale.Lines.Single().Price == 123m, "commission-adjusted boundary passes");
+await Rejected(async () => { await inventory.CreateOrderAsync(Sale(goods.Id, 121m, referred.Id), "clerk"); }, "referrer commission cannot consume minimum markup");
+var commissionSale = await inventory.CreateOrderAsync(Sale(goods.Id, 122m, referred.Id), "clerk");
+Check(commissionSale.Lines.Single().Price == 122m, "commission-adjusted boundary passes");
 await Rejected(async () => { await inventory.CreateOrderAsync(Sale(missing.Id, 999, customer.Id), "clerk"); }, "missing last purchase blocks goods sale");
 var serviceSale = await inventory.CreateOrderAsync(Sale(labor.Id, 50, customer.Id), "clerk");
 Check(serviceSale.Lines.Single().Price == 50, "services are excluded");

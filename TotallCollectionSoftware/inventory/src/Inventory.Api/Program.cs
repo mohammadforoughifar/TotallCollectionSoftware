@@ -773,6 +773,23 @@ builder.Services.AddSwaggerGen(o =>
 
 var app = builder.Build();
 
+// ---------- سامانهٔ مودیان: ثبت converter «قاعدهٔ ارسال صورتحساب» (ماده ۹) ----------
+// چرا اینجا و نه داخل سرویس؟
+//   ۱) SDK نسخهٔ 0.0.27 فیلد insr (قاعدهٔ ارسال صورتحساب) را در InvoiceHeaderDto ندارد
+//      و نسخهٔ 2.0.29 هم ندارد (بررسی شد). چون مشتریان گواهی امضای الکترونیکی ندارند،
+//      ارتقا به 2.0.29 ممکن نیست؛ پس insr را در لایهٔ سریال‌سازی تزریق می‌کنیم.
+//   ۲) JsonSerializerConfig.JsonSerializerOptions یک فیلد static readonly است و
+//      **پس از نخستین سریال‌سازی قفل می‌شود**. از این رو converter باید در شروع
+//      برنامه و پیش از هر ارسال صورتحساب ثبت شود، نه هنگام اولین درخواست.
+//   ۳) ترتیب کار در SDK (استخراج‌شده از IL): Normalize → Sign → GetKeyId.
+//      پس insr پیش از امضا داخل JSON قرار می‌گیرد و امضا معتبر می‌ماند.
+{
+    if (Inventory.Api.Services.Moadian.MoadianArticle9.RegisterConverter(out var article9Error))
+        app.Logger.LogInformation("[Moadian] converter فیلد insr (صورتحساب موضوع ماده ۹) ثبت شد.");
+    else
+        app.Logger.LogWarning("[Moadian] ثبت converter ماده ۹ انجام نشد: {Error} — ارسال صورتحساب ماده ۹ ممکن نیست ولی ارسال عادی تحت تأثیر نیست.", article9Error);
+}
+
 // ---------- وضعیت پیکربندی پیامک: خاموشِ روشن، نه خطا ----------
 // اگر کلید نباشد، سرویس‌های پیامک فقط NotConfigured/Disabled برمی‌گردانند و هیچ
 // استثنایی پرتاب نمی‌شود؛ ولی بی‌صدا بودنش خطرناک است (مدیر فکر می‌کند پیامک می‌رود).

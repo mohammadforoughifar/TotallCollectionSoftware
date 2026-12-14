@@ -23,8 +23,6 @@
         <div class="lead">شرکت، شعب، واحدهای سازمانی، پست‌ها، رتبه‌ها و تقویم کاری — جدول‌های <code>Hrm_BAS_*</code></div>
     </div>
     <div class="ms-auto d-flex gap-2">
-        @if (Auth.IsAdmin) { <a class="btn btn-outline-primary" href="/hrm/branch-access">دسترسی کاربران به شعب</a> }
-        @if (Auth.IsAdmin) { <a class="btn btn-outline-primary" href="/hrm/branch-calendar">تقویم مستقل شعب</a> }
             <HrmThemeBar />
         <button class="btn btn-outline-secondary" disabled="@loading" @onclick="LoadAll">
             <i class="bi bi-arrow-clockwise"></i> بازخوانی
@@ -561,7 +559,7 @@ else if (summary != null)
     @* ---------------- تقویم و تعطیلات ---------------- *@
     @if (tab == "cal")
     {
-        <div class="alert alert-warning">این تقویم، نسخهٔ سراسری قدیمی است و برای محاسبات مستقل شعب مناسب نیست. @if (Auth.IsAdmin) { <a href="/hrm/branch-calendar">مدیریت تقویم مستقل شعب</a> } هنوز به محاسبات قدیمی متصل نشده است.</div>
+        <div class="alert alert-info">این تقویم، مرجع مشترک حضور و مرخصی همهٔ پرسنل است. شعبه فقط اطلاعات محل اشتغال است. پیش از بازمحاسبه، روزهای کاری و تعطیلات دوره را بررسی کنید؛ سوابق قبلی خودکار بازمحاسبه نمی‌شوند.</div>
         <div class="card border-0 shadow-sm mb-3">
             <div class="card-body d-flex flex-wrap gap-2 align-items-end">
                 <div>

@@ -100,7 +100,7 @@ public static class HrStatutoryExportService
     {
         var period = await db.HrmPayPeriods.AsNoTracking()
             .FirstOrDefaultAsync(p => p.Year == year && p.MonthNo == monthNo, ct);
-        // fail-closed: تنظیمات همین سال لازم است و خروجی قانونی بدون تقویم صریح شعب ثبت نمی‌شود.
+        // fail-closed: تنظیمات همین سال لازم است و خروجی قانونی بدون تقویم عمومی ثبت نمی‌شود.
         var setting = await db.HrmPaySettings.AsNoTracking().FirstOrDefaultAsync(s => s.Year == year, ct)
             ?? throw new HrPayrollEngine.PayrollNotConfiguredException(
                 $"تنظیمات حقوق سال {year} ثبت نشده است؛ خروجی قانونی قابل تهیه نیست.");
@@ -113,7 +113,7 @@ public static class HrStatutoryExportService
             var slipIds = slips.Select(x => x.PersonId).Distinct().ToList();
             var monthStart = $"{year:0000}/{monthNo:00}/01";
             var monthEnd = HrmPersianCalendar.MonthEndDate(year, monthNo) ?? $"{year:0000}/{monthNo:00}/30";
-            await HrBranchCalendarService.ValidateAttendanceRangeAsync(db, slipIds, monthStart, monthEnd, ct);
+            await HrWorkCalendarService.ValidateAttendanceRangeAsync(db, slipIds, monthStart, monthEnd, ct);
         }
 
         var persons = await db.HrmEmpPersons.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);

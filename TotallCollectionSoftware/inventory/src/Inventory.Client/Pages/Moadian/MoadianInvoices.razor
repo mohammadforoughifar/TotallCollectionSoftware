@@ -177,7 +177,16 @@ else
                                         </span>
                                     </td>
                                     <td class="num fw-semibold">@(inv.NumberInvoice?.NoGroup() ?? "—")</td>
-                                    <td class="num">@MoadianUi.Shamsi(inv.DateOrder)</td>
+                                    <td class="num">
+                                        @MoadianUi.Shamsi(inv.DateOrder)
+                                        @if (inv.IsArticle9)
+                                        {
+                                            <span class="badge bg-warning-subtle text-warning-emphasis ms-1"
+                                                  title="ارسال با قاعدهٔ ماده ۹ — خارج از مهلت مجاز">
+                                                ماده ۹
+                                            </span>
+                                        }
+                                    </td>
                                     <td>@inv.CustomerName</td>
                                     <td class="text-end num mi-money">@MoadianUi.Money(inv.TotallMoney)</td>
                                     <td>@inv.PaymentType</td>

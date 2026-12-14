@@ -592,13 +592,14 @@ public partial class InventoryService : IInventoryService
 
         if (amount < 0)
             throw new InvalidOperationException("مبلغ پورسانت نمی‌تواند منفی باشد.");
-        if (amount != decimal.Round(amount, 2))
-            throw new InvalidOperationException("مبلغ پورسانت حداکثر می‌تواند دو رقم اعشار داشته باشد.");
+        // مبالغ سامانه اعشار ندارند: پورسانت هم باید ریال صحیح باشد.
+        if (amount != decimal.Round(amount, 0))
+            throw new InvalidOperationException("مبلغ پورسانت باید به ریال صحیح و بدون اعشار باشد.");
         if (txn.ReferrerId is not > 0)
             throw new InvalidOperationException("برای ثبت پورسانت، ابتدا معرف سند فروش را انتخاب کنید.");
 
         txn.CommissionIsManual = true;
-        txn.CommissionOverrideAmount = decimal.Round(amount, 2);
+        txn.CommissionOverrideAmount = SaleReferrerCommission.Round(amount);
     }
 
     /// <summary>
@@ -640,7 +641,8 @@ public partial class InventoryService : IInventoryService
             if (i == order.Lines.Count - 1)
                 part = Math.Max(0m, total - assigned);
             else
-                part = decimal.Round(total * Math.Max(0m, line.Commission ?? 0m) / basis, 2);
+                // پورسانت سطری هم ریال صحیح است؛ باقی‌ماندهٔ گرد کردن به سطر آخر می‌رود.
+                part = SaleReferrerCommission.Round(total * Math.Max(0m, line.Commission ?? 0m) / basis);
             assigned += part;
             line.Commission = part;
         }
@@ -793,9 +795,12 @@ public partial class InventoryService : IInventoryService
         if (order.Type == TransactionType.Sale && order.CommissionIsManual &&
             order.CommissionOverrideAmount is decimal manualCommission)
         {
-            var cap = Math.Max(0m, order.TotalProfit ?? 0m);
-            order.CommissionClamped = manualCommission > cap;
-            order.CommissionAmount = order.CommissionClamped ? cap : manualCommission;
+            // پورسانت همیشه ریال صحیح است؛ سقف هم به ریال کامل (به پایین) گرفته می‌شود تا
+            // سود خالص هیچ‌گاه منفی نشود.
+            var cap = Math.Max(0m, decimal.Floor(order.TotalProfit ?? 0m));
+            var rounded = SaleReferrerCommission.Round(manualCommission);
+            order.CommissionClamped = rounded > cap;
+            order.CommissionAmount = order.CommissionClamped ? cap : rounded;
             DistributeManualCommission(order, order.CommissionAmount.Value);
         }
 
@@ -1081,6 +1086,9 @@ public partial class InventoryService : IInventoryService
         ("barcode", new[] { "بارکد" }),
         ("desc", new[] { "توضیحات", "شرح" }),
         // موجودی اول دوره (فقط کالا): مقدار مثبت، سند خرید افتتاحیه در انبار انتخاب‌شده می‌سازد.
+        ("fraction", new[] { "اعشار مجاز" }),
+        ("warehouse", new[] { "انبار کالا", "انبار" }),
+        ("image", new[] { "آدرس تصویر" }),
         ("initialQty", new[] { "موجودی اول دوره", "تعداد اولیه", "موجودی اولیه", "موجودی ابتدای دوره",
                                "تعداد اول دوره", "موجودی", "تعداد موجودی", "موجودی افتتاحیه", "مانده اولیه", "افتتاحیه" }),
         ("vat", new[] { "ارزش افزوده", "مالیات بر ارزش افزوده", "VAT" }),
@@ -1102,7 +1110,7 @@ public partial class InventoryService : IInventoryService
             ["barcode"] = 9, ["desc"] = 10, ["vat"] = 0, ["status"] = 0, ["taxCode"] = 0,
             ["initialQty"] = 0
         };
-        // حداکثر ۲۰ ستون کافی است (قالب رسمی ۱۴ ستون دارد). خواندن سلول خالی
+        // حداکثر ۲۰ ستون کافی است (قالب کالا ۱۷ ستون دارد). خواندن سلول خالی
         // در ClosedXML بیخطر است و وابستگی به LastCellUsed روی سطر خالی نداریم.
         var headers = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var c = 1; c <= 20; c++)
@@ -1188,6 +1196,8 @@ public partial class InventoryService : IInventoryService
         result.NextRow = endRow < lastRow ? endRow + 1 : 0;
 
         var cols = ResolveImportColumns(ws.Row(1));
+        var warehouses = await _db.Warehouses.AsNoTracking().Where(w => w.IsActive)
+            .Select(w => new { w.Id, w.Name }).ToListAsync();
         string Text(ClosedXML.Excel.IXLRow row, string key)
             => cols.TryGetValue(key, out var c) && c > 0 ? row.Cell(c).GetString().Trim() : "";
         decimal Whole(ClosedXML.Excel.IXLRow row, string key)
@@ -1219,8 +1229,25 @@ public partial class InventoryService : IInventoryService
                 var taxCode = Text(row, "taxCode");
                 var vat = Vat(row);
                 var active = Active(row);
-                // «موجودی» (نام‌های قدیمی «تعداد اولیه / موجودی اول دوره» هم پذیرفته می‌شوند)
-                // = موجودی اول دورهٔ همان سطر؛ هم روی کالا و هم به‌صورت سند خرید افتتاحیه ثبت می‌شود.
+                bool? fraction = isService ? null : Fa.ToEn(Text(row, "fraction")).ToLowerInvariant() switch
+                {
+                    "" => null,
+                    "بله" or "1" or "true" or "yes" => true,
+                    "خیر" or "0" or "false" or "no" => false,
+                    _ => throw new InvalidOperationException("ستون «اعشار مجاز» باید بله یا خیر باشد.")
+                };
+                var warehouse = isService ? "" : Text(row, "warehouse");
+                var destination = warehouseId;
+                if (warehouse.Length > 0)
+                {
+                    var matches = warehouses.Where(w => w.Name.Trim() == warehouse).ToList();
+                    if (matches.Count != 1)
+                        throw new InvalidOperationException($"انبار فعال «{warehouse}» یافت نشد یا نام آن تکراری است.");
+                    destination = matches[0].Id;
+                }
+                var image = isService ? "" : Text(row, "image");
+                if (image.Length > 0 && !await _db.Products.AnyAsync(p => p.ImageUrl == image))
+                    throw new InvalidOperationException("آدرس تصویر باید متعلق به تصویر ثبت‌شده در همین مجموعه باشد.");
                 var openingQty = isService ? 0m : Number(row, "initialQty");
                 var initialQty = openingQty;
 
@@ -1228,12 +1255,10 @@ public partial class InventoryService : IInventoryService
                     throw new InvalidOperationException(isService ? "نام خدمت خالی است." : "نام کالا خالی است.");
                 if (purchase < 0 || sale < 0 || reorder < 0 || maxStock < 0 || initialQty < 0)
                     throw new InvalidOperationException("مقادیر عددی نمیتوانند منفی باشند.");
-                if (openingQty < 0)
-                    throw new InvalidOperationException("موجودی نمی‌تواند منفی باشد.");
-                if (openingQty != decimal.Round(openingQty, 2))
-                    throw new InvalidOperationException("موجودی حداکثر تا دو رقم اعشار قابل ثبت است.");
-                if (openingQty > 0 && warehouseId is null or <= 0)
-                    throw new InvalidOperationException("برای ثبت موجودی، انبار مقصد را در پنجرهٔ ورود اکسل انتخاب کنید.");
+                // A shared purchase has one warehouse and two decimal places.
+                // Use the manual form's atomic Initial document for other rows.
+                var manualOpening = openingQty > 0 &&
+                    (warehouse.Length > 0 || !ShopQuantityRules.IsWhole(openingQty));
 
                 var savedProduct = await SaveProductAsync(new Product
                 {
@@ -1251,16 +1276,12 @@ public partial class InventoryService : IInventoryService
                     InvoiceVatValue = vat,
                     IsActive = active,
                     IsService = isService,
-                    WarehouseId = isService ? null : warehouseId is > 0 ? warehouseId : null,
-                    // موجودی اول دوره از مسیر «سند خرید افتتاحیه» پایین‌تر ثبت می‌شود؛
-                    // اگر همین‌جا هم InitialQuantity داده شود موجودی دو بار جمع می‌شد.
-                    InitialQuantity = null
-                }, idOnly: true);
+                    WarehouseId = isService ? null : destination,
+                    ImageUrl = NullIfEmpty(image),
+                    InitialQuantity = manualOpening ? openingQty : null
+                }, idOnly: true, importedFraction: fraction);
 
-                // Send only successful products with positive opening quantity to
-                // the final purchase document. Do not create a document per row or
-                // per HTTP batch: one Excel import means one opening-stock purchase.
-                if (!isService && openingQty > 0)
+                if (!manualOpening && openingQty > 0)
                     result.StockLines.Add(new ExcelImportStockLine
                     {
                         Row = r, ProductId = savedProduct.Id, Quantity = openingQty, Price = purchase
@@ -1420,19 +1441,47 @@ public partial class InventoryService : IInventoryService
     private static decimal ReadDecimal(ClosedXML.Excel.IXLCell cell)
     {
         if (cell.IsEmpty()) return 0;
-        if (cell.TryGetValue<decimal>(out var v)) return v;
-        var s = Fa.ToEn(cell.GetString()).Replace(",", "").Trim();
+        if (cell.DataType == ClosedXML.Excel.XLDataType.Number && cell.TryGetValue<decimal>(out var v)) return v;
+        var s = Fa.ToEn(cell.GetString()).Trim().Replace('٫', '.').Replace('٬', ',');
+        if (!System.Text.RegularExpressions.Regex.IsMatch(s, @"^-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?$"))
+            throw new InvalidOperationException($"مقدار «{cell.GetString()}» عدد معتبری نیست.");
         return decimal.TryParse(s, NumberStyles.Number,
             CultureInfo.InvariantCulture, out var d)
             ? d
             : throw new InvalidOperationException($"مقدار «{cell.GetString()}» عدد معتبری نیست.");
     }
 
+    public async Task<Dictionary<int, Product>> GetExcelProductDetailsAsync(int[] ids, int? warehouseId)
+    {
+        var names = await _db.Warehouses.ToDictionaryAsync(w => w.Id, w => w.Name);
+        var rows = await _db.Products.AsNoTracking().Where(p => ids.Contains(p.Id))
+            .Select(p => new Db.Product { Id = p.Id, Category = p.Category, WarehouseId = p.WarehouseId,
+                ImageUrl = p.ImageUrl, CompanyId = p.CompanyId, Unit = p.Unit, IsService = p.IsService }).ToListAsync();
+        var rules = await ResolveUnitRulesAsync(rows);
+        var products = rows.ToDictionary(p => p.Id, p => new Product
+        {
+            Id = p.Id, Category = p.Category, WarehouseId = p.WarehouseId, ImageUrl = p.ImageUrl,
+            WarehouseName = names.GetValueOrDefault(p.WarehouseId ?? 0), InitialQuantity = 0m,
+            AllowsFractionalQuantity = UnitRule(p, rules) == true
+        });
+
+        var lines = await _db.Transactions.AsNoTracking()
+            .Where(t => (!warehouseId.HasValue || t.WarehouseId == warehouseId) &&
+                (t.Type == TransactionType.Initial || (t.Type == TransactionType.Purchase &&
+                    t.Description != null && t.Description.StartsWith("[OPENING:STOCK]"))))
+            .SelectMany(t => t.Lines).Where(l => ids.Contains(l.ProductId))
+            .Select(l => new { l.ProductId, l.Quantity }).ToListAsync();
+        foreach (var line in lines)
+            if (products.TryGetValue(line.ProductId, out var product))
+                product.InitialQuantity += line.Quantity;
+        return products;
+    }
+
     internal static string[] ProductTemplateHeaders(ProductImportKind kind)
     {
         var isService = kind == ProductImportKind.Services;
         // ترتیب ۱۰ ستون اول با فایلهای قدیمی یکسان است؛ ستونهای تازه به انتها اضافه شدهاند.
-        return new[]
+        var headers = new[]
         {
             isService ? "کد خدمت" : "کد کالا",
             isService ? "نام خدمت" : "نام کالا",
@@ -1441,6 +1490,7 @@ public partial class InventoryService : IInventoryService
             isService ? "وضعیت خدمت" : "وضعیت کالا", "شناسه مالیاتی",
             isService ? "تعداد اولیه" : "موجودی اول دوره"
         };
+        return isService ? headers : headers.Concat(new[] { "انبار کالا", "آدرس تصویر", "اعشار مجاز" }).ToArray();
     }
 
     /// <summary>ساخت فایل اکسل نمونه برای ورود گروهی کالا «یا» خدمات (با دو سطر مثال).</summary>
@@ -1491,9 +1541,15 @@ public partial class InventoryService : IInventoryService
             ws.Cell(2, 11).Value = 10;              ws.Cell(3, 11).Value = 0;
             ws.Cell(2, 12).Value = "فعال";          ws.Cell(3, 12).Value = "غیرفعال";
             ws.Cell(2, 13).Value = "";              ws.Cell(3, 13).Value = "";
+            ws.Cell(2, 17).Value = "";             ws.Cell(3, 17).Value = "خیر";
             ws.Cell(2, 14).Value = 24;              ws.Cell(3, 14).Value = 6;
         }
 
+        // Preserve leading zeros and long identifiers when users paste new rows.
+        foreach (var column in new[] { 1, 9, 13 })
+            ws.Column(column).Style.NumberFormat.Format = "@";
+        foreach (var column in new[] { 5, 6 })
+            ws.Column(column).Style.NumberFormat.Format = "0";
         ws.Columns(1, headers.Length).AdjustToContents();
 
         // راهنما در کاربرگ دوم
@@ -1511,9 +1567,12 @@ public partial class InventoryService : IInventoryService
         help.Cell(8, 1).Value = "• «شناسه مالیاتی» اختیاری است و در صورت ورود باید ۵ تا ۲۰ نویسه و یکتا باشد.";
         help.Cell(9, 1).Value = isService
             ? "• ستون موجودی برای خدمات کاربردی ندارد و نادیده گرفته می‌شود."
-            : "• «موجودی اول دوره» ماندهٔ ابتدای دورهٔ هر کالا در انبار انتخابی است؛ همهٔ سطرهای دارای موجودی مثبت در یک سند خریدِ موجودی اولیه ثبت می‌شوند؛ خالی یا صفر = بدون موجودی اولیه.";
+            : "• «موجودی اول دوره» ماندهٔ ابتدای دورهٔ هر کالا در انبار انتخابی است؛ سطرهای دارای نام انبار یا مقدار اعشاری مانند فرم دستی ثبت می‌شوند؛ خالی یا صفر = بدون موجودی اولیه.";
         help.Cell(10, 1).Value = "• ستونها بر اساس عنوان شناسایی میشوند؛ فایلهای ۱۰ستونه قدیمی هم پذیرفته میشوند.";
         help.Cell(11, 1).Value = "• دو سطر نمونه را قبل از ورود نهایی حذف کنید.";
+        help.Cell(12, 1).Value = "• قیمت‌ها را به ریال صحیح و بدون ممیز وارد کنید. برای مقادیر صحیح ممیز نگذارید؛ نمونهٔ مقدار اعشاری مجاز: ۲٫۵";
+        if (!isService)
+            help.Cell(13, 1).Value = "• اعشار مجاز: بله یا خیر. خالی برای واحد جدید یعنی فقط صحیح؛ برای واحد موجود تنظیم قبلی حفظ می‌شود.";
         help.Columns(1, 1).AdjustToContents();
 
         using var ms = new MemoryStream();
@@ -1538,8 +1597,7 @@ public partial class InventoryService : IInventoryService
         foreach (var product in products)
         {
             var key = (product.CompanyId, (product.Unit ?? "").Trim());
-            // Missing built-in units have the same default as the startup seeder;
-            // unknown/custom names remain unresolved. Never use another company's row.
+            // Never use another company's unit rule.
             if (!result.ContainsKey(key)) result[key] = ShopQuantityRules.DefaultAllowsFraction(key.Item2);
         }
         return result;
@@ -1717,7 +1775,7 @@ public partial class InventoryService : IInventoryService
     // Imports need only the new ID for the opening-stock document. Rehydrating
     // the full product (stock, warehouses, unit rules and dated price) for every
     // one of thousands of rows adds several unnecessary database round-trips.
-    private async Task<Product> SaveProductAsync(Product dto, bool idOnly)
+    private async Task<Product> SaveProductAsync(Product dto, bool idOnly, bool? importedFraction = null)
     {
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
@@ -1730,6 +1788,7 @@ public partial class InventoryService : IInventoryService
                     throw new InvalidOperationException("انبار انتخاب‌شده برای کالا یافت نشد.");
             }
 
+            Db.ProductCategory? newCategory = null;
             Db.Product entity;
             if (dto.Id == 0)
             {
@@ -1779,10 +1838,18 @@ public partial class InventoryService : IInventoryService
                     : entity.CompanyId;
                 // Do not borrow a same-named unit from another company, even when
                 // this service is invoked without an HTTP company filter.
-                if ((unitOwner.HasValue || !_db.ResolveDefaultCompanyId().HasValue) &&
-                    !await _db.MeasureUnits.AnyAsync(u => u.CompanyId == unitOwner && u.Name == entity.Unit))
+                var unitRuleRows = await _db.MeasureUnits.AsNoTracking()
+                    .Where(u => u.CompanyId == unitOwner && u.Name == entity.Unit)
+                    .Select(u => (bool?)u.AllowsFractionalQuantity).ToListAsync();
+                var allowsFraction = unitRuleRows.Count == 1 && unitRuleRows[0] == true;
+                if (unitRuleRows.Count == 0 && (unitOwner.HasValue || !_db.ResolveDefaultCompanyId().HasValue))
+                {
+                    allowsFraction = importedFraction ?? false;
                     _db.MeasureUnits.Add(new Db.MeasureUnit { CompanyId = unitOwner, Name = entity.Unit,
-                        AllowsFractionalQuantity = ShopQuantityRules.DefaultAllowsFraction(entity.Unit), CreatedAt = DateTime.Now });
+                        AllowsFractionalQuantity = allowsFraction, CreatedAt = DateTime.Now });
+                }
+                else if (importedFraction.HasValue && importedFraction.Value != allowsFraction)
+                    throw new InvalidOperationException($"ستون «اعشار مجاز» با تنظیمات واحد «{entity.Unit}» مغایرت دارد.");
                 entity.Category = NullIfEmpty(dto.Category);
 
                 // گروه والد (دارای زیرگروه) نباید مستقیماً کالا بگیرد؛ کالا فقط روی
@@ -1805,8 +1872,9 @@ public partial class InventoryService : IInventoryService
                     var matching = await _db.ProductCategories.Where(c => c.Name == entity.Category).Select(c => c.Id).ToListAsync();
                     if (matching.Count == 0)
                     {
-                        _db.ProductCategories.Add(new Db.ProductCategory { Name = entity.Category, CreatedAt = DateTime.Now });
-                        entity.CategoryId = null; // text fallback until that new group has an ID
+                        newCategory = new Db.ProductCategory { Name = entity.Category, CreatedAt = DateTime.Now };
+                        _db.ProductCategories.Add(newCategory);
+                        entity.CategoryId = null;
                     }
                     else if (entity.CategoryId is not > 0 || !matching.Contains(entity.CategoryId.Value))
                         entity.CategoryId = matching.Count == 1 ? matching[0] : null;
@@ -1815,11 +1883,6 @@ public partial class InventoryService : IInventoryService
                 // همان قانون هم در فرم کالای جدید و هم در ورود اکسل اعمال میشود.
                 if (dto.ReorderPoint < 0 || dto.MaxStock < 0)
                     throw new InvalidOperationException("نقطهٔ سفارش و حداکثر موجودی نمیتوانند منفی باشند.");
-                var unitRuleRows = await _db.MeasureUnits.AsNoTracking()
-                    .Where(u => u.CompanyId == unitOwner && u.Name == entity.Unit)
-                    .Select(u => (bool?)u.AllowsFractionalQuantity).ToListAsync();
-                var allowsFraction = unitRuleRows.Count == 1
-                    ? unitRuleRows[0] : ShopQuantityRules.DefaultAllowsFraction(entity.Unit);
                 if (allowsFraction == false &&
                     (!ShopQuantityRules.IsWhole(dto.ReorderPoint) || !ShopQuantityRules.IsWhole(dto.MaxStock)))
                     throw new InvalidOperationException(
@@ -1863,6 +1926,13 @@ public partial class InventoryService : IInventoryService
                 (!currentPrices.ContainsKey(entity.Id) && ShopInvoiceAmounts.IsWholePrice(dto.SalePrice)))
                 ShopPricingService.RecordCatalogPrice(_db, entity, previousSalePrice, _db.CurrentUserName);
             await _db.SaveChangesAsync();
+            // The generated category key is available only after the first save.
+            // Link the first product before posting stock or committing this transaction.
+            if (newCategory is not null)
+            {
+                entity.CategoryId = newCategory.Id;
+                await _db.SaveChangesAsync();
+            }
             if (dto.Id == 0)
                 await ApplyInitialQuantityAsync(entity, dto);
             else if (dto.InitialQuantity.HasValue)
@@ -1982,7 +2052,7 @@ public partial class InventoryService : IInventoryService
             .Select(u => (bool?)u.AllowsFractionalQuantity).ToListAsync();
         var allowsFraction = unitRuleRows.Count == 1
             ? unitRuleRows[0] : ShopQuantityRules.DefaultAllowsFraction(entity.Unit);
-        if (allowsFraction == false && !ShopQuantityRules.IsWhole(quantity))
+        if (allowsFraction != true && !ShopQuantityRules.IsWhole(quantity))
             throw new InvalidOperationException(
                 $"واحد «{entity.Unit}» فقط مقدار صحیح می‌پذیرد؛ موجودی اول دوره نمی‌تواند اعشاری باشد.");
     }
@@ -3551,6 +3621,117 @@ public partial class InventoryService : IInventoryService
         }
     }
 
+    /// <summary>
+    /// فاکتورهای بازِ نسیهٔ فروش/خرید یک طرف حساب برای تسویهٔ طرف‌حساب‌محور؛
+    /// ماندهٔ آزاد هر فاکتور از همان دفتر تسویهٔ «بدون سند» خوانده می‌شود.
+    /// </summary>
+    public async Task<List<ShopOrderCreditOpenItem>> GetOpenOrderCreditAsync(int partyId, TransactionType type)
+    {
+        if (partyId <= 0 || type is not (TransactionType.Sale or TransactionType.Purchase))
+            throw new InvalidOperationException("طرف حساب یا نوع فاکتور تسویه معتبر نیست.");
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var company = _db.ActiveCompanyId;
+            // فاکتور واقعی و ماندهٔ اول دوره (سند طلب/بدهی افتتاح حساب) — هر دو با ماندهٔ باز
+            // این‌جا تسویه می‌شوند؛ فقط اسناد ابطالی کنار می‌روند. ماندهٔ اقساطیِ اول دوره
+            // را منطق «مانده نسیه آزاد» از تعهد قسط‌ها محافظت می‌کند.
+            var q = _db.Transactions.AsNoTracking()
+                .Where(t => t.PartyId == partyId && t.Type == type
+                            && t.Amount - t.SettledAmount > 0
+                            && !_db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id));
+            if (company is > 0) q = q.Where(t => t.CompanyId == company);
+            var orders = await q.OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync();
+
+            // برچسب «ماندهٔ اول دوره» با همان قاعدهٔ OpeningBalanceEdit.StrictSectionOf.
+            var orderIds = orders.Select(o => o.Id).ToList();
+            var openingLineIds = orderIds.Count == 0 ? new List<int>() :
+                await _db.TransactionLines.AsNoTracking()
+                    .Where(l => orderIds.Contains(l.TransactionId) &&
+                                _db.Products.Any(p => p.Id == l.ProductId &&
+                                    (p.Code == OpeningBalanceEdit.ServiceProductCode ||
+                                     p.Code == OpeningBalanceEdit.GoodsProductCode)))
+                    .Select(l => l.TransactionId)
+                    .Distinct()
+                    .ToListAsync();
+
+            var items = new List<ShopOrderCreditOpenItem>();
+            foreach (var order in orders)
+            {
+                var state = await ShopOrderCreditPosting.GetStateAsync(_db, order.Id);
+                items.Add(new ShopOrderCreditOpenItem
+                {
+                    OrderId = order.Id,
+                    Number = order.Number,
+                    Date = order.Date,
+                    Type = order.Type,
+                    TotalAmount = order.Amount,
+                    SettledAmount = order.SettledAmount,
+                    Outstanding = state.Outstanding,
+                    ReservedForCheques = state.ReservedForCheques,
+                    ReservedForInstallments = state.ReservedForInstallments,
+                    AvailableCredit = state.AvailableCredit,
+                    IsCancelled = state.IsCancelled,
+                    IsOpening = OpeningBalanceEdit.StrictSectionOf(
+                        order.Description, order.PaymentMethod, openingLineIds.Contains(order.Id))
+                        != OpeningBalanceSection.None
+                });
+            }
+            await tx.CommitAsync();
+            return items;
+        }
+        catch
+        {
+            try { if (_db.Database.CurrentTransaction is not null) await tx.RollbackAsync(); } catch { }
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// تقسیم یک دریافت/پرداخت بین چند فاکتور بازِ یک طرف حساب؛
+    /// هر سطر از همان مسیر «تسویهٔ نسیهٔ بدون سند» ثبت می‌شود تا موجودی حساب‌ها و دفتر فروشگاه یکی بماند.
+    /// </summary>
+    public async Task ReceiveOrderCreditBatchAsync(ShopOrderCreditBatchCommand cmd, string? user)
+    {
+        ArgumentNullException.ThrowIfNull(cmd);
+        if (cmd.Items is not { Count: > 0 })
+            throw new InvalidOperationException("حداقل یک فاکتور برای تسویه انتخاب کنید.");
+        if (cmd.Items.Any(i => i.Amount <= 0))
+            throw new InvalidOperationException("مبلغ تسویهٔ هر فاکتور باید بیشتر از صفر باشد.");
+        if (cmd.Items.Select(i => i.OrderId).Distinct().Count() != cmd.Items.Count)
+            throw new InvalidOperationException("هر فاکتور فقط یک بار می‌تواند در یک تسویه بیاید.");
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            TransactionType? kind = null;
+            foreach (var item in cmd.Items)
+            {
+                var order = await _db.Transactions.AsNoTracking().FirstOrDefaultAsync(t => t.Id == item.OrderId)
+                    ?? throw new InvalidOperationException("فاکتور یافت نشد.");
+                if (order.Type is not (TransactionType.Sale or TransactionType.Purchase))
+                    throw new InvalidOperationException("فقط فاکتور فروش یا خرید قابل تسویه است.");
+                kind ??= order.Type;
+                if (kind != order.Type)
+                    throw new InvalidOperationException("تسویهٔ یک‌جا فقط برای فاکتورهای هم‌نوع (همه فروش یا همه خرید) مجاز است.");
+                await ShopOrderCreditPosting.ReceiveAsync(_db, item.OrderId, new ShopOrderCreditReceiptCommand
+                {
+                    OperationId = item.OperationId,
+                    TrsAccountId = cmd.TrsAccountId,
+                    Amount = item.Amount,
+                    Date = cmd.Date
+                }, user);
+            }
+            await tx.CommitAsync();
+        }
+        catch
+        {
+            try { if (_db.Database.CurrentTransaction is not null) await tx.RollbackAsync(); } catch { }
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
     public async Task ReverseOrderCreditAsync(int id, int receiptId, ShopOrderCreditReversalCommand cmd, string? user)
     {
         ArgumentNullException.ThrowIfNull(cmd);
@@ -3906,6 +4087,165 @@ public partial class InventoryService : IInventoryService
             .FirstOrDefaultAsync();
         if (t is null) return null;
         return await ToOrderDtoAsync(t);
+    }
+
+    /// <summary>
+    /// تاریخچهٔ کامل قیمت خرید کالا از نخستین خرید. برخلاف «آخرین خرید»، همهٔ ردیف‌های
+    /// خرید معتبر (به‌جز برگشت‌های خدماتی و اسناد افتتاحیه) را برمی‌گرداند — فهرست از
+    /// جدیدترین خرید به قدیمی‌ترین، ولی تغییر هر ردیف نسبت به خرید قبلیِ خودش در زمان
+    /// محاسبه می‌شود. تخفیف خرید به بهای خالص هر واحد تبدیل می‌شود تا همان مبنایی باشد
+    /// که کنترل حداقل سود به کار می‌برد.
+    /// </summary>
+    public async Task<ProductPurchasePriceHistoryDto> GetPurchasePriceHistoryAsync(int productId, int take = 200)
+    {
+        if (productId <= 0) throw new InvalidOperationException("کالای تاریخچهٔ قیمت معتبر نیست.");
+        take = Math.Clamp(take, 1, 500);
+        var product = await _db.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == productId)
+            ?? throw new InvalidOperationException("کالا یافت نشد.");
+        var result = new ProductPurchasePriceHistoryDto
+        {
+            ProductId = product.Id, ProductName = product.Name, ProductCode = product.Code, Unit = product.Unit
+        };
+        // خدمات خرید انباری ندارند؛ تاریخچهٔ بهای خرید برایشان معنا ندارد.
+        if (product.IsService) return result;
+
+        // برگشت‌های خدماتی سهم انبار ندارند (NonStockReturn) و در تاریخچهٔ بهای خرید نمی‌آیند.
+        // شماره/تاریخ/شرح سند نیز خوانده می‌شود تا اسناد افتتاحیه کنار گذاشته شوند.
+        // ردیف‌ها ابتدا زمانی (قدیمی → جدید) چیده می‌شوند تا سقف «جدیدترین‌ها» و درصد
+        // تغییر هر خرید نسبت به خرید قبلی درست حساب شود؛ معکوس‌سازی در پایان انجام می‌شود.
+        var rows = (await (from l in _db.TransactionLines.AsNoTracking()
+                           join t in _db.Transactions.AsNoTracking() on l.TransactionId equals t.Id
+                           where l.ProductId == productId && !l.NonStockReturn && t.Type == TransactionType.Purchase
+                           select new
+                           {
+                               LineId = l.Id, l.Quantity, l.Price, l.GrossAmount, l.DiscountAmount,
+                               OrderId = t.Id, t.Number, t.Date, t.PartyId, t.WarehouseId, t.Description
+                           }).ToListAsync())
+            .Select(r => new PurchasePriceHistorySource
+            {
+                LineId = r.LineId, Quantity = r.Quantity, Price = r.Price, GrossAmount = r.GrossAmount,
+                DiscountAmount = r.DiscountAmount, OrderId = r.OrderId, Number = r.Number, Date = r.Date,
+                PartyId = r.PartyId, WarehouseId = r.WarehouseId, Description = r.Description
+            })
+            // اسناد افتتاحیه (ماندهٔ اول دوره) خرید واقعی از تأمین‌کننده نیستند.
+            .Where(r => !IsOpeningDocument(r.Description))
+            // سندهای هم‌روز با ترتیب شناسه (ترتیب ثبت) مرتب می‌شوند تا تغییر قیمت روزانه هم دیده شود.
+            .OrderBy(r => r.Date.Date).ThenBy(r => r.OrderId).ThenBy(r => r.LineId)
+            .ToList();
+
+        result.TotalCount = rows.Count;
+        // سقف ردیف‌ها برای پاسخ سبک: نزدیک‌ترین خریدها به امروز می‌مانند و «نخستین خرید»
+        // جداگانه در خلاصه برمی‌گردد تا تاریخ شروع همیشه دیده شود.
+        result.Truncated = rows.Count > take;
+        var kept = result.Truncated ? rows.Skip(rows.Count - take).ToList() : rows;
+
+        // خلاصهٔ نخستین/آخرین خرید ممکن است بیرون از فهرست کوتاه‌شده بیفتد؛ برای همان
+        // ردیف‌ها هم نام تأمین‌کننده/انبار و مقدار برگشتی خوانده می‌شود تا خلاصه ناقص نباشد.
+        var referenced = new List<PurchasePriceHistorySource>(kept);
+        if (rows.Count > 0) { referenced.Add(rows[0]); referenced.Add(rows[^1]); }
+        var partyIds = referenced.Where(r => r.PartyId.HasValue).Select(r => r.PartyId!.Value).Distinct().ToList();
+        var parties = partyIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
+        var warehouseIds = referenced.Select(r => r.WarehouseId).Distinct().ToList();
+        var warehouses = warehouseIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.Warehouses.AsNoTracking().Where(w => warehouseIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var returned = new Dictionary<int, decimal>();
+        // برگشت فقط وقتی به این خرید نسبت داده می‌شود که سند برگشت واقعاً برگشتِ همان سند باشد.
+        var orderOfLine = new Dictionary<int, int>();
+        foreach (var source in referenced) orderOfLine[source.LineId] = source.OrderId;
+        foreach (var chunk in orderOfLine.Keys.Chunk(500))
+        {
+            var part = await (from r in _db.Transactions.AsNoTracking()
+                              join l in _db.TransactionLines.AsNoTracking() on r.Id equals l.TransactionId
+                              where r.ReturnOfOrderId != null && l.ReturnOfLineId != null && chunk.Contains(l.ReturnOfLineId.Value)
+                              select new { LineId = l.ReturnOfLineId!.Value, ReturnOrderId = r.ReturnOfOrderId!.Value, l.Quantity }).ToListAsync();
+            foreach (var item in part)
+                if (orderOfLine.TryGetValue(item.LineId, out var sourceOrder) && sourceOrder == item.ReturnOrderId)
+                    returned[item.LineId] = returned.GetValueOrDefault(item.LineId) + item.Quantity;
+        }
+
+        ProductPurchasePriceHistoryRow? previous = null;
+        foreach (var source in kept)
+        {
+            var row = ToPurchasePriceHistoryRow(source, parties, warehouses, returned);
+            if (previous is not null && previous.UnitPrice > 0m)
+            {
+                row.ChangeFromPrevious = row.UnitPrice - previous.UnitPrice;
+                row.ChangePercentFromPrevious = decimal.Round(
+                    (row.UnitPrice - previous.UnitPrice) * 100m / previous.UnitPrice, 2);
+            }
+            previous = row;
+            result.Rows.Add(row);
+        }
+        if (result.Rows.Count > 0)
+        {
+            // برچسب‌ها پیش از معکوس‌سازی روی ترتیب زمانی (قدیمی → جدید) گذاشته می‌شوند.
+            // اگر سقف اعمال شده باشد، قدیمی‌ترین ردیفِ فهرست نخستین خرید واقعی نیست.
+            result.Rows[0].IsFirst = !result.Truncated;
+            result.Rows[^1].IsLast = true;
+        }
+        // نمایش از جدیدترین به قدیمی‌ترین؛ ترتیب زمانی فقط برای محاسبهٔ تغییر قیمت لازم بود.
+        result.Rows.Reverse();
+
+        // خلاصه روی همهٔ خریدها (نه فقط ردیف‌های نمایش‌داده‌شده) محاسبه می‌شود.
+        var totalQuantity = rows.Where(r => r.Quantity > 0m).Sum(r => r.Quantity);
+        result.AverageUnitCost = totalQuantity > 0m
+            ? decimal.Round(rows.Where(r => r.Quantity > 0m)
+                .Sum(r => Math.Max(0m, (r.GrossAmount ?? OrderLineAmounts.Gross(r.Quantity, r.Price)) - r.DiscountAmount))
+                / totalQuantity, 2)
+            : 0m;
+        var unitPrices = rows.Select(r => r.Price).Where(price => price > 0m).ToList();
+        if (unitPrices.Count > 0) { result.MinUnitPrice = unitPrices.Min(); result.MaxUnitPrice = unitPrices.Max(); }
+        if (rows.Count > 0)
+        {
+            result.FirstPurchase = ToPurchasePriceHistoryRow(rows[0], parties, warehouses, returned);
+            result.FirstPurchase.IsFirst = true;
+            result.FirstPurchase.IsLast = rows.Count == 1;
+            result.LastPurchase = rows.Count == 1 ? result.FirstPurchase
+                : ToPurchasePriceHistoryRow(rows[^1], parties, warehouses, returned);
+            if (rows.Count > 1) result.LastPurchase.IsLast = true;
+        }
+        return result;
+    }
+
+    /// <summary>ردیف خام خرید برای تاریخچهٔ قیمت؛ فقط ستون‌های لازم، بدون navigation.</summary>
+    private sealed class PurchasePriceHistorySource
+    {
+        public int LineId { get; init; }
+        public int OrderId { get; init; }
+        public decimal Quantity { get; init; }
+        public decimal Price { get; init; }
+        public decimal? GrossAmount { get; init; }
+        public decimal DiscountAmount { get; init; }
+        public string Number { get; init; } = "";
+        public DateTime Date { get; init; }
+        public int? PartyId { get; init; }
+        public int WarehouseId { get; init; }
+        public string? Description { get; init; }
+    }
+
+    private static ProductPurchasePriceHistoryRow ToPurchasePriceHistoryRow(PurchasePriceHistorySource source,
+        Dictionary<int, string> parties, Dictionary<int, string> warehouses, Dictionary<int, decimal> returned)
+    {
+        var gross = source.GrossAmount ?? OrderLineAmounts.Gross(source.Quantity, source.Price);
+        // مبنای کنترل حداقل سود، بهای خالص پس از تخفیف خرید است.
+        var net = Math.Max(0m, gross - source.DiscountAmount);
+        return new ProductPurchasePriceHistoryRow
+        {
+            OrderId = source.OrderId,
+            LineId = source.LineId,
+            DocumentNumber = source.Number,
+            Date = source.Date,
+            PartyName = source.PartyId.HasValue ? parties.GetValueOrDefault(source.PartyId.Value) ?? "" : "",
+            WarehouseName = warehouses.GetValueOrDefault(source.WarehouseId),
+            Quantity = source.Quantity,
+            UnitPrice = source.Price,
+            NetAmount = net,
+            NetUnitPrice = source.Quantity > 0m ? net / source.Quantity : null,
+            ReturnedQuantity = returned.GetValueOrDefault(source.LineId)
+        };
     }
 
     public async Task<decimal> SuggestPriceAsync(int productId, TransactionType type)

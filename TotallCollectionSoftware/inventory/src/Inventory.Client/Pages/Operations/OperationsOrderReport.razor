@@ -174,7 +174,7 @@ else
                         <summary>ریز محاسبات سود و پورسانت</summary>
                         <div class="order-detail-metrics order-detail-profit-metrics">
                             <article><small>سود ناخالص</small><strong>@(detail.TotalProfit?.MoneyExact() ?? "—") <em>ریال</em></strong></article>
-                            <article><small>پورسانت معرف</small><strong>@(detail.CommissionAmount?.MoneyExact() ?? "—") <em>ریال</em></strong></article>
+                            <article><small>پورسانت معرف</small><strong>@(detail.CommissionAmount?.Money() ?? "—") <em>ریال</em></strong></article>
                             <article class="metric-emphasis"><small>سود پس از پورسانت</small><strong>@(detail.NetProfit?.MoneyExact() ?? "—") <em>ریال</em></strong></article>
                         </div>
                         @if (detail.ReferrerId is > 0)

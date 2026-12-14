@@ -98,9 +98,7 @@ public class HrPersonnelController : HrmControllerBase
             from pos in gp.DefaultIfEmpty()
             select new { p, e, unitName = u == null ? null : u.Name, posTitle = pos == null ? null : pos.Title };
 
-        // Latest employment is the current branch; missing-branch records are central-only.
-        if (!User.IsInRole("Admin"))
-            q = q.Where(x => x.e != null && x.e.BranchId != null && AllowedBranchIds.Contains(x.e.BranchId.Value));
+        // Ordinary HRM permissions apply to the shared personnel list, including unassigned people.
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -252,11 +250,12 @@ public class HrPersonnelController : HrmControllerBase
                 return BadRequest("نام و نام خانوادگی الزامی است.");
             if (string.IsNullOrWhiteSpace(input.NationalId) || input.NationalId.Length != 10)
                 return BadRequest("کد ملی باید ۱۰ رقم باشد.");
-            if (input.BranchId is not > 0 ||
+            if (!await _db.HrmBaseCompanies.AsNoTracking().AnyAsync(x => x.Id == input.CompanyId && x.IsActive, ct))
+                return BadRequest("شرکت فعال را انتخاب کنید.");
+            if (input.BranchId is < 0 || (input.BranchId is > 0 &&
                 !await _db.HrmBaseBranches.AsNoTracking().AnyAsync(
-                    x => x.Id == input.BranchId && x.CompanyId == input.CompanyId && x.IsActive, ct) ||
-                !await _db.HrmBaseCompanies.AsNoTracking().AnyAsync(x => x.Id == input.CompanyId && x.IsActive, ct))
-                return BadRequest("شرکت و شعبهٔ فعال مربوط به آن الزامی است.");
+                    x => x.Id == input.BranchId && x.CompanyId == input.CompanyId && x.IsActive, ct)))
+                return BadRequest("شعبه اختیاری است؛ در صورت انتخاب باید فعال و متعلق به شرکت باشد.");
             if (await _db.HrmEmpPersons.AnyAsync(x => x.NationalId == input.NationalId, ct))
                 return Conflict("پرسنلی با این کد ملی ثبت شده است.");
 
@@ -275,7 +274,7 @@ public class HrPersonnelController : HrmControllerBase
             _db.HrmEmpContacts.Add(new HrmEmpContact { PersonId = person.Id, Mobile = input.Mobile, City = input.City });
             var employment = new HrmEmpEmployment
             {
-                PersonId = person.Id, CompanyId = input.CompanyId, BranchId = input.BranchId,
+                PersonId = person.Id, CompanyId = input.CompanyId, BranchId = input.BranchId is > 0 ? input.BranchId : null,
                 OrgUnitId = input.OrgUnitId, PositionId = input.PositionId, GradeId = input.GradeId,
                 EmploymentType = input.EmploymentType, ContractType = input.ContractType,
                 HireDate = input.HireDate, Status = "آزمایشی", BaseSalary = input.BaseSalary, TenureMonths = 0
@@ -917,7 +916,7 @@ public class HrPersonnelController : HrmControllerBase
 
     /// <summary>ردیف‌های تأییدشده برای ثبت.</summary>
     public sealed record ImportCommitInput(List<HrPersonnelImportService.PreviewRow> Rows, bool OnlyValid = true,
-        int CompanyId = 0, int BranchId = 0);
+        int CompanyId = 0, int? BranchId = null);
 
     /// <summary>
     /// مرحلهٔ ۲ — ثبت واقعی. ردیف‌های معتبر نوشته می‌شوند؛ ردیف‌های نامعتبر رد می‌شوند.
@@ -933,8 +932,8 @@ public class HrPersonnelController : HrmControllerBase
         if (rows.Count == 0)
             return BadRequest(new { message = "همهٔ ردیف‌ها نامعتبر بودند؛ چیزی ثبت نشد." });
 
-        if (input.CompanyId <= 0 || input.BranchId <= 0)
-            return BadRequest(new { message = "شرکت و شعبهٔ فعال مربوط به آن الزامی است." });
+        if (input.CompanyId <= 0 || input.BranchId is < 0)
+            return BadRequest(new { message = "شرکت فعال الزامی است؛ شعبه اختیاری است." });
         var actor = User?.Identity?.Name ?? "سیستم";
         try
         {

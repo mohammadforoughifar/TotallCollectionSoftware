@@ -233,6 +233,20 @@ public class OrdersController : ApiControllerBase
             : Ok(order);
     }
 
+    /// <summary>
+    /// تاریخچهٔ کامل قیمت خرید یک کالا از نخستین خرید تا امروز؛ چون بهای خرید را افشا
+    /// می‌کند همانند «آخرین خرید» به مجوز مستقل مشاهده سود نیاز دارد.
+    /// </summary>
+    [HttpGet("purchase-price-history")]
+    public async Task<ActionResult<ProductPurchasePriceHistoryDto>> PurchasePriceHistory(
+        [FromQuery] int productId, [FromQuery] int take = 200)
+    {
+        if (!await CanSeeProfitAsync())
+            return StatusCode(403, new { message = "مشاهده تاریخچهٔ قیمت خرید به مجوز مستقل مشاهده سود نیاز دارد." });
+        if (productId <= 0) return BadRequest(new { message = "کالای انتخاب‌شده معتبر نیست." });
+        return Ok(await _service.GetPurchasePriceHistoryAsync(productId, take));
+    }
+
     /// <summary>دریافت یک سند.</summary>
     [HttpGet("{id:int}")]
     public async Task<ActionResult<Order>> GetById(int id)
@@ -404,6 +418,20 @@ public class OrdersController : ApiControllerBase
     public async Task<IActionResult> ReverseCreditReceipt(int id, int receiptId, [FromBody] ShopOrderCreditReversalCommand cmd)
     {
         await _service.ReverseOrderCreditAsync(id, receiptId, cmd, CurrentActor);
+        return Ok(new { ok = true });
+    }
+
+    /// <summary>فاکتورهای بازِ نسیهٔ فروش/خرید یک طرف حساب برای تسویهٔ طرف‌حساب‌محور.</summary>
+    [HttpGet("open-credit")]
+    public async Task<ActionResult<List<ShopOrderCreditOpenItem>>> OpenCredit(
+        [FromQuery] int partyId, [FromQuery] TransactionType type = TransactionType.Sale)
+        => Ok(await _service.GetOpenOrderCreditAsync(partyId, type));
+
+    /// <summary>تقسیم یک دریافت/پرداخت بین چند فاکتور بازِ یک طرف حساب؛ از مسیر تسویهٔ نسیهٔ بدون سند.</summary>
+    [HttpPost("settle-credit")]
+    public async Task<IActionResult> SettleCredit([FromBody] ShopOrderCreditBatchCommand cmd)
+    {
+        await _service.ReceiveOrderCreditBatchAsync(cmd, CurrentActor);
         return Ok(new { ok = true });
     }
 

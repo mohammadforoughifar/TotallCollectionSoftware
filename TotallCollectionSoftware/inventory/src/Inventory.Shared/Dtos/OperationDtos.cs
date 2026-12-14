@@ -211,6 +211,41 @@ public class ShopOrderCreditReversalCommand
     public DateTime Date { get; set; }
 }
 
+/// <summary>یک فاکتور بازِ نسیهٔ فروش/خرید فروشگاه برای تسویهٔ طرف‌حساب‌محور</summary>
+public class ShopOrderCreditOpenItem
+{
+    public int OrderId { get; set; }
+    public string Number { get; set; } = "";
+    public DateTime Date { get; set; }
+    public TransactionType Type { get; set; }
+    public decimal TotalAmount { get; set; }
+    public decimal SettledAmount { get; set; }
+    /// <summary>ماندهٔ کل فاکتور از دفتر تسویه (شامل اثر برگشت‌ها)</summary>
+    public decimal Outstanding { get; set; }
+    public decimal ReservedForCheques { get; set; }
+    public decimal ReservedForInstallments { get; set; }
+    /// <summary>ماندهٔ نسیهٔ آزاد — حداکثر مبلغ قابل تسویه</summary>
+    public decimal AvailableCredit { get; set; }
+    public bool IsCancelled { get; set; }
+    /// <summary>سند ماندهٔ اول دوره (افتتاح حساب) است؛ نه فاکتور واقعی فروش/خرید</summary>
+    public bool IsOpening { get; set; }
+}
+
+/// <summary>تقسیم یک دریافت/پرداخت بین چند فاکتور بازِ یک طرف حساب؛ از مسیر تسویهٔ نسیهٔ بدون سند</summary>
+public class ShopOrderCreditBatchCommand
+{
+    public int TrsAccountId { get; set; }
+    public DateTime Date { get; set; }
+    public List<ShopOrderCreditBatchItem> Items { get; set; } = new();
+}
+
+public class ShopOrderCreditBatchItem
+{
+    public int OrderId { get; set; }
+    public decimal Amount { get; set; }
+    public Guid OperationId { get; set; }
+}
+
 /// <summary>درخواست ثبت/ویرایش سند</summary>
 public class OrderCommand
 {

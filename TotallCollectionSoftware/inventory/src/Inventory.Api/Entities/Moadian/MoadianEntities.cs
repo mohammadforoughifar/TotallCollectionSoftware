@@ -14,7 +14,7 @@ public class CpInfo
     public int Id { get; set; }
     /// <summary>اتصال به شرکت داخلی سیستم (معادل CompanyId پروژه مبدأ).</summary>
     public int? CompanyId { get; set; }
-    /// <summary>«حقیقی» / «حقوقی»</summary>
+    /// <summary>نوع شخص: «حقیقی» / «حقوقی» / «مشارکت مدنی» / «اتباع غیرایرانی» (See MoadianPersonType).</summary>
     public string? Type { get; set; }
     public string? EconomicNumber { get; set; }
     public string? PersianName { get; set; }
@@ -24,7 +24,7 @@ public class CpInfo
     public bool IsDelete { get; set; }
 }
 
-/// <summary>مشتری صورتحساب مودیان (حقیقی/حقوقی).</summary>
+/// <summary>مشتری صورتحساب مودیان (حقیقی/حقوقی/مشارکت مدنی/اتباع غیرایرانی).</summary>
 public class Customer
 {
     public int Id { get; set; }
@@ -99,6 +99,16 @@ public class Invoice
     public string? Subject { get; set; }
     public bool ShowButtons { get; set; }
     public string? NewTaxNumber { get; set; }
+
+    /// <summary>
+    /// آیا این صورتحساب با «قاعدهٔ ارسال ماده ۹» به سامانه فرستاده شد؟
+    /// (ارسال خارج از مهلت مجاز — فیلد <c>insr=1</c> در JSON)
+    /// برای گزارش‌گیری و نمایش نشانگر در فهرست صورتحساب‌ها نگه داشته می‌شود.
+    /// </summary>
+    public bool IsArticle9 { get; set; }
+
+    /// <summary>تاریخ و زمان ثبت صورتحساب در سامانه (epoch-ms) — فیلد <c>indati2m</c>.</summary>
+    public long? Article9RegistrationEpochMs { get; set; }
     // فیلد کمکی رسیدگی‌نمایمأ UI (در مبدأ نبود ولی ConnectService از آن استفاده می‌کند)
     public string? Name { get; set; }
     public decimal? PriceNaghd { get; set; }

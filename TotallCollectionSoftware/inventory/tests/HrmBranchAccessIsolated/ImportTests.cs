@@ -24,7 +24,7 @@ static class ImportTests
         db.HrmEmpEmployments.Add(new HrmEmpEmployment { PersonId = 20, BranchId = null });
         await db.SaveChangesAsync();
         var row = Row(1, "0000000001", "A unit", "A job");
-        foreach (var (company, branch) in new[] { (0, 1), (1, 0), (1, 2), (1, 3), (3, 4), (1, 99) })
+        foreach (var (company, branch) in new[] { (0, 1), (1, -1), (1, 2), (1, 3), (3, 4), (1, 99) })
         {
             var rejected = false;
             try { await HrPersonnelImportService.CommitAsync(db, new[] { row }, "manager", company, branch); }
@@ -42,6 +42,12 @@ static class ImportTests
         var forged = Row(8, "bad");
         var invalid = await HrPersonnelImportService.CommitAsync(db, new[] { forged }, "manager", 1, 1);
         Check(invalid.Created == 0 && invalid.Skipped == 1, "untrusted preview flags cannot bypass required national ID");
+        var noBranch = await HrPersonnelImportService.CommitAsync(db, new[] { Row(10, "0000000010") }, "manager", 1, null);
+        var zeroBranch = await HrPersonnelImportService.CommitAsync(db, new[] { Row(11, "0000000011") }, "manager", 1, 0);
+        Check(noBranch.Created == 1 && zeroBranch.Created == 1, "null and legacy zero branch both accepted");
+        var optionalIds = await db.HrmEmpPersons.Where(p => p.NationalId == "0000000010" || p.NationalId == "0000000011").Select(p => p.Id).ToListAsync();
+        Check(await db.HrmEmpEmployments.CountAsync(e => optionalIds.Contains(e.PersonId) && e.BranchId == null) == 2, "optional branch stored as null without inventing an assignment");
+        Console.WriteLine("PASS optional-branch import, validation, repeat protection and historical preservation");
         // Force a failure after the first SaveChanges has inserted the person.
         await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER reject_employment BEFORE INSERT ON HrmEmpEmployments BEGIN SELECT RAISE(FAIL, 'forced failure'); END;");
         var failed = false;
@@ -49,5 +55,6 @@ static class ImportTests
         catch (DbUpdateException) { failed = true; }
         await using var verify = new HrmDbContext(options);
         Check(failed && !await verify.HrmEmpPersons.AnyAsync(x => x.NationalId == "0000000009"), "transaction must roll back person when employment fails");
+        Console.WriteLine("PASS import transaction rollback after injected database failure");
     }
 }

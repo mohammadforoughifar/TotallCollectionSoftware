@@ -10,7 +10,7 @@
     <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBranchCalendarEntities.cs" Link="HrBranchCalendarEntities.cs" />
     <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.BranchCalendar.cs" Link="HrmDbContext.BranchCalendar.cs" />
     <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Schema/HrBranchCalendarSchema.cs" Link="HrBranchCalendarSchema.cs" />
-    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrBranchCalendarService.cs" Link="HrBranchCalendarService.cs" />
+    <Compile Include="../../src/Inventory.Api/Modules/Hrm/Services/HrWorkCalendarService.cs" Link="HrWorkCalendarService.cs" />
     <Compile Include="../../src/Inventory.Api/Modules/Hrm/Entities/HrBaseEntities.cs" Link="HrBaseEntities.cs" />
     <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/HrmDbContext.BranchAccess.cs" Link="HrmDbContext.BranchAccess.cs" />
     <Compile Include="../../src/Inventory.Api/Modules/Hrm/Data/Schema/HrBranchAccessSchema.cs" Link="HrBranchAccessSchema.cs" />

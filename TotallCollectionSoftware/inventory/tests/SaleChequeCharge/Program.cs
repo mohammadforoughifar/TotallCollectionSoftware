@@ -59,9 +59,12 @@ Check(SaleReferrerCommission.Goods(200m, 10m) == 20m && SaleReferrerCommission.G
     "goods commission is a percentage of positive line profit");
 Check(SaleReferrerCommission.Service(900m, 10m) == 90m && SaleReferrerCommission.Service(-20m, 10m) == 0m,
     "service commission uses the post-discount amount, not its margin");
-Check(SaleReferrerCommission.Goods(0.15m, 10m) == 0.02m &&
-      SaleReferrerCommission.Service(0.15m, 10m) == 0.02m,
-    "commission is rounded to two decimal places per line");
+Check(SaleReferrerCommission.Goods(0.15m, 10m) == 0m &&
+      SaleReferrerCommission.Service(0.15m, 10m) == 0m &&
+      SaleReferrerCommission.Goods(1_005m, 10m) == 101m &&
+      SaleReferrerCommission.Goods(1_234_567m, 10m) == 123_457m &&
+      SaleReferrerCommission.Service(2_010_476.44m, 100m) == 2_010_476m,
+    "commission is always a whole rial amount, half a rial rounds up and decimals never appear");
 // The client and server share this exact plan; payment rows and the income snapshot
 // must use the same basis, rate and month count, including on a repeated calculation.
 var calculatedPlan = InvoiceInstallmentCalculation.Create(2_000_000m, 5m, 5);

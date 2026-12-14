@@ -39,6 +39,7 @@ public interface IInventoryService
     Task DeleteUnitAsync(int id);
 
     // ---------------- ورود اکسل کالا ----------------
+    Task<Dictionary<int, Product>> GetExcelProductDetailsAsync(int[] ids, int? warehouseId);
     Task<ExcelImportResult> ImportProductsAsync(Stream excelStream, int? warehouseId = null,
         ProductImportKind kind = ProductImportKind.Goods);
     Task<ExcelImportResult> ImportProductsBatchAsync(Stream excelStream, int? warehouseId,
@@ -105,6 +106,10 @@ public interface IInventoryService
     Task<ShopOrderCreditState> GetOrderCreditStateAsync(int id);
     Task ReceiveOrderCreditAsync(int id, ShopOrderCreditReceiptCommand cmd, string? user);
     Task ReverseOrderCreditAsync(int id, int receiptId, ShopOrderCreditReversalCommand cmd, string? user);
+    /// <summary>فاکتورهای بازِ نسیهٔ فروش/خرید یک طرف حساب برای تسویهٔ طرف‌حساب‌محور</summary>
+    Task<List<ShopOrderCreditOpenItem>> GetOpenOrderCreditAsync(int partyId, TransactionType type);
+    /// <summary>تقسیم یک دریافت/پرداخت بین چند فاکتور بازِ یک طرف حساب؛ از مسیر تسویهٔ نسیهٔ بدون سند</summary>
+    Task ReceiveOrderCreditBatchAsync(ShopOrderCreditBatchCommand cmd, string? user);
     Task<SaleChequeReschedulePreview> PreviewSaleChequeRescheduleAsync(int chequeId, DateTime expectedDueDate, DateTime newDueDate);
     Task<SaleChequeReschedulePreview> RescheduleSaleChequeAsync(int chequeId, SaleChequeRescheduleCommand cmd, string? user);
     Task ReceiveSaleChequeAsync(int chequeId, SaleChequeReceiptCommand cmd, string? user);
@@ -162,6 +167,13 @@ public interface IInventoryService
 
     /// <summary>آخرین سند خریدی که شامل این کالاست (برای نمایش در فرم فروش).</summary>
     Task<Order?> GetLastPurchaseAsync(int productId);
+
+    /// <summary>
+    /// تاریخچهٔ کامل قیمت خرید کالا از نخستین خرید تا امروز؛ برای بررسی سطر فاکتور
+    /// فروش. ردیف‌ها قدیمی‌به‌جدید و همراه با تغییر هر خرید نسبت به خرید پیشین‌اند.
+    /// </summary>
+    Task<ProductPurchasePriceHistoryDto> GetPurchasePriceHistoryAsync(int productId, int take = 200);
+
     /// <summary>
     /// فهرست ردیف‌های خرید حاوی کالا/عبارت جستجو به ترتیب جدیدترین فاکتور، همراه با ماندهٔ
     /// «قابل برگشت» هر ردیف. صرفاً فهرست نامزد است؛ ثبت برگشت از مسیر عادی دیالوگ انجام می‌شود.
