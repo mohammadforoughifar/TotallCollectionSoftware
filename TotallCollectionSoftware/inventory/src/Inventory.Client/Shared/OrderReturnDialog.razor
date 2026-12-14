@@ -11,6 +11,7 @@
                 <div class="col-md-5">
                     <label class="form-label fs-8">تاریخ برگشت</label>
                     <DatePicker Value="returnDate" ValueChanged="OnReturnDateChanged" />
+                    <small class="form-text text-muted">ساعت ثبت از ساعت فعلی سیستم شما گرفته می‌شود.</small>
                 </div>
                 <div class="col-md-7 return-instruction">
                     @(returningOrder.IsPurchase ? "تأمین‌کننده" : "مشتری"): <strong>@returningOrder.PartyName</strong> · @returningOrder.WarehouseName<br />
@@ -121,6 +122,8 @@
     private SaleChequeReturnPreviewDto? returnPreview;
     private SaleChequeReturnDecision returnDecision;
     private Guid returnOperationId;
+    // Keep the exact timestamp stable across a retry of the same idempotent submission.
+    private DateTime? submittedReturnDate;
     private int opening;
     private bool disposed;
     public void Dispose() { disposed = true; opening++; }
@@ -145,6 +148,7 @@
             returnPreview = null;
             returnDecision = SaleChequeReturnDecision.None;
             returnOperationId = Guid.NewGuid();
+            submittedReturnDate = null;
             StateHasChanged();
         }
         catch (Exception ex) { if (request == opening) Toast.Error(ex.Message); }
@@ -156,6 +160,7 @@
         opening++;
         returningOrder = null;
         returnPreview = null;
+        submittedReturnDate = null;
         focusedReturnQuantityFields.Clear();
         returnQuantityInput.Clear();
     }
@@ -179,10 +184,11 @@
     private void OnReturnDateChanged(DateTime? value)
     {
         if (!value.HasValue) return; // A return must keep a concrete date.
-        returnDate = value.Value;
+        returnDate = value.Value.Date;
         returnPreview = null;
         returnDecision = SaleChequeReturnDecision.None;
         returnOperationId = Guid.NewGuid();
+        submittedReturnDate = null;
     }
 
     private void SetQuantity(OrderLine line, decimal quantity)
@@ -191,6 +197,15 @@
         returnPreview = null;
         returnDecision = SaleChequeReturnDecision.None;
         returnOperationId = Guid.NewGuid();
+        submittedReturnDate = null;
+    }
+
+    private static DateTime AtUserSystemTime(DateTime date)
+    {
+        // Document timestamps are local wall-clock values. Sending Unspecified prevents
+        // JSON from converting the user's clock to the API server's time zone.
+        var timestamp = date.Date.Add(DateTime.Now.TimeOfDay);
+        return DateTime.SpecifyKind(timestamp, DateTimeKind.Unspecified);
     }
 
     private List<SaleChequeReturnLineDto> SelectedReturnLines()
@@ -212,9 +227,10 @@
         var lines = SelectedReturnLines();
         if (lines.Count == 0) { Toast.Error("مقدار برگشتی حداقل یک سطر را وارد کنید."); return; }
         returnSaving = true;
+        submittedReturnDate = null;
         try
         {
-            var request = new SaleChequeReturnPreviewRequest { Date = returnDate, Lines = lines };
+            var request = new SaleChequeReturnPreviewRequest { Date = AtUserSystemTime(returnDate), Lines = lines };
             returnPreview = returningOrder.HasChequeCharge
                 ? await OrderSvc.PreviewChequeReturnAsync(returningOrder.Id, request)
                 : await OrderSvc.PreviewOrderReturnAsync(returningOrder.Id, request);
@@ -236,10 +252,12 @@
         try
         {
             var id = returningOrder.Id;
+            var operationDate = submittedReturnDate ?? AtUserSystemTime(returnDate);
+            submittedReturnDate = operationDate;
             var command = new SaleChequeReturnCommand
             {
                 OperationId = returnOperationId,
-                Date = returnDate,
+                Date = operationDate,
                 Lines = SelectedReturnLines(),
                 Decision = returnPreview.UncollectedChequeExcess > 0 ? returnDecision : SaleChequeReturnDecision.None,
                 ConfirmedTotalCredit = returnPreview.TotalCredit
@@ -249,6 +267,7 @@
             Toast.Success($"برگشت با شماره «{res.ReturnNumber}» ثبت شد.");
             returningOrder = null;
             returnPreview = null;
+            submittedReturnDate = null;
             await OnSaved.InvokeAsync(id);
         }
         catch (Exception ex) { if (!disposed) Toast.Error(ex.Message); }

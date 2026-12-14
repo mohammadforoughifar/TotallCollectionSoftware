@@ -17,6 +17,14 @@ public partial class InventoryService
         return (await ReadStockAtDateAsync(db, date, warehouseId, ids)).ToDictionary(s => s.Key.ProductId, s => s.Value);
     }
 
+    internal static async Task<Dictionary<int, decimal>> ReturnStockAtInstantAsync(Db.AppDbContext db,
+        int warehouseId, DateTime date, IEnumerable<int> products)
+    {
+        var ids = products.Distinct().ToArray();
+        if (ids.Length == 0) return new();
+        return (await ReadStockAtInstantAsync(db, date, warehouseId, ids)).ToDictionary(s => s.Key.ProductId, s => s.Value);
+    }
+
     private sealed record ReturnPlan(Db.Transaction Document, SaleChequeReturnPreviewDto Preview, int[] StockProducts);
 
     public async Task<SaleChequeReturnPreviewDto> PreviewOrderReturnAsync(int id, SaleChequeReturnPreviewRequest request)
@@ -36,7 +44,7 @@ public partial class InventoryService
                 .SingleOrDefaultAsync(t => t.ReturnOperationId == cmd.OperationId);
             if (prior is not null)
             {
-                if (prior.ReturnOfOrderId != id || prior.Date != cmd.Date.Date || prior.Amount != cmd.ConfirmedTotalCredit ||
+                if (prior.ReturnOfOrderId != id || prior.Date != cmd.Date || prior.Amount != cmd.ConfirmedTotalCredit ||
                     !prior.Lines.Select(l => (l.ReturnOfLineId!.Value, l.Quantity)).OrderBy(x => x.Item1)
                         .SequenceEqual(cmd.Lines.Select(l => (l.OriginalLineId, l.Quantity)).OrderBy(x => x.Item1)))
                     throw new InvalidOperationException("این شناسه قبلاً برای برگشت دیگری استفاده شده است.");
@@ -81,9 +89,10 @@ public partial class InventoryService
         if (await _db.SaleChequeCharges.AnyAsync(c => c.TransactionId == id) || await _db.SaleChequeCancellations.AnyAsync(c => c.SaleTransactionId == id))
             throw new InvalidOperationException("این فاکتور به گردش اختصاصی برگشت و ابطال چک نیاز دارد.");
         await RejectLinkedWarrantyInvoiceMutationAsync(id);
-        date = date.Date;
-        if (date < source.Date.Date || date >= DateTime.MaxValue.Date || await ShopOrderCreditPosting.HasLaterEventsAsync(_db, id, date))
-            throw new InvalidOperationException("تاریخ برگشت نمی‌تواند پیش از فاکتور یا آخرین گردش آن باشد.");
+        // Keep the user's wall-clock time so a same-day return follows its invoice in Kardex.
+        if (date < source.Date || date.Date == DateTime.MaxValue.Date ||
+            await ShopOrderCreditPosting.HasLaterEventsAsync(_db, id, date, exactReturnTime: true))
+            throw new InvalidOperationException("تاریخ و ساعت برگشت نمی‌تواند پیش از فاکتور یا آخرین گردش آن باشد.");
         if (lines is not { Count: > 0 } || lines.Any(l => l is null) || lines.Count != lines.Select(l => l.OriginalLineId).Distinct().Count())
             throw new InvalidOperationException("ردیف‌های برگشتی باید مشخص و بدون تکرار باشند.");
         var ids = source.Lines.Select(l => l.ProductId).Distinct().ToList();
@@ -167,7 +176,7 @@ public partial class InventoryService
         var stockIds = doc.Lines.Where(l => !products[l.ProductId].IsService).Select(l => l.ProductId).Distinct().ToArray();
         if (stockIds.Length > 0)
         {
-            var before = await GetStockQuantitiesAsOfAsync(date, doc.WarehouseId, stockIds);
+            var before = await ReadStockAtInstantAsync(_db, date, doc.WarehouseId, stockIds);
             if (purchase && !(await GetSettingsAsync()).AllowNegativeStock)
             {
                 var available = await GetSellableQuantitiesAsync(date, doc.WarehouseId, stockIds);

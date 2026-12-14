@@ -409,9 +409,11 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     Check(stmtAfterCancel.ClosingBalance == 0 && stmtAfterCancel.SaleGoodsTotal == 0 && stmtAfterCancel.SaleChequeIncomeTotal == 0,
         "atomic cancellation zeroes customer statement, goods total and cheque income");
 
+    var chargedSaleAt = new DateTime(2026, 6, 4, 14, 11, 0);
+    var chargedReturnAt = new DateTime(2026, 6, 5, 14, 15, 30);
     var sale250 = await creationService.CreateOrderAsync(new Inventory.Shared.Dtos.OrderCommand
     {
-        Type = TransactionType.Sale, WarehouseId = wh.Id, PartyId = e2eParty.Id, Date = new DateTime(2026, 6, 4),
+        Type = TransactionType.Sale, WarehouseId = wh.Id, PartyId = e2eParty.Id, Date = chargedSaleAt,
         PaymentMethod = PaymentMethod.Cheque,
         Lines = new() { new Inventory.Shared.Dtos.OrderLineInput { ProductId = costProduct.Id, Quantity = 2, Price = 100, VatValue = 0 } },
         Cheques = new() { new Inventory.Shared.Dtos.ChequeDto { Number = "CHQ-250", Amount = 250, DueDate = new DateTime(2026, 7, 4) } },
@@ -422,9 +424,19 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
         }
     }, "tester");
     var origLineId = sale250.Lines.Single().Id;
+    try
+    {
+        await creationService.PreviewSaleChequeReturnAsync(sale250.Id, new Inventory.Shared.Dtos.SaleChequeReturnPreviewRequest
+        {
+            Date = chargedSaleAt.AddMinutes(-1),
+            Lines = new() { new Inventory.Shared.Dtos.SaleChequeReturnLineDto { OriginalLineId = origLineId, Quantity = 1 } }
+        });
+        throw new Exception("same-day charged return before the sale timestamp was accepted");
+    }
+    catch (InvalidOperationException) { Console.WriteLine("PASS: charged sale return cannot precede the invoice timestamp"); }
     var retPreview = await creationService.PreviewSaleChequeReturnAsync(sale250.Id, new Inventory.Shared.Dtos.SaleChequeReturnPreviewRequest
     {
-        Date = new DateTime(2026, 6, 5),
+        Date = chargedReturnAt,
         Lines = new() { new Inventory.Shared.Dtos.SaleChequeReturnLineDto { OriginalLineId = origLineId, Quantity = 1 } }
     });
     Check(retPreview.GoodsBeforeVat == 100 && retPreview.Income == 25 && retPreview.BalanceAfter == 125 && retPreview.UncollectedChequeExcess == 125,
@@ -433,7 +445,7 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     {
         await creationService.ReturnSaleChequeOrderAsync(sale250.Id, new Inventory.Shared.Dtos.SaleChequeReturnCommand
         {
-            OperationId = Guid.NewGuid(), Date = new DateTime(2026, 6, 5),
+            OperationId = Guid.NewGuid(), Date = chargedReturnAt,
             Lines = new() { new Inventory.Shared.Dtos.SaleChequeReturnLineDto { OriginalLineId = origLineId, Quantity = 1 } },
             Decision = SaleChequeReturnDecision.None, ConfirmedTotalCredit = 125
         }, "tester");
@@ -441,17 +453,36 @@ await using (var connection = new SqliteConnection("Data Source=:memory:"))
     }
     catch (InvalidOperationException) { Console.WriteLine("PASS: return with uncleared cheque excess requires explicit customer decision"); }
 
-    await creationService.ReturnSaleChequeOrderAsync(sale250.Id, new Inventory.Shared.Dtos.SaleChequeReturnCommand
+    var chargedReturnCommand = new Inventory.Shared.Dtos.SaleChequeReturnCommand
     {
-        OperationId = Guid.NewGuid(), Date = new DateTime(2026, 6, 5),
+        OperationId = Guid.NewGuid(), Date = chargedReturnAt,
         Lines = new() { new Inventory.Shared.Dtos.SaleChequeReturnLineDto { OriginalLineId = origLineId, Quantity = 1 } },
         Decision = SaleChequeReturnDecision.ReplaceCheque, ConfirmedTotalCredit = 125
-    }, "tester");
+    };
+    var chargedReturnPosted = await creationService.ReturnSaleChequeOrderAsync(sale250.Id, chargedReturnCommand, "tester");
+    var chargedReturnReplay = await creationService.ReturnSaleChequeOrderAsync(sale250.Id, chargedReturnCommand, "tester");
+    var chargedReturnRecord = await db.SaleChequeReturns.AsNoTracking()
+        .SingleAsync(r => r.OperationId == chargedReturnCommand.OperationId);
+    Check(chargedReturnPosted.Date == chargedReturnAt && chargedReturnReplay.Id == chargedReturnPosted.Id &&
+          chargedReturnReplay.Date == chargedReturnAt && chargedReturnRecord.Date == chargedReturnAt.Date &&
+          (await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == chargedReturnRecord.ReturnTransactionId)).Date == chargedReturnAt,
+        "charged return document keeps its timestamp across save, reload and retry while finance stays day-based");
+    try
+    {
+        await creationService.PreviewSaleChequeReturnAsync(sale250.Id, new Inventory.Shared.Dtos.SaleChequeReturnPreviewRequest
+        {
+            Date = chargedReturnAt.AddSeconds(-1),
+            Lines = new() { new Inventory.Shared.Dtos.SaleChequeReturnLineDto { OriginalLineId = origLineId, Quantity = 1 } }
+        });
+        throw new Exception("charged return before an earlier same-day return was accepted");
+    }
+    catch (InvalidOperationException) { Console.WriteLine("PASS: charged returns retain chronological order within one day"); }
     var postedReturn = (await creationService.GetOrderAsync(sale250.Id))!.ChequeReturns.Single();
     var returnedItem = postedReturn.Items.Single();
-    Check(returnedItem.OriginalLineId == origLineId && retPreview.Items.Single().StockBefore is decimal priorStock &&
+    Check(postedReturn.Date == chargedReturnAt && returnedItem.OriginalLineId == origLineId &&
+          retPreview.Items.Single().StockBefore is decimal priorStock &&
           returnedItem.StockBefore == priorStock && returnedItem.StockAfter == priorStock + 1,
-        "charged return history preserves the dated stock shown in the preview");
+        "charged return history preserves the document timestamp and dated stock shown in the preview");
     var returnOnly = await new OperationsReportsService(db).GetOrderReportAsync(TransactionType.Sale,
         postedReturn.Date, postedReturn.Date, e2eParty.Id, wh.Id);
     Check(returnOnly.Events.Count(e => e.SourceId == sale250.Id) == 1 && returnOnly.ReturnAmount == 125m &&

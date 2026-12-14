@@ -39,18 +39,29 @@ public static class ShopOrderCreditPosting
         await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(db, order);
     }
 
-    public static async Task<bool> HasLaterEventsAsync(AppDbContext db, int id, DateTime date)
-        => await db.Transactions.AnyAsync(t => t.ReturnOfOrderId == id && t.Date > date) ||
-           await db.SaleChequeChargeEvents.AnyAsync(e => e.SaleChequeCharge.TransactionId == id && e.Date > date) ||
-           await db.SaleChequeReturns.AnyAsync(r => r.SaleTransactionId == id && r.Date > date) ||
-           await db.SaleChequeCancellations.AnyAsync(r => r.SaleTransactionId == id && r.Date > date) ||
-           await db.SaleChequeReplacements.AnyAsync(r => r.TransactionId == id && r.Date > date) ||
-           await db.SaleChequeCreditSettlements.AnyAsync(s => (s.SaleTransactionId == id || s.TargetSaleTransactionId == id) && s.Date > date) ||
-           await db.SaleChequeReceipts.AnyAsync(r => r.TransactionId == id && (r.Date > date || r.ReversalDate > date)) ||
-           await db.SaleChequeInstallmentReceipts.AnyAsync(r => r.TransactionId == id && (r.Date > date || r.ReversalDate > date)) ||
-           await db.ShopOrderCreditReceipts.AnyAsync(r => r.TransactionId == id && (r.Date > date || r.ReversalDate > date)) ||
-           await db.ShopTradeInUses.AnyAsync(u => u.TargetSaleId == id && u.Date > date) ||
-           await db.ShopExpenseCheques.AnyAsync(c => c.SourceTransactionId == id && (c.HandedAt > date || c.SettledAt > date));
+    public static Task<bool> HasLaterEventsAsync(AppDbContext db, int id, DateTime date)
+        => HasLaterEventsAsync(db, id, date, exactReturnTime: false);
+
+    public static async Task<bool> HasLaterEventsAsync(AppDbContext db, int id, DateTime date, bool exactReturnTime)
+    {
+        // Credit and cheque events are calendar-day based. A timestamped return later on
+        // the same day must not block a dated receipt, while another return must still be
+        // ordered after both the source invoice and every earlier return document.
+        var nextDay = date.Date == DateTime.MaxValue.Date ? DateTime.MaxValue : date.Date.AddDays(1);
+        return await db.Transactions.AnyAsync(t => t.ReturnOfOrderId == id &&
+                   (exactReturnTime ? t.Date > date : t.Date >= nextDay)) ||
+               await db.SaleChequeChargeEvents.AnyAsync(e => e.SaleChequeCharge.TransactionId == id && e.Date > date) ||
+               await db.SaleChequeReturns.AnyAsync(r => r.SaleTransactionId == id &&
+                   (exactReturnTime ? r.ReturnTransaction.Date > date : r.Date > date)) ||
+               await db.SaleChequeCancellations.AnyAsync(r => r.SaleTransactionId == id && r.Date > date) ||
+               await db.SaleChequeReplacements.AnyAsync(r => r.TransactionId == id && r.Date > date) ||
+               await db.SaleChequeCreditSettlements.AnyAsync(s => (s.SaleTransactionId == id || s.TargetSaleTransactionId == id) && s.Date > date) ||
+               await db.SaleChequeReceipts.AnyAsync(r => r.TransactionId == id && (r.Date > date || r.ReversalDate > date)) ||
+               await db.SaleChequeInstallmentReceipts.AnyAsync(r => r.TransactionId == id && (r.Date > date || r.ReversalDate > date)) ||
+               await db.ShopOrderCreditReceipts.AnyAsync(r => r.TransactionId == id && (r.Date > date || r.ReversalDate > date)) ||
+               await db.ShopTradeInUses.AnyAsync(u => u.TargetSaleId == id && u.Date > date) ||
+               await db.ShopExpenseCheques.AnyAsync(c => c.SourceTransactionId == id && (c.HandedAt > date || c.SettledAt > date));
+    }
 
     private static async Task<(decimal Outstanding, decimal Cheques, decimal Installments, decimal Available)> CalculateAsync(AppDbContext db, Transaction order)
     {

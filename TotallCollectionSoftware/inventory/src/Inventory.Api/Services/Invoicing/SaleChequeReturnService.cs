@@ -74,14 +74,16 @@ public static class SaleChequeReturnService
         decimal? confirmedTotalCredit,
         string? user)
     {
-        if (operationId == Guid.Empty || operationDate == default)
-            throw new InvalidOperationException("شناسه عملیات و تاریخ برگشت الزامی است.");
+        if (operationId == Guid.Empty || operationDate == default || operationDate.Date == DateTime.MaxValue.Date)
+            throw new InvalidOperationException("شناسه عملیات و تاریخ برگشت معتبر الزامی است.");
         if (user?.Length > 120)
             throw new InvalidOperationException("نام کاربر بیش از حد طولانی است.");
-        operationDate = operationDate.Date;
+        // The warehouse document keeps the user's clock; financial events stay day-based
+        // like the initial charge, receipts and reschedules of the same invoice.
+        var financialDate = operationDate.Date;
 
         var requested = NormalizeLines(lines);
-        var prior = await db.SaleChequeReturns.Include(r => r.Lines)
+        var prior = await db.SaleChequeReturns.Include(r => r.Lines).Include(r => r.ReturnTransaction)
             .FirstOrDefaultAsync(r => r.OperationId == operationId);
         if (prior is not null)
         {
@@ -89,7 +91,7 @@ public static class SaleChequeReturnService
                 .Select(l => (l.OriginalLineId, l.Quantity)).ToList();
             var reqPairs = requested.OrderBy(l => l.OriginalLineId)
                 .Select(l => (l.OriginalLineId, l.Quantity)).ToList();
-            if (prior.SaleTransactionId != saleId || prior.Date.Date != operationDate ||
+            if (prior.SaleTransactionId != saleId || prior.Date != financialDate || prior.ReturnTransaction.Date != operationDate ||
                 prior.Decision != decision || !priorPairs.SequenceEqual(reqPairs) ||
                 (confirmedTotalCredit.HasValue && prior.GoodsAmount + prior.VatAmount + prior.IncomeAmount != confirmedTotalCredit.Value))
                 throw new InvalidOperationException("شناسه عملیات قبلاً برای برگشت دیگری استفاده شده است.");
@@ -128,7 +130,7 @@ public static class SaleChequeReturnService
         };
 
         var linePairs = new List<(SaleChequeReturnItemComputation Item, TransactionLine ReturnLine)>();
-        var stockBalances = await InventoryService.ReturnStockAtDateAsync(db, sale.WarehouseId, operationDate,
+        var stockBalances = await InventoryService.ReturnStockAtInstantAsync(db, sale.WarehouseId, operationDate,
             computed.Items.Where(i => !i.Product.IsService).Select(i => i.Product.Id));
         foreach (var item in computed.Items.OrderBy(l => l.OriginalLine.Id))
         {
@@ -173,7 +175,7 @@ public static class SaleChequeReturnService
                 OperationId = operationId,
                 SaleChequeChargeId = charge.Id,
                 Kind = SaleChequeChargeEventKind.GoodsReturn,
-                Date = operationDate,
+                Date = financialDate,
                 IncomeDelta = -plan.Income
             };
             db.SaleChequeChargeEvents.Add(incomeEvent);
@@ -190,7 +192,7 @@ public static class SaleChequeReturnService
             ReturnTransaction = returnTxn,
             SaleChequeChargeId = charge.Id,
             SaleChequeChargeEvent = incomeEvent,
-            Date = operationDate,
+            Date = financialDate,
             GoodsAmount = plan.GoodsBeforeVat,
             VatAmount = plan.Vat,
             IncomeAmount = plan.Income,
@@ -242,17 +244,17 @@ public static class SaleChequeReturnService
         IReadOnlyCollection<SaleChequeReturnLineInput> rawLines,
         bool tracking)
     {
-        if (operationDate == default)
+        if (operationDate == default || operationDate.Date == DateTime.MaxValue.Date)
             throw new InvalidOperationException("تاریخ برگشت معتبر نیست.");
-        operationDate = operationDate.Date;
+        var financialDate = operationDate.Date;
         var requested = NormalizeLines(rawLines);
 
         var saleQuery = tracking ? db.Transactions.AsQueryable() : db.Transactions.AsNoTracking();
         var sale = await saleQuery.Include(t => t.Lines).Include(t => t.Cheques).Include(t => t.Installments)
             .FirstOrDefaultAsync(t => t.Id == saleId)
             ?? throw new InvalidOperationException("فاکتور فروش یافت نشد.");
-        if (sale.Type != TransactionType.Sale || sale.PartyId is not > 0 || operationDate < sale.Date.Date)
-            throw new InvalidOperationException("فاکتور فروش یا تاریخ برگشت معتبر نیست.");
+        if (sale.Type != TransactionType.Sale || sale.PartyId is not > 0 || operationDate < sale.Date)
+            throw new InvalidOperationException("فاکتور فروش یا تاریخ و ساعت برگشت معتبر نیست.");
 
         var chargeQuery = tracking ? db.SaleChequeCharges.AsQueryable() : db.SaleChequeCharges.AsNoTracking();
         var charge = await chargeQuery.FirstOrDefaultAsync(c => c.TransactionId == sale.Id)
@@ -270,8 +272,8 @@ public static class SaleChequeReturnService
             throw new InvalidOperationException("فاکتور ابطال شده است و امکان ثبت برگشت مجدد ندارد.");
         if (await db.ShopExpenseCheques.AnyAsync(c => c.SourceTransactionId == sale.Id && c.State == ExpenseChequeState.Outstanding))
             throw new InvalidOperationException("ابتدا وضعیت چک خرج‌شده این فاکتور را تعیین کنید.");
-        if (await ShopOrderCreditPosting.HasLaterEventsAsync(db, sale.Id, operationDate))
-            throw new InvalidOperationException("تاریخ برگشت نمی‌تواند پیش از آخرین گردش فاکتور باشد.");
+        if (await ShopOrderCreditPosting.HasLaterEventsAsync(db, sale.Id, operationDate, exactReturnTime: true))
+            throw new InvalidOperationException("تاریخ و ساعت برگشت نمی‌تواند پیش از آخرین گردش فاکتور باشد.");
 
         var events = await db.SaleChequeChargeEvents.AsNoTracking()
             .Where(e => e.SaleChequeChargeId == charge.Id).ToListAsync();
@@ -287,14 +289,14 @@ public static class SaleChequeReturnService
             .Where(s => s.SaleTransactionId == sale.Id).ToListAsync();
 
         if (events.Count(e => e.Kind == SaleChequeChargeEventKind.Initial) != 1 ||
-            events.Any(e => e.Date.Date > operationDate) ||
+            events.Any(e => e.Date.Date > financialDate) ||
             events.Sum(e => e.IncomeDelta) != charge.Amount - charge.CustomerCredit ||
-            reschedules.Any(r => r.Date.Date > operationDate) ||
-            priorReturns.Any(r => r.Date.Date > operationDate) ||
-            creditSettlements.Any(s => s.Date.Date > operationDate) ||
-            await db.ShopOrderCreditReceipts.AnyAsync(r => r.TransactionId == sale.Id && (r.Date > operationDate || r.ReversalDate > operationDate)) ||
-            installmentReceipts.Any(r => r.Date.Date > operationDate || (r.ReversalDate.HasValue && r.ReversalDate.Value.Date > operationDate)) ||
-            receipts.Any(r => r.Date.Date > operationDate || (r.ReversalDate.HasValue && r.ReversalDate.Value.Date > operationDate)))
+            reschedules.Any(r => r.Date.Date > financialDate) ||
+            priorReturns.Any(r => r.Date.Date > financialDate) ||
+            creditSettlements.Any(s => s.Date.Date > financialDate) ||
+            await db.ShopOrderCreditReceipts.AnyAsync(r => r.TransactionId == sale.Id && (r.Date > financialDate || r.ReversalDate > financialDate)) ||
+            installmentReceipts.Any(r => r.Date.Date > financialDate || (r.ReversalDate.HasValue && r.ReversalDate.Value.Date > financialDate)) ||
+            receipts.Any(r => r.Date.Date > financialDate || (r.ReversalDate.HasValue && r.ReversalDate.Value.Date > financialDate)))
             throw new InvalidOperationException("تاریخچه مالی فاکتور ناقص است یا تاریخ برگشت پیش از عملیات قبلی است.");
 
         await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(db, sale);
@@ -407,8 +409,8 @@ public static class SaleChequeReturnService
     {
         var txns = await db.Transactions.Include(t => t.Lines)
             .Where(t => t.WarehouseId == warehouseId && t.Lines.Any(l => l.ProductId == productId))
-            .OrderBy(t => t.Date).ThenBy(t => t.Id)
             .ToListAsync();
+        txns = await Inventory.Api.Services.ShopStockChronology.OrderForReplayAsync(db, txns);
 
         decimal qty = 0, cost = 0;
         var product = await db.Products.FindAsync(productId);
