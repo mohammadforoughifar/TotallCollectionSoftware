@@ -1828,6 +1828,7 @@ public partial class InventoryService : IInventoryService
                     throw new InvalidOperationException("انبار انتخاب‌شده برای کالا یافت نشد.");
             }
 
+            Db.ProductCategory? newCategory = null;
             Db.Product entity;
             if (dto.Id == 0)
             {
@@ -1903,8 +1904,9 @@ public partial class InventoryService : IInventoryService
                     var matching = await _db.ProductCategories.Where(c => c.Name == entity.Category).Select(c => c.Id).ToListAsync();
                     if (matching.Count == 0)
                     {
-                        _db.ProductCategories.Add(new Db.ProductCategory { Name = entity.Category, CreatedAt = DateTime.Now });
-                        entity.CategoryId = null; // text fallback until that new group has an ID
+                        newCategory = new Db.ProductCategory { Name = entity.Category, CreatedAt = DateTime.Now };
+                        _db.ProductCategories.Add(newCategory);
+                        entity.CategoryId = null;
                     }
                     else if (entity.CategoryId is not > 0 || !matching.Contains(entity.CategoryId.Value))
                         entity.CategoryId = matching.Count == 1 ? matching[0] : null;
@@ -1961,6 +1963,13 @@ public partial class InventoryService : IInventoryService
                 (!currentPrices.ContainsKey(entity.Id) && ShopInvoiceAmounts.IsWholePrice(dto.SalePrice)))
                 ShopPricingService.RecordCatalogPrice(_db, entity, previousSalePrice, _db.CurrentUserName);
             await _db.SaveChangesAsync();
+            // The generated category key is available only after the first save.
+            // Link the first product before posting stock or committing this transaction.
+            if (newCategory is not null)
+            {
+                entity.CategoryId = newCategory.Id;
+                await _db.SaveChangesAsync();
+            }
             if (dto.Id == 0)
                 await ApplyInitialQuantityAsync(entity, dto);
             else if (dto.InitialQuantity.HasValue)
