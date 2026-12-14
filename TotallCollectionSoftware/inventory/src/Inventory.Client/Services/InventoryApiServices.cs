@@ -467,6 +467,9 @@ public class OrderService : IOrderService
 
     public Task<Order?> GetLastPurchaseAsync(int productId)
         => _api.GetAsync<Order?>($"api/orders/last-purchase?productId={productId}");
+
+    public Task<ProductPurchasePriceHistoryDto> GetPurchasePriceHistoryAsync(int productId, int take = 200)
+        => _api.GetAsync<ProductPurchasePriceHistoryDto>($"api/orders/purchase-price-history?productId={productId}&take={take}");
 }
 
 /// <summary>پیاده‌سازی سرویس گزارش‌ها.</summary>

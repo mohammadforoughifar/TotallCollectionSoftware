@@ -217,6 +217,20 @@ public class OrdersController : ApiControllerBase
             : Ok(order);
     }
 
+    /// <summary>
+    /// تاریخچهٔ کامل قیمت خرید یک کالا از نخستین خرید تا امروز؛ چون بهای خرید را افشا
+    /// می‌کند همانند «آخرین خرید» به مجوز مستقل مشاهده سود نیاز دارد.
+    /// </summary>
+    [HttpGet("purchase-price-history")]
+    public async Task<ActionResult<ProductPurchasePriceHistoryDto>> PurchasePriceHistory(
+        [FromQuery] int productId, [FromQuery] int take = 200)
+    {
+        if (!await CanSeeProfitAsync())
+            return StatusCode(403, new { message = "مشاهده تاریخچهٔ قیمت خرید به مجوز مستقل مشاهده سود نیاز دارد." });
+        if (productId <= 0) return BadRequest(new { message = "کالای انتخاب‌شده معتبر نیست." });
+        return Ok(await _service.GetPurchasePriceHistoryAsync(productId, take));
+    }
+
     /// <summary>دریافت یک سند.</summary>
     [HttpGet("{id:int}")]
     public async Task<ActionResult<Order>> GetById(int id)
