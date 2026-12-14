@@ -1341,14 +1341,14 @@
     <ChildContent>
         <div data-order-child="@formKey" data-costing-dialog>
             <div class="d-flex flex-column gap-2">
-                @foreach (var (code, title, hint) in CostingMethods)
+                @foreach (var (costingCode, costingTitle, costingHint) in CostingMethods)
                 {
-                    <label class="costing-opt @(costingDraft == code ? "on" : "")" data-costing-option="@code">
+                    <label class="costing-opt @(costingDraft == costingCode ? "on" : "")" data-costing-option="@costingCode">
                         <input type="radio" name="costingMethod-@formKey" class="form-check-input mt-1"
-                               checked="@(costingDraft == code)" @onchange="() => PickCostingMethod(code)" />
+                               checked="@(costingDraft == costingCode)" @onchange="() => PickCostingMethod(costingCode)" />
                         <span>
-                            <b>@title <em dir="ltr">@code</em></b>
-                            <small>@hint</small>
+                            <b>@costingTitle <em dir="ltr">@costingCode</em></b>
+                            <small>@costingHint</small>
                         </span>
                     </label>
                 }
