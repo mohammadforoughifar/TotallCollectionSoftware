@@ -39,7 +39,12 @@ public partial class InventoryService : IInventoryService
             : new AppSettings { CostingMethod = s.CostingMethod, AllowNegativeStock = s.AllowNegativeStock, ItServerUrl = s.ItServerUrl, ItCompanyName = s.ItCompanyName, BaleBotToken = s.BaleBotToken, BaleSafirApiAccessKey = s.BaleSafirApiAccessKey, BaleSafirBotId = s.BaleSafirBotId, EitaaToken = s.EitaaToken, MessengerSenderNumber = s.MessengerSenderNumber, NotifyBannerMs = s.NotifyBannerMs, NotifyToastMs = s.NotifyToastMs,
                 // کلید پیامک هرگز بیرون نمی‌رود؛ فقط نشانهٔ کوتاه آن تا مدیر بداند ذخیره شده است.
                 KavenegarApiKey = null, KavenegarApiKeyHint = MaskKey(s.KavenegarApiKey),
-                KavenegarSender = s.KavenegarSender, KavenegarSdkSendEnabled = s.KavenegarSdkSendEnabled };
+                KavenegarSender = s.KavenegarSender, KavenegarSdkSendEnabled = s.KavenegarSdkSendEnabled,
+                CommissionModuleEnabled = s.CommissionModuleEnabled,
+                CommissionShopEnabled = s.CommissionShopEnabled,
+                CommissionSalesVisitEnabled = s.CommissionSalesVisitEnabled,
+                CommissionGoodsBasis = NormalizeCommissionBasis(s.CommissionGoodsBasis, "Profit"),
+                CommissionServiceBasis = NormalizeCommissionBasis(s.CommissionServiceBasis, "NetSales") };
     }
 
     public async Task<AppSettings> SaveSettingsAsync(AppSettings dto)
@@ -77,6 +82,11 @@ public partial class InventoryService : IInventoryService
         else if (!string.IsNullOrWhiteSpace(dto.KavenegarApiKey)) s.KavenegarApiKey = dto.KavenegarApiKey.Trim();
         s.KavenegarSender = string.IsNullOrWhiteSpace(dto.KavenegarSender) ? null : dto.KavenegarSender.Trim();
         s.KavenegarSdkSendEnabled = dto.KavenegarSdkSendEnabled;
+        s.CommissionModuleEnabled = dto.CommissionModuleEnabled;
+        s.CommissionShopEnabled = dto.CommissionShopEnabled;
+        s.CommissionSalesVisitEnabled = dto.CommissionSalesVisitEnabled;
+        s.CommissionGoodsBasis = NormalizeCommissionBasis(dto.CommissionGoodsBasis, "Profit");
+        s.CommissionServiceBasis = NormalizeCommissionBasis(dto.CommissionServiceBasis, "NetSales");
         await _db.SaveChangesAsync();
         return await GetSettingsAsync();
     }
@@ -95,6 +105,9 @@ public partial class InventoryService : IInventoryService
     /// <summary>اعتبارسنجی مدت نمایش (میلی‌ثانیه): ۰ = تا بستن دستی؛ در غیر این‌صورت بین ۵۰۰۰ تا ۳۶۰۰۰۰۰؛ خارج از بازه → مقدار پیش‌فرض.</summary>
     private static int SanitizeNotifyMs(int ms, int fallback)
         => ms == 0 ? 0 : (ms >= 5_000 && ms <= 3_600_000 ? ms : fallback);
+
+    internal static string NormalizeCommissionBasis(string? value, string fallback)
+        => SaleReferrerCommission.NormalizeBasis(value, fallback);
 
     /// <summary>
     /// استخراج شناسهٔ عددی بازو از توکن ربات بله (قالب «123456789:abc…»).
@@ -833,18 +846,35 @@ public partial class InventoryService : IInventoryService
         order.TotalProfit = order.Lines.Sum(l => l.Profit ?? 0);
 
         // پورسانت فقط از سود فروشگاه کم می‌شود، نه از مبلغ یا گردش مشتری.
-        // برای فاکتورهای جدید نرخ در زمان ثبت نگهداری شده و پس از برگشت،
-        // خدمات از مبلغ پس از تخفیفِ باقیمانده و کالا از سود مثبت محاسبه می‌شود.
-        if (order.ReferrerId is > 0 && order.ReferrerGoodsCommissionPercent is decimal goodsRate &&
+        // ماژول پورسانت اختیاری است (پیش‌فرض روشن برای سازگاری با رفتار فعلی).
+        // مبنای محاسبه برای کالا/خدمات از تنظیمات خوانده می‌شود.
+        var commissionEnabled = settings.CommissionModuleEnabled && settings.CommissionShopEnabled;
+        var goodsBasis = NormalizeCommissionBasis(settings.CommissionGoodsBasis, SaleReferrerCommission.BasisProfit);
+        var serviceBasis = NormalizeCommissionBasis(settings.CommissionServiceBasis, SaleReferrerCommission.BasisNetSales);
+
+        if (!commissionEnabled)
+        {
+            foreach (var l in order.Lines) l.Commission = 0m;
+            if (order.ReferrerId is > 0) order.CommissionAmount = 0m;
+        }
+        else if (order.ReferrerId is > 0 && order.ReferrerGoodsCommissionPercent is decimal goodsRate &&
             order.ReferrerServiceCommissionPercent is decimal serviceRate)
         {
             foreach (var l in order.Lines)
             {
                 var profit = l.Profit ?? 0m;
                 var remainingAfterDiscount = Math.Max(0m, l.AfterDiscount - retGoodsMap.GetValueOrDefault(l.Id));
-                l.Commission = l.IsService && !order.UsesLegacyCommissionPolicy
-                    ? SaleReferrerCommission.Service(remainingAfterDiscount, serviceRate)
-                    : SaleReferrerCommission.Goods(profit, l.IsService ? serviceRate : goodsRate);
+                // اسناد قدیمی (legacy): رفتار قبلی حفظ می‌شود (کالا/خدمت بر مبنای سود).
+                if (order.UsesLegacyCommissionPolicy)
+                {
+                    var legacyRate = l.IsService ? serviceRate : goodsRate;
+                    l.Commission = SaleReferrerCommission.Goods(profit, legacyRate);
+                }
+                else
+                {
+                    l.Commission = SaleReferrerCommission.ComputeLine(l.IsService, profit, remainingAfterDiscount,
+                        goodsRate, serviceRate, goodsBasis, serviceBasis);
+                }
             }
             order.CommissionAmount = order.Lines.Sum(l => l.Commission ?? 0m);
         }
@@ -853,13 +883,19 @@ public partial class InventoryService : IInventoryService
         // این مبلغ جای محاسبهٔ درصدی معرف را می‌گیرد، ولی سود خالص هرگز منفی نمی‌شود:
         // مبلغ بیشتر از سود سند به سود سند محدود می‌شود (CommissionClamped) تا نمایش
         // هیچ‌گاه سود منفی نشان ندهد؛ در مسیر ثبت، سرور چنین سندی را با خطای فارسی رد می‌کند.
-        if (order.Type == TransactionType.Sale && order.CommissionIsManual &&
+        if (commissionEnabled && order.Type == TransactionType.Sale && order.CommissionIsManual &&
             order.CommissionOverrideAmount is decimal manualCommission)
         {
             var cap = Math.Max(0m, order.TotalProfit ?? 0m);
             order.CommissionClamped = manualCommission > cap;
             order.CommissionAmount = order.CommissionClamped ? cap : manualCommission;
             DistributeManualCommission(order, order.CommissionAmount.Value);
+        }
+        else if (!commissionEnabled && order.Type == TransactionType.Sale && order.CommissionIsManual)
+        {
+            order.CommissionClamped = false;
+            order.CommissionAmount = 0m;
+            foreach (var l in order.Lines) l.Commission = 0m;
         }
 
         // نرخ تاریخی اسناد قدیمی بازسازی نمی‌شود؛ سیاست قبلی آن‌ها تغییر نمی‌کند.

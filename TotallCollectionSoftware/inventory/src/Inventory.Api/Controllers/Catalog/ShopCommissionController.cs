@@ -133,7 +133,12 @@ public class ShopCommissionController : ApiControllerBase
         {
             accounts,
             expenseAccountId = settings?.CommissionExpenseAccountId,
-            payableAccountId = settings?.CommissionPayableAccountId
+            payableAccountId = settings?.CommissionPayableAccountId,
+            commissionModuleEnabled = settings?.CommissionModuleEnabled ?? true,
+            commissionShopEnabled = settings?.CommissionShopEnabled ?? true,
+            commissionSalesVisitEnabled = settings?.CommissionSalesVisitEnabled ?? true,
+            commissionGoodsBasis = settings?.CommissionGoodsBasis ?? "Profit",
+            commissionServiceBasis = settings?.CommissionServiceBasis ?? "NetSales"
         });
     }
 
@@ -141,13 +146,24 @@ public class ShopCommissionController : ApiControllerBase
     {
         public int? ExpenseAccountId { get; set; }
         public int? PayableAccountId { get; set; }
+        public bool? CommissionModuleEnabled { get; set; }
+        public bool? CommissionShopEnabled { get; set; }
+        public bool? CommissionSalesVisitEnabled { get; set; }
+        public string? CommissionGoodsBasis { get; set; }
+        public string? CommissionServiceBasis { get; set; }
     }
 
-    /// <summary>ذخیرهٔ دو حساب سند حسابداری خودکار پورسانت.</summary>
+    /// <summary>ذخیرهٔ حساب‌های سند خودکار پورسانت و تنظیمات ماژول پورسانت.</summary>
     [HttpPut("accounting-accounts")]
     public async Task<ActionResult> SaveAccountingAccounts([FromBody] CommissionAccountsCommand cmd)
     {
         if (!await AllowedAsync(true)) return Deny(true);
+        static string NormalizeBasis(string? value, string fallback)
+        {
+            var v = (value ?? "").Trim();
+            return v is "Profit" or "NetSales" ? v : fallback;
+        }
+
         var ids = new[] { cmd.ExpenseAccountId, cmd.PayableAccountId }.Where(x => x is > 0).Select(x => x!.Value).ToList();
         if (ids.Count > 0)
         {
@@ -165,8 +181,13 @@ public class ShopCommissionController : ApiControllerBase
         }
         settings.CommissionExpenseAccountId = cmd.ExpenseAccountId is > 0 ? cmd.ExpenseAccountId : null;
         settings.CommissionPayableAccountId = cmd.PayableAccountId is > 0 ? cmd.PayableAccountId : null;
+        if (cmd.CommissionModuleEnabled.HasValue) settings.CommissionModuleEnabled = cmd.CommissionModuleEnabled.Value;
+        if (cmd.CommissionShopEnabled.HasValue) settings.CommissionShopEnabled = cmd.CommissionShopEnabled.Value;
+        if (cmd.CommissionSalesVisitEnabled.HasValue) settings.CommissionSalesVisitEnabled = cmd.CommissionSalesVisitEnabled.Value;
+        if (cmd.CommissionGoodsBasis is not null) settings.CommissionGoodsBasis = NormalizeBasis(cmd.CommissionGoodsBasis, settings.CommissionGoodsBasis);
+        if (cmd.CommissionServiceBasis is not null) settings.CommissionServiceBasis = NormalizeBasis(cmd.CommissionServiceBasis, settings.CommissionServiceBasis);
         await _db.SaveChangesAsync();
-        return Ok(new { message = "حساب‌های سند پورسانت ذخیره شد." });
+        return Ok(new { message = "تنظیمات پورسانت ذخیره شد." });
     }
 
     // ---------------- نوشتن ----------------

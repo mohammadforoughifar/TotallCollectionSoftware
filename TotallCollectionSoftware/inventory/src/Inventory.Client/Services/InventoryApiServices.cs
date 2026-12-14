@@ -743,9 +743,8 @@ public class ShopCommissionClient : IShopCommissionClient
     public Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync()
         => _api.GetAsync<CommissionAccountingAccountsDto>("api/shop-commissions/accounting-accounts");
 
-    public async Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId)
-        => await _api.PutAsync<object>("api/shop-commissions/accounting-accounts",
-            new { expenseAccountId, payableAccountId });
+    public async Task SaveAccountingAccountsAsync(CommissionAccountingAccountsDto command)
+        => await _api.PutAsync<object>("api/shop-commissions/accounting-accounts", command);
 
     public Task<CommissionBatchResult> AddBatchAsync(CommissionBatchPaymentCommand command)
         => _api.PostAsync<CommissionBatchResult>("api/shop-commissions/payments/batch", command);

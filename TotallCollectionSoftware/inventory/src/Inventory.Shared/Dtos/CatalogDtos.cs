@@ -91,6 +91,22 @@ public class AppSettings
 
     /// <summary>جداکننده اجزای کد کالا (خالی = بدون جداکننده مانند 01020001، یا - یا /)</summary>
     public string? CodeDelimiter { get; set; } = "";
+
+    // ---------- ماژول پورسانت (Shop + SalesVisit) ----------
+    /// <summary>سوئیچ اصلی ماژول پورسانت. پیش‌فرض روشن برای سازگاری؛ قابل خاموش کردن.</summary>
+    public bool CommissionModuleEnabled { get; set; } = true;
+
+    /// <summary>اعمال پورسانت روی فروش‌های فروشگاه (Shop).</summary>
+    public bool CommissionShopEnabled { get; set; } = true;
+
+    /// <summary>اعمال پورسانت روی جریان ویزیتوری (SalesVisit).</summary>
+    public bool CommissionSalesVisitEnabled { get; set; } = true;
+
+    /// <summary>مبنای پورسانت کالا: Profit | NetSales</summary>
+    public string CommissionGoodsBasis { get; set; } = "Profit";
+
+    /// <summary>مبنای پورسانت خدمات: NetSales | Profit</summary>
+    public string CommissionServiceBasis { get; set; } = "NetSales";
 }
 
 /// <summary>معرف (بازاریاب).</summary>

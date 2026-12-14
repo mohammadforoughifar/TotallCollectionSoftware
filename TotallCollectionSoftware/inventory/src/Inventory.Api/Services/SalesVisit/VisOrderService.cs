@@ -1687,12 +1687,39 @@ public class VisOrderService : IVisOrderService
                 .Select(o => o.TotalNet).ToListAsync()).Sum()
         };
 
-        // Commission is a separate referrer setting, never the visitor discount cap.
-        if (actor.ReferrerId is > 0)
+        // برآورد پورسانت: فقط وقتی ماژول پورسانت و کانال ویزیتوری فعال است.
+        // (محاسبهٔ قطعی هنگام تبدیل به فروش فروشگاه و از طریق دفتر پورسانت قفل می‌شود.)
+        var commissionSettings = await _db.AppSettings.AsNoTracking().Select(s => new
         {
-            var pct = await _db.Referrers.IgnoreQueryFilters().Where(r => r.Id == actor.ReferrerId)
-                .Select(r => r.GoodsCommissionPercent).FirstOrDefaultAsync();
-            if (pct > 0) stats.CommissionEstimate = Math.Round(stats.InvoicedAmount * pct / 100m, 0);
+            s.CommissionModuleEnabled,
+            s.CommissionSalesVisitEnabled,
+            s.CommissionShopEnabled,
+            s.CommissionGoodsBasis,
+            s.CommissionServiceBasis
+        }).FirstOrDefaultAsync();
+        var commissionEnabled = commissionSettings is null
+            ? false
+            : commissionSettings.CommissionModuleEnabled && (commissionSettings.CommissionSalesVisitEnabled || commissionSettings.CommissionShopEnabled);
+
+        if (commissionEnabled && actor.ReferrerId is > 0)
+        {
+            var referrer = await _db.Referrers.IgnoreQueryFilters().Where(r => r.Id == actor.ReferrerId)
+                .Select(r => new { r.GoodsCommissionPercent, r.ServiceCommissionPercent }).FirstOrDefaultAsync();
+            if (referrer is not null)
+            {
+                var basis = SaleReferrerCommission.NormalizeBasis(commissionSettings?.CommissionGoodsBasis, SaleReferrerCommission.BasisProfit);
+                // برآورد ساده: برای مبنای مبلغ خالص از درصد کالا/خدمات میانگین نمی‌گیریم؛
+                // چون تفکیک کالا/خدمات اینجا در دسترس نیست، از درصد کالا به‌عنوان نرخ تقریبی استفاده می‌کنیم.
+                // عدد نهایی بعد از ثبت فروش واقعی در دفتر پورسانت قفل می‌شود.
+                var pct = referrer.GoodsCommissionPercent > 0 ? referrer.GoodsCommissionPercent : referrer.ServiceCommissionPercent;
+                if (pct > 0)
+                {
+                    var baseAmount = stats.InvoicedAmount;
+                    // در مبنای سود، بدون دسترسی به بهای تمام‌شدهٔ واقعی نمی‌توان سود را دقیق حساب کرد؛
+                    // بنابراین برآورد محافظه‌کارانه صفر نمی‌شود اما همان مبلغ فاکتور × درصد کالا نمایش داده می‌شود.
+                    stats.CommissionEstimate = Math.Round(baseAmount * pct / 100m, 0);
+                }
+            }
         }
 
         return stats;

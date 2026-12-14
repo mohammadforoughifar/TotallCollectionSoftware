@@ -309,6 +309,18 @@ public class CommissionAccountingAccountsDto
     public List<CommissionAccountPick> Accounts { get; set; } = new();
     public int? ExpenseAccountId { get; set; }
     public int? PayableAccountId { get; set; }
+
+    // ---------- تنظیمات ماژول پورسانت (اختیاری) ----------
+    /// <summary>سوئیچ اصلی ماژول پورسانت. پیش‌فرض روشن برای سازگاری؛ قابل خاموش کردن.</summary>
+    public bool CommissionModuleEnabled { get; set; } = true;
+    /// <summary>اعمال پورسانت روی فروش‌های فروشگاه (Shop).</summary>
+    public bool CommissionShopEnabled { get; set; } = true;
+    /// <summary>اعمال پورسانت روی جریان ویزیتوری (SalesVisit).</summary>
+    public bool CommissionSalesVisitEnabled { get; set; } = true;
+    /// <summary>مبنای پورسانت کالا: Profit | NetSales</summary>
+    public string CommissionGoodsBasis { get; set; } = "Profit";
+    /// <summary>مبنای پورسانت خدمات: NetSales | Profit</summary>
+    public string CommissionServiceBasis { get; set; } = "NetSales";
 }
 
 /// <summary>یک سطر کارت حساب معرف.</summary>

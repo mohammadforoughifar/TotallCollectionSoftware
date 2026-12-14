@@ -83,4 +83,26 @@ public class AppSetting
 
     /// <summary>حساب «بدهی پورسانت فروش» (بستانکار هنگام پرداخت).</summary>
     public int? CommissionPayableAccountId { get; set; }
+
+    // ---------- ماژول پورسانت (Shop + SalesVisit) ----------
+    /// <summary>سوئیچ اصلی ماژول پورسانت. پیش‌فرض روشن برای سازگاری با رفتار فعلی؛ کسب‌وکارهای بدون پورسانت می‌توانند خاموش کنند.</summary>
+    public bool CommissionModuleEnabled { get; set; } = true;
+
+    /// <summary>اعمال پورسانت روی فروش‌های فروشگاه (Shop). فقط وقتی ماژول فعال است اثر دارد.</summary>
+    public bool CommissionShopEnabled { get; set; } = true;
+
+    /// <summary>اعمال پورسانت روی جریان ویزیتوری (SalesVisit). فقط وقتی ماژول فعال است اثر دارد.</summary>
+    public bool CommissionSalesVisitEnabled { get; set; } = true;
+
+    /// <summary>
+    /// مبنای پورسانت سطرهای کالا: Profit = درصد از سود ناخالص (فی فروش − بهای تمام‌شده)،
+    /// NetSales = درصد از مبلغ خالص فروش سطر (بعد از تخفیف).
+    /// </summary>
+    [MaxLength(20)] public string CommissionGoodsBasis { get; set; } = "Profit";
+
+    /// <summary>
+    /// مبنای پورسانت سطرهای خدمات: NetSales = درصد از مبلغ خالص فروش سطر (بعد از تخفیف)،
+    /// Profit = درصد از سود ناخالص.
+    /// </summary>
+    [MaxLength(20)] public string CommissionServiceBasis { get; set; } = "NetSales";
 }

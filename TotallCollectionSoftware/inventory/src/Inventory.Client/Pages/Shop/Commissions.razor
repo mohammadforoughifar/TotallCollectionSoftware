@@ -31,7 +31,7 @@
                 <div class="commission-more-menu">
                     <button @onclick="OpenBatch"><i class="bi bi-people"></i> پرداخت گروهی</button>
                     <button @onclick="OpenResync" disabled="@busy"><i class="bi bi-arrow-repeat"></i> بازسازی پورسانت دوره</button>
-                    <button @onclick="OpenAccounts"><i class="bi bi-sliders"></i> تنظیم حساب‌های مالی</button>
+                    <button @onclick="OpenAccounts"><i class="bi bi-sliders"></i> تنظیمات پورسانت</button>
                     <button @onclick='() => Export("pdf")' disabled="@exporting"><i class="bi bi-printer"></i> چاپ گزارش</button>
                 </div>
             </details>
@@ -45,6 +45,12 @@
 @if (!string.IsNullOrEmpty(error))
 {
     <div class="alert alert-danger" role="alert">@error</div>
+}
+@if (!commissionModuleEnabled)
+{
+    <div class="alert alert-warning" role="alert">
+        ماژول پورسانت خاموش است؛ پورسانت جدید محاسبه/ثبت نمی‌شود. برای فعال‌سازی از «تنظیمات پورسانت» استفاده کنید.
+    </div>
 }
 
 <div class="card">
@@ -744,9 +750,48 @@
     </Footer>
 </Modal>
 
-<Modal Visible="showAccounts" Title="حساب‌های سند خودکار پورسانت" OnClose="() => showAccounts = false">
+<Modal Visible="showAccounts" Title="تنظیمات پورسانت (اختیاری)" OnClose="() => showAccounts = false">
     <ChildContent>
         <div class="row g-3">
+            <div class="col-12">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="commEnabled" @bind="accounting.CommissionModuleEnabled" />
+                    <label class="form-check-label fw-bold" for="commEnabled">فعال‌سازی ماژول پورسانت</label>
+                </div>
+                <div class="fs-8 text-muted mt-1">پیش‌فرض خاموش برای کسب‌وکارهای بدون پورسانت. وقتی خاموش باشد، پورسانت جدید محاسبه/ثبت نمی‌شود.</div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="commShop" @bind="accounting.CommissionShopEnabled" disabled="@(!accounting.CommissionModuleEnabled)" />
+                    <label class="form-check-label" for="commShop">اعمال روی فروشگاه (Shop)</label>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="commVisit" @bind="accounting.CommissionSalesVisitEnabled" disabled="@(!accounting.CommissionModuleEnabled)" />
+                    <label class="form-check-label" for="commVisit">اعمال روی ویزیتوری (SalesVisit)</label>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">مبنای پورسانت کالا</label>
+                <select class="form-select" @bind="accounting.CommissionGoodsBasis" disabled="@(!accounting.CommissionModuleEnabled)">
+                    <option value="Profit">سود ناخالص (فی فروش − بهای تمام‌شده)</option>
+                    <option value="NetSales">مبلغ خالص فروش (بعد از تخفیف)</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">مبنای پورسانت خدمات</label>
+                <select class="form-select" @bind="accounting.CommissionServiceBasis" disabled="@(!accounting.CommissionModuleEnabled)">
+                    <option value="NetSales">مبلغ خالص فروش (بعد از تخفیف)</option>
+                    <option value="Profit">سود ناخالص</option>
+                </select>
+                <div class="fs-8 text-muted mt-1">پیش‌فرض پیشنهادی: کالا = سود ناخالص، خدمات = مبلغ خالص فروش.</div>
+            </div>
+
+            <div class="col-12"><hr class="my-1" /></div>
+
             <div class="col-12">
                 <label class="form-label">حساب بدهی پورسانت (یا هزینهٔ پورسانت)</label>
                 <select class="form-select" @bind="accounting.ExpenseAccountId">
@@ -1035,6 +1080,8 @@
     private readonly HashSet<int> selectedPayments = new();
     private string resyncNote = "";
 
+    private bool commissionModuleEnabled = true;
+
     protected override async Task OnInitializedAsync()
     {
         Rt.DataChanged += OnShopDashboardChanged;
@@ -1043,6 +1090,7 @@
         var (jy, jm, _) = PersianDate.FromGregorian(today);
         from = PersianDate.ToGregorian(jy, jm, 1);
         to = today;
+        try { var acc = await CommissionSvc.GetAccountingAccountsAsync(); commissionModuleEnabled = acc.CommissionModuleEnabled; } catch { }
         await LoadAll();
     }
 
@@ -1274,6 +1322,8 @@
             accounting = await CommissionSvc.GetAccountingAccountsAsync();
             accounting.ExpenseAccountId ??= 0;
             accounting.PayableAccountId ??= 0;
+            accounting.CommissionGoodsBasis = string.IsNullOrWhiteSpace(accounting.CommissionGoodsBasis) ? "Profit" : accounting.CommissionGoodsBasis;
+            accounting.CommissionServiceBasis = string.IsNullOrWhiteSpace(accounting.CommissionServiceBasis) ? "NetSales" : accounting.CommissionServiceBasis;
             showAccounts = true;
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
@@ -1284,10 +1334,18 @@
         busy = true;
         try
         {
-            await CommissionSvc.SaveAccountingAccountsAsync(
-                accounting.ExpenseAccountId is > 0 ? accounting.ExpenseAccountId : null,
-                accounting.PayableAccountId is > 0 ? accounting.PayableAccountId : null);
-            Toast.Success("حساب‌های سند پورسانت ذخیره شد.");
+            await CommissionSvc.SaveAccountingAccountsAsync(new CommissionAccountingAccountsDto
+            {
+                ExpenseAccountId = accounting.ExpenseAccountId is > 0 ? accounting.ExpenseAccountId : null,
+                PayableAccountId = accounting.PayableAccountId is > 0 ? accounting.PayableAccountId : null,
+                CommissionModuleEnabled = accounting.CommissionModuleEnabled,
+                CommissionShopEnabled = accounting.CommissionShopEnabled,
+                CommissionSalesVisitEnabled = accounting.CommissionSalesVisitEnabled,
+                CommissionGoodsBasis = accounting.CommissionGoodsBasis,
+                CommissionServiceBasis = accounting.CommissionServiceBasis
+            });
+            commissionModuleEnabled = accounting.CommissionModuleEnabled;
+            Toast.Success("تنظیمات پورسانت ذخیره شد.");
             showAccounts = false;
             await LoadAll();
         }

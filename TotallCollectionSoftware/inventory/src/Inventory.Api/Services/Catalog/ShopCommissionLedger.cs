@@ -32,6 +32,16 @@ public static class ShopCommissionLedger
     {
         if (order.Type != TransactionType.Sale) return false;
 
+        // ماژول پورسانت اختیاری است: وقتی خاموش باشد، پورسانت جدید ثبت نمی‌شود.
+        // برای حفظ سوابق موجود، در حالت خاموش معکوس خودکار هم انجام نمی‌دهیم.
+        var commissionEnabled = await db.AppSettings.AsNoTracking()
+            .Select(s => new { s.CommissionModuleEnabled, s.CommissionShopEnabled })
+            .FirstOrDefaultAsync();
+        var shopEnabled = commissionEnabled is null
+            ? true
+            : commissionEnabled.CommissionModuleEnabled && commissionEnabled.CommissionShopEnabled;
+        if (!shopEnabled) return false;
+
         var active = await db.ShopCommissionEntries
             .Where(e => e.TransactionId == order.Id && e.ReversalDate == null && e.Kind == CommissionEntryKind.Accrual)
             .ToListAsync();

@@ -289,7 +289,7 @@ public interface IShopCommissionClient
     Task<CommissionPaymentDto> ReversePaymentAsync(int id, string reason);
     Task<CommissionResyncResult> ResyncAsync(DateTime? from, DateTime? to, bool withVoucher = false);
     Task<CommissionAccountingAccountsDto> GetAccountingAccountsAsync();
-    Task SaveAccountingAccountsAsync(int? expenseAccountId, int? payableAccountId);
+    Task SaveAccountingAccountsAsync(CommissionAccountingAccountsDto command);
 
     // فاز ۳ — پرداخت گروهی، کارت حساب، دوره‌ها و اعلان
     Task<CommissionBatchResult> AddBatchAsync(CommissionBatchPaymentCommand command);
