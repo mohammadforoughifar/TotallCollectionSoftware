@@ -303,7 +303,7 @@ else
                             <div class="mi-customer-name">@(string.IsNullOrWhiteSpace(vm.CustomerName) ? "مشتری ثبت نشده" : vm.CustomerName)</div>
                             @if (!string.IsNullOrWhiteSpace(vm.CustomerType))
                             {
-                                <span class="mi-type-badge @(vm.CustomerType == "حقوقی" ? "legal" : "real")">@vm.CustomerType</span>
+                                <span class="mi-type-badge @(TypeBadgeClass(vm.CustomerType))">@vm.CustomerType</span>
                             }
                         </div>
                     </div>
@@ -312,7 +312,7 @@ else
                         @if (!string.IsNullOrWhiteSpace(vm.CustomerNationalId))
                         {
                             <div class="mi-kv-row">
-                                <span class="mi-kv-lbl"><i class="bi bi-person-badge" aria-hidden="true"></i> @(vm.CustomerType == "حقوقی" ? "شمارهٔ ثبت" : "کد ملی")</span>
+                                <span class="mi-kv-lbl"><i class="bi bi-person-badge" aria-hidden="true"></i> @IdLabel(vm.CustomerType)</span>
                                 <div class="mi-codechip" title="کپی" @onclick="() => CopyText(vm.CustomerNationalId!)">
                                     <i class="bi bi-clipboard" aria-hidden="true"></i><span>@vm.CustomerNationalId</span>
                                 </div>
@@ -646,6 +646,24 @@ else
     private VMCustomerList? buyer;
     private bool loading = true, acting;
     private string? loadError;
+
+    /// <summary>برچسب فیلد شناسه خریدار بر اساس نوع شخص.</summary>
+    private static string IdLabel(string? type) => type switch
+    {
+        "حقوقی" => "شناسه ملی",
+        "مشارکت مدنی" => "شناسه مشارکت مدنی",
+        "اتباع غیرایرانی" => "کد فراگیر اتباع غیرایرانی",
+        _ => "کد ملی"
+    };
+
+    /// <summary>کلاس badge نوع شخص — مشارکت مدنی رنگ جداگانه دارد.</summary>
+    private static string TypeBadgeClass(string? type) => type switch
+    {
+        "حقوقی" => "legal",
+        "مشارکت مدنی" => "partnership",
+        "اتباع غیرایرانی" => "foreign",
+        _ => "real"
+    };
 
     private bool Can(string permission) => Auth.IsAdmin || Auth.Has(permission);
     private bool CanPreview => Can("Moadian.InvoicePreview");

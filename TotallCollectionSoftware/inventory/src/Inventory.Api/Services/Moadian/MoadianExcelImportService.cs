@@ -433,16 +433,18 @@ public sealed class MoadianExcelImportService(IConnectService connectService, Ap
     private static string NormalizeIdentity(string? value) =>
         new string(Fa.ToEn(value ?? "").Trim().Where(c => !char.IsWhiteSpace(c) && c != '-' && c != '\u200c').ToArray());
 
+    /// <summary>
+    /// نرمال‌سازی نوع شخص از اکسل.
+    /// چهار نوع مجاز سامانه مودیان پذیرفته می‌شود: حقیقی، حقوقی، مشارکت مدنی، اتباع غیرایرانی.
+    /// مقدار خالی → «حقیقی» (سازگاری با فایل‌های قدیمی)؛ مقدار ناشناخته → خطای سطر.
+    /// </summary>
     private static string NormalizeCustomerType(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return "حقیقی";
-        var normalized = value.Trim().Replace("ي", "ی").Replace("ك", "ک").Replace("\u200c", "");
-        return normalized switch
-        {
-            "حقیقی" or "شخص حقیقی" => "حقیقی",
-            "حقوقی" or "شخص حقوقی" => "حقوقی",
-            _ => throw new InvalidOperationException("نوع شخص باید «حقیقی» یا «حقوقی» باشد.")
-        };
+        if (string.IsNullOrWhiteSpace(value)) return MoadianPersonType.Real;
+        if (!MoadianPersonType.IsValid(value))
+            throw new InvalidOperationException(
+                "نوع شخص باید یکی از «حقیقی»، «حقوقی»، «مشارکت مدنی» یا «اتباع غیرایرانی» باشد.");
+        return MoadianPersonType.Normalize(value);
     }
 
     private static string? EmptyToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

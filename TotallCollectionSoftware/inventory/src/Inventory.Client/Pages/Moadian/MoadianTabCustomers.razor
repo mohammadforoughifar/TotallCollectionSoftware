@@ -99,7 +99,7 @@ else
                                 <tr>
                                     <td class="fw-semibold">@c.Name</td>
                                     <td>
-                                        <span class="badge @(c.Type == "حقوقی" ? "badge-soft-primary" : "badge-soft-success")">
+                                        <span class="badge @TypeBadgeClass(c.Type)">
                                             @(string.IsNullOrEmpty(c.Type) ? "—" : c.Type)
                                         </span>
                                     </td>
@@ -132,17 +132,33 @@ else
             <select class="form-select" value="@form.Type" @onchange="e => form.Type = e.Value?.ToString()">
                 <option value="حقیقی">حقیقی</option>
                 <option value="حقوقی">حقوقی</option>
+                <option value="مشارکت مدنی">مشارکت مدنی</option>
+                <option value="اتباع غیرایرانی">اتباع غیرایرانی</option>
             </select>
         </div>
     </div>
     <div class="row g-2 mt-1">
         <div class="col-md-6">
-            <label class="form-label">@(form.Type == "حقوقی" ? "شماره ثبت شرکت" : "کد ملی")</label>
-            <input class="form-control num" dir="ltr" value="@form.NationalID" @oninput="e => form.NationalID = e.Value?.ToString()" />
+            <label class="form-label">
+                @IdLabel
+                <small class="text-muted">(@IdLength رقم)</small>
+            </label>
+            <input class="form-control num" dir="ltr" value="@form.NationalID"
+                   maxlength="@IdLength"
+                   title="@($"{IdLabel} باید {IdLength} رقم باشد")"
+                   @oninput="e => form.NationalID = e.Value?.ToString()" />
         </div>
         <div class="col-md-6">
-            <label class="form-label">شماره اقتصادی</label>
-            <input class="form-control num" dir="ltr" value="@form.EconomicNumber" @oninput="e => form.EconomicNumber = e.Value?.ToString()" />
+            <label class="form-label">
+                شماره اقتصادی
+                @if (NeedsEconomic) { <span class="text-danger" title="برای حقوقی و مشارکت مدنی الزامی است">*</span> }
+            </label>
+            <input class="form-control num" dir="ltr" value="@form.EconomicNumber"
+                   @oninput="e => form.EconomicNumber = e.Value?.ToString()" />
+            @if (NeedsEconomic)
+            {
+                <div class="form-text">برای شخص حقوقی و مشارکت مدنی، درج شماره اقتصادی الزامی است.</div>
+            }
         </div>
     </div>
     <div class="row g-2 mt-1">
@@ -201,6 +217,30 @@ else
     private void ClearSearch() { search = ""; }
 
     private bool showForm;
+    /// <summary>برچسب فیلد شناسه بر اساس نوع شخص — مشارکت مدنی «شناسه مشارکت مدنی» می‌خواهد.</summary>
+    private string IdLabel => form.Type switch
+    {
+        "حقوقی" => "شناسه ملی",
+        "مشارکت مدنی" => "شناسه مشارکت مدنی",
+        "اتباع غیرایرانی" => "کد فراگیر اتباع غیرایرانی",
+        _ => "کد ملی"
+    };
+
+    /// <summary>آیا شمارهٔ اقتصادی الزامی است؟ (حقوقی و مشارکت مدنی)</summary>
+    private bool NeedsEconomic => form.Type is "حقوقی" or "مشارکت مدنی";
+
+    /// <summary>طول مورد انتظار شناسه — حقوقی و مشارکت مدنی ۱۱ رقم، بقیه ۱۰ رقم.</summary>
+    private int IdLength => form.Type is "حقوقی" or "مشارکت مدنی" ? 11 : 10;
+
+    /// <summary>رنگ badge نوع شخص در جدول.</summary>
+    private static string TypeBadgeClass(string? type) => type switch
+    {
+        "حقوقی" => "badge-soft-primary",
+        "مشارکت مدنی" => "badge-soft-warning",
+        "اتباع غیرایرانی" => "badge-soft-info",
+        _ => "badge-soft-success"
+    };
+
     private VMCustomerList form = new() { Type = "حقیقی" };
     private string? formError;
     private bool saving;

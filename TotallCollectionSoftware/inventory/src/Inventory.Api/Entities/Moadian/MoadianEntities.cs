@@ -14,7 +14,7 @@ public class CpInfo
     public int Id { get; set; }
     /// <summary>اتصال به شرکت داخلی سیستم (معادل CompanyId پروژه مبدأ).</summary>
     public int? CompanyId { get; set; }
-    /// <summary>«حقیقی» / «حقوقی»</summary>
+    /// <summary>نوع شخص: «حقیقی» / «حقوقی» / «مشارکت مدنی» / «اتباع غیرایرانی» (See MoadianPersonType).</summary>
     public string? Type { get; set; }
     public string? EconomicNumber { get; set; }
     public string? PersianName { get; set; }
@@ -24,7 +24,7 @@ public class CpInfo
     public bool IsDelete { get; set; }
 }
 
-/// <summary>مشتری صورتحساب مودیان (حقیقی/حقوقی).</summary>
+/// <summary>مشتری صورتحساب مودیان (حقیقی/حقوقی/مشارکت مدنی/اتباع غیرایرانی).</summary>
 public class Customer
 {
     public int Id { get; set; }

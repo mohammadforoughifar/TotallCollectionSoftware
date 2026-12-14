@@ -514,7 +514,7 @@ namespace Inventory.Api.Services.Moadian
                                 Tins = cpInfo.EconomicNumber,
                                 Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.PostalCode,
                                 Tprdis = bodyItems.Sum(x => x.Prdis),
                                 Tdis = bodyItems.Sum(x => x.Dis),
@@ -660,7 +660,7 @@ namespace Inventory.Api.Services.Moadian
                                 Tins = cpInfo.EconomicNumber,
                                 Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(newInvoice.TypePattern)) ? null : customer.PostalCode,
                                 Tprdis = bodyItems.Sum(x => x.Prdis),
                                 Tdis = bodyItems.Sum(x => x.Dis),
@@ -1536,6 +1536,9 @@ context.Customers.Any(x =>
 
                             var customer = context.Customers.Where(c => c.Id == invoiceForEdit.CustomerId).FirstOrDefault();
                             var cpInfo = context.CPInfos.Where(c => c.Id == invoiceForEdit.CpInfo).FirstOrDefault();
+                            var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoiceForEdit.TypePattern));
+                            if (buyerIdErr is not null)
+                                return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
                             ////
                             //foreach (var c in invoiceItem)
                             //{
@@ -1591,7 +1594,7 @@ context.Customers.Any(x =>
                                 Tins = cpInfo.EconomicNumber,
                                 Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.PostalCode,
                                 Tprdis = bodyItems.Sum(x => x.Prdis),
                                 Tdis = bodyItems.Sum(x => x.Dis),
@@ -1773,7 +1776,9 @@ context.Customers.Any(x =>
 
                         var customer = context.Customers.Where(c => c.Id == invoiceForEdit.CustomerId).FirstOrDefault();
                         var cpInfo = context.CPInfos.Where(c => c.Id == invoice.CpInfo).FirstOrDefault();
-
+                        var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoiceForEdit.TypePattern));
+                        if (buyerIdErr is not null)
+                            return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
                         string taxNumber = string.IsNullOrEmpty(invoiceForEdit.NewTaxNumber) ? invoiceForEdit.TaxNumber : invoiceForEdit.NewTaxNumber;
 
                         var bodyItems = invoiceItem.Select(item =>
@@ -1808,7 +1813,7 @@ context.Customers.Any(x =>
                             Tins = cpInfo.EconomicNumber,
                             Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoiceForEdit.TypePattern)) ? null : customer.PostalCode,
                             Tprdis = bodyItems.Sum(x => x.Prdis),
                             Tdis = bodyItems.Sum(x => x.Dis),
@@ -1921,6 +1926,40 @@ context.Customers.Any(x =>
         {
             if (IsNoBuyerDisclosureType(SafeInvoiceType(typePattern)) && pamentType != 1)
                 return "صورتحساب نوع دوم/سوم (بدون افشای اطلاعات خریدار) فقط با نوع پرداخت «نقدی» قابل ارسال است؛ نوع پرداخت را «نقدی» کنید.";
+            return null;
+        }
+
+        /// <summary>
+        /// اعتبارسنجی شناسهٔ خریدار پیش از ارسال.
+        ///
+        /// چرا لازم است؟ SDK هیچ اعتبارسنجی‌ای روی tob/bid ندارد و مقدار
+        /// اشتباه را بی‌صدا می‌فرستد؛ مودیان هم ممکن است بپذیرد ولی نوع شخص
+        /// را اشتباه ثبت کند. این متد جلوی آن را می‌گیرد.
+        ///
+        /// قواعد (مطابق مشخصات سرادم):
+        ///   • حقوقی و مشارکت مدنی → شناسه ۱۱ رقمی + شمارهٔ اقتصادی الزامی
+        ///   • حقیقی و اتباع غیرایرانی → شناسه ۱۰ رقمی (+ کد پستی در نوع اول)
+        /// </summary>
+        private static string? ValidateBuyerIdentity(
+            string? customerType, string? nationalId, string? economicNumber, int invoiceType)
+        {
+            // نوع ۲/۳ اطلاعات خریدار را افشا نمی‌کند → بررسی لازم نیست
+            if (IsNoBuyerDisclosureType(invoiceType)) return null;
+
+            var type = MoadianPersonType.Normalize(customerType);
+            var id = (nationalId ?? "").Trim();
+            var econ = (economicNumber ?? "").Trim();
+
+            if (id.Length == 0)
+                return $"شناسهٔ خریدار ({MoadianPersonType.IdLabel(type)}) برای صورتحساب نوع اول الزامی است.";
+
+            var expected = MoadianPersonType.IdLength(type);
+            if (!id.All(char.IsDigit) || id.Length != expected)
+                return $"برای «{type}» مقدار {MoadianPersonType.IdLabel(type)} باید دقیقاً {expected} رقم عددی باشد (مقدار فعلی: «{id}»).";
+
+            if (MoadianPersonType.NeedsEconomicNumber(type) && econ.Length == 0)
+                return $"برای خریدار «{type}» درج «شماره اقتصادی» الزامی است.";
+
             return null;
         }
 
@@ -3171,7 +3210,9 @@ context.Customers.Any(x =>
 
                         var customer = context.Customers.Where(c => c.Id == invoice.CustomerId).FirstOrDefault();
                         var cpInfo = context.CPInfos.Where(c => c.Id == invoice.CpInfo).FirstOrDefault();
-
+                        var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoice.TypePattern));
+                        if (buyerIdErr is not null)
+                            return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
 
                         var bodyItems = invoiceItem.Select(item =>
                         {
@@ -3223,7 +3264,7 @@ context.Customers.Any(x =>
                             Tins = cpInfo.EconomicNumber,
                             Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.PostalCode,
                             Tprdis = bodyItems.Sum(x => x.Prdis),
                             Tdis = bodyItems.Sum(x => x.Dis),
@@ -3403,7 +3444,9 @@ context.Customers.Any(x =>
 
                         var customer = context.Customers.Where(c => c.Id == invoice.CustomerId).FirstOrDefault();
                         var cpInfo = context.CPInfos.Where(c => c.Id == invoice.CpInfo).FirstOrDefault();
-
+                        var buyerIdErr = ValidateBuyerIdentity(customer?.Type, customer?.NationalID, customer?.EconomicNumber, SafeInvoiceType(invoice.TypePattern));
+                        if (buyerIdErr is not null)
+                            return new ApiModel { Data = null, Status = 400, Success = false, Message = buyerIdErr };
 
                         var bodyItems = invoiceItem.Select(item =>
                         {
@@ -3455,7 +3498,7 @@ context.Customers.Any(x =>
                             Tins = cpInfo.EconomicNumber,
                             Tinb = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.EconomicNumber,
                                 Bid = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.NationalID,
-                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : (customer.Type == "حقیقی" ? 1 : 2),
+                                Tob = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : MoadianPersonType.TobOf(customer.Type),
                                 Bpc = IsNoBuyerDisclosureType(SafeInvoiceType(invoice.TypePattern)) ? null : customer.PostalCode,
                             Tprdis = bodyItems.Sum(x => x.Prdis),
                             Tdis = bodyItems.Sum(x => x.Dis),
@@ -4333,9 +4376,22 @@ context.Customers.Any(x =>
                 if (await context.CPInfos.AnyAsync(c => c.Nationalid == modeldata.Nationalid && !c.IsDelete && c.Id != modeldata.cpinfoid))
                     return new ApiModel { Data = null, Status = 400, Success = false, Message = "شرکتی با این شناسهٔ ملی قبلاً ثبت شده است." };
 
-                // نوع شرکت — فقط دو مقدار معتبر؛ خالی = «حقیقی» (فرم هم همین را پیشنهاد می‌دهد)
-                var type = modeldata.Type == "حقوقی" ? "حقوقی" : "حقیقی";
-                modeldata.Type = type;
+                // نوع شخص — چهار مقدار مجاز سامانه مودیان (حقیقی/حقوقی/مشارکت مدنی/اتباع غیرایرانی).
+                // مقدار ناشناخته با MoadianPersonType.Normalize به «حقیقی» نرمال می‌شود
+                // (رکوردهای قدیمی و ارسال‌های ناقص) و مقدار خالی همیشه «حقیقی» است.
+                modeldata.Type = MoadianPersonType.Normalize(modeldata.Type);
+
+                // اعتبارسنجی شناسهٔ فروشنده — همان قاعدهٔ خریدار:
+                // حقوقی/مشارکت مدنی → شناسهٔ ۱۱ رقمی + شمارهٔ اقتصادی؛ حقیقی → ۱۰ رقمی.
+                var cpId = (modeldata.Nationalid ?? "").Trim();
+                var cpEcon = (modeldata.EconomicNumber ?? "").Trim();
+                var cpExpected = MoadianPersonType.IdLength(modeldata.Type);
+                if (!cpId.All(char.IsDigit) || cpId.Length != cpExpected)
+                    return new ApiModel { Data = null, Status = 400, Success = false,
+                        Message = $"برای «{modeldata.Type}» مقدار {MoadianPersonType.IdLabel(modeldata.Type)} باید دقیقاً {cpExpected} رقم عددی باشد." };
+                if (MoadianPersonType.NeedsEconomicNumber(modeldata.Type) && cpEcon.Length == 0)
+                    return new ApiModel { Data = null, Status = 400, Success = false,
+                        Message = $"برای «{modeldata.Type}» درج «شماره اقتصادی» الزامی است." };
 
                 // CompanyId باید صریحاً در payload ثبت باشد. fallback به شرکت پیش‌فرض باعث
                 // می‌شد در نسخه‌های قدیمی/در شروع برنامه، ثبت موفق اعلام شود ولی رکورد زیر

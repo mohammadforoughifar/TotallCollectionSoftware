@@ -536,9 +536,10 @@ public sealed class MoadianInvoiceExcelImportService(IConnectService connectServ
             throw new InvalidOperationException("شناسهٔ مشتری مبهم است؛ نام دقیق مشتری را نیز وارد کنید.");
 
         var customer = matches[0];
-        var type = NormalizeHeader(customer.Type);
-        if (type is not ("حقیقی" or "حقوقی" or "شخصحقیقی" or "شخصحقوقی"))
-            throw new InvalidOperationException("نوع شخص مشتری در اطلاعات پایه مشخص نیست؛ پیش از ورود، نوع «حقیقی» یا «حقوقی» را اصلاح کنید.");
+        // چهار نوع مجاز سامانه مودیان پذیرفته می‌شود؛ Normalize ارزش‌های عربی/نیم‌فاصله را هم می‌فهمد.
+        if (!MoadianPersonType.IsValid(customer.Type))
+            throw new InvalidOperationException(
+                "نوع شخص مشتری در اطلاعات پایه مشخص نیست؛ پیش از ورود، نوع «حقیقی»، «حقوقی»، «مشارکت مدنی» یا «اتباع غیرایرانی» را اصلاح کنید.");
         return customer.Id;
     }
 
