@@ -1249,9 +1249,6 @@
 <Modal Visible="showCostingDialog" Title="روش قیمت‌گذاری خروج انبار" Size="modal-sm" OnClose="CloseCostingMethodDialog">
     <ChildContent>
         <div data-order-child="@formKey" data-costing-dialog>
-            <p class="fs-8 text-muted mb-2">
-                مبنای محاسبهٔ بهای تمام‌شده و سود فروش. همین گزینه در «تنظیمات ← انبار و کالا» هم ثبت می‌شود.
-            </p>
             <div class="d-flex flex-column gap-2">
                 @foreach (var (code, title, hint) in CostingMethods)
                 {
@@ -1269,15 +1266,9 @@
             {
                 <div class="order-form-error mt-2" role="alert"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span>@costingError</span></div>
             }
-            @if (!string.IsNullOrEmpty(costingSavedNote))
-            {
-                <div class="form-text mt-2">@costingSavedNote</div>
-            }
-            <div class="mt-2">
-                <a href="@CostingSettingsPath" class="fs-8 text-primary" data-costing-settings-link>
-                    <i class="bi bi-gear" aria-hidden="true"></i> باز کردن همین بخش در تنظیمات
-                </a>
-            </div>
+            <a href="@CostingSettingsPath" class="fs-8 text-muted" data-costing-settings-link>
+                <i class="bi bi-gear" aria-hidden="true"></i> این بخش در تنظیمات هم قابل تغییر است
+            </a>
         </div>
     </ChildContent>
     <Footer>
@@ -2642,7 +2633,7 @@
     private const string CostingSettingsPath = "/settings?tab=inventory";
 
     private bool showCostingDialog, costingSaving;
-    private string? costingError, costingSavedNote;
+    private string? costingError;
     private string costingDraft = SaleCostLayers.Average;
 
     /// <summary>همان سه گزینهٔ کارت «روش قیمت‌گذاری خروج انبار» در تنظیمات.</summary>
@@ -2657,7 +2648,6 @@
     {
         costingDraft = SaleCostLayers.NormalizeMethod(saleCostMethod);
         costingError = null;
-        costingSavedNote = null;
         showCostingDialog = true;
     }
 
@@ -2684,8 +2674,7 @@
             var settings = await SettingsSvc.GetAsync();
             if (string.Equals(SaleCostLayers.NormalizeMethod(settings.CostingMethod), costingDraft, StringComparison.Ordinal))
             {
-                costingSavedNote = $"روش قبلاً «{SaleCostLayers.MethodTitle(costingDraft)}» بود.";
-                showCostingDialog = false;
+                showCostingDialog = false; // روش تغییری نکرده است
                 return;
             }
             settings.CostingMethod = costingDraft;
@@ -2726,10 +2715,9 @@
         get
         {
             var title = saleCost.MethodTitleOf(MethodBadgeProductId, warehouseId, date?.Date ?? DateTime.Today);
-            var basis = title is null
-                ? "روش قیمت‌گذاری هنوز از سرور خوانده نشده است."
-                : $"سود این فاکتور بر مبنای «{title}» محاسبه می‌شود (تنظیمات ← انبار و کالا).";
-            return basis + " برای تغییر، کلیک کنید.";
+            return title is null
+                ? "روش قیمت‌گذاری هنوز خوانده نشده است"
+                : $"سود بر مبنای «{title}» — برای تغییر کلیک کنید";
         }
     }
 

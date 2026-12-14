@@ -306,6 +306,10 @@ class ContractTests(unittest.TestCase):
         self.assertIn("settings.CostingMethod = costingDraft;", form)
         self.assertIn("saleCost.Invalidate();", form, "the invoice reprices after the method changes")
         self.assertIn("href=\"@CostingSettingsPath\"", form, "the dialog still links to the settings section")
+        # no explanatory paragraphs inside forms — only the one-line note
+        self.assertIn("این بخش در تنظیمات هم قابل تغییر است", form)
+        self.assertNotIn("مبنای محاسبهٔ بهای تمام‌شده و سود فروش. همین گزینه", form)
+        self.assertNotIn("costingSavedNote", form)
 
     def test_settings_page_accepts_a_direct_tab_link(self):
         settings = SETTINGS_PAGE.read_text(encoding="utf-8")
@@ -319,6 +323,8 @@ class ContractTests(unittest.TestCase):
         self.assertIn("میانگین موزون", page)
         self.assertIn("costing-badge", page, "the method badge is shown above the lines")
         self.assertIn("settings.html?tab=inventory", page, "saving in the modal goes to the settings tab")
+        self.assertIn("این بخش در تنظیمات هم قابل تغییر است", page)
+        self.assertNotIn("پس اگر بعداً تنظیمات را باز کنید", page)
         self.assertIn("تخمینی", page, "the estimated label is part of the preview")
         # requested cleanup: the two extra panels are gone
         self.assertNotIn('class="grid2"', page)
