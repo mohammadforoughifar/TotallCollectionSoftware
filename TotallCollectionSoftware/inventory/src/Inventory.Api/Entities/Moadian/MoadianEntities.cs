@@ -99,6 +99,16 @@ public class Invoice
     public string? Subject { get; set; }
     public bool ShowButtons { get; set; }
     public string? NewTaxNumber { get; set; }
+
+    /// <summary>
+    /// آیا این صورتحساب با «قاعدهٔ ارسال ماده ۹» به سامانه فرستاده شد؟
+    /// (ارسال خارج از مهلت مجاز — فیلد <c>insr=1</c> در JSON)
+    /// برای گزارش‌گیری و نمایش نشانگر در فهرست صورتحساب‌ها نگه داشته می‌شود.
+    /// </summary>
+    public bool IsArticle9 { get; set; }
+
+    /// <summary>تاریخ و زمان ثبت صورتحساب در سامانه (epoch-ms) — فیلد <c>indati2m</c>.</summary>
+    public long? Article9RegistrationEpochMs { get; set; }
     // فیلد کمکی رسیدگی‌نمایمأ UI (در مبدأ نبود ولی ConnectService از آن استفاده می‌کند)
     public string? Name { get; set; }
     public decimal? PriceNaghd { get; set; }

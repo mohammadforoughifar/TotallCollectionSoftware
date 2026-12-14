@@ -322,6 +322,9 @@ public class VmInvoiceItems
         }
         public decimal? Count { get; set; } = 1;
         public string? NewTaxNumber { get; set; }
+
+        /// <summary>آیا این صورتحساب با قاعدهٔ ارسال ماده ۹ فرستاده شد؟ (ارسال خارج از مهلت مجاز)</summary>
+        public bool IsArticle9 { get; set; }
         public string? TaxMemoryID { get; set; }
         public string? Serial { get; set; }
         public decimal Naghd { get; set; }

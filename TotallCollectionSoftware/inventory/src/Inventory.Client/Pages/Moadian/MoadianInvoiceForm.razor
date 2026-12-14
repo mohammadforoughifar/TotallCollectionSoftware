@@ -60,6 +60,28 @@ else
         </div>
     }
 
+    @* ---------- صورتحساب موضوع ماده ۹ (ارسال خارج از مهلت مجاز) ---------- *@
+    @if (Article9GapDays is { } gap)
+    {
+        <div class="alert alert-warning d-flex align-items-start gap-2">
+            <i class="bi bi-clock-history fs-5"></i>
+            <div>
+                <div class="fw-bold">این صورتحساب موضوع <b>ماده ۹</b> است.</div>
+                <div class="small">
+                    تاریخ صدور <b class="num">@MoadianUi.Shamsi(vm.DateOrder)</b> است، یعنی
+                    <b class="num">@MoadianUi.Num(gap)</b> روز پیش — بیشتر از مهلت مجاز
+                    (<b class="num">@Article9DeadlineDays</b> روز).
+                    ارسال با روال عادی رد می‌شود؛ صورتحساب با «قاعدهٔ ارسال ماده ۹» و
+                    تاریخ ثبت امروز ارسال خواهد شد.
+                </div>
+                <div class="small text-muted mt-1">
+                    <i class="bi bi-info-circle"></i>
+                    اثر مالیاتی این صورتحساب در <b>دورهٔ ثبت</b> (امروز) محاسبه می‌شود، نه دورهٔ صدور.
+                </div>
+            </div>
+        </div>
+    }
+
     @* ---------- سربرگ ---------- *@
     <div class="card mi-blocked mb-3">
         <div class="card-header"><i class="bi bi-info-circle"></i> مشخصات صورتحساب</div>
@@ -712,6 +734,31 @@ else
 
     /// <summary>نوع ۲/۳ (بدون افشای اطلاعات خریدار) فقط تسویهٔ نقدی می‌پذیرد.</summary>
     private bool IsNoBuyerType => vm.TypePattern is "نوع دوم" or "نوع سوم";
+
+    // ---------- صورتحساب موضوع ماده ۹ ----------
+    /// <summary>مهلت مجاز ارسال (روز) — قاعدهٔ عمومی سازمان امور مالیاتی.</summary>
+    private const int Article9DeadlineDays = 12;
+
+    /// <summary>
+    /// اگر تاریخ فاکتور از مهلت مجاز گذشته باشد، تعداد روز فاصله را برمی‌گرداند؛
+    /// در غیر این صورت null. فرم با این مقدار هشدار ماده ۹ را نشان می‌دهد.
+    ///
+    /// توجه: تصمیم نهاییِ «فرستادن با قاعدهٔ ماده ۹» در سرور گرفته می‌شود
+    /// (<c>MoadianIssueTime.IsArticle9</c>)؛ این فقط یک نمایش زنده برای کاربر است
+    /// تا غافلگیر نشود. هر دو از همان مهلت ۱۲ روز استفاده می‌کنند.
+    /// </summary>
+    private int? Article9GapDays
+    {
+        get
+        {
+            if (Mode == FormMode.Eslahi) return null; // صورتحساب اصلاحی موضوع ماده ۹ نمی‌شود
+            if (vm.DateOrder is not { } d) return null;
+
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var gap = today.DayNumber - d.DayNumber;
+            return gap > Article9DeadlineDays ? gap : null;
+        }
+    }
 
     private void OnTypePatternChanged()
     {

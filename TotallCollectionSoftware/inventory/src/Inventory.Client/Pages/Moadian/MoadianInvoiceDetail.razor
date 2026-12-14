@@ -53,6 +53,13 @@ else
                     <span><i class="bi bi-person" aria-hidden="true"></i>@vm.CustomerName</span>
                     <span><i class="bi bi-cash-coin" aria-hidden="true"></i>@vm.PaymentType</span>
                     <span><i class="bi bi-wallet2" aria-hidden="true"></i><b class="num">@MoadianUi.Money(GrandTotal)</b> ریال</span>
+                    @if (vm.IsArticle9)
+                    {
+                        <span class="badge bg-warning-subtle text-warning-emphasis"
+                              title="این صورتحساب خارج از مهلت مجاز و با قاعدهٔ ارسال ماده ۹ ثبت شده است">
+                            <i class="bi bi-clock-history" aria-hidden="true"></i> موضوع ماده ۹
+                        </span>
+                    }
                 </div>
             </div>
             @* دکمه‌ها عمداً در پایان‌خط قرار می‌گیرند تا در چیدمان راست‌به‌چپ، سمت چپ صفحه دیده شوند. *@

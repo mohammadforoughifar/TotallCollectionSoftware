@@ -208,6 +208,9 @@ END");
         // Invoices: TaxMemoryID + شناسهٔ یکتای منبع اکسل (کلید idempotency)
         await AddSqlServerColumnIfMissing(db, "Invoices", "TaxMemoryID", "nvarchar(max)", "NULL");
         await AddSqlServerColumnIfMissing(db, "Invoices", "ImportReference", "nvarchar(128)", "NULL");
+        // Invoices: صورتحساب موضوع ماده ۹ (ارسال خارج از مهلت مجاز)
+        await AddSqlServerBitIfMissing(db, "Invoices", "IsArticle9", "0");
+        await AddSqlServerColumnIfMissing(db, "Invoices", "Article9RegistrationEpochMs", "bigint", "NULL");
         await SafeAsync(db, @"
 IF OBJECT_ID(N'dbo.Invoices', N'U') IS NOT NULL
 AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Invoices_CpInfo_ImportReference' AND object_id = OBJECT_ID(N'dbo.Invoices'))
@@ -267,6 +270,8 @@ AND COL_LENGTH(N'dbo.{table}', N'{column}') IS NULL
             "ALTER TABLE Invoices ADD COLUMN TaxMemoryID TEXT NULL;",
             "ALTER TABLE InvoiceItems ADD COLUMN PriceNaghd TEXT NULL;",
             "ALTER TABLE InvoiceItems ADD COLUMN PriceNesye TEXT NULL;",
+            "ALTER TABLE Invoices ADD COLUMN IsArticle9 INTEGER NOT NULL DEFAULT 0;",
+            "ALTER TABLE Invoices ADD COLUMN Article9RegistrationEpochMs INTEGER NULL;",
         };
         foreach (var a in alters)
         {
