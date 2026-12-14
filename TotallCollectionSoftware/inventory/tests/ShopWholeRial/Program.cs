@@ -30,8 +30,8 @@ Check(ShopInvoiceAmounts.Gross(1.25m, 1001m) == 1251m, "below half rounds down")
 Check(ShopInvoiceAmounts.Gross(.5m, 1001m) == 501m, "quantity remains fractional");
 Check(!ShopInvoiceAmounts.TryGross(999999999999999.99m, ShopInvoiceAmounts.MaximumPrice, out _),
     "oversized fractional quantities do not crash rendering");
-Check(ShopQuantityRules.DefaultAllowsFraction("عدد") == false && ShopQuantityRules.DefaultAllowsFraction("کیلوگرم") == true &&
-      ShopQuantityRules.DefaultAllowsFraction("واحد اختصاصی") is null, "standard and unknown units are distinguished");
+Check(ShopQuantityRules.DefaultAllowsFraction("عدد") == false && ShopQuantityRules.DefaultAllowsFraction("کیلوگرم") == false &&
+      ShopQuantityRules.DefaultAllowsFraction("واحد اختصاصی") == false, "all units default to whole quantities");
 Check(PurchaseSalePriceInput.TryParse("۱٬۰۰۱", out var parsed) && parsed == 1001m, "Persian whole price");
 Check(!PurchaseSalePriceInput.TryParse("100,50", out _) && !PurchaseSalePriceInput.TryParse("1.5", out _) &&
       !PurchaseSalePriceInput.TryParse("-100", out _), "no silently changed decimal, malformed grouping or negative price");

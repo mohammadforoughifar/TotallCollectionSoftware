@@ -10,7 +10,7 @@ Check((20m - 12.8m).Qty() == "۷٫۲", "Do not render a stock balance as integer
 Check((7.2m + 12.8m).Qty() == "۲۰", "Whole balances have no artificial decimals");
 Check(0.001m.Qty() == "۰٫۰۰۱", "Preserve stock precision");
 Check((-7.2m).Qty() == "-۷٫۲", "Negative stock formatting");
-Check(ShopQuantityRules.DefaultAllowsFraction("لیتر") == true, "Litre fractional unit");
+Check(ShopQuantityRules.DefaultAllowsFraction("لیتر") == false, "Litres require explicit fractional permission");
 Check(ShopQuantityRules.DefaultAllowsFraction("عدد") == false, "Whole units unchanged");
 
 foreach (var length in new[] { 1, 9, 15, 17 })
