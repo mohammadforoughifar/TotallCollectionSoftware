@@ -611,7 +611,7 @@ public class HrLaborController : HrmControllerBase
 
         if (penalty > 0) try { await HrPayrollEngine.CalculateAsync(_db, input.Year, input.MonthNo, ct); }
         catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message }); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
 
         return Ok(new
         {

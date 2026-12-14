@@ -41,6 +41,11 @@ public static class HrAttendanceSeeder
         if (await db.HrmAttShifts.AnyAsync(ct)) return;
         if (!await db.HrmEmpPersons.AnyAsync(ct)) return;      // فاز ۲ هنوز بذر نشده
 
+        // Explicit test/demo invocation only; startup never runs this seeder.
+        // Generate the shared calendar, preserving manual overrides. No branch rule is created.
+        await HrCalendarEngine.EnsureYearAsync(db, Year, ct);
+        await HrCalendarEngine.RecalcYearAsync(db, Year, ct);
+
         var shifts = await SeedShiftsAsync(db, ct);
         await SeedShiftDaysAsync(db, shifts, ct);
         await SeedLeaveTypesAsync(db, ct);
@@ -49,20 +54,6 @@ public static class HrAttendanceSeeder
         var leaves = await SeedLeaveRequestsAsync(db, ct);
         await SeedExceptionsAsync(db, ct);
         await SeedPunchesAsync(db, leaves, ct);
-
-        // بذر توسعه‌دهنده (فقط دیتابیس ایزوله): تقویم مستقل همهٔ شعب دمو را صریحاً می‌سازد تا موتور fail-closed اجرا شود.
-        // هیچ تنظیمی در نسخه‌های بعدی از سال/شعبهٔ دیگر جایگزین نمی‌شود.
-        var demoBranchIds = await db.HrmBaseBranches.Select(b => b.Id).ToListAsync(ct);
-        foreach (var branchId in demoBranchIds)
-        {
-            if (!await db.HrmBranchCalendarRules.AnyAsync(r => r.BranchId == branchId && r.Year == Year, ct))
-                db.HrmBranchCalendarRules.Add(new HrmBranchCalendarRule
-                {
-                    BranchId = branchId, Year = Year, WorkingDaysMask = 127,
-                    DayStart = "08:00", DayEnd = "17:00"
-                });
-        }
-        await db.SaveChangesAsync(ct);
 
         // محاسبهٔ واقعی: تردد → کارکرد روزانه → جمع ماهانه
         var monthEnd = HrmPersianCalendar.MonthEndDate(Year, Month) ?? $"{Year}/{Month:00}/30";

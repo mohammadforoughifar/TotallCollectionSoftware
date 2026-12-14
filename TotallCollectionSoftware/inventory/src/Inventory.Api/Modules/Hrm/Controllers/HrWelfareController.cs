@@ -524,7 +524,7 @@ public class HrWelfareController : HrmControllerBase
         if (kind == "نقدی")
             try { await HrPayrollEngine.CalculateAsync(_db, input.Year, input.MonthNo, ct); }
         catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message }); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
 
         return Ok(new
         {
@@ -1408,7 +1408,7 @@ public class HrWelfareController : HrmControllerBase
         await _db.SaveChangesAsync(ct);
         try { await HrPayrollEngine.CalculateAsync(_db, input.Year, input.MonthNo, ct); }
         catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message }); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
         return Ok(new { posted, totalAmount = total, message = $"تعداد {posted} قسط به مجموع {total:N0} ریال به کسور حقوق ماه {input.MonthNo}/{input.Year} منتقل شد." });
     }
 
@@ -1517,7 +1517,7 @@ public class HrWelfareController : HrmControllerBase
         await _db.SaveChangesAsync(ct);
         if (posted > 0) try { await HrPayrollEngine.CalculateAsync(_db, input.Year, input.MonthNo, ct); }
         catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message }); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
         return Ok(new { posted, totalAmount = total, message = posted == 0 ? "قبلاً منتقل شده است." : $"حق‌بیمه سهم کارمند برای {posted} نفر (جمع {total:N0} ریال) منتقل شد." });
     }
 
@@ -1660,7 +1660,7 @@ public class HrWelfareController : HrmControllerBase
         await _db.SaveChangesAsync(ct);
         try { await HrPayrollEngine.CalculateAsync(_db, input.Year, input.MonthNo, ct); }
         catch (HrPayrollEngine.PayrollNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message }); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return Conflict(new { message = "تغییرات ثبت شد، اما محاسبهٔ حقوق انجام نشد: " + ex.Message, problems = ex.Problems }); }
         return Ok(new { posted = pending.Count, totalAmount = total, message = $"تعداد {pending.Count} فقره کمک مناسبتی ({total:N0} ریال) به مزایای حقوق منتقل شد." });
     }
 

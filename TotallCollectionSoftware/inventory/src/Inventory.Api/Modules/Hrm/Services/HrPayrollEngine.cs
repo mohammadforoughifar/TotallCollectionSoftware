@@ -53,13 +53,13 @@ public static class HrPayrollEngine
         var monthly = await db.HrmAttMonthlies.AsNoTracking()
             .Where(x => x.Year == year && x.MonthNo == monthNo).ToListAsync(ct);
         if (monthly.Count == 0) return new CalcResult(year, monthNo, 0, 0, 0, 0, 0);
-        // fail-closed: حتی با وجود ردیف‌های ماهانه، بدون تقویم صریح شعبه برای همین ماه محاسبه انجام نمی‌شود.
-        // (ردیف‌های قدیمی سازگار با تقویم سراسری نمی‌توانند ناخالصیِ فعلی را بدون تأیید مدیر تقویم کنند.)
+        // fail-closed: حتی با وجود ردیف‌های ماهانه، بدون تقویم عمومی برای همین ماه محاسبه انجام نمی‌شود.
+        // (هیچ تنظیمی از شعبه یا سال دیگر جایگزین تقویم عمومی این دوره نمی‌شود.)
         {
             var payIds = monthly.Select(m => m.PersonId).Distinct().ToList();
             var monthStart = $"{year:0000}/{monthNo:00}/01";
             var monthEnd = HrmPersianCalendar.MonthEndDate(year, monthNo) ?? $"{year:0000}/{monthNo:00}/30";
-            await HrBranchCalendarService.ValidateAttendanceRangeAsync(db, payIds, monthStart, monthEnd, ct);
+            await HrWorkCalendarService.ValidateAttendanceRangeAsync(db, payIds, monthStart, monthEnd, ct);
         }
 
         var employments = await db.HrmEmpEmployments.AsNoTracking()

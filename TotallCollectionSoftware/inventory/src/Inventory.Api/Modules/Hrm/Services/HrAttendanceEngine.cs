@@ -32,36 +32,19 @@ public static class HrmAttendanceEngine
     public static async Task<int> RebuildDailyAsync(HrmDbContext db, string fromDate, string toDate,
         CancellationToken ct = default)
     {
+        (fromDate, toDate) = HrWorkCalendarService.NormalizeRange(fromDate, toDate);
         var persons = await db.HrmEmpPersons.AsNoTracking().Where(p => p.IsActive)
             .Select(p => new { p.Id }).ToListAsync(ct);
         if (persons.Count == 0) return 0;
 
-        // قالب تاریخ 1405/09/01 است؛ سال به عدد فیلتر می‌شود تا کوئری قابل ترجمه بماند.
-        var yearFrom = short.Parse(fromDate.Substring(0, 4));
-        var yearTo = short.Parse(toDate.Substring(0, 4));
-        // fail-closed: پیش از هر نوشتن، تقویم مستقل شعبهٔ همهٔ اشخاص بازه بررسی می‌شود.
-        // اگر حتی یک شخص بدون شعبه یا بدون تنظیم صریح سال باشد، محاسبهٔ کارکرد متوقف می‌شود.
-        var personIds = persons.Select(p => p.Id).ToList();
-        var calendarProblems = await HrBranchCalendarService.GetAttendanceRangeProblemsAsync(db, personIds, fromDate, toDate, ct);
-        if (calendarProblems != null)
-            throw new HrBranchCalendarService.BranchCalendarNotConfiguredException(calendarProblems);
-
+        // Read the shared calendar before any writes; no employment or branch is required.
+        var calendar = await HrWorkCalendarService.CalculateAsync(db, fromDate, toDate, ct);
         var shifts = await db.HrmAttShifts.AsNoTracking().ToDictionaryAsync(x => x.Id, ct);
         var shiftDays = await db.HrmAttShiftDays.AsNoTracking().ToListAsync(ct);
         var assignments = await db.HrmAttAssignments.AsNoTracking().ToListAsync(ct);
-        var employmentByPerson = await HrBranchCalendarService.CurrentEmploymentsAsync(db, personIds, ct);
-        var branchIds = employmentByPerson.Values.Select(e => e.BranchId!.Value).Distinct().ToList();
-        var branchRules = await db.HrmBranchCalendarRules.AsNoTracking()
-            .Where(r => branchIds.Contains(r.BranchId) && r.Year >= yearFrom && r.Year <= yearTo)
-            .ToDictionaryAsync(r => (r.BranchId, r.Year), r => r, ct);
-        var exceptions = (await db.HrmBranchCalendarExceptions.AsNoTracking()
-                .Where(e => branchIds.Contains(e.BranchId) &&
-                            string.Compare(e.Date, fromDate) >= 0 && string.Compare(e.Date, toDate) <= 0)
-                .ToListAsync(ct))
-            .ToDictionary(e => (e.BranchId, e.Date));
 
         var punches = (await db.HrmAttPunches.AsNoTracking()
-                .Where(p => p.WorkDate.StartsWith(fromDate.Substring(0, 4)))
+                .Where(p => string.Compare(p.WorkDate, fromDate) >= 0 && string.Compare(p.WorkDate, toDate) <= 0)
                 .ToListAsync(ct))
             .Where(p => string.CompareOrdinal(p.WorkDate, fromDate) >= 0 &&
                         string.CompareOrdinal(p.WorkDate, toDate) <= 0)
@@ -74,18 +57,10 @@ public static class HrmAttendanceEngine
             .Where(l => l.Status == "تأیید")
             .ToListAsync(ct);
 
-        var startDt = HrmPersianCalendar.Parse(fromDate)!.Value.Date;
-        var endDt = HrmPersianCalendar.Parse(toDate)!.Value.Date;
-        var dates = new List<(string Date, byte WeekDay)>();
-        for (var d = startDt; d <= endDt; d = d.AddDays(1))
-        {
-            // ۰=شنبه … ۶=جمعه (همان قرارداد ماسک هفتگی تقویم مستقل شعب)
-            var wd = (byte)(((int)d.DayOfWeek + 1) % 7);
-            dates.Add((HrmPersianCalendar.Format(d), wd));
-        }
+        var dates = calendar.Days;
 
         var existingRows = (await db.HrmAttDailies
-                .Where(x => x.WorkDate.StartsWith(fromDate.Substring(0, 4)))
+                .Where(x => string.Compare(x.WorkDate, fromDate) >= 0 && string.Compare(x.WorkDate, toDate) <= 0)
                 .ToListAsync(ct))
             .Where(x => string.CompareOrdinal(x.WorkDate, fromDate) >= 0 &&
                         string.CompareOrdinal(x.WorkDate, toDate) <= 0)
@@ -98,10 +73,6 @@ public static class HrmAttendanceEngine
             var myAssignments = assignments.Where(a => a.PersonId == person.Id)
                 .OrderByDescending(a => a.FromDate).ToList();
 
-            var branchId = employmentByPerson.TryGetValue(person.Id, out var employment)
-                ? employment.BranchId!.Value
-                : throw new HrBranchCalendarService.BranchCalendarNotConfiguredException(
-                    new List<string> { $"پرسنل {person.Id}: شعبهٔ آخرین اشتغال او تعیین نشده است." });
             foreach (var day in dates)
             {
                 var assignment = myAssignments.FirstOrDefault(a =>
@@ -110,17 +81,12 @@ public static class HrmAttendanceEngine
                 shifts.TryGetValue(assignment?.ShiftId ?? 0, out var shift);
 
                 var weekDayNo = day.WeekDay;   // ۰=شنبه … ۶=جمعه
-                var rule = branchRules[(branchId, short.Parse(day.Date[..4]))];
-                exceptions.TryGetValue((branchId, day.Date), out var branchException);
-                var branchWorkday = branchException != null
-                    ? branchException.IsWorkday
-                    : (rule.WorkingDaysMask & (1 << weekDayNo)) != 0;
-                var branchExplicitOff = branchException is { IsWorkday: false };
                 var shiftDay = shift == null ? null
                     : shiftDays.FirstOrDefault(sd => sd.ShiftId == shift.Id && sd.WeekDay == weekDayNo);
-                // روز کاریِ شعبه همیشه الزامی است؛ شیفت فقط تکمیل‌کننده است: شخص بدون تخصیص شیفت از تقویم شعبه پیروی می‌کند.
+                // Common holidays remain authoritative; an assigned shift refines working days.
+                // A person without a shift follows the shared calendar, not a branch default.
                 var shiftWorkday = shift == null ? (bool?)null : (shiftDay?.IsWorkday ?? (weekDayNo <= 4));
-                var isWorkday = branchWorkday && (shiftWorkday ?? true);
+                var isWorkday = day.IsWorkday && (shiftWorkday ?? true);
                 var startTxt = shiftDay?.StartTime ?? shift?.StartTime ?? "";
                 var endTxt = shiftDay?.EndTime ?? shift?.EndTime ?? "";
                 var breakMinutes = shiftDay?.BreakMinutes ?? shift?.BreakMinutes ?? 0;
@@ -171,7 +137,7 @@ public static class HrmAttendanceEngine
 
                 string status;
                 if (fullLeave != null && isWorkday) status = fullLeave.LeaveTypeCode is "MISSION" ? "مأموریت" : "مرخصی";
-                else if (!isWorkday) status = branchExplicitOff ? "تعطیل" : "غیرکاری";
+                else if (!isWorkday) status = day.IsHoliday ? "تعطیل" : "غیرکاری";
                 else if (firstIn == null && lastOut == null) status = hourlyLeaveMinutes > 0 ? "مرخصی" : "غایب";
                 else if (late > 0) status = "تأخیر";
                 else if (early > 0) status = "تعجیل خروج";
@@ -217,6 +183,7 @@ public static class HrmAttendanceEngine
     public static async Task RebuildDayAndMonthAsync(HrmDbContext db, string date,
         CancellationToken ct = default)
     {
+        date = HrWorkCalendarService.NormalizeRange(date, date).From;
         await RebuildDailyAsync(db, date, date, ct);
         await RebuildMonthlyAsync(db, short.Parse(date.Substring(0, 4)), byte.Parse(date.Substring(5, 2)), ct);
     }
@@ -225,17 +192,17 @@ public static class HrmAttendanceEngine
     public static async Task RebuildRangeAndMonthsAsync(HrmDbContext db, string fromDate, string toDate,
         CancellationToken ct = default)
     {
+        (fromDate, toDate) = HrWorkCalendarService.NormalizeRange(fromDate, toDate);
         await RebuildDailyAsync(db, fromDate, toDate, ct);
-        var from = HrmPersianCalendar.Parse(fromDate);
-        var to = HrmPersianCalendar.Parse(toDate);
-        if (from == null || to == null) return;
-        for (var d = new DateTime(from.Value.Year, from.Value.Month, 1); d <= to.Value; d = d.AddMonths(1))
+        // Iterate Persian months, not Gregorian month starts (which can skip boundary months).
+        var y = short.Parse(fromDate[..4]);
+        var m = byte.Parse(fromDate.Substring(5, 2));
+        var lastYear = short.Parse(toDate[..4]);
+        var lastMonth = byte.Parse(toDate.Substring(5, 2));
+        while (y < lastYear || (y == lastYear && m <= lastMonth))
         {
-            // سال/ماه شمسی را از قالب خودمان می‌سازیم چون DateTime میلادی Engine ماه شمسی نیست.
-            var f = HrmPersianCalendar.Format(d);
-            var y = short.Parse(f[..4]);
-            var m = byte.Parse(f[5..7]);
             await RebuildMonthlyAsync(db, y, m, ct);
+            if (m == 12) { y++; m = 1; } else m++;
         }
     }
 
@@ -283,45 +250,16 @@ public static class HrmAttendanceEngine
         return count;
     }
 
-    /// <summary>شکل ماه برای هر شعبه‌ای که برای آن سال تنظیم صریح دارد؛ هیچ خلاصهٔ کلی سرتاسری برگردانده نمی‌شود.</summary>
-    public sealed record BranchMonthShape(int BranchId, short Year, byte MonthNo, int WorkDays, int NonWorkDays);
+    /// <summary>Shared month shape; it never reads retired branch calendars.</summary>
+    public sealed record SharedMonthShape(short Year, byte MonthNo, int WorkDays, int Holidays);
 
-    public static async Task<List<BranchMonthShape>> MonthShapeAsync(HrmDbContext db, short year,
+    public static async Task<SharedMonthShape> MonthShapeAsync(HrmDbContext db, short year,
         byte monthNo, CancellationToken ct = default)
     {
         var first = $"{year:0000}/{monthNo:00}/01";
         var end = HrmPersianCalendar.MonthEndDate(year, monthNo);
-        if (string.IsNullOrWhiteSpace(end)) return new List<BranchMonthShape>();
-        var rules = await db.HrmBranchCalendarRules.AsNoTracking()
-            .Where(x => x.Year == year).ToListAsync(ct);
-        if (rules.Count == 0) return new List<BranchMonthShape>();
-        var branchIds = rules.Select(r => r.BranchId).ToList();
-        var exceptions = (await db.HrmBranchCalendarExceptions.AsNoTracking()
-                .Where(e => branchIds.Contains(e.BranchId) &&
-                            string.Compare(e.Date, first) >= 0 && string.Compare(e.Date, end) <= 0)
-                .ToListAsync(ct))
-            .GroupBy(e => e.BranchId)
-            .ToDictionary(g => g.Key, g => g.ToDictionary(e => e.Date));
-        var shapes = new List<BranchMonthShape>();
-        var startDt = HrmPersianCalendar.Parse(first)!.Value.Date;
-        var endDt = HrmPersianCalendar.Parse(end)!.Value.Date;
-        foreach (var rule in rules)
-        {
-            var workDays = 0;
-            var total = 0;
-            for (var d = startDt; d <= endDt; d = d.AddDays(1))
-            {
-                total++;
-                var date = HrmPersianCalendar.Format(d);
-                HrmBranchCalendarException? exception = null;
-                if (exceptions.TryGetValue(rule.BranchId, out var byDate)) byDate.TryGetValue(date, out exception);
-                var weekDay = (byte)(((int)d.DayOfWeek + 1) % 7);
-                var workday = exception != null ? exception.IsWorkday : (rule.WorkingDaysMask & (1 << weekDay)) != 0;
-                if (workday) workDays++;
-            }
-            shapes.Add(new BranchMonthShape(rule.BranchId, year, monthNo, workDays, total - workDays));
-        }
-        return shapes;
+        var calendar = await HrWorkCalendarService.CalculateAsync(db, first, end ?? "", ct);
+        return new SharedMonthShape(year, monthNo, calendar.WorkDays,
+            calendar.Days.Count(d => !d.IsWorkday));
     }
-
 }

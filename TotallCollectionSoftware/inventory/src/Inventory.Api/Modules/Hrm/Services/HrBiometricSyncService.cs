@@ -223,7 +223,7 @@ public static class HrBiometricSyncService
             Note = $"ورود گروهی ({preview.FormatDetected})"
         }).ToList();
 
-        // fail-closed: اگر بازمحاسبهٔ خودکار روشن است، پیش از ثبت هر تردد، تقویم مستقل شعب برای کل بازهٔ متأثر بررسی می‌شود.
+        // fail-closed: اگر بازمحاسبهٔ خودکار روشن است، پیش از ثبت هر تردد، تقویم عمومی منابع انسانی برای کل بازهٔ متأثر بررسی می‌شود.
         if (autoRebuild)
         {
             var affected = new List<(short Year, byte Month)>();
@@ -241,10 +241,10 @@ public static class HrBiometricSyncService
                 var maxMonth = affected.Where(x => x.Year == maxYear).Max(x => x.Month);
                 var maxDate = HrmPersianCalendar.MonthEndDate(maxYear, maxMonth) ?? $"{maxYear:0000}/{maxMonth:00}/30";
                 var activeIds = await db.HrmEmpPersons.AsNoTracking().Where(x => x.IsActive).Select(x => x.Id).ToListAsync(ct);
-                var problems = await HrBranchCalendarService.GetAttendanceRangeProblemsAsync(db, activeIds, minDate, maxDate, ct);
+                var problems = await HrWorkCalendarService.GetAttendanceRangeProblemsAsync(db, activeIds, minDate, maxDate, ct);
                 if (problems != null)
                     return new SyncCommitResult(0, preview.TotalLines, new List<string>(),
-                        "هیچ تردد دستگاهی ثبت نشد؛ تقویم مستقل شعب کامل نیست. " + string.Join("؛ ", problems), problems.ToArray());
+                        "هیچ تردد دستگاهی ثبت نشد؛ تقویم عمومی منابع انسانی کامل نیست. " + string.Join("؛ ", problems), problems.ToArray());
             }
         }
 

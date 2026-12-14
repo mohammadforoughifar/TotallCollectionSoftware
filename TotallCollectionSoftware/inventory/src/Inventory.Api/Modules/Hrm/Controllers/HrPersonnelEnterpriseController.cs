@@ -689,7 +689,7 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
     }
 
     public sealed record BulkContractPerson(int PersonId, int DecreeId, decimal ExpectedGross, int ExpectedActiveContracts);
-    public sealed record BulkContractInput(Guid RequestId, int BranchId, int? UnitId,
+    public sealed record BulkContractInput(Guid RequestId, int? BranchId, int? UnitId,
         List<BulkContractPerson> People, string? ContractType, string? StartDate, string? EndDate,
         int WorkHoursPerWeek, string? WorkLocation, string? TermsNote,
         string? GuaranteeTerms, string? OccupationalHealthTerms);
@@ -698,13 +698,13 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         int ActiveContracts, string? Reason);
 
     // The latest employment is the current display/filter context, not a historical snapshot.
-    private async Task<List<ContractCandidate>> ContractCandidatesAsync(int branchId, int? unitId, CancellationToken ct)
+    private async Task<List<ContractCandidate>> ContractCandidatesAsync(int? branchId, int? unitId, CancellationToken ct)
     {
         var branchCompanyId = await _db.HrmBaseBranches.AsNoTracking().Where(x => x.Id == branchId)
             .Select(x => (int?)x.CompanyId).FirstOrDefaultAsync(ct);
         var emps = (await _db.HrmEmpEmployments.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync(ct))
             .GroupBy(x => x.PersonId).Select(g => g.First())
-            .Where(x => x.BranchId == branchId && (unitId == null || x.OrgUnitId == unitId)).ToList();
+            .Where(x => (branchId is null or 0 || x.BranchId == branchId) && (unitId == null || x.OrgUnitId == unitId)).ToList();
         var ids = emps.Select(x => x.PersonId).Distinct().ToList();
         var persons = await _db.HrmEmpPersons.AsNoTracking().Where(x => ids.Contains(x.Id) && x.IsActive).ToListAsync(ct);
         var units = await _db.HrmBaseOrgUnits.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name, ct);
@@ -722,7 +722,7 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         {
             var emp = empMap[person.Id];
             lastDecrees.TryGetValue(person.Id, out var decree);
-            var reason = emp.CompanyId != branchCompanyId ? "شرکت اشتغال با شرکت شعبه مطابقت ندارد" :
+            var reason = branchId is > 0 && emp.CompanyId != branchCompanyId ? "شرکت اشتغال با شرکت شعبه مطابقت ندارد" :
                 decree == null ? "حکم اجرایی معتبر تا امروز یافت نشد" : decree.TotalGross <= 0 ? "مبلغ ناخالص حکم معتبر نیست" : null;
             return new ContractCandidate(person.Id, person.PersonnelCode, $"{person.FirstName} {person.LastName}".Trim(),
                 emp.OrgUnitId, emp.OrgUnitId is int id && units.TryGetValue(id, out var name) ? name : null,
@@ -731,11 +731,11 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
     }
 
     [HttpGet("contracts/bulk-candidates")]
-    public async Task<IActionResult> BulkContractCandidates([FromQuery] int branchId, [FromQuery] int? unitId, CancellationToken ct)
+    public async Task<IActionResult> BulkContractCandidates([FromQuery] int? branchId, [FromQuery] int? unitId, CancellationToken ct)
     {
         await EnsureReadyAsync(ct);
-        if (branchId <= 0 || !await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == branchId && x.IsActive, ct))
-            return BadRequest(new { error = "شعبهٔ فعال را انتخاب کنید." });
+        if (branchId is < 0 || (branchId is > 0 && !await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == branchId && x.IsActive, ct)))
+            return BadRequest(new { error = "فیلتر شعبه معتبر نیست؛ برای همهٔ پرسنل آن را خالی بگذارید." });
         if (unitId is <= 0) return BadRequest(new { error = "واحد انتخاب‌شده معتبر نیست." });
         return Ok(new { items = await ContractCandidatesAsync(branchId, unitId, ct) });
     }
@@ -745,10 +745,10 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
     {
         if (await DenyWriteAsync("ثبت گروهی قرارداد کار") is { } deny) return deny;
         await EnsureReadyAsync(ct);
-        if (input.RequestId == Guid.Empty || input.BranchId <= 0 || input.UnitId is <= 0 ||
+        if (input.RequestId == Guid.Empty || input.BranchId is < 0 || input.UnitId is <= 0 ||
             input.People == null || input.People.Count == 0 || input.People.Count > 200 ||
             input.People.Select(x => x.PersonId).Distinct().Count() != input.People.Count)
-            return BadRequest(new { error = "درخواست، شعبه یا فهرست پرسنل معتبر نیست (حداکثر ۲۰۰ نفر)." });
+            return BadRequest(new { error = "درخواست، فیلتر یا فهرست پرسنل معتبر نیست (حداکثر ۲۰۰ نفر)." });
         if (input.WorkHoursPerWeek is < 1 or > 168)
             return BadRequest(new { error = "ساعت کار هفتگی باید بین ۱ و ۱۶۸ باشد." });
         var start = HrmPersianCalendar.NormalizeDigits(input.StartDate?.Trim());
@@ -758,7 +758,7 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         if (startDate == null || HrmPersianCalendar.Format(startDate.Value) != start ||
             (!string.IsNullOrWhiteSpace(end) && (endDate == null || HrmPersianCalendar.Format(endDate.Value) != end || endDate < startDate)))
             return BadRequest(new { error = "تاریخ شروع و پایان شمسی معتبر نیست یا پایان پیش از شروع است." });
-        if (!await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == input.BranchId && x.IsActive, ct))
+        if (input.BranchId is > 0 && !await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == input.BranchId && x.IsActive, ct))
             return BadRequest(new { error = "شعبهٔ فعال یافت نشد." });
 
         // One transaction for re-validation and the entire batch; retries use the same request id.
@@ -767,7 +767,7 @@ public class HrPersonnelEnterpriseController : HrmControllerBase
         {
         _db.ChangeTracker.Clear();
         await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
-        if (!await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == input.BranchId && x.IsActive, ct))
+        if (input.BranchId is > 0 && !await _db.HrmBaseBranches.AsNoTracking().AnyAsync(x => x.Id == input.BranchId && x.IsActive, ct))
             return (IActionResult)Conflict(new { error = "شعبه دیگر فعال نیست؛ پیش‌نمایش را دوباره بررسی کنید." });
         var candidates = (await ContractCandidatesAsync(input.BranchId, input.UnitId, ct)).ToDictionary(x => x.PersonId);
         // Stable across changes to the start year; 104 bits fit together with a 10-digit person id in ContractNo (40 chars).

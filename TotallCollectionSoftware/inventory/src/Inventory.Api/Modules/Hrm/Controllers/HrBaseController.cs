@@ -53,7 +53,6 @@ public class HrBaseController : HrmControllerBase
     public async Task<IActionResult> Branches(CancellationToken ct)
     {
         var query = _db.HrmBaseBranches.AsNoTracking().AsQueryable();
-        if (!User.IsInRole("Admin")) query = query.Where(x => AllowedBranchIds.Contains(x.Id));
         return Ok(await query.OrderBy(x => x.Code)
             .Select(x => new { x.Id, x.CompanyId, x.Code, x.Name, x.City, x.Address, x.IsActive }).ToListAsync(ct));
     }

@@ -4,30 +4,19 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 namespace Inventory.Api.Data
 {
-    public class User { public int Id { get; set; } public string Username { get; set; } = ""; public string? Mobile { get; set; } public string? FirstName { get; set; } public string? LastName { get; set; } public bool IsActive { get; set; } }
+    public class User { public int Id { get; set; } public string Username { get; set; } = ""; public string? Mobile { get; set; } public string? Email { get; set; } public string? FirstName { get; set; } public string? LastName { get; set; } public bool IsActive { get; set; } }
     public class AppDbContext(DbContextOptions<AppDbContext> o) : DbContext(o) { public DbSet<User> Users => Set<User>(); }
-}
-namespace Inventory.Api.Modules.Hrm.Data
-{
-    public partial class HrmDbContext(DbContextOptions<HrmDbContext> o) : DbContext(o)
-    {
-        protected override void OnModelCreating(ModelBuilder mb) { HrmPhase1Model.Apply(mb); HrmPhase2Model.Apply(mb); HrmPhase3Model.Apply(mb); HrmPhase4Model.Apply(mb); HrmBranchAccessModel.Apply(mb); HrmLegacyBranchModel.Apply(mb); HrmBranchCalendarModel.Apply(mb); }
-    }
 }
 namespace Inventory.Api.Controllers
 {
     public abstract class RbacControllerBase(Inventory.Api.Data.AppDbContext db) : ControllerBase
     {
         protected readonly Inventory.Api.Data.AppDbContext Db = db;
+        protected Task<bool> HasAsync(string module, string action) => Task.FromResult(!User.IsInRole("NoWrite"));
+        protected string MyUsername => User.Identity?.Name ?? "";
         protected int MyUserId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var n) ? n : 0;
-        protected Task<IActionResult?> ForbiddenUnlessAnyAsync(string module, params string[] actions) => Task.FromResult<IActionResult?>(null);
-    }
-}
-namespace Inventory.Api.Modules.Hrm.Controllers
-{
-    public class HrBaseController(Inventory.Api.Modules.Hrm.Data.HrmDbContext db, Inventory.Api.Data.AppDbContext app) : HrmControllerBase(db, app)
-    {
-        [NonAction] public IActionResult Branches() => Ok();
+        protected Task<IActionResult?> ForbiddenUnlessAnyAsync(string module, params string[] actions)
+            => Task.FromResult<IActionResult?>(User.IsInRole("NoWrite") ? new ForbidResult() : null);
     }
 }
 namespace Inventory.Api.Modules.Hrm.Services
@@ -43,12 +32,6 @@ namespace Inventory.Api.Modules.Hrm.Services
         public static Task<PostVoucherResult> PostPayrollVoucherAsync(Inventory.Api.Modules.Hrm.Data.HrmDbContext db, Inventory.Api.Data.AppDbContext app, Inventory.Api.Services.Accounting.IAccountingService accounting, VoucherMappingInput input, string userName, CancellationToken ct)
             => Task.FromResult(new PostVoucherResult(0, 0, "stub"));
         public static byte[] BuildJournalCsvBytes(VoucherPreview preview) => Array.Empty<byte>();
-    }
-    // Test stub: the real geofence service depends on self-service portal accounts; only ReadSelfieDataUrlAsync is used here.
-    public static class HrGeofenceService
-    {
-        public static Task<string?> ReadSelfieDataUrlAsync(string uploadsRoot, string? relPath, CancellationToken ct = default)
-            => Task.FromResult<string?>(null);
     }
     public static class HrReportEnterpriseEngine
     {

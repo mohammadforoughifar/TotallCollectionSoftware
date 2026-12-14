@@ -448,16 +448,19 @@ public class HrAttendanceController : HrmControllerBase
         if (await DenyWriteAsync("Update") is { } deny) return deny;
         var year = input.Year == 0 ? DefaultYear : input.Year;
         var month = input.Month == 0 ? DefaultMonth : input.Month;
-        var branchCalendars = await HrmAttendanceEngine.MonthShapeAsync(_db, year, month, ct);
-        var monthEnd = HrmPersianCalendar.MonthEndDate(year, month) ?? $"{year}/{month:00}/30";
+        if (year is < 1200 or > 1600 || month is < 1 or > 12)
+            return BadRequest(new { message = "سال و ماه شمسی معتبر الزامی است." });
+        var monthEnd = HrmPersianCalendar.MonthEndDate(year, month);
+        if (monthEnd == null) return BadRequest(new { message = "سال و ماه شمسی معتبر الزامی است." });
         try
         {
+            var calendar = await HrmAttendanceEngine.MonthShapeAsync(_db, year, month, ct);
             var daily = await HrmAttendanceEngine.RebuildDailyAsync(_db,
                 $"{year}/{month:00}/01", monthEnd, ct);
             var monthly = await HrmAttendanceEngine.RebuildMonthlyAsync(_db, year, month, ct);
-            return Ok(new { year, month, dailyRows = daily, monthlyRows = monthly, rebuiltTo = monthEnd, branchCalendars });
+            return Ok(new { year, month, dailyRows = daily, monthlyRows = monthly, rebuiltTo = monthEnd, calendar });
         }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex)
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex)
         {
             return CalendarConflict(ex);
         }
@@ -493,7 +496,7 @@ public class HrAttendanceController : HrmControllerBase
         });
         await db_SaveAsync(ct);
         try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, input.WorkDate, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         return StatusCode(StatusCodes.Status201Created, new { input.PersonId, input.WorkDate, input.PunchTime, kind });
     }
 
@@ -525,7 +528,7 @@ public class HrAttendanceController : HrmControllerBase
         ex.ActionDate = ex.WorkDate;
         await db_SaveAsync(ct);
         try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, ex.WorkDate, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex2) { return CalendarConflict(ex2); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex2) { return CalendarConflict(ex2); }
         return Ok(new { ex.Id, ex.Status, ex.WorkDate });
     }
 
@@ -837,14 +840,14 @@ public class HrAttendanceController : HrmControllerBase
     public sealed record LeaveRequestInput(int PersonId, string? LeaveTypeCode, string? FromDate, string? ToDate,
         decimal? Days, string? Reason, bool IsHourly = false, string? FromTime = null, string? ToTime = null);
 
-    /// <summary>شمارش روزهای کاری بین دو تاریخ از روی تقویم مستقل شعبهٔ شخص؛ بدون تقویم سراسری یا سال قبل.</summary>
-    private async Task<HrBranchCalendarService.RangeResult?> CountWorkDaysAsync(int personId, string from, string to, CancellationToken ct)
+    /// <summary>شمارش روزهای کاری بین دو تاریخ از روی تقویم عمومی منابع انسانی؛ بدون وابستگی به شعبهٔ شخص.</summary>
+    private async Task<HrWorkCalendarService.RangeResult?> CountWorkDaysAsync(int personId, string from, string to, CancellationToken ct)
     {
         try
         {
-            return await HrBranchCalendarService.CountWorkDaysForPersonAsync(_db, personId, from, to, ct);
+            return await HrWorkCalendarService.CountWorkDaysForPersonAsync(_db, personId, from, to, ct);
         }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException)
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException)
         {
             return null;
         }
@@ -954,7 +957,7 @@ public class HrAttendanceController : HrmControllerBase
 
         await _db.SaveChangesAsync(ct);
         try { await HrmAttendanceEngine.RebuildRangeAndMonthsAsync(_db, req.FromDate, req.ToDate, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         return Ok(new { req.Id, req.Status, balance = balance.RemainingDays });
     }
 
@@ -973,7 +976,7 @@ public class HrAttendanceController : HrmControllerBase
         if (wasApproved)
         {
             try { await HrmAttendanceEngine.RebuildRangeAndMonthsAsync(_db, req.FromDate, req.ToDate, ct); }
-            catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+            catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         }
         return Ok(new { req.Id, req.Status });
     }
@@ -991,7 +994,7 @@ public class HrAttendanceController : HrmControllerBase
         if (wasApproved)
         {
             try { await HrmAttendanceEngine.RebuildRangeAndMonthsAsync(_db, req.FromDate, req.ToDate, ct); }
-            catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+            catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         }
         return Ok(new { deleted = id });
     }
@@ -1078,7 +1081,7 @@ public class HrAttendanceController : HrmControllerBase
         p.IsManual = true;
         await _db.SaveChangesAsync(ct);
         try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, day, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         return Ok(new { p.Id, p.PunchTime, p.Kind });
     }
 
@@ -1093,7 +1096,7 @@ public class HrAttendanceController : HrmControllerBase
         _db.HrmAttPunches.Remove(p);
         await _db.SaveChangesAsync(ct);
         try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, day, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         return Ok(new { deleted = id });
     }
 
@@ -1290,7 +1293,7 @@ public class HrAttendanceController : HrmControllerBase
         pu.ApprovedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, pu.WorkDate, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         return Ok(new { pu.Id, pu.ApprovalStatus, pu.ApproverName });
     }
 
@@ -1306,7 +1309,7 @@ public class HrAttendanceController : HrmControllerBase
         pu.ApprovedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         try { await HrmAttendanceEngine.RebuildDayAndMonthAsync(_db, pu.WorkDate, ct); }
-        catch (HrBranchCalendarService.BranchCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
+        catch (HrWorkCalendarService.WorkCalendarNotConfiguredException ex) { return CalendarConflict(ex); }
         return Ok(new { pu.Id, pu.ApprovalStatus, pu.ApproverName });
     }
 

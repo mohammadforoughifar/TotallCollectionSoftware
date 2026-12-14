@@ -25,7 +25,6 @@
     </div>
     <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
         <HrmThemeBar />
-        @if (Auth.IsAdmin) { <a class="btn hrm-ghost text-decoration-none" href="/hrm/legacy-branch">تخصیص شعبهٔ سوابق قدیمی</a> }
         <a class="btn hrm-ghost text-decoration-none" href="/api/hrm/personnel-enterprise/export/personnel-xlsx" target="_blank">
             <i class="bi bi-file-earmark-excel"></i> اکسل پرسنل
         </a>
@@ -1181,9 +1180,9 @@ else
                     </select>
                 </div>
                 <div class="col-12 col-sm-6">
-                    <label class="form-label small" for="create-branch">شعبهٔ محل اشتغال <span aria-hidden="true">*</span></label>
+                    <label class="form-label small" for="create-branch">شعبهٔ محل اشتغال (اختیاری)</label>
                     <select id="create-branch" class="form-select form-select-sm" @bind="form.BranchId" disabled="@(form.CompanyId == 0)">
-                        <option value="0">— انتخاب شعبه —</option>
+                        <option value="0">— بدون شعبه —</option>
                         @foreach (var branch in (formData?.Branches ?? new()).Where(b => b.CompanyId == form.CompanyId))
                         {
                             <option value="@branch.Id">@branch.Name</option>
@@ -1568,9 +1567,9 @@ else
             { createError = "نام و نام خانوادگی الزامی است."; return; }
             if (form.NationalId?.Length != 10)
             { createError = "کد ملی باید ۱۰ رقم باشد."; return; }
-            if (form.CompanyId <= 0 || form.BranchId <= 0 ||
-                !(formData?.Branches ?? new()).Any(b => b.Id == form.BranchId && b.CompanyId == form.CompanyId))
-            { createError = "شرکت و شعبهٔ فعال مربوط به آن را انتخاب کنید."; return; }
+            if (form.CompanyId <= 0 || (form.BranchId > 0 &&
+                !(formData?.Branches ?? new()).Any(b => b.Id == form.BranchId && b.CompanyId == form.CompanyId)))
+            { createError = "شرکت فعال را انتخاب کنید؛ شعبه اختیاری است و باید متعلق به همان شرکت باشد."; return; }
 
             var payload = new
             {
@@ -1578,7 +1577,7 @@ else
                 fatherName = form.FatherName, birthDate = (string?)null, birthPlace = (string?)null,
                 gender = byte.Parse(form.Gender), maritalStatus = byte.Parse(form.MaritalStatus),
                 educationLevel = (string?)null, mobile = form.Mobile, city = form.City,
-                companyId = form.CompanyId, branchId = (int?)form.BranchId,
+                companyId = form.CompanyId, branchId = form.BranchId > 0 ? (int?)form.BranchId : null,
                 orgUnitId = form.OrgUnitId > 0 ? form.OrgUnitId : (int?)null,
                 positionId = form.PositionId > 0 ? form.PositionId : (int?)null,
                 gradeId = (int?)null, employmentType = form.EmploymentType, contractType = "تمام‌وقت",

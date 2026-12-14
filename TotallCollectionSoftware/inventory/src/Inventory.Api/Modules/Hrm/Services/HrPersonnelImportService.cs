@@ -406,7 +406,7 @@ public static class HrPersonnelImportService
     /// </summary>
     public static async Task<CommitResult> CommitAsync(
         HrmDbContext db, IReadOnlyList<PreviewRow> rows, string actor,
-        int companyId, int branchId, CancellationToken ct = default)
+        int companyId, int? branchId = null, CancellationToken ct = default)
     {
         // SQL Server enables retrying execution strategy; transactions must run within it.
         // Clear tracked partial inserts before retrying. Callers must supply a dedicated unit of work.
@@ -419,14 +419,16 @@ public static class HrPersonnelImportService
     }
 
     private static async Task<CommitResult> CommitCoreAsync(HrmDbContext db, IReadOnlyList<PreviewRow> rows,
-        string actor, int companyId, int branchId, CancellationToken ct)
+        string actor, int companyId, int? branchId, CancellationToken ct)
     {
         // Validate again inside the transaction: never infer an organization from existing data.
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
-        if (companyId <= 0 || branchId <= 0 ||
-            !await db.HrmBaseCompanies.AnyAsync(c => c.Id == companyId && c.IsActive, ct) ||
-            !await db.HrmBaseBranches.AnyAsync(b => b.Id == branchId && b.CompanyId == companyId && b.IsActive, ct))
-            throw new ArgumentException("شرکت و شعبهٔ فعال مربوط به آن الزامی است.");
+        if (companyId <= 0 || !await db.HrmBaseCompanies.AnyAsync(c => c.Id == companyId && c.IsActive, ct))
+            throw new ArgumentException("شرکت فعال را انتخاب کنید.");
+        if (branchId is < 0 || (branchId is > 0 &&
+            !await db.HrmBaseBranches.AnyAsync(b => b.Id == branchId && b.CompanyId == companyId && b.IsActive, ct)))
+            throw new ArgumentException("شعبه اختیاری است؛ در صورت انتخاب باید فعال و متعلق به شرکت باشد.");
+        if (branchId == 0) branchId = null;
 
         var created = 0;
         var skipped = 0;
