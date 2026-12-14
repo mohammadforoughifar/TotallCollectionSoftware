@@ -322,7 +322,11 @@ class ContractTests(unittest.TestCase):
         self.assertIn("function compute(moves, targetIds, method, defaultCost)", page, "same engine shape")
         self.assertIn("میانگین موزون", page)
         self.assertIn("costing-badge", page, "the method badge is shown above the lines")
-        self.assertIn("settings.html?tab=inventory", page, "saving in the modal goes to the settings tab")
+        # requested change: the modal only saves; it must not navigate to the settings page
+        self.assertNotIn("saveOnlyModal", page, "a single save button remains")
+        self.assertNotIn("ذخیره و رفتن به تنظیمات", page)
+        self.assertNotIn("location.href = 'settings.html?tab=inventory'", page)
+        self.assertIn("$('saveModal').onclick = () => { persistMethod(); closeModal(); };", page)
         self.assertIn("این بخش در تنظیمات هم قابل تغییر است", page)
         self.assertNotIn("پس اگر بعداً تنظیمات را باز کنید", page)
         self.assertIn("تخمینی", page, "the estimated label is part of the preview")
@@ -330,9 +334,11 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn('class="grid2"', page)
         self.assertNotIn("چرا این عدد؟", page)
         self.assertNotIn("مقایسهٔ سه روش", page)
-        # the modal writes into the shared settings store and links to the settings tab
+        # the modal writes into the shared settings store; the settings page reads the same key
         self.assertIn("tcs.settings.inventory", page)
-        self.assertIn("settings.html?tab=inventory", page)
+        settings_page = (PREVIEW_PAGE.parent / "settings.html").read_text(encoding="utf-8")
+        self.assertIn("tcs.settings.inventory", settings_page)
+        self.assertIn("?tab=inventory", settings_page)
         self.assertIn("1,200,000".replace(",", "") if False else "1200000", page, "reported scenario is the default")
 
     def test_profit_column_shows_the_method(self):

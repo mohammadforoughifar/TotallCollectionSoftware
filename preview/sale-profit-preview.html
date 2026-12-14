@@ -250,8 +250,7 @@
     </div>
     <div class="modal-foot">
       <button class="btn ghost" id="cancelModal">انصراف</button>
-      <button class="btn" id="saveOnlyModal">ذخیره</button>
-      <button class="btn solid" id="saveModal">ذخیره و رفتن به تنظیمات</button>
+      <button class="btn solid" id="saveModal">ذخیره</button>
     </div>
   </div>
 </div>
@@ -592,8 +591,8 @@ function persistMethod() {
   writeSettings({ costingMethod: state.method });
   renderAll();
 }
-$('saveOnlyModal').onclick = () => { persistMethod(); closeModal(); };
-$('saveModal').onclick = () => { persistMethod(); closeModal(); location.href = 'settings.html?tab=inventory'; };
+/* فقط ذخیره؛ کاربر در همان فاکتور می‌ماند و سود با روش تازه دوباره حساب می‌شود. */
+$('saveModal').onclick = () => { persistMethod(); closeModal(); };
 $('overlay').addEventListener('click', e => { if (e.target === $('overlay')) closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 

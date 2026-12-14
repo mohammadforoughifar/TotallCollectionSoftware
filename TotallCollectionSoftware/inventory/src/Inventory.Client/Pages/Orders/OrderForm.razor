@@ -1273,8 +1273,9 @@
     </ChildContent>
     <Footer>
         <button type="button" class="btn btn-light" @onclick="CloseCostingMethodDialog" disabled="@costingSaving">انصراف (Esc)</button>
+        @* فقط ذخیره؛ بعد از ذخیره همین‌جا می‌مانیم و سود فاکتور با روش تازه دوباره حساب می‌شود. *@
         <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SaveCostingMethodAsync" disabled="@costingSaving">
-            <i class="bi bi-check2-circle"></i> @(costingSaving ? "در حال ذخیره…" : "ذخیره و اعمال (F1)")
+            <i class="bi bi-check2-circle"></i> @(costingSaving ? "در حال ذخیره…" : "ذخیره (F1)")
         </button>
     </Footer>
 </Modal>
