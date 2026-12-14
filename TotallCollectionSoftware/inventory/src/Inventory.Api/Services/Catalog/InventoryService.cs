@@ -445,83 +445,20 @@ public partial class InventoryService : IInventoryService
     private static Dictionary<int, decimal> ComputeSaleCosts(
         List<Db.Transaction> orderedTxns, int productId, string method, decimal defaultCost)
     {
-        var result = new Dictionary<int, decimal>();
-
-        // لایه‌های موجودی: (مقدار باقی‌مانده، قیمت واحد)
-        var layers = new List<(decimal Qty, decimal Cost)>();
-        decimal avgQty = 0, avgCost = 0;
-
+        // محاسبهٔ لایه‌ها در Inventory.Shared انجام می‌شود تا پیش‌نمایش فرم فاکتور و همین
+        // مسیر ثبت سند یک پیاده‌سازی داشته باشند؛ اختلاف روش/فرمول پذیرفته نیست.
+        var moves = new List<SaleCostMove>();
         foreach (var t in orderedTxns)
-        {
-            foreach (var l in t.Lines.Where(l => l.ProductId == productId && !l.NonStockReturn).OrderBy(l => l.Id))
-            {
-                switch (t.Type)
-                {
-                    case TransactionType.Purchase:
-                        layers.Add((l.Quantity, l.Price));
-                        var nq = avgQty + l.Quantity;
-                        if (nq != 0) avgCost = (avgQty * avgCost + l.Quantity * l.Price) / nq;
-                        avgQty = nq;
-                        break;
+            foreach (var l in t.Lines.Where(l => l.ProductId == productId).OrderBy(l => l.Id))
+                moves.Add(new SaleCostMove(l.Id, t.Type, l.Quantity, l.Price, l.UnitCostSnapshot, l.NonStockReturn));
 
-                    case TransactionType.SaleReturn:
-                        if (!l.UnitCostSnapshot.HasValue || l.UnitCostSnapshot.Value < 0)
-                            throw new InvalidOperationException("بهای ثبت‌شده کالای برگشتی معتبر نیست.");
-                        var returnCost = l.UnitCostSnapshot.Value;
-                        layers.Add((l.Quantity, returnCost));
-                        var returnQty = avgQty + l.Quantity;
-                        if (returnQty != 0) avgCost = (avgQty * avgCost + l.Quantity * returnCost) / returnQty;
-                        avgQty = returnQty;
-                        break;
-
-                    case TransactionType.Sale:
-                    case TransactionType.PurchaseReturn:
-                    case TransactionType.WarrantyOut:
-                    case TransactionType.Scrap:
-                        decimal unitCost;
-                        if (method == "FIFO" || method == "LIFO")
-                        {
-                            decimal remaining = l.Quantity, costSum = 0, taken = 0;
-                            while (remaining > 0 && layers.Count > 0)
-                            {
-                                var idx = method == "FIFO" ? 0 : layers.Count - 1;
-                                var layer = layers[idx];
-                                var take = Math.Min(layer.Qty, remaining);
-                                costSum += take * layer.Cost;
-                                taken += take;
-                                remaining -= take;
-                                if (layer.Qty - take <= 0) layers.RemoveAt(idx);
-                                else layers[idx] = (layer.Qty - take, layer.Cost);
-                            }
-                            // اگر لایه کافی نبود، باقی‌مانده با آخرین قیمت معلوم/پیش‌فرض
-                            if (remaining > 0)
-                            {
-                                var fallback = taken > 0 ? costSum / taken : (avgCost > 0 ? avgCost : defaultCost);
-                                costSum += remaining * fallback;
-                                taken += remaining;
-                            }
-                            unitCost = taken > 0 ? costSum / taken : defaultCost;
-                        }
-                        else // Average
-                        {
-                            unitCost = avgQty > 0 || avgCost > 0 ? avgCost : defaultCost;
-                        }
-
-                        avgQty -= l.Quantity;
-                        result[l.Id] = unitCost;
-                        break;
-
-                    default: // Adjustment / Initial — پایه جدید موجودی
-                        layers.Clear();
-                        var baseCost = l.Price > 0 ? l.Price : (avgCost > 0 ? avgCost : defaultCost);
-                        if (l.Quantity > 0) layers.Add((l.Quantity, baseCost));
-                        avgQty = l.Quantity;
-                        if (avgCost == 0) avgCost = baseCost;
-                        break;
-                }
-            }
-        }
-
+        var targets = moves.Where(m => m.Type is TransactionType.Sale or TransactionType.PurchaseReturn
+                or TransactionType.WarrantyOut or TransactionType.Scrap)
+            .Select(m => m.LineId).ToList();
+        var estimates = SaleCostLayers.Compute(moves, targets, method, defaultCost);
+        var result = new Dictionary<int, decimal>(estimates.Count);
+        foreach (var (lineId, estimate) in estimates)
+            result[lineId] = estimate.UnitCost;
         return result;
     }
 
@@ -2480,6 +2417,75 @@ public partial class InventoryService : IInventoryService
                 ?? new InvoiceStockItem { WarehouseId = warehouseId, ProductId = id }).ToList(),
             TotalCount = total, Page = page, PageSize = pageSize
         };
+    }
+
+    /// <summary>
+    /// تاریخچهٔ حرکات یک کالا در یک انبار تا تاریخ سند + روش قیمت‌گذاری مؤثر.
+    /// <para>
+    /// چرا این اندپوینت؟ ستون سود فرم فاکتور پیش از این از <c>AvgCost</c> کالا (همیشه میانگین)
+    /// استفاده می‌کرد، ولی سند ثبت‌شده با روش تنظیمات (FIFO/LIFO/میانگین) قیمت می‌خورد؛
+    /// نتیجه اینکه عدد پیش از ثبت با عدد پس از ثبت یکی نبود. کلاینت با همین حرکات و
+    /// <see cref="SaleCostLayers"/> بهای تمام‌شده را می‌سازد و سطر «در حال فروش» خودش را به
+    /// انتهای صف اضافه می‌کند. تاریخ سند مبناست: خرید بعد از آن، بهای فروش امروز را عوض نمی‌کند.
+    /// </para>
+    /// <para>
+    /// اسناد دارای اثر انبارداری جداگانه (InvStocks/InvLedger) عمداً برنگردانده می‌شوند:
+    /// بهای آن‌ها در دفتر انبارداری محاسبه می‌شود و حدس‌زدنش در این لایه مجاز نیست
+    /// (همان قاعدهٔ FreezeChargedSaleCostsAsync).
+    /// </para>
+    /// </summary>
+    public async Task<SaleCostHistoryDto> GetSaleCostHistoryAsync(int productId, int warehouseId, DateTime asOf)
+    {
+        var day = Inventory.Api.Helpers.DateQuery.Normalize(asOf);
+        if (day == DateTime.MaxValue.Date)
+            throw new InvalidOperationException("تاریخ سند معتبر نیست.");
+        var product = await _db.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == productId)
+            ?? throw new InvalidOperationException("کالا یافت نشد.");
+        if (product.IsService)
+            throw new InvalidOperationException("خدمات دارای بهای انبار نیست.");
+
+        var method = SaleCostLayers.NormalizeMethod((await GetSettingsAsync()).CostingMethod);
+        var dto = new SaleCostHistoryDto
+        {
+            ProductId = productId,
+            WarehouseId = warehouseId,
+            Date = day,
+            Method = method,
+            MethodTitle = SaleCostLayers.MethodTitle(method),
+            DefaultCost = product.PurchasePrice
+        };
+
+        if (warehouseId <= 0 ||
+            await _db.InvStocks.AnyAsync(s => s.ProductId == productId && s.WarehouseId == warehouseId) ||
+            await _db.InvLedger.AnyAsync(e => e.ProductId == productId && e.WarehouseId == warehouseId))
+        {
+            // بهای این کالا از دفتر انبارداری می‌آید، نه از تاریخچهٔ فاکتورها.
+            dto.MethodTitle += " — بهای انبارداری";
+            return dto;
+        }
+
+        var end = day.AddDays(1); // همهٔ حرکات همان روز سند هم باید دیده شوند
+        // ترتیب دقیقاً همان ترتیب محاسبهٔ ثبت سند است: (تاریخ، شناسهٔ سند، شناسهٔ سطر).
+        var txns = await _db.Transactions.AsNoTracking()
+            .Include(t => t.Lines)
+            .Where(t => t.WarehouseId == warehouseId && t.Date < end &&
+                        t.Lines.Any(l => l.ProductId == productId))
+            .OrderBy(t => t.Date).ThenBy(t => t.Id)
+            .ToListAsync();
+        foreach (var t in txns)
+            foreach (var l in t.Lines.Where(l => l.ProductId == productId).OrderBy(l => l.Id))
+                dto.Moves.Add(new SaleCostHistoryMove
+                {
+                    LineId = l.Id,
+                    Type = t.Type,
+                    Date = t.Date,
+                    Number = t.Number,
+                    Quantity = l.Quantity,
+                    Price = l.Price,
+                    UnitCostSnapshot = l.UnitCostSnapshot,
+                    NonStockReturn = l.NonStockReturn
+                });
+        return dto;
     }
 
     private sealed record StockMove(DateTime Date, long DocId, int LineId, int WarehouseId, int ProductId,

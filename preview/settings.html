@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>روش قیمت‌گذاری خروج انبار (پیش‌نمایش)</title>
+<style>
+  :root { --line:#dbe3ee; --ink:#16233a; --muted:#64748b; --brand:#4338ca; --brand-soft:#eef2ff; --brand-line:#c7d2fe; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:18px; background:#eef2f7; color:var(--ink);
+         font-family:"Vazirmatn","IRANSans","Segoe UI",Tahoma,sans-serif; font-size:14px; line-height:1.8; }
+  .wrap { max-width:900px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+  h1 { font-size:1.1rem; margin:0; }
+  .sub { color:var(--muted); font-size:.8rem; margin:2px 0 0; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 1px 2px rgba(15,23,42,.05); overflow:hidden; }
+  .card-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 14px; border-bottom:1px solid var(--line); background:#fbfcfe; }
+  .card-head b { font-size:.9rem; }
+  .card-head small { display:block; color:var(--muted); font-size:.74rem; font-weight:400; }
+  .card-body { padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+  .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid #e2e8f0; border-radius:11px; padding:9px 11px; cursor:pointer; background:#fff; }
+  .opt:hover { border-color:var(--brand-line); background:#fafbff; }
+  .opt.on { border-color:#4f46e5; background:var(--brand-soft); }
+  .opt input { margin-top:5px; }
+  .opt b { display:block; font-size:.85rem; }
+  .opt em { font-style:normal; font-size:.72rem; color:var(--brand); }
+  .opt small { display:block; color:var(--muted); font-size:.74rem; }
+  .foot { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:11px 14px; border-top:1px solid var(--line); background:#fbfcfe; }
+  .btn { font:inherit; font-size:.8rem; font-weight:700; cursor:pointer; border-radius:9px; padding:6px 13px;
+         border:1px solid var(--brand-line); background:#fff; color:var(--brand); text-decoration:none; }
+  .btn.solid { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .note { font-size:.76rem; color:var(--muted); }
+  .saved { font-size:.78rem; color:#047857; font-weight:700; }
+  code { background:#f1f5f9; padding:0 4px; border-radius:5px; font-size:.76rem; direction:ltr; display:inline-block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>روش قیمت‌گذاری خروج انبار</h1>
+    <p class="sub">همان تنظیمی که فاکتور فروش برای محاسبهٔ بهای تمام‌شده و سود استفاده می‌کند.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div><b>روش قیمت‌گذاری خروج انبار</b><small>مبنای محاسبهٔ بهای تمام‌شده و سود فروش</small></div>
+      <span class="saved" id="savedBadge" hidden>ذخیره شد</span>
+    </div>
+    <div class="card-body" id="options"></div>
+    <div class="foot">
+      <a class="btn" href="sale-profit-preview.html">بازگشت به فاکتور فروش</a>
+      <button class="btn solid" id="save">ذخیره</button>
+    </div>
+  </div>
+
+  <p class="note">
+    این صفحهٔ تنظیمات هم مثل فاکتور، روش را از همان «تنظیمات مشترک برنامه» می‌خواند؛ اگر در مودال فاکتور
+    روش را عوض کرده باشید، همین‌جا هم انتخاب‌شده است.
+  </p>
+</div>
+
+<script>
+const SETTINGS_KEY = 'tcs.settings.inventory';
+const NORMALIZE = m => {
+  const v = (m ?? 'Average').trim().toUpperCase();
+  return v === 'FIFO' ? 'FIFO' : v === 'LIFO' ? 'LIFO' : 'Average';
+};
+const OPTIONS = [
+  ['Average', 'میانگین موزون', 'میانگین قیمت خریدهای قبلی — پیش‌فرض و متداول'],
+  ['FIFO', 'اولین صادره از اولین وارده', 'فروش از قدیمی‌ترین خریدها قیمت می‌گیرد'],
+  ['LIFO', 'اولین صادره از آخرین وارده', 'فروش از جدیدترین خریدها قیمت می‌گیرد'],
+];
+function readSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { costingMethod: 'FIFO' };
+    return { costingMethod: NORMALIZE(JSON.parse(raw).costingMethod || 'FIFO') };
+  } catch { return { costingMethod: 'FIFO' }; }
+}
+function writeSettings(next) {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...readSettings(), ...next }));
+}
+/* ?tab=inventory همان پارامتری است که لینک «این بخش در تنظیمات هم قابل تغییر است» می‌فرستد. */
+const requestedTab = new URLSearchParams(location.search).get('tab');
+let current = readSettings().costingMethod;
+
+const options = document.getElementById('options');
+function render() {
+  options.innerHTML = OPTIONS.map(([code, title, hint]) => `
+    <label class="opt ${current === code ? 'on' : ''}" data-code="${code}">
+      <input type="radio" name="costing" ${current === code ? 'checked' : ''} />
+      <span><b>${title} <em dir="ltr">${code}</em></b><small>${hint}</small></span>
+    </label>`).join('');
+}
+options.addEventListener('click', e => {
+  const label = e.target.closest('.opt');
+  if (!label) return;
+  current = label.dataset.code;
+  render();
+});
+document.getElementById('save').onclick = () => {
+  writeSettings({ costingMethod: current });
+  const badge = document.getElementById('savedBadge');
+  badge.hidden = false;
+  setTimeout(() => { badge.hidden = true; }, 2500);
+};
+render();
+if (requestedTab && requestedTab !== 'inventory') {
+  document.querySelector('.sub').textContent = `بخش «${requestedTab}» در این پیش‌نمایش وجود ندارد؛ بخش انبار و کالا نمایش داده شد.`;
+}
+</script>
+</body>
+</html>

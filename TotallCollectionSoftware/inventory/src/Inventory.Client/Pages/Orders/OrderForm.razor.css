@@ -193,6 +193,58 @@
 /* مبنای تاریخ موجودی: موجودی هر کالا «تا تاریخ سند» نمایش داده می‌شود. */
 .invoice-stock-asof { font-size: .68rem; font-weight: 600; opacity: .85; white-space: nowrap; }
 
+/* کادر کوچک روش قیمت‌گذاری بالای اقلام فاکتور فروش: کاربر می‌بیند سود بر چه مبنایی
+   حساب شده و با یک کلیک دیالوگ انتخاب همان روش را باز می‌کند. */
+.costing-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    max-width: 100%;
+    padding: .1rem .5rem;
+    border: 1px solid #c7d2fe;
+    border-radius: 999px;
+    background: #eef2ff;
+    color: #3730a3;
+    font-size: .72rem;
+    line-height: 1.6;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+button.costing-badge { font-family: inherit; }
+.costing-badge:hover,
+.costing-badge:focus-visible {
+    background: #e0e7ff;
+    border-color: #818cf8;
+    color: #312e81;
+}
+.costing-badge b { font-weight: 800; }
+.costing-badge-label { color: #4f46e5; }
+.costing-badge-edit { font-size: .68rem; opacity: .75; }
+/* تا وقتی روش از سرور نیامده: خنثی، نه شبیه عدد قطعی. */
+.costing-badge.is-pending {
+    border-color: #e2e8f0;
+    background: #f8fafc;
+    color: #64748b;
+}
+.costing-badge.is-pending .costing-badge-label,
+.costing-badge.is-pending b { color: #64748b; }
+@media (max-width: 576px) {
+    .costing-badge { font-size: .68rem; padding: .05rem .4rem; }
+    .costing-badge-label { display: none; }
+}
+
+/* گزینه‌های داخل دیالوگ روش قیمت‌گذاری (همان ظاهر تنظیمات) */
+.costing-opt {
+    display: flex; gap: 10px; align-items: flex-start; text-align: start;
+    border: 1px solid #e2e8f0; border-radius: 11px; padding: .45rem .65rem;
+    background: #fff; cursor: pointer; font-size: .82rem; line-height: 1.7;
+}
+.costing-opt:hover { border-color: #c7d2fe; background: #fafbff; }
+.costing-opt.on { border-color: #4f46e5; background: #eef2ff; }
+.costing-opt b { display: block; font-weight: 800; }
+.costing-opt em { font-style: normal; color: #4f46e5; font-size: .72rem; }
+.costing-opt small { display: block; color: #64748b; font-size: .74rem; }
 /* تاریخچهٔ قیمت خرید: نوار خلاصهٔ «از نخستین تا آخرین خرید» بالای جدول. */
 .price-history-summary {
     display: grid;

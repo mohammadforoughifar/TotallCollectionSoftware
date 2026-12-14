@@ -120,6 +120,11 @@ public interface IOrderService
     Task<bool> CanManagePricingAsync();
     Task<DatedSalePriceDto> GetDatedSalePriceAsync(int productId, DateTime date);
     Task<ShopMinimumProfitBasisDto> GetMinimumProfitBasisAsync(int productId, DateTime date, int? saleId);
+    /// <summary>
+    /// تاریخچهٔ حرکات کالا تا تاریخ سند + روش قیمت‌گذاری مؤثر؛ مبنای ستون سود فرم فاکتور.
+    /// نیازمند مجوز «مشاهده سود» است (همان مجوز نمایش ستون سود).
+    /// </summary>
+    Task<SaleCostHistoryDto> GetSaleCostHistoryAsync(int productId, int warehouseId, DateTime date);
 
     /// <summary>مجوز فعلی سمت سرور برای نمایش سود فروش.</summary>
     Task<bool> CanViewProfitAsync();

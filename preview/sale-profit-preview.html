@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>پیش‌نمایش تعاملی — سود فاکتور بر مبنای روش قیمت‌گذاری</title>
+<style>
+  :root {
+    --bg: #eef2f7;
+    --card: #ffffff;
+    --line: #dbe3ee;
+    --ink: #16233a;
+    --muted: #64748b;
+    --brand: #4338ca;
+    --brand-soft: #eef2ff;
+    --brand-line: #c7d2fe;
+    --green: #047857;
+    --green-soft: #ecfdf5;
+    --red: #b91c1c;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px;
+    background: var(--bg); color: var(--ink);
+    font-family: "Vazirmatn", "IRANSans", "Segoe UI", Tahoma, "Noto Naskh Arabic", sans-serif;
+    font-size: 14px; line-height: 1.8;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  .sub { color: var(--muted); font-size: .82rem; margin: 2px 0 0; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(15,23,42,.05); overflow: hidden;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fbfcfe;
+  }
+  .card-head b { font-size: .9rem; }
+  .card-head small { color: var(--muted); display: block; font-size: .74rem; font-weight: 400; }
+  .card-body { padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 7px 6px; text-align: center; border-bottom: 1px solid #eef2f7; vertical-align: middle; }
+  th { font-size: .74rem; color: var(--muted); font-weight: 700; background: #f8fafc; white-space: nowrap; }
+  th small { display: block; font-size: .66rem; font-weight: 400; color: #94a3b8; }
+  tfoot td { background: #f8fafc; font-weight: 700; border-bottom: 0; }
+  input.num {
+    width: 100%; min-width: 74px; text-align: center; direction: ltr;
+    font: inherit; font-size: .82rem; font-variant-numeric: tabular-nums;
+    padding: 5px 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--ink);
+  }
+  input.num:focus { outline: 2px solid #c7d2fe; border-color: var(--brand); }
+  .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .profit-pos { color: var(--green); font-weight: 800; }
+  .profit-neg { color: var(--red); font-weight: 800; }
+  .unitcost { font-size: .7rem; color: var(--muted); display: block; margin-top: 2px; }
+  .btn {
+    font: inherit; font-size: .78rem; font-weight: 700; cursor: pointer;
+    border-radius: 9px; padding: 5px 11px; border: 1px solid var(--brand-line);
+    background: #fff; color: var(--brand); transition: .15s;
+  }
+  .btn:hover { background: var(--brand-soft); }
+  .btn.solid { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.solid:hover { background: #3730a3; }
+  .btn.ghost { border-color: var(--line); color: var(--muted); }
+  .btn.danger { border-color: #fecaca; color: var(--red); }
+  .btn.sm { padding: 2px 7px; font-size: .78rem; }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+  /* کادر روش قیمت‌گذاری — همان چیزی که بالای اقلام فاکتور اضافه شد */
+  .lines-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+  .lines-title { font-weight: 800; font-size: .9rem; }
+  .costing-badge {
+    display: inline-flex; align-items: center; gap: .3rem; max-width: 100%;
+    padding: .12rem .6rem; border: 1px solid var(--brand-line); border-radius: 999px;
+    background: var(--brand-soft); color: #3730a3; font-size: .74rem; line-height: 1.7;
+    text-decoration: none; cursor: pointer; font-family: inherit;
+  }
+  .costing-badge:hover { background: #e0e7ff; border-color: #818cf8; }
+  .costing-badge b { font-weight: 800; }
+  .costing-badge .edit { font-size: .7rem; opacity: .7; }
+  .costing-badge.is-pending { border-color: var(--line); background: #f8fafc; color: var(--muted); }
+  .costing-badge.is-pending b { color: var(--muted); }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px;
+    padding: .1rem .55rem; font-size: .74rem; border: 1px solid var(--line); background: #f8fafc; color: var(--muted);
+  }
+  .chip.warn { border-color: #fde68a; background: var(--amber-soft); color: var(--amber); }
+  .chip.ok { border-color: #a7f3d0; background: var(--green-soft); color: var(--green); }
+  .chip.info { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand); }
+
+  .totals { display: flex; flex-wrap: wrap; gap: 18px; justify-content: flex-end; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); background: #fbfcfe; font-size: .84rem; }
+  .totals b { font-variant-numeric: tabular-nums; }
+
+  .trace { font-size: .78rem; }
+  .trace-item { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed #eef2f7; }
+  .trace-item:last-child { border-bottom: 0; }
+  .trace-label { color: var(--muted); }
+  .empty { color: var(--muted); font-size: .8rem; padding: 6px 0; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+
+  /* مودال تنظیمات روش قیمت‌گذاری */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(15,23,42,.45); display: none;
+    align-items: center; justify-content: center; padding: 16px; z-index: 50;
+  }
+  .overlay.show { display: flex; }
+  .modal {
+    background: #fff; border-radius: 16px; width: min(560px, 100%); overflow: hidden;
+    box-shadow: 0 20px 45px rgba(15,23,42,.25);
+  }
+  .modal-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .modal-head b { font-size: .92rem; }
+  .modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .opt {
+    display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line);
+    border-radius: 11px; padding: 9px 11px; cursor: pointer; background: #fff; text-align: right;
+  }
+  .opt:hover { border-color: var(--brand-line); background: #fafbff; }
+  .opt.on { border-color: var(--brand); background: var(--brand-soft); }
+  .opt input { margin-top: 5px; }
+  .opt b { display: block; font-size: .84rem; }
+  .opt em { font-style: normal; font-size: .72rem; color: var(--brand); }
+  .opt small { color: var(--muted); font-size: .73rem; display: block; }
+  .modal-foot { padding: 11px 16px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; background: #fbfcfe; }
+  .note { font-size: .75rem; color: var(--muted); }
+  code { background: #f1f5f9; padding: 0 4px; border-radius: 5px; font-size: .76rem; direction: ltr; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div>
+    <h1>پیش‌نمایش تعاملی — سود فاکتور فروش بر مبنای روش قیمت‌گذاری</h1>
+    <p class="sub">
+      شبیه‌سازی همان چیزی که در فرم فاکتور فروش پیاده شد: کادر روش قیمت‌گذاری بالای اقلام، سود هر سطر با
+      موتور مشترک <code>SaleCostLayers</code>، و برچسب «تخمینی» وقتی تاریخچه قابل اتکا نیست. همهٔ مبالغ به ریال است.
+    </p>
+  </div>
+
+  <!-- ================= خریدها / لایه‌های موجودی ================= -->
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <b>تاریخچهٔ خرید کالا (لایه‌های موجودی)</b>
+        <small>همان سه خرید گزارش‌شده: ۹۱ عدد ۷۹۰٬۰۰۰ · ۹ عدد ۹۰۰٬۰۰۰ · ۱۹٬۰۰۰ عدد ۱٬۰۰۰٬۰۰۰ ریال</small>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="addPurchase">+ افزودن خرید</button>
+        <button class="btn ghost" id="resetAll">بازگردانی سناریوی گزارش‌شده</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:56px">#</th>
+            <th>تعداد خرید<small>عدد</small></th>
+            <th>فی خرید<small>ریال</small></th>
+            <th>مبلغ<small>ریال</small></th>
+            <th style="width:60px"></th>
+          </tr>
+        </thead>
+        <tbody id="purchaseBody"></tbody>
+      </table>
+      <p class="note" id="purchaseSummary"></p>
+    </div>
+  </div>
+
+  <!-- ================= فرم فاکتور فروش ================= -->
+  <div class="card">
+    <div class="lines-head">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span class="lines-title">🧾 اقلام فاکتور</span>
+        <button class="costing-badge" id="costingBadge" title="">
+          🧮 <span>روش قیمت‌گذاری خروج انبار:</span> <b id="badgeMethod">—</b> <span class="edit">✏️</span>
+        </button>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="addLine">+ افزودن سطر</button>
+      </div>
+    </div>
+    <div class="card-body" style="padding-top:0">
+      <table>
+        <thead>
+          <tr>
+            <th>کالا</th>
+            <th>مقدار<small>عدد</small></th>
+            <th>قیمت واحد<small>ریال</small></th>
+            <th>تخفیف<small>٪</small></th>
+            <th>ارزش افزوده<small>٪</small></th>
+            <th>مبلغ کل<small>ریال</small></th>
+            <th id="profitHeader">سود<small>ریال</small></th>
+            <th style="width:52px"></th>
+          </tr>
+        </thead>
+        <tbody id="lineBody"></tbody>
+        <tfoot>
+          <tr>
+            <td>جمع</td>
+            <td id="qtyTotal" class="money">—</td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td id="amountTotal" class="money">—</td>
+            <td id="profitTotal" class="money">—</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+      <div class="totals">
+        <span id="profitCaption" class="chip">—</span>
+        <span>سود کل: <b id="profitTotal2">—</b> ریال</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">
+    این صفحه فقط شبیه‌سازی است (بدون سرور). موتور محاسبه، پورت مستقیم
+    <code>Inventory.Shared/SaleCostLayers.cs</code> است، پس اعداد با سند ثبت‌شده یکی درمی‌آید.
+  </p>
+</div>
+
+<!-- مودال تنظیمات روش قیمت‌گذاری -->
+<div class="overlay" id="overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <b id="modalTitle">روش قیمت‌گذاری خروج انبار</b>
+      <button class="btn ghost sm" id="closeModal" aria-label="بستن">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="opt" data-method="Average">
+        <input type="radio" name="method" value="Average" />
+        <span><b>میانگین موزون <em>Average</em></b><small>میانگین قیمت خریدهای قبلی — پیش‌فرض و متداول</small></span>
+      </label>
+      <label class="opt" data-method="FIFO">
+        <input type="radio" name="method" value="FIFO" />
+        <span><b>اولین صادره از اولین وارده <em>FIFO</em></b><small>فروش از قدیمی‌ترین خریدها قیمت می‌گیرد</small></span>
+      </label>
+      <label class="opt" data-method="LIFO">
+        <input type="radio" name="method" value="LIFO" />
+        <span><b>اولین صادره از آخرین وارده <em>LIFO</em></b><small>فروش از جدیدترین خریدها قیمت می‌گیرد</small></span>
+      </label>
+      <p class="note">این بخش در تنظیمات هم قابل تغییر است.</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="cancelModal">انصراف</button>
+      <button class="btn solid" id="saveModal">ذخیره</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   موتور محاسبه — پورت مستقیم SaleCostLayers.Compute (C#)
+   ============================================================ */
+const NORMALIZE = m => {
+  const v = (m ?? 'Average').trim().toUpperCase();
+  return v === 'FIFO' ? 'FIFO' : v === 'LIFO' ? 'LIFO' : 'Average';
+};
+const TITLE = m => NORMALIZE(m) === 'FIFO'
+  ? 'اولین صادره از اولین وارده (FIFO)'
+  : NORMALIZE(m) === 'LIFO'
+    ? 'اولین صادره از آخرین وارده (LIFO)'
+    : 'میانگین موزون';
+
+// moves: {lineId, kind, qty, price, snapshot, label}
+function compute(moves, targetIds, method, defaultCost) {
+  const effective = NORMALIZE(method);
+  const targets = new Set(targetIds);
+  const result = new Map();
+  const traces = new Map();
+  const layers = []; // {qty, cost, label}
+  let avgQty = 0, avgCost = 0, estimated = false;
+
+  const consumeFirst = qty => {
+    let remaining = qty;
+    while (remaining > 0 && layers.length) {
+      const first = layers[0];
+      if (first.qty <= remaining) { remaining -= first.qty; layers.shift(); }
+      else { first.qty -= remaining; remaining = 0; }
+    }
+  };
+
+  function consume(qty, lineId) {
+    const trace = [];
+    if (effective === 'Average') {
+      const unit = (avgQty > 0 || avgCost > 0) ? avgCost : defaultCost;
+      if (qty > 0) trace.push({ label: 'میانگین موزون موجودی', qty, cost: unit });
+      consumeFirst(qty);
+      avgQty -= qty;
+      return { unit, shortfall: Math.max(0, -avgQty), trace };
+    }
+    let remaining = qty, costSum = 0, taken = 0;
+    while (remaining > 0 && layers.length) {
+      const index = effective === 'FIFO' ? 0 : layers.length - 1;
+      const layer = layers[index];
+      const take = Math.min(layer.qty, remaining);
+      costSum += take * layer.cost;
+      taken += take;
+      remaining -= take;
+      trace.push({ label: layer.label, qty: take, cost: layer.cost });
+      if (layer.qty - take <= 0) layers.splice(index, 1);
+      else layer.qty -= take;
+    }
+    if (remaining > 0) {
+      const fallback = taken > 0 ? costSum / taken : (avgCost > 0 ? avgCost : defaultCost);
+      costSum += remaining * fallback;
+      taken += remaining;
+      trace.push({ label: 'کسری موجودی (تخمینی)', qty: remaining, cost: fallback });
+    }
+    avgQty -= qty;
+    return { unit: taken > 0 ? costSum / taken : defaultCost, shortfall: Math.max(0, -0), trace };
+  }
+
+  for (const m of moves) {
+    const qty = m.qty;
+    switch (m.kind) {
+      case 'Purchase': {
+        if (qty <= 0 || m.price < 0) estimated = true;
+        if (qty > 0) {
+          layers.push({ qty, cost: m.price, label: m.label });
+          const purchased = avgQty + qty;
+          if (purchased !== 0) avgCost = (avgQty * avgCost + qty * m.price) / purchased;
+          avgQty = purchased;
+        }
+        break;
+      }
+      case 'SaleReturn': {
+        if (qty <= 0) { estimated = true; break; }
+        if (m.snapshot == null || m.snapshot < 0) { estimated = true; break; }
+        layers.push({ qty, cost: m.snapshot, label: m.label });
+        const returned = avgQty + qty;
+        if (returned !== 0) avgCost = (avgQty * avgCost + qty * m.snapshot) / returned;
+        avgQty = returned;
+        break;
+      }
+      case 'Sale':
+      case 'PurchaseReturn':
+      case 'WarrantyOut':
+      case 'Scrap': {
+        if (qty <= 0) estimated = true;
+        const out = consume(Math.max(0, qty), m.lineId);
+        if (out.shortfall > 0) estimated = true;
+        if (targets.has(m.lineId)) {
+          result.set(m.lineId, { unit: out.unit, estimated });
+          traces.set(m.lineId, out.trace);
+        }
+        break;
+      }
+      default: { // Initial / Adjustment
+        if (qty <= 0) estimated = true;
+        layers.length = 0;
+        const base = m.price > 0 ? m.price : (avgCost > 0 ? avgCost : defaultCost);
+        if (qty > 0) layers.push({ qty, cost: base, label: m.label || 'موجودی اول دوره' });
+        avgQty = qty;
+        if (avgCost === 0) avgCost = base;
+        break;
+      }
+    }
+  }
+  return { result, traces };
+}
+
+/* ============================================================
+   وضعیت صفحه
+   ============================================================ */
+const SCENARIO_PURCHASES = [
+  { qty: 91, price: 790000 },
+  { qty: 9, price: 900000 },
+  { qty: 19000, price: 1000000 },
+];
+const SCENARIO_LINES = [
+  { qty: 200, price: 1200000, discount: 0, vat: 0 },
+];
+
+/* «تنظیمات» مشترک برنامه: همان کلیدی که صفحهٔ تنظیمات می‌خواند. */
+const SETTINGS_KEY = 'tcs.settings.inventory';
+function readSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { costingMethod: 'FIFO' };
+    const parsed = JSON.parse(raw);
+    return { costingMethod: NORMALIZE(parsed.costingMethod || 'FIFO') };
+  } catch { return { costingMethod: 'FIFO' }; }
+}
+function writeSettings(next) {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...readSettings(), ...next }));
+}
+
+let state = {
+  method: readSettings().costingMethod,   // روش انتخاب‌شده در تنظیمات
+  purchases: structuredClone(SCENARIO_PURCHASES),
+  lines: structuredClone(SCENARIO_LINES),
+  pendingMethod: 'FIFO',
+};
+
+/* ============================================================
+   کمکی‌ها
+   ============================================================ */
+const FA = new Intl.NumberFormat('fa-IR');
+const money = n => FA.format(Math.round(n));
+const money2 = n => FA.format(Math.round(n * 100) / 100);
+const parseNum = v => {
+  const cleaned = String(v ?? '')
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[,٬\s]/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/* ستون‌های سود هر سطر و جمع‌ها */
+function buildMoves() {
+  const moves = [];
+  let id = 1;
+  state.purchases.forEach((p, i) => {
+    if (p.qty > 0) moves.push({ lineId: 0, kind: 'Purchase', qty: p.qty, price: p.price, label: `خرید ${FA.format(i + 1)} (${money(p.price)})` });
+  });
+  state.lines.forEach((l, i) => {
+    if (l.qty > 0) moves.push({ lineId: id + i, kind: 'Sale', qty: l.qty, price: l.price, label: `سطر ${FA.format(i + 1)}` });
+  });
+  return { moves, lineIds: state.lines.map((_, i) => id + i) };
+}
+
+function lineAmounts(l) {
+  const gross = l.qty * l.price;
+  const discount = Math.round(gross * (l.discount || 0)) / 100;
+  const afterDiscount = Math.max(0, gross - discount);
+  const vat = Math.round(afterDiscount * (l.vat || 0)) / 100;
+  return { gross, discount, afterDiscount, vat, total: afterDiscount + vat };
+}
+
+function calculate(method) {
+  const { moves, lineIds } = buildMoves();
+  const { result, traces } = compute(moves, lineIds, method, 0);
+  const rows = state.lines.map((l, i) => {
+    const id = lineIds[i];
+    const est = result.get(id) || null;
+    const amounts = lineAmounts(l);
+    const unit = est ? est.unit : 0;
+    return {
+      line: l,
+      index: i,
+      unit,
+      estimateKnown: !!est,
+      estimated: est ? est.estimated : false,
+      profit: amounts.afterDiscount - unit * l.qty,
+      amounts,
+      trace: traces.get(id) || [],
+    };
+  });
+  const totalProfit = rows.reduce((s, r) => s + (r.estimateKnown ? r.profit : 0), 0);
+  const totalAmount = rows.reduce((s, r) => s + r.amounts.total, 0);
+  const anyFallback = rows.some(r => !r.estimateKnown || r.estimated);
+  return { rows, totalProfit, totalAmount, anyFallback };
+}
+
+/* ============================================================
+   رندر
+   ============================================================ */
+const $ = id => document.getElementById(id);
+
+function renderPurchases() {
+  const body = $('purchaseBody');
+  body.innerHTML = state.purchases.map((p, i) => `
+    <tr>
+      <td class="money">${FA.format(i + 1)}</td>
+      <td><input class="num" data-pqty="${i}" value="${FA.format(p.qty)}" inputmode="numeric" /></td>
+      <td><input class="num" data-pprice="${i}" value="${FA.format(p.price)}" inputmode="numeric" /></td>
+      <td class="money">${money(p.qty * p.price)}</td>
+      <td><button class="btn danger sm" data-premove="${i}" title="حذف خرید">✕</button></td>
+    </tr>`).join('');
+
+  const totalQty = state.purchases.reduce((s, p) => s + p.qty, 0);
+  const totalValue = state.purchases.reduce((s, p) => s + p.qty * p.price, 0);
+  $('purchaseSummary').textContent =
+    `جمع موجودی: ${FA.format(totalQty)} عدد — ارزش لایه‌ها: ${money(totalValue)} ریال` +
+    (totalQty > 0 ? ` — میانگین ساده: ${money(totalValue / totalQty)} ریال` : '');
+}
+
+function renderInvoice() {
+  const calc = calculate(state.method);
+  const body = $('lineBody');
+  body.innerHTML = calc.rows.map(r => {
+    const l = r.line;
+    const profitClass = r.profit >= 0 ? 'profit-pos' : 'profit-neg';
+    const unitText = r.estimateKnown
+      ? `بهای واحد: ${money(r.unit)}${r.estimated ? ' (تخمینی)' : ''}`
+      : 'بهای واحد: در دسترس نیست (تخمینی)';
+    return `<tr>
+      <td>کالای نمونه P-2027</td>
+      <td><input class="num" data-lqty="${r.index}" value="${FA.format(l.qty)}" inputmode="numeric" /></td>
+      <td><input class="num" data-lprice="${r.index}" value="${FA.format(l.price)}" inputmode="numeric" /></td>
+      <td><input class="num" data-ldiscount="${r.index}" value="${FA.format(l.discount || 0)}" inputmode="numeric" style="min-width:56px" /></td>
+      <td><input class="num" data-lvat="${r.index}" value="${FA.format(l.vat || 0)}" inputmode="numeric" style="min-width:56px" /></td>
+      <td class="money">${money(r.amounts.gross)}</td>
+      <td class="money ${profitClass}">
+        ${r.estimateKnown ? money(r.profit) : '—'}
+        <span class="unitcost">${unitText}</span>
+      </td>
+      <td><button class="btn danger sm" data-lremove="${r.index}" title="حذف سطر">✕</button></td>
+    </tr>`;
+  }).join('');
+
+  const totalQty = state.lines.reduce((s, l) => s + l.qty, 0);
+  $('qtyTotal').textContent = FA.format(totalQty);
+  $('amountTotal').textContent = money(calc.totalAmount);
+  $('profitTotal').textContent = money(calc.totalProfit);
+  $('profitTotal').className = 'money ' + (calc.totalProfit >= 0 ? 'profit-pos' : 'profit-neg');
+  $('profitTotal2').textContent = money(calc.totalProfit);
+  $('profitTotal2').className = calc.totalProfit >= 0 ? 'profit-pos' : 'profit-neg';
+
+  // سرستون سود: روش + نشان تخمینی
+  $('profitHeader').innerHTML =
+    `سود<small>${state.method === 'Average' ? 'میانگین موزون' : state.method}${calc.anyFallback ? ' · تخمینی' : ''}</small>`;
+
+  // خلاصهٔ پایین فرم
+  const caption = $('profitCaption');
+  const anyUnknown = calc.rows.some(r => !r.estimateKnown);
+  caption.className = 'chip ' + (calc.anyFallback ? 'warn' : 'ok');
+  caption.textContent = anyUnknown
+    ? 'بخشی از سود به‌جای بهای قطعی، از بهای میانگین کالا تخمین زده شده است'
+    : calc.anyFallback
+      ? `سود بر مبنای ${TITLE(state.method)} — تاریخچه ناقص، نتیجه تخمینی است`
+      : `سود بر مبنای ${TITLE(state.method)} — قطعی`;
+
+  // کادر روش قیمت‌گذاری
+  const badge = $('costingBadge');
+  badge.classList.toggle('is-pending', false);
+  $('badgeMethod').textContent = state.method === 'Average' ? 'میانگین موزون' : state.method;
+  badge.title = `سود بر مبنای «${TITLE(state.method)}» — برای تغییر کلیک کنید`;
+
+
+}
+
+/* ============================================================
+   رویدادها
+   ============================================================ */
+function renderAll() { renderPurchases(); renderInvoice(); }
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.pqty !== undefined) { state.purchases[+t.dataset.pqty].qty = parseNum(t.value); renderAll(); }
+  else if (t.dataset.pprice !== undefined) { state.purchases[+t.dataset.pprice].price = parseNum(t.value); renderAll(); }
+  else if (t.dataset.lqty !== undefined) { state.lines[+t.dataset.lqty].qty = parseNum(t.value); renderAll(); }
+  else if (t.dataset.lprice !== undefined) { state.lines[+t.dataset.lprice].price = parseNum(t.value); renderAll(); }
+  else if (t.dataset.ldiscount !== undefined) { state.lines[+t.dataset.ldiscount].discount = parseNum(t.value); renderAll(); }
+  else if (t.dataset.lvat !== undefined) { state.lines[+t.dataset.lvat].vat = parseNum(t.value); renderAll(); }
+});
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.id === 'addPurchase') { state.purchases.push({ qty: 10, price: 1000000 }); renderAll(); }
+  else if (t.id === 'addLine') { state.lines.push({ qty: 1, price: 1200000, discount: 0, vat: 0 }); renderAll(); }
+  else if (t.id === 'resetAll') { state.purchases = structuredClone(SCENARIO_PURCHASES); state.lines = structuredClone(SCENARIO_LINES); state.method = readSettings().costingMethod; renderAll(); }
+  else if (t.dataset.premove !== undefined) { state.purchases.splice(+t.dataset.premove, 1); renderAll(); }
+  else if (t.dataset.lremove !== undefined) { if (state.lines.length > 1) state.lines.splice(+t.dataset.lremove, 1); renderAll(); }
+  else if (t.id === 'costingBadge') { openModal(); }
+});
+
+/* مودال تنظیمات روش */
+function openModal() {
+  state.pendingMethod = state.method;
+  document.querySelectorAll('.opt').forEach(o => {
+    const on = o.dataset.method === state.method;
+    o.classList.toggle('on', on);
+    o.querySelector('input').checked = on;
+  });
+  $('overlay').classList.add('show');
+}
+document.querySelectorAll('.opt').forEach(o => o.addEventListener('click', () => {
+  state.pendingMethod = o.dataset.method;
+  document.querySelectorAll('.opt').forEach(x => {
+    const on = x.dataset.method === state.pendingMethod;
+    x.classList.toggle('on', on);
+    x.querySelector('input').checked = on;
+  });
+}));
+const closeModal = () => $('overlay').classList.remove('show');
+$('closeModal').onclick = closeModal;
+$('cancelModal').onclick = closeModal;
+function persistMethod() {
+  state.method = NORMALIZE(state.pendingMethod);
+  writeSettings({ costingMethod: state.method });
+  renderAll();
+}
+/* فقط ذخیره؛ کاربر در همان فاکتور می‌ماند و سود با روش تازه دوباره حساب می‌شود. */
+$('saveModal').onclick = () => { persistMethod(); closeModal(); };
+$('overlay').addEventListener('click', e => { if (e.target === $('overlay')) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+renderAll();
+</script>
+</body>
+</html>

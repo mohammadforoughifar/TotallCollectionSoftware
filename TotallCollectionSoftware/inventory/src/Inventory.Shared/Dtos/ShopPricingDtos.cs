@@ -73,6 +73,42 @@ public class DatedSalePriceDto
     public bool IsCatalogFallback => Source == CatalogSource;
 }
 
+/// <summary>
+/// تاریخچهٔ حرکات یک کالا در یک انبار تا تاریخ سند — ورودی پیش‌نمایش بهای تمام‌شده.
+/// فقط با مجوز «مشاهده سود» برگردانده می‌شود؛ محاسبه در کلاینت با
+/// <see cref="SaleCostLayers"/> و همان روش قیمت‌گذاری تنظیمات انجام می‌شود.
+/// </summary>
+public class SaleCostHistoryDto
+{
+    public int ProductId { get; set; }
+    public int WarehouseId { get; set; }
+    /// <summary>تاریخ سند (مبنا: حرکات تا پایان همین روز).</summary>
+    public DateTime Date { get; set; }
+    /// <summary>روش مؤثر قیمت‌گذاری: Average | FIFO | LIFO — همان که ثبت سند استفاده می‌کند.</summary>
+    public string Method { get; set; } = SaleCostLayers.Average;
+    /// <summary>توضیح فارسی روش برای نمایش کنار ستون سود.</summary>
+    public string MethodTitle { get; set; } = "";
+    /// <summary>بهای پیش‌فرض کالا؛ فقط وقتی لایه‌ای برای مصرف نمانده باشد.</summary>
+    public decimal DefaultCost { get; set; }
+    /// <summary>حرکات مرتب‌شده تا تاریخ سند (خرید، فروش، برگشت، اصلاح).</summary>
+    public List<SaleCostHistoryMove> Moves { get; set; } = new();
+}
+
+/// <summary>یک حرکت تاریخچه برای محاسبهٔ بهای تمام‌شده در کلاینت.</summary>
+public class SaleCostHistoryMove
+{
+    public int LineId { get; set; }
+    public TransactionType Type { get; set; }
+    public DateTime Date { get; set; }
+    public string Number { get; set; } = "";
+    public decimal Quantity { get; set; }
+    public decimal Price { get; set; }
+    public decimal? UnitCostSnapshot { get; set; }
+    public bool NonStockReturn { get; set; }
+
+    public SaleCostMove ToMove() => new(LineId, Type, Quantity, Price, UnitCostSnapshot, NonStockReturn);
+}
+
 /// <summary>Profit-authorized explanation of the exact purchase used at an invoice date.</summary>
 public class ShopMinimumProfitBasisDto
 {

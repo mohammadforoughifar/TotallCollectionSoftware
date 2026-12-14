@@ -289,6 +289,14 @@ public class OrderService : IOrderService
         => _api.GetAsync<ShopMinimumProfitBasisDto>($"api/orders/minimum-profit-basis?productId={productId}&date={date:yyyy-MM-dd}" +
             (saleId is > 0 ? $"&saleId={saleId.Value}" : ""));
 
+    public Task<SaleCostHistoryDto> GetSaleCostHistoryAsync(int productId, int warehouseId, DateTime date)
+    {
+        // تاریخ میلادی و ارقام لاتین، مثل بقیهٔ اندپوینت‌های تاریخ‌دار فاکتور.
+        var day = date.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return _api.GetAsync<SaleCostHistoryDto>(
+            $"api/orders/sale-cost-history?productId={productId}&warehouseId={warehouseId}&date={day}");
+    }
+
     public Task<PagedResult<Product>> GetInvoiceProductsAsync(TransactionType type, int page = 1, int pageSize = 10000)
         => _api.GetAsync<PagedResult<Product>>($"api/orders/invoice-products?type={(int)type}&page={page}&pageSize={pageSize}");
     public Task<List<LookupItem>> GetInvoiceWarehousesAsync(TransactionType type, bool activeOnly = false)

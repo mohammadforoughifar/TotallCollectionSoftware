@@ -452,7 +452,26 @@
             @if (!UseInvoiceWizard || invoiceStep == 1)
             {
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                <span class="fw-700 fs-7"><i class="bi bi-list-ul text-primary ms-1"></i>اقلام فاکتور</span>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="fw-700 fs-7"><i class="bi bi-list-ul text-primary ms-1"></i>اقلام فاکتور</span>
+                    @if (Type == TransactionType.Sale)
+                    {
+                        @* روش قیمت‌گذاری سود همین فاکتور؛ کاربر می‌بیند بر چه مبنایی سود حساب شده و
+                           در صورت نیاز مستقیم به تنظیمات همان بخش می‌رود. *@
+                        <button type="button"
+                                class="costing-badge @(saleCostMethod is null ? "is-pending" : "")"
+                                title="@costingBadgeTitle"
+                                data-costing-method="@(saleCostMethod ?? "pending")"
+                                data-costing-settings
+                                @onclick="OpenCostingMethodDialog">
+                            <i class="bi bi-calculator" aria-hidden="true"></i>
+                            <span class="costing-badge-label">روش قیمت‌گذاری خروج انبار:</span>
+                            <b>@saleCostMethodTitle</b>
+                            <i class="bi bi-pencil-square costing-badge-edit" aria-hidden="true"></i>
+                            <span class="visually-hidden">— تغییر روش قیمت‌گذاری</span>
+                        </button>
+                    }
+                </div>
                 <div class="d-flex flex-wrap gap-2">
                     @* «آخرین خرید کالاها» دیگر دکمهٔ سراسری نیست و در هر ردیف کالا، برای همان کالا قرار دارد (سطر اقدامات، F8). *@
                     <button class="btn btn-sm btn-outline-primary" data-order-add-line data-hotkey="f2" title="کلید میانبر: F2" @onclick="AddLine">
@@ -501,7 +520,7 @@
                             {
                                 @if (CanSeeProfit)
                                 {
-                                    <th><span>سود</span><small>ریال</small></th>
+                                    <th title="@profitColumnTitle"><span>سود</span><small>@profitMethodCaption</small></th>
                                 }
                                 @if (CanSeeProfit && referrerId > 0)
                                 {
@@ -620,7 +639,9 @@
                                 <td data-label="مقدار">
                                     <input class="form-control text-center num order-line-control" aria-label="مقدار" inputmode="@(QuantityAllowsFraction(l) == false ? "numeric" : "decimal")" dir="ltr" placeholder="1"
                                            title="@QuantityTitle(l)"
-                                           value="@l.QtyText" @oninput="@(e => { l.QtyText = FormatQuantity(e.Value, l.QtyText); RecalcDiscount(l); })" />
+                                           value="@l.QtyText"
+                                           @oninput="@(e => { l.QtyText = FormatQuantity(e.Value, l.QtyText); RecalcDiscount(l); })"
+                                           @onblur="OnLineQuantityCommitted" />
                                 </td>
                                 <td data-label="قیمت واحد (ریال)">
                                     <input class="form-control num order-line-control" aria-label="قیمت واحد به ریال" inputmode="numeric" dir="ltr" title="قیمت به ریال صحیح و بدون اعشار"
@@ -766,7 +787,7 @@
                                 @if (CanSeeProfit)
                                 {
                                     <td class="text-start p-2">
-                                        <div class="fs-9 text-muted mb-1">سود کل:</div>
+                                        <div class="fs-9 text-muted mb-1">سود کل@(profitHasFallback ? " (تخمینی)" : ""):</div>
                                         <div class="fw-bold fs-7 num @(totalProfit >= 0 ? "text-success" : "text-danger")">@totalProfit.Money()</div>
                                     </td>
                                 }
@@ -810,8 +831,8 @@
                 <div class="d-flex flex-wrap justify-content-end align-items-center gap-3 mt-2 p-2 px-3 rounded-3 border bg-light fs-8">
                     @if (CanSeeProfit)
                     {
-                        <div>
-                            <span class="text-muted ms-1">سود تخمینی:</span>
+                        <div title="@profitColumnTitle">
+                            <span class="text-muted ms-1">سود بر مبنای @profitMethodCaption@(profitHasFallback ? " — بخشی تخمینی" : ""):</span>
                             <span class="fw-700 num @(totalProfit >= 0 ? "text-success" : "text-danger")">@totalProfit.Money()</span> ریال
                         </div>
                     }
@@ -1302,6 +1323,42 @@
     </Footer>
 </Modal>
 
+@* روش قیمت‌گذاری خروج انبار؛ انتخاب اینجا از همان API تنظیمات ذخیره می‌شود، پس در صفحهٔ
+   تنظیمات هم همان گزینه انتخاب‌شده است. *@
+<Modal Visible="showCostingDialog" Title="روش قیمت‌گذاری خروج انبار" Size="modal-sm" OnClose="CloseCostingMethodDialog">
+    <ChildContent>
+        <div data-order-child="@formKey" data-costing-dialog>
+            <div class="d-flex flex-column gap-2">
+                @foreach (var (code, title, hint) in CostingMethods)
+                {
+                    <label class="costing-opt @(costingDraft == code ? "on" : "")" data-costing-option="@code">
+                        <input type="radio" name="costingMethod-@formKey" class="form-check-input mt-1"
+                               checked="@(costingDraft == code)" @onchange="() => PickCostingMethod(code)" />
+                        <span>
+                            <b>@title <em dir="ltr">@code</em></b>
+                            <small>@hint</small>
+                        </span>
+                    </label>
+                }
+            </div>
+            @if (!string.IsNullOrEmpty(costingError))
+            {
+                <div class="order-form-error mt-2" role="alert"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span>@costingError</span></div>
+            }
+            <a href="@CostingSettingsPath" class="fs-8 text-muted" data-costing-settings-link>
+                <i class="bi bi-gear" aria-hidden="true"></i> این بخش در تنظیمات هم قابل تغییر است
+            </a>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn btn-light" @onclick="CloseCostingMethodDialog" disabled="@costingSaving">انصراف (Esc)</button>
+        @* فقط ذخیره؛ بعد از ذخیره همین‌جا می‌مانیم و سود فاکتور با روش تازه دوباره حساب می‌شود. *@
+        <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SaveCostingMethodAsync" disabled="@costingSaving">
+            <i class="bi bi-check2-circle"></i> @(costingSaving ? "در حال ذخیره…" : "ذخیره (F1)")
+        </button>
+    </Footer>
+</Modal>
+
 <QuickBankModal InvoiceFormKey="@(UseInvoiceWizard ? formKey : null)" @bind-Visible="showQuickBank"
                 DefaultKind="quickBankDefaultKind"
                 OnAccountCreated="OnQuickBankCreated" />
@@ -1477,6 +1534,12 @@
     {
         public bool IsPurchase { get; } = type == TransactionType.Purchase;
         public Guid Key { get; } = Guid.NewGuid();
+
+        // شناسهٔ موقت یکتای سطر برای پیش‌نمایش بهای تمام‌شده. منفی و نزولی است تا نه با شناسهٔ
+        // واقعی پایگاه‌داده تداخل کند و نه ترتیب سطرها (که ترتیب مصرف لایه‌ها را تعیین می‌کند)
+        // به‌هم بریزد.
+        private static int costKeySeed = -1_000_000;
+        public int CostKey { get; } = Interlocked.Decrement(ref costKeySeed);
         public int Id { get; set; }
         public int ProductId { get; set; }
         public string ProductSearchText { get; set; } = "";
@@ -2599,10 +2662,24 @@
         priceHistorySearch = "";
     }
 
-    /// <summary>سود تخمینی سطر: (قیمت فروش − بهای تمام‌شده میانگین) × مقدار. خدمات = کل مبلغ.</summary>
+    // ---------------- پیش‌نمایش سود بر مبنای روش قیمت‌گذاری ----------------
+    // تاریخچهٔ حرکات کالا تا تاریخ سند از سرور می‌آید و بهای تمام‌شده با همان پیاده‌سازی مشترک
+    // (SaleCostLayers) و همان روش تنظیمات ساخته می‌شود که ثبت سند استفاده می‌کند. پیش از این
+    // ستون سود همیشه بهای میانگین کالا را نشان می‌داد و با سود ثبت‌شده اختلاف داشت.
+    private readonly SaleCostPreview saleCost = new();
+    private bool profitPreviewLoading;
+
+    /// <summary>
+    /// تاریخچهٔ بهای تمام‌شده کهنه است (تاریخ/انبار/کالا یا اسناد تغییر کرده). رندر یا تغییر
+    /// مقدار سطر، تازه‌سازی را یک‌بار انجام می‌دهد؛ این پرچم از حلقهٔ درخواست در رندر جلوگیری
+    /// می‌کند.
+    /// </summary>
+    private bool saleCostStale;
+
     private decimal totalGross => TotalLines.Sum(l => l.Gross);
     private decimal totalLineDiscount => TotalLines.Sum(l => l.DiscountAmount);
 
+    /// <summary>سود سطر: (مبلغ پس از تخفیف − بهای تمام‌شدهٔ روش انتخابی × مقدار). خدمات = کل مبلغ.</summary>
     private decimal LineProfit(LineVm l)
     {
         var p = products.FirstOrDefault(x => x.Id == l.ProductId);
@@ -2612,8 +2689,200 @@
             var serviceCost = IsEdit ? EditOrder?.Lines.FirstOrDefault(x => x.Id == l.Id)?.UnitCost ?? 0m : 0m;
             return l.AfterDiscount - serviceCost * l.Qty;
         }
-        var cost = p.AvgCost > 0 ? p.AvgCost : p.PurchasePrice;
-        return l.AfterDiscount - (cost * l.Qty);
+        return l.AfterDiscount - LineUnitCost(l, p) * l.Qty;
+    }
+
+    /// <summary>
+    /// بهای واحد سطر؛ اولویت: تاریخچهٔ روش قیمت‌گذاری، سپس بهای میانگین کالا (تخمینی)، و در
+    /// نهایت بهای خرید تعریف کالا. برای اسناد در حال ویرایش، بهای ثبت‌شده همان سطر مقدم است
+    /// چون سرور هم همان را حفظ می‌کند.
+    /// </summary>
+    private decimal LineUnitCost(LineVm l, Product p)
+    {
+        if (IsEdit && Type == TransactionType.Sale && l.Id > 0 &&
+            EditOrder?.Lines.FirstOrDefault(x => x.Id == l.Id)?.UnitCost is decimal savedCost)
+            return savedCost;
+        var estimate = EstimateLineCost(l);
+        if (estimate is { } value) return value.UnitCost;
+        return p.AvgCost > 0 ? p.AvgCost : p.PurchasePrice;
+    }
+
+    /// <summary>آیا بهای این سطر از تاریخچهٔ روش قیمت‌گذاری آمده (نه از میانگین کالا)؟</summary>
+    private bool LineCostIsMethodBased(LineVm l)
+        => Type == TransactionType.Sale && !IsServiceProduct(l.ProductId) &&
+           (IsEdit && l.Id > 0 && EditOrder?.Lines.FirstOrDefault(x => x.Id == l.Id)?.UnitCost is not null ||
+            EstimateLineCost(l) is not null);
+
+    /// <summary>بهای تخمین‌زده‌شدهٔ همین سطر از تاریخچه؛ null یعنی تاریخچه در دسترس نیست.</summary>
+    private SaleCostEstimate? EstimateLineCost(LineVm l)
+    {
+        if (Type != TransactionType.Sale || l.ProductId <= 0 || l.Qty <= 0 || !date.HasValue) return null;
+        if (IsServiceProduct(l.ProductId) || warehouseId <= 0) return null;
+        var others = lines.Where(x => x != l && x.ProductId == l.ProductId && x.Qty > 0)
+            .OrderBy(x => x.CostKey)
+            .Select(x => new SaleCostPreview.UnsavedLine(x.CostKey, x.ProductId, x.Qty));
+        var estimate = saleCost.Estimate(l.ProductId, warehouseId, date.Value, l.CostKey, l.Qty, others);
+        // سطر سود می‌خواهد ولی تاریخچه‌اش هرگز خواسته نشده — بعد از رندر یک‌بار خواسته می‌شود.
+        // اگر قبلاً تلاش شده (و مثلاً شکست خورده)، دیگر درخواست/رندر تکرار نمی‌شود.
+        if (estimate is null && !saleCost.HasAttempted(l.ProductId, warehouseId, date.Value))
+            MarkSaleCostStale();
+        return estimate;
+    }
+
+    /// <summary>آیا سود کل، بخشی تخمینی دارد (تاریخچه در دسترس نیست یا تاریخچه ناقص است)؟</summary>
+    private bool profitHasFallback => Type == TransactionType.Sale && CanSeeProfit &&
+        TotalLines.Any(l => l.ProductId > 0 && !IsServiceProduct(l.ProductId) && !LineCostIsMethodBased(l));
+
+    // ---------------- کادر روش قیمت‌گذاری بالای اقلام فاکتور ----------------
+    // منبع روش: همان اندپوینت تاریخچهٔ بهای تمام‌شده (روش مؤثر تنظیمات) — نه حدس کلاینت.
+    // تا وقتی تاریخچه نرسیده، کادر وضعیت «در حال تعیین…» را نشان می‌دهد.
+    // کلیک روی کادر، دیالوگ کوچک «روش قیمت‌گذاری خروج انبار» را باز می‌کند و انتخاب
+    // کاربر با همان API تنظیمات ذخیره می‌شود؛ پس در صفحهٔ تنظیمات هم همان گزینه انتخاب‌شده است.
+    private const string CostingSettingsPath = "/settings?tab=inventory";
+
+    private bool showCostingDialog, costingSaving;
+    private string? costingError;
+    private string costingDraft = SaleCostLayers.Average;
+
+    /// <summary>همان سه گزینهٔ کارت «روش قیمت‌گذاری خروج انبار» در تنظیمات.</summary>
+    private static readonly (string Code, string Title, string Hint)[] CostingMethods =
+    {
+        (SaleCostLayers.Average, "میانگین موزون", "میانگین قیمت خریدهای قبلی — پیش‌فرض و متداول"),
+        (SaleCostLayers.Fifo, "اولین صادره از اولین وارده", "فروش از قدیمی‌ترین خریدها قیمت می‌گیرد"),
+        (SaleCostLayers.Lifo, "اولین صادره از آخرین وارده", "فروش از جدیدترین خریدها قیمت می‌گیرد")
+    };
+
+    private void OpenCostingMethodDialog()
+    {
+        costingDraft = SaleCostLayers.NormalizeMethod(saleCostMethod);
+        costingError = null;
+        showCostingDialog = true;
+    }
+
+    private void CloseCostingMethodDialog()
+    {
+        if (costingSaving) return;
+        showCostingDialog = false;
+        costingError = null;
+    }
+
+    private void PickCostingMethod(string method) => costingDraft = SaleCostLayers.NormalizeMethod(method);
+
+    /// <summary>
+    /// روش را همان‌جا ذخیره می‌کند (همان API صفحهٔ تنظیمات)، سپس پیش‌نمایش سود را دوباره
+    /// می‌سازد تا عدد روی فرم با روش تازه یکی باشد.
+    /// </summary>
+    private async Task SaveCostingMethodAsync()
+    {
+        if (costingSaving) return;
+        costingSaving = true;
+        costingError = null;
+        try
+        {
+            var settings = await SettingsSvc.GetAsync();
+            if (string.Equals(SaleCostLayers.NormalizeMethod(settings.CostingMethod), costingDraft, StringComparison.Ordinal))
+            {
+                showCostingDialog = false; // روش تغییری نکرده است
+                return;
+            }
+            settings.CostingMethod = costingDraft;
+            await SettingsSvc.SaveAsync(settings);
+            saleCost.Invalidate();
+            showCostingDialog = false;
+            Toast.ShowAtTopRight($"روش قیمت‌گذاری به «{SaleCostLayers.MethodTitle(costingDraft)}» تغییر کرد.", "success");
+            await EnsureSaleCostHistoryAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            costingError = ex.Message;
+        }
+        finally
+        {
+            costingSaving = false;
+        }
+    }
+
+    private string saleCostMethodTitle
+    {
+        get
+        {
+            var title = saleCost.MethodTitleOf(MethodBadgeProductId, warehouseId, date?.Date ?? DateTime.Today);
+            if (title is not null) return title;
+            return MethodBadgeProductId > 0 && warehouseId > 0 ? "در حال تعیین…" : "پس از انتخاب کالا و انبار";
+        }
+    }
+
+    private string? saleCostMethod => saleCost.MethodOf(MethodBadgeProductId, warehouseId, date?.Date ?? DateTime.Today);
+
+    /// <summary>روش از روی اولین کالای فاکتور خوانده می‌شود؛ تنظیمات یک روش سراسری دارد.</summary>
+    private int MethodBadgeProductId => TotalLines.FirstOrDefault(l => l.ProductId > 0 && !IsServiceProduct(l.ProductId))?.ProductId ?? 0;
+
+    private string costingBadgeTitle
+    {
+        get
+        {
+            var title = saleCost.MethodTitleOf(MethodBadgeProductId, warehouseId, date?.Date ?? DateTime.Today);
+            return title is null
+                ? "روش قیمت‌گذاری هنوز خوانده نشده است"
+                : $"سود بر مبنای «{title}» — برای تغییر کلیک کنید";
+        }
+    }
+
+    /// <summary>برچسب کوتاه روش قیمت‌گذاری برای سرستون سود و خلاصهٔ پایین فرم.</summary>
+    private string profitMethodCaption
+    {
+        get
+        {
+            var method = saleCost.MethodOf(TotalLines.FirstOrDefault(l => l.ProductId > 0)?.ProductId ?? 0, warehouseId, date?.Date ?? DateTime.Today);
+            return method switch
+            {
+                SaleCostLayers.Fifo => "FIFO",
+                SaleCostLayers.Lifo => "LIFO",
+                SaleCostLayers.Average => "میانگین موزون",
+                _ => profitPreviewLoading ? "در حال محاسبه…" : "تخمینی"
+            };
+        }
+    }
+
+    private string? profitColumnTitle
+    {
+        get
+        {
+            var title = saleCost.MethodTitleOf(TotalLines.FirstOrDefault(l => l.ProductId > 0)?.ProductId ?? 0, warehouseId,
+                date?.Date ?? DateTime.Today);
+            return title is null
+                ? "بهای تمام‌شده هنوز محاسبه نشده یا تاریخچه در دسترس نیست؛ عدد نمایش‌داده‌شده از بهای میانگین کالا آمده است."
+                : $"بهای تمام‌شده بر مبنای روش قیمت‌گذاری تنظیمات: {title}";
+        }
+    }
+
+    /// <summary>
+    /// پیش‌نمایش بهای تمام‌شده را برای کالاهای فاکتور تازه می‌کند. تاریخ سند و انبار مبنای آن
+    /// هستند؛ اگر تاریخچه در دسترس نباشد فرم با بهای میانگین کار می‌کند ولی «تخمینی» می‌ماند.
+    /// </summary>
+    private async Task LoadSaleCostPreviewsAsync()
+    {
+        if (Type != TransactionType.Sale || !CanSeeProfit || !date.HasValue || warehouseId <= 0) return;
+        var productIds = lines.Where(l => l.ProductId > 0 && l.Qty > 0 && !IsServiceProduct(l.ProductId))
+            .Select(l => l.ProductId).Distinct().ToList();
+        if (productIds.Count == 0) return;
+        // درخواست‌ها هم‌زمان و مستقل: شکست یکی نباید بقیه را بی‌پاسخ بگذارد یا کل درخواست را
+        // رد کند (تاریخچهٔ یک کالا ممکن است در انبار دیگری باشد).
+        profitPreviewLoading = true;
+        try
+        {
+            var loads = productIds.Select(async id =>
+            {
+                try { return await saleCost.EnsureAsync(id, warehouseId, date.Value, OrderSvc.GetSaleCostHistoryAsync); }
+                catch { return false; }
+            });
+            await Task.WhenAll(loads);
+        }
+        finally
+        {
+            profitPreviewLoading = false;
+        }
     }
 
     protected override async Task OnInitializedAsync()
@@ -2853,6 +3122,10 @@
         {
             loading = false;
         }
+
+        // پس از آماده‌شدن فرم (از جمله در ویرایش/کپی سند)، بهای تمام‌شده برای ستون سود
+        // یک‌بار خوانده می‌شود؛ شکست آن فرم را نمی‌بندد و ستون «تخمینی» می‌ماند.
+        await RefreshProfitPreviewAsync();
     }
 
     private string ProductLabel(int productId)
@@ -2891,6 +3164,8 @@
             // بدون انبار هم تاریخ سند مبنای قیمت است؛ قیمت خودکار باید تازه شود.
             RebuildProductLookup();
             await RefreshAutoUnitPricesAsync();
+            saleCost.Invalidate();
+            await RefreshProfitPreviewAsync();
             return;
         }
         var load = LoadWarehouseStocksAsync();
@@ -2899,6 +3174,9 @@
         RebuildProductLookup();
         // تغییر تاریخ مبنای موجودی است و مبنای قیمت هم؛ قیمت‌های خودکار تازه می‌شوند.
         await RefreshAutoUnitPricesAsync();
+        // تاریخ سند مبنای بهای تمام‌شده هم هست: خرید بعد از آن، بهای امروز را عوض نمی‌کند.
+        saleCost.Invalidate();
+        await RefreshProfitPreviewAsync();
     }
 
     // Use the same eligibility rule when selecting a product and when validating
@@ -2954,6 +3232,9 @@
             InvoiceError("دریافت موجودی انبار ناموفق بود؛ انبار را پاک و دوباره انتخاب کنید.");
             return; // an unavailable snapshot must not clear existing invoice lines
         }
+        // بهای تمام‌شده به انبار وابسته است؛ تاریخچه دوباره خوانده می‌شود.
+        saleCost.Invalidate();
+        await RefreshProfitPreviewAsync();
 
         // سطرهایی که کالایشان دیگر در فهرست مجاز این انبار نیست، پاک می‌شوند
         var validProductIds = productLookup.Select(x => x.Id).ToHashSet();
@@ -3147,6 +3428,13 @@
             ApplySuggestedUnitPrice(l, p, p.SalePrice, catalogFallback: true);
             return;
         }
+        // تاریخچهٔ بهای تمام‌شده همین کالا تا تاریخ سند؛ ستون سود از آن (روش تنظیمات) پر می‌شود.
+        // شکست این درخواست نباید جلوی انتخاب کالا را بگیرد؛ ستون سود «تخمینی» می‌ماند.
+        if (CanSeeProfit && warehouseId > 0)
+        {
+            try { await saleCost.EnsureAsync(id, warehouseId, invoiceDate.Value, OrderSvc.GetSaleCostHistoryAsync); }
+            catch { /* پیش‌نمایش اختیاری است */ }
+        }
         try
         {
             var suggested = await OrderSvc.GetDatedSalePriceAsync(id, invoiceDate.Value);
@@ -3167,6 +3455,7 @@
     /// قیمت واحد پیشنهادی را در سطر می‌گذارد و منبعش را شفاف می‌گوید؛ مقدار دستی
     /// کاربر هرگز بازنویسی نمی‌شود (فراخوان‌ها قبل از این بررسی می‌کنند).
     /// </summary>
+    /// <remarks>با انتخاب کالا، تاریخچهٔ بهای تمام‌شده هم برای ستون سود گرفته می‌شود.</remarks>
     private void ApplySuggestedUnitPrice(LineVm l, Product? p, decimal? price, bool catalogFallback)
     {
         l.PriceNotice = null;
@@ -3214,6 +3503,62 @@
                 if (l.PriceRequestVersion == requestVersion && l.ProductId == productId && l.PriceIsAuto && p is { SalePrice: > 0 })
                     ApplySuggestedUnitPrice(l, p, p.SalePrice, catalogFallback: true);
             }
+        }
+    }
+
+    /// <summary>
+    /// پیش‌نمایش سود را بعد از تغییر کالا/تاریخ/انبار تازه می‌کند: تاریخچه دوباره خوانده
+    /// می‌شود و صفحه یک‌بار رندر می‌شود تا ستون سود با روش جدید پر شود.
+    /// </summary>
+    private async Task RefreshProfitPreviewAsync()
+    {
+        if (Type != TransactionType.Sale || !CanSeeProfit) return;
+        if (warehouseId <= 0 || !date.HasValue) return;
+        saleCostStale = false;
+        try { await LoadSaleCostPreviewsAsync(); }
+        catch { /* پیش‌نمایش اختیاری است */ }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// کهنه‌کردن تاریخچه و تازه‌سازی پس از پایان رندر. صدا زدن این متد در طول رندر ایمن است
+    /// (StateHasChanged را صدا نمی‌زند) و چند رندر پشت‌سرهم یک درخواست می‌سازد.
+    /// </summary>
+    private void MarkSaleCostStale()
+    {
+        saleCostStale = true;
+        if (Type != TransactionType.Sale || !CanSeeProfit) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (!saleCostStale) return;
+            saleCostStale = false;
+            try { await LoadSaleCostPreviewsAsync(); }
+            catch { /* پیش‌نمایش اختیاری است */ }
+            try { StateHasChanged(); } catch (ObjectDisposedException) { /* فرم بسته شده است */ }
+        });
+    }
+
+    /// <summary>
+    /// مقدار سطر که کاربر تأیید کرده (ترک فیلد): پیش‌نمایش بهای تمام‌شده تازه می‌شود و اگر
+    /// تاریخچه هنوز نیامده باشد، همان‌جا گرفته می‌شود. رندر صفحه جداست تا حلقه نسازد.
+    /// </summary>
+    private async Task OnLineQuantityCommitted()
+    {
+        await EnsureSaleCostHistoryAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>تاریخچهٔ بهای تمام‌شده برای همهٔ کالاهای فاکتور (بدون رندر).</summary>
+    private async Task EnsureSaleCostHistoryAsync()
+    {
+        if (Type != TransactionType.Sale || !CanSeeProfit || !date.HasValue || warehouseId <= 0) return;
+        var productIds = lines.Where(l => l.ProductId > 0 && l.Qty > 0 && !IsServiceProduct(l.ProductId))
+            .Select(l => l.ProductId).Distinct().ToList();
+        if (productIds.Count == 0) return;
+        foreach (var id in productIds)
+        {
+            try { await saleCost.EnsureAsync(id, warehouseId, date.Value, OrderSvc.GetSaleCostHistoryAsync); }
+            catch { /* پیش‌نمایش اختیاری است */ }
         }
     }
 
