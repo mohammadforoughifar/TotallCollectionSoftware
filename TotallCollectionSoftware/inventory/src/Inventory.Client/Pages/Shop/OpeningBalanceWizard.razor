@@ -36,7 +36,7 @@
                     <div class="op-stat-pill-icon text-indigo"><i class="bi bi-people-fill"></i></div>
                     <div>
                         <div class="op-stat-pill-label">ثبت‌های اشخاص</div>
-                        <div class="op-stat-pill-val num">@recentPartyBalances.Count</div>
+                        <div class="op-stat-pill-val num">@(historyLoading || historyLoadFailed ? "—" : recentPartyBalances.Count.ToString())</div>
                     </div>
                 </div>
                 <div class="op-stat-pill">
@@ -50,7 +50,7 @@
                     <div class="op-stat-pill-icon text-emerald"><i class="bi bi-boxes"></i></div>
                     <div>
                         <div class="op-stat-pill-label">اقلام انبار</div>
-                        <div class="op-stat-pill-val num">@recentStockLines.Count</div>
+                        <div class="op-stat-pill-val num">@(historyLoading || historyLoadFailed ? "—" : recentStockLines.Count.ToString())</div>
                     </div>
                 </div>
             </div>
@@ -121,8 +121,8 @@
     <!-- ================== محتوای اصلی تب‌ها ================== -->
     @if (loading)
     {
-        <div class="op-form-card text-center py-5">
-            <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;" role="status"></div>
+        <div class="op-form-card d-flex flex-column align-items-center text-center py-5" role="status">
+            <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;" aria-hidden="true"></div>
             <div class="text-secondary fw-500 fs-7">در حال بارگذاری اطلاعات پایه‌ای و حساب‌ها...</div>
         </div>
     }
@@ -209,7 +209,7 @@
                             </div>
 
                             <!-- دکمه ثبت -->
-                            <button class="btn btn-primary w-100 op-btn-submit" data-hotkey="f1" title="کلید میانبر: F1" @onclick="SavePartyBalanceAsync" disabled="@saving">
+                            <button class="btn btn-primary w-100 op-btn-submit" data-hotkey="f1" title="کلید میانبر: F1" @onclick="SavePartyBalanceAsync" disabled="@(saving || historyLoading)">
                                 @if (saving)
                                 {
                                     <span class="spinner-border spinner-border-sm me-2"></span>
@@ -272,7 +272,15 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @if (FilteredPartyBalances.Count == 0)
+                                    @if (historyLoading)
+                                    {
+                                        <tr><td colspan="6" class="text-center py-4">در حال بارگذاری سوابق...</td></tr>
+                                    }
+                                    else if (historyLoadFailed)
+                                    {
+                                        <tr><td colspan="6" class="text-center py-4 text-danger">بارگذاری سوابق ناموفق بود. <button type="button" class="btn btn-sm btn-outline-primary" @onclick="LoadInitialHistoryAsync" disabled="@saving">تلاش مجدد</button></td></tr>
+                                    }
+                                    else if (FilteredPartyBalances.Count == 0)
                                     {
                                         <tr>
                                             <td colspan="6" class="text-center py-5">
@@ -645,7 +653,7 @@
                             </div>
 
                             <!-- دکمه ثبت -->
-                            <button class="btn btn-primary w-100 op-btn-submit" data-hotkey="f1" title="کلید میانبر: F1" @onclick="GenerateInstallmentsAsync" disabled="@saving">
+                            <button class="btn btn-primary w-100 op-btn-submit" data-hotkey="f1" title="کلید میانبر: F1" @onclick="GenerateInstallmentsAsync" disabled="@(saving || historyLoading)">
                                 @if (saving)
                                 {
                                     <span class="spinner-border spinner-border-sm me-2"></span>
@@ -708,7 +716,15 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @if (FilteredInstallmentOrders.Count == 0)
+                                    @if (historyLoading)
+                                    {
+                                        <tr><td colspan="6" class="text-center py-4">در حال بارگذاری سوابق...</td></tr>
+                                    }
+                                    else if (historyLoadFailed)
+                                    {
+                                        <tr><td colspan="6" class="text-center py-4 text-danger">بارگذاری سوابق ناموفق بود. <button type="button" class="btn btn-sm btn-outline-primary" @onclick="LoadInitialHistoryAsync" disabled="@saving">تلاش مجدد</button></td></tr>
+                                    }
+                                    else if (FilteredInstallmentOrders.Count == 0)
                                     {
                                         <tr>
                                             <td colspan="6" class="text-center py-5">
@@ -815,7 +831,7 @@
                             </div>
 
                             <!-- دکمه ثبت -->
-                            <button class="btn btn-primary w-100 op-btn-submit" data-hotkey="f1" title="کلید میانبر: F1" @onclick="SaveOpeningStockAsync" disabled="@saving">
+                            <button class="btn btn-primary w-100 op-btn-submit" data-hotkey="f1" title="کلید میانبر: F1" @onclick="SaveOpeningStockAsync" disabled="@(saving || historyLoading)">
                                 @if (saving)
                                 {
                                     <span class="spinner-border spinner-border-sm me-2"></span>
@@ -878,7 +894,15 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @if (FilteredStockLines.Count == 0)
+                                    @if (historyLoading)
+                                    {
+                                        <tr><td colspan="6" class="text-center py-4">در حال بارگذاری سوابق...</td></tr>
+                                    }
+                                    else if (historyLoadFailed)
+                                    {
+                                        <tr><td colspan="6" class="text-center py-4 text-danger">بارگذاری سوابق ناموفق بود. <button type="button" class="btn btn-sm btn-outline-primary" @onclick="LoadInitialHistoryAsync" disabled="@saving">تلاش مجدد</button></td></tr>
+                                    }
+                                    else if (FilteredStockLines.Count == 0)
                                     {
                                         <tr>
                                             <td colspan="6" class="text-center py-5">
@@ -1910,6 +1934,8 @@ select.op-input,
 
     private string activeTab = "parties";
     private bool loading = true;
+    private bool historyLoading = true;
+    private bool historyLoadFailed;
     private bool saving;
 
     private List<LookupItem> allPartiesLookup = new();
@@ -2408,13 +2434,18 @@ select.op-input,
         loading = true;
         try
         {
-            var custs = await PartySvc.GetLookupsAsync(PartyType.Customer, activeOnly: true);
-            var supps = await PartySvc.GetLookupsAsync(PartyType.Supplier, activeOnly: true);
+            // These HTTP requests are independent; do not add their network latencies together.
+            var customersTask = PartySvc.GetLookupsAsync(PartyType.Customer, activeOnly: true);
+            var suppliersTask = PartySvc.GetLookupsAsync(PartyType.Supplier, activeOnly: true);
+            var warehousesTask = WarehouseSvc.GetLookupsAsync(activeOnly: true);
+            var accountsTask = LoadBankAccountsAsync();
+            var chequesTask = ChequeSvc.GetAllAsync(pageSize: 200);
+            await Task.WhenAll(customersTask, suppliersTask, warehousesTask, accountsTask, chequesTask);
 
+            var custs = await customersTask;
+            var supps = await suppliersTask;
             customersLookup = custs;
             suppliersLookup = supps;
-            // پیشوند «مشتری:/تأمین‌کننده:» فقط برای نمایش است؛ شمارههای تلفن حتماً
-            // به گزینهٔ جدید منتقل شوند وگرنه جستجوی تلفنی در این کمبو از دست میرود.
             allPartiesLookup = custs.Select(c => new LookupItem
                 {
                     Id = c.Id, Name = $"مشتری: {c.Name}",
@@ -2424,39 +2455,60 @@ select.op-input,
                 {
                     Id = x.Id, Name = $"تأمین‌کننده: {x.Name}",
                     SearchText = x.SearchText, InfoText = x.InfoText
-                }))
-                .ToList();
+                })).ToList();
 
-            warehouseLookup = await WarehouseSvc.GetLookupsAsync(activeOnly: true);
+            warehouseLookup = await warehousesTask;
             if (warehouseLookup.Count > 0) stockWarehouseId = warehouseLookup[0].Id;
+            myBankAccounts = await accountsTask;
+            chequesList = (await chequesTask).Items;
 
-            // خدمات افتتاح حساب انبار نمی‌خواهد؛ کالای سیستمی بستانکاری به انبار اول فعال اختصاص می‌یابد.
             await EnsureOpeningProductsAsync();
-
+            // History is potentially large. Fetch it while loading the product selector,
+            // but display the forms as soon as their prerequisites are ready.
+            var historyTask = LoadInitialHistoryAsync();
             var prods = await ProductSvc.GetProductsAsync(pageSize: 1000);
             stockProducts = prods.Items.Where(p => p.IsActive && !p.IsService).ToList();
             productLookup = stockProducts.Select(p => new LookupItem { Id = p.Id, Name = $"{p.Code} — {p.Name}" }).ToList();
             if (productLookup.Count > 0) stockProductId = productLookup[0].Id;
 
-            try
-            {
-                var allAccs = await AccountSvc.GetAllAsync(activeOnly: true, withBalances: false);
-                myBankAccounts = allAccs.Where(a => a.Kind == TreasuryAccountKind.Bank).ToList();
-            }
-            catch { myBankAccounts = new(); }
+            loading = false;
+            StateHasChanged();
+            await historyTask;
 
-            var chqRes = await ChequeSvc.GetAllAsync(pageSize: 200);
-            chequesList = chqRes.Items;
-            await LoadOpeningHistoryAsync();
         }
         catch (Exception ex)
         {
+            historyLoading = false;
+            historyLoadFailed = true;
             Toast.Error(ex.Message);
         }
         finally
         {
             loading = false;
         }
+    }
+
+    private async Task<List<TrsAccount>> LoadBankAccountsAsync()
+    {
+        try
+        {
+            var accounts = await AccountSvc.GetAllAsync(activeOnly: true, withBalances: false);
+            return accounts.Where(a => a.Kind == TreasuryAccountKind.Bank).ToList();
+        }
+        catch { return new(); }
+    }
+
+    private async Task LoadInitialHistoryAsync()
+    {
+        historyLoading = true;
+        historyLoadFailed = false;
+        try { await LoadOpeningHistoryAsync(); }
+        catch (Exception ex)
+        {
+            historyLoadFailed = true;
+            Toast.Error("خطا در بارگذاری سوابق افتتاحیه: " + ex.Message);
+        }
+        finally { historyLoading = false; }
     }
 
     private async Task LoadOpeningHistoryAsync()

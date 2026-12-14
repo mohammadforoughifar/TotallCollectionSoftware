@@ -8,7 +8,9 @@ class OpeningHistoryTests(unittest.TestCase):
     def test_history_is_loaded_on_reopen(self):
         page = (SRC / 'Inventory.Client/Pages/Shop/OpeningBalanceWizard.razor').read_text()
         load = page.split('private async Task LoadDataAsync()', 1)[1].split('private async Task LoadOpeningHistoryAsync()', 1)[0]
-        self.assertIn('await LoadOpeningHistoryAsync();', load)
+        self.assertIn('var historyTask = LoadInitialHistoryAsync();', load)
+        self.assertIn('await historyTask;', load)
+        self.assertLess(load.index('loading = false;'), load.index('await historyTask;'))
         self.assertIn('openingOnly: true', page)
         self.assertIn('loaded >= result.TotalCount', page)
         for target in ('recentPartyBalances = balances;', 'recentInstallmentOrders = installments;', 'recentStockLines = stocks;'):
@@ -16,6 +18,23 @@ class OpeningHistoryTests(unittest.TestCase):
         for kind in ('PARTY', 'INSTALLMENT', 'STOCK'):
             self.assertIn(f'Description = "[OPENING:{kind}] " +', page)
         self.assertNotIn('در این نشست', page)
+
+    def test_initial_requests_are_concurrent_and_history_has_safe_loading_state(self):
+        page = (SRC / 'Inventory.Client/Pages/Shop/OpeningBalanceWizard.razor').read_text()
+        load = page.split('private async Task LoadDataAsync()', 1)[1].split('private async Task<List<TrsAccount>>', 1)[0]
+        self.assertIn('Task.WhenAll(customersTask, suppliersTask, warehousesTask, accountsTask, chequesTask)', load)
+        self.assertLess(load.index('var historyTask = LoadInitialHistoryAsync();'), load.index('await ProductSvc.GetProductsAsync(pageSize: 1000)'))
+        for handler in ('SavePartyBalanceAsync', 'GenerateInstallmentsAsync', 'SaveOpeningStockAsync'):
+            self.assertIn(f'@onclick="{handler}" disabled="@(saving || historyLoading)"', page)
+        self.assertEqual(page.count('@onclick="LoadInitialHistoryAsync" disabled="@saving"'), 3)
+        self.assertIn('historyLoadFailed = true;', page)
+
+    def test_initial_spinner_is_centered_above_loading_text(self):
+        page = (SRC / 'Inventory.Client/Pages/Shop/OpeningBalanceWizard.razor').read_text()
+        loading = page.split('@if (loading)', 1)[1].split('    else', 1)[0]
+        self.assertIn('d-flex flex-column align-items-center text-center', loading)
+        self.assertLess(loading.index('spinner-border'), loading.index('در حال بارگذاری اطلاعات پایه‌ای و حساب‌ها'))
+        self.assertIn('role="status"', loading)
 
     def test_filter_is_applied_before_pagination_and_supports_legacy(self):
         service = (SRC / 'Inventory.Api/Services/Catalog/InventoryService.cs').read_text().split('public async Task<PagedResult<Order>> GetOrdersAsync(', 1)[1]
