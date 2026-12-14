@@ -13,7 +13,6 @@
 { <div class="alert alert-warning">برای مشاهدهٔ این گزارش، دسترسی گزارش اسناد لازم است.</div> }
 else
 {
-    <ShopOrderTabs />
     <div class="shop-order-report" id="@(isPurchase ? "purchaseReportPage" : "saleReportPage")" @ref="printRoot">
         <header class="report-heading"><div><div class="report-eyebrow"><i class="bi bi-graph-up-arrow"></i> گزارش‌های عملیاتی / @Side</div>
             <h1>گزارش @Side</h1><p>نمای فشرده‌ی مبلغ خالص، روند دوره‌ای و جزئیات اسناد</p></div>
