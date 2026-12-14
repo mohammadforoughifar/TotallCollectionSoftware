@@ -62,8 +62,8 @@ public class TrsVoucherService : ITrsVoucherService
     public Task<TrsVoucher> NewSettlementAsync(int invoiceId)
         => _api.GetAsync<TrsVoucher>($"api/trs/vouchers/settle/{invoiceId}");
 
-    public Task<List<TrsSettlementInvoice>> GetOpenInvoicesAsync(int partyId, TreasuryKind kind)
-        => _api.GetAsync<List<TrsSettlementInvoice>>(
+    public Task<TrsOpenInvoicesResult> GetOpenInvoicesAsync(int partyId, TreasuryKind kind)
+        => _api.GetAsync<TrsOpenInvoicesResult>(
             $"api/trs/vouchers/open-invoices?partyId={partyId}&kind={kind}");
 
     public Task<TrsVoucher> SaveAsync(TrsVoucher voucher)

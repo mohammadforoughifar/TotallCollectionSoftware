@@ -405,6 +405,20 @@ public class OrdersController : ApiControllerBase
         return Ok(new { ok = true });
     }
 
+    /// <summary>فاکتورهای بازِ نسیهٔ فروش/خرید یک طرف حساب برای تسویهٔ طرف‌حساب‌محور.</summary>
+    [HttpGet("open-credit")]
+    public async Task<ActionResult<List<ShopOrderCreditOpenItem>>> OpenCredit(
+        [FromQuery] int partyId, [FromQuery] TransactionType type = TransactionType.Sale)
+        => Ok(await _service.GetOpenOrderCreditAsync(partyId, type));
+
+    /// <summary>تقسیم یک دریافت/پرداخت بین چند فاکتور بازِ یک طرف حساب؛ از مسیر تسویهٔ نسیهٔ بدون سند.</summary>
+    [HttpPost("settle-credit")]
+    public async Task<IActionResult> SettleCredit([FromBody] ShopOrderCreditBatchCommand cmd)
+    {
+        await _service.ReceiveOrderCreditBatchAsync(cmd, CurrentActor);
+        return Ok(new { ok = true });
+    }
+
     private static string? TrackingError(OrderCommand cmd, TransactionType type, Order? existing)
     {
         // Old clients may omit the new property; retain an existing transfer reference.

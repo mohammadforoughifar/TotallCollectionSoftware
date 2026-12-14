@@ -172,6 +172,10 @@ else
 
                 @if (doc.PartyId is not > 0)
                 {
+                    @if (!IsLocked)
+                    {
+                        <div class="alert alert-light border mb-3">ابتدا طرف حساب را انتخاب کنید تا فاکتورهای نسیهٔ باز او برای تخصیص نمایش داده شود.</div>
+                    }
                 }
                 else if (!IsLocked)
                 {
@@ -201,7 +205,7 @@ else
 
                     @if (openInvoices.Count == 0)
                     {
-                        <div class="alert alert-light border mb-3">برای این طرف حساب، فاکتور نسیهٔ باز و قابل تسویه‌ای پیدا نشد.</div>
+                        <div class="alert alert-light border mb-3">@OpenInvoicesEmptyMessage()</div>
                     }
                     else if (AvailableInvoices.Count == 0)
                     {
@@ -964,6 +968,7 @@ else
     private List<TrsAccount> accounts = new();
     private List<LookupItem> parties = new();
     private List<TrsSettlementInvoice> openInvoices = new();
+    private TrsOpenInvoicesResult? openInvoicesInfo;
 
     private int selectedInvoiceId;
     private string allocationAmountText = "";
@@ -1049,6 +1054,31 @@ else
     private bool CanAddInvoiceAllocation => !IsLocked && selectedInvoiceId > 0
         && Fa.ParseDecimal(allocationAmountText) > 0;
 
+    /// <summary>
+    /// توضیح دقیقِ «چرا فاکتوری نمایش داده نمی‌شود» بر اساس شمارنده‌های سرور؛
+    /// هر بار فقط پرتکرارترین دلیل گفته می‌شود.
+    /// </summary>
+    private string OpenInvoicesEmptyMessage()
+    {
+        var info = openInvoicesInfo;
+        if (info is null) return "برای این طرف حساب، فاکتور نسیهٔ باز و قابل تسویه‌ای پیدا نشد.";
+        if (info.ShopOpenCount > 0)
+            return $"{info.ShopOpenCount.Num()} فاکتور فروش/خرید فروشگاه با مانده برای این طرف حساب ثبت شده است، " +
+                   "ولی این فهرست فقط فاکتورهای ماژول «فاکتور و فروش» (فاکتور نسیهٔ قطعی با مانده) را نشان می‌دهد. " +
+                   "برای تسویهٔ فاکتورهای فروشگاه از «تسویه فاکتورها» (منوی عملیات) یا خودِ فاکتور در بخش فروش/خرید استفاده کنید.";
+        if (info.OppositeKindCount > 0)
+            return doc.Kind == TreasuryKind.Receipt
+                ? $"{info.OppositeKindCount.Num()} فاکتور نسیهٔ باز در جهت مخالف دارد؛ فاکتورهای خرید و برگشت از فروش با «سند پرداخت» تسویه می‌شوند."
+                : $"{info.OppositeKindCount.Num()} فاکتور نسیهٔ باز در جهت مخالف دارد؛ فاکتورهای فروش و برگشت از خرید با «سند دریافت» تسویه می‌شوند.";
+        if (info.SettledCreditCount > 0)
+            return $"{info.SettledCreditCount.Num()} فاکتور نسیهٔ قطعی دارد که همگی کامل تسویه شده‌اند و مانده‌ای برای تخصیص ندارند.";
+        if (info.CashCount > 0)
+            return "فاکتورهای این طرف حساب نقدی است و در زمان صدور تسویه شده‌اند؛ فقط فاکتور نسیه در این فهرست می‌آید.";
+        if (info.DraftCount > 0)
+            return $"{info.DraftCount.Num()} فاکتور پیش‌نویس دارد که هنوز قطعی نشده‌اند؛ فقط فاکتور قطعی در این فهرست می‌آید.";
+        return "برای این طرف حساب، فاکتور نسیهٔ باز و قابل تسویه‌ای پیدا نشد.";
+    }
+
     private string StatusBadge => doc.Status switch
     {
         TreasuryStatus.Draft => "badge-soft-muted",
@@ -1127,10 +1157,13 @@ else
     private async Task LoadOpenInvoicesAsync()
     {
         openInvoices = new();
+        openInvoicesInfo = null;
         if (doc.PartyId is not > 0 || doc.Kind == TreasuryKind.Transfer || IsLocked) return;
         try
         {
-            openInvoices = await VoucherSvc.GetOpenInvoicesAsync(doc.PartyId.Value, doc.Kind);
+            var res = await VoucherSvc.GetOpenInvoicesAsync(doc.PartyId.Value, doc.Kind);
+            openInvoices = res.Invoices;
+            openInvoicesInfo = res;
         }
         catch (Exception ex)
         {

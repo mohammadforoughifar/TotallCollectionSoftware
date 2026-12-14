@@ -3545,6 +3545,117 @@ public partial class InventoryService : IInventoryService
         }
     }
 
+    /// <summary>
+    /// فاکتورهای بازِ نسیهٔ فروش/خرید یک طرف حساب برای تسویهٔ طرف‌حساب‌محور؛
+    /// ماندهٔ آزاد هر فاکتور از همان دفتر تسویهٔ «بدون سند» خوانده می‌شود.
+    /// </summary>
+    public async Task<List<ShopOrderCreditOpenItem>> GetOpenOrderCreditAsync(int partyId, TransactionType type)
+    {
+        if (partyId <= 0 || type is not (TransactionType.Sale or TransactionType.Purchase))
+            throw new InvalidOperationException("طرف حساب یا نوع فاکتور تسویه معتبر نیست.");
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var company = _db.ActiveCompanyId;
+            // فاکتور واقعی و ماندهٔ اول دوره (سند طلب/بدهی افتتاح حساب) — هر دو با ماندهٔ باز
+            // این‌جا تسویه می‌شوند؛ فقط اسناد ابطالی کنار می‌روند. ماندهٔ اقساطیِ اول دوره
+            // را منطق «مانده نسیه آزاد» از تعهد قسط‌ها محافظت می‌کند.
+            var q = _db.Transactions.AsNoTracking()
+                .Where(t => t.PartyId == partyId && t.Type == type
+                            && t.Amount - t.SettledAmount > 0
+                            && !_db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id));
+            if (company is > 0) q = q.Where(t => t.CompanyId == company);
+            var orders = await q.OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync();
+
+            // برچسب «ماندهٔ اول دوره» با همان قاعدهٔ OpeningBalanceEdit.StrictSectionOf.
+            var orderIds = orders.Select(o => o.Id).ToList();
+            var openingLineIds = orderIds.Count == 0 ? new List<int>() :
+                await _db.TransactionLines.AsNoTracking()
+                    .Where(l => orderIds.Contains(l.TransactionId) &&
+                                _db.Products.Any(p => p.Id == l.ProductId &&
+                                    (p.Code == OpeningBalanceEdit.ServiceProductCode ||
+                                     p.Code == OpeningBalanceEdit.GoodsProductCode)))
+                    .Select(l => l.TransactionId)
+                    .Distinct()
+                    .ToListAsync();
+
+            var items = new List<ShopOrderCreditOpenItem>();
+            foreach (var order in orders)
+            {
+                var state = await ShopOrderCreditPosting.GetStateAsync(_db, order.Id);
+                items.Add(new ShopOrderCreditOpenItem
+                {
+                    OrderId = order.Id,
+                    Number = order.Number,
+                    Date = order.Date,
+                    Type = order.Type,
+                    TotalAmount = order.Amount,
+                    SettledAmount = order.SettledAmount,
+                    Outstanding = state.Outstanding,
+                    ReservedForCheques = state.ReservedForCheques,
+                    ReservedForInstallments = state.ReservedForInstallments,
+                    AvailableCredit = state.AvailableCredit,
+                    IsCancelled = state.IsCancelled,
+                    IsOpening = OpeningBalanceEdit.StrictSectionOf(
+                        order.Description, order.PaymentMethod, openingLineIds.Contains(order.Id))
+                        != OpeningBalanceSection.None
+                });
+            }
+            await tx.CommitAsync();
+            return items;
+        }
+        catch
+        {
+            try { if (_db.Database.CurrentTransaction is not null) await tx.RollbackAsync(); } catch { }
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// تقسیم یک دریافت/پرداخت بین چند فاکتور بازِ یک طرف حساب؛
+    /// هر سطر از همان مسیر «تسویهٔ نسیهٔ بدون سند» ثبت می‌شود تا موجودی حساب‌ها و دفتر فروشگاه یکی بماند.
+    /// </summary>
+    public async Task ReceiveOrderCreditBatchAsync(ShopOrderCreditBatchCommand cmd, string? user)
+    {
+        ArgumentNullException.ThrowIfNull(cmd);
+        if (cmd.Items is not { Count: > 0 })
+            throw new InvalidOperationException("حداقل یک فاکتور برای تسویه انتخاب کنید.");
+        if (cmd.Items.Any(i => i.Amount <= 0))
+            throw new InvalidOperationException("مبلغ تسویهٔ هر فاکتور باید بیشتر از صفر باشد.");
+        if (cmd.Items.Select(i => i.OrderId).Distinct().Count() != cmd.Items.Count)
+            throw new InvalidOperationException("هر فاکتور فقط یک بار می‌تواند در یک تسویه بیاید.");
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            TransactionType? kind = null;
+            foreach (var item in cmd.Items)
+            {
+                var order = await _db.Transactions.AsNoTracking().FirstOrDefaultAsync(t => t.Id == item.OrderId)
+                    ?? throw new InvalidOperationException("فاکتور یافت نشد.");
+                if (order.Type is not (TransactionType.Sale or TransactionType.Purchase))
+                    throw new InvalidOperationException("فقط فاکتور فروش یا خرید قابل تسویه است.");
+                kind ??= order.Type;
+                if (kind != order.Type)
+                    throw new InvalidOperationException("تسویهٔ یک‌جا فقط برای فاکتورهای هم‌نوع (همه فروش یا همه خرید) مجاز است.");
+                await ShopOrderCreditPosting.ReceiveAsync(_db, item.OrderId, new ShopOrderCreditReceiptCommand
+                {
+                    OperationId = item.OperationId,
+                    TrsAccountId = cmd.TrsAccountId,
+                    Amount = item.Amount,
+                    Date = cmd.Date
+                }, user);
+            }
+            await tx.CommitAsync();
+        }
+        catch
+        {
+            try { if (_db.Database.CurrentTransaction is not null) await tx.RollbackAsync(); } catch { }
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
     public async Task ReverseOrderCreditAsync(int id, int receiptId, ShopOrderCreditReversalCommand cmd, string? user)
     {
         ArgumentNullException.ThrowIfNull(cmd);

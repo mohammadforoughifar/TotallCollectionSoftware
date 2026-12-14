@@ -30,8 +30,11 @@ public interface ITrsVoucherService
 
     /// <summary>سند تسویه آماده برای یک فاکتور قطعی، با ماندهٔ تسویه‌نشده</summary>
     Task<TrsVoucher> NewSettlementAsync(int invoiceId);
-    /// <summary>فاکتورهای قطعیِ نسیه و دارای مانده برای طرف حساب و نوع دریافت/پرداخت</summary>
-    Task<List<TrsSettlementInvoice>> GetOpenInvoicesAsync(int partyId, TreasuryKind kind);
+    /// <summary>
+    /// فاکتورهای قطعیِ نسیه و دارای مانده برای طرف حساب و نوع دریافت/پرداخت،
+    /// همراه با شمارنده‌های توضیحی برای حالت «موردی یافت نشد»
+    /// </summary>
+    Task<TrsOpenInvoicesResult> GetOpenInvoicesAsync(int partyId, TreasuryKind kind);
 
     Task<TrsVoucher> SaveAsync(TrsVoucher voucher);
     Task<TrsVoucher> ConfirmAsync(int id);
