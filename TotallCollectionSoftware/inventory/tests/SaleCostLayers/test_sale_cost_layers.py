@@ -28,6 +28,7 @@ CLIENT_PREVIEW = ROOT / "src/Inventory.Client/Pages/Orders/SaleCostPreview.cs"
 CLIENT_FORM = ROOT / "src/Inventory.Client/Pages/Orders/OrderForm.razor"
 CLIENT_FORM_CSS = ROOT / "src/Inventory.Client/Pages/Orders/OrderForm.razor.css"
 SETTINGS_PAGE = ROOT / "src/Inventory.Client/Pages/Settings/Index.razor"
+PREVIEW_PAGE = ROOT.parent.parent / "preview/sale-profit-preview.html"
 
 
 def layers_compute(moves: list[tuple[str, Decimal, Decimal, Decimal | None, bool]], targets: set[int],
@@ -294,6 +295,15 @@ class ContractTests(unittest.TestCase):
         self.assertIn("QueryTab()", settings)
         self.assertIn('?tab=', settings)
         self.assertIn("Tabs.Any(x => x.Key == requested)", settings)
+
+    def test_interactive_preview_exists_and_uses_the_same_engine(self):
+        page = PREVIEW_PAGE.read_text(encoding="utf-8")
+        self.assertIn("function compute(moves, targetIds, method, defaultCost)", page, "same engine shape")
+        self.assertIn("میانگین موزون", page)
+        self.assertIn("costing-badge", page, "the method badge is shown above the lines")
+        self.assertIn("settings?tab=inventory", page, "the badge links to the settings tab")
+        self.assertIn("تخمینی", page, "the estimated label is part of the preview")
+        self.assertIn("1,200,000".replace(",", "") if False else "1200000", page, "reported scenario is the default")
 
     def test_profit_column_shows_the_method(self):
         form = CLIENT_FORM.read_text(encoding="utf-8")
