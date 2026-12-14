@@ -211,6 +211,7 @@
     white-space: nowrap;
     transition: background-color .15s ease, border-color .15s ease;
 }
+button.costing-badge { font-family: inherit; }
 .costing-badge:hover,
 .costing-badge:focus-visible {
     background: #e0e7ff;
@@ -232,3 +233,15 @@
     .costing-badge { font-size: .68rem; padding: .05rem .4rem; }
     .costing-badge-label { display: none; }
 }
+
+/* گزینه‌های داخل دیالوگ روش قیمت‌گذاری (همان ظاهر تنظیمات) */
+.costing-opt {
+    display: flex; gap: 10px; align-items: flex-start; text-align: start;
+    border: 1px solid #e2e8f0; border-radius: 11px; padding: .45rem .65rem;
+    background: #fff; cursor: pointer; font-size: .82rem; line-height: 1.7;
+}
+.costing-opt:hover { border-color: #c7d2fe; background: #fafbff; }
+.costing-opt.on { border-color: #4f46e5; background: #eef2ff; }
+.costing-opt b { display: block; font-weight: 800; }
+.costing-opt em { font-style: normal; color: #4f46e5; font-size: .72rem; }
+.costing-opt small { display: block; color: #64748b; font-size: .74rem; }

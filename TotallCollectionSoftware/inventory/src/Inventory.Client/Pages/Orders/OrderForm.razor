@@ -458,16 +458,18 @@
                     {
                         @* روش قیمت‌گذاری سود همین فاکتور؛ کاربر می‌بیند بر چه مبنایی سود حساب شده و
                            در صورت نیاز مستقیم به تنظیمات همان بخش می‌رود. *@
-                        <a class="costing-badge @(saleCostMethod is null ? "is-pending" : "")"
-                           href="@WarehousingSettingsHref"
-                           title="@costingBadgeTitle"
-                           data-costing-method="@(saleCostMethod ?? "pending")">
+                        <button type="button"
+                                class="costing-badge @(saleCostMethod is null ? "is-pending" : "")"
+                                title="@costingBadgeTitle"
+                                data-costing-method="@(saleCostMethod ?? "pending")"
+                                data-costing-settings
+                                @onclick="OpenCostingMethodDialog">
                             <i class="bi bi-calculator" aria-hidden="true"></i>
                             <span class="costing-badge-label">روش قیمت‌گذاری:</span>
                             <b>@saleCostMethodTitle</b>
                             <i class="bi bi-pencil-square costing-badge-edit" aria-hidden="true"></i>
-                            <span class="visually-hidden">— تغییر روش قیمت‌گذاری در تنظیمات</span>
-                        </a>
+                            <span class="visually-hidden">— تغییر روش قیمت‌گذاری</span>
+                        </button>
                     }
                 </div>
                 <div class="d-flex flex-wrap gap-2">
@@ -1239,6 +1241,50 @@
     <Footer>
         <button type="button" class="btn btn-light" @onclick="CloseChequeBank" disabled="@savingChequeBank">انصراف (Esc)</button>
         <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SaveChequeBank" disabled="@(savingChequeBank || string.IsNullOrWhiteSpace(newChequeBankName))">افزودن بانک (F1)</button>
+    </Footer>
+</Modal>
+
+@* روش قیمت‌گذاری — همان بخش «تنظیمات ← انبار و کالا»؛ انتخاب اینجا همان‌جا هم ذخیره و
+   انتخاب‌شده است، چون از همان API تنظیمات استفاده می‌کند. *@
+<Modal Visible="showCostingDialog" Title="روش قیمت‌گذاری خروج انبار" Size="modal-sm" OnClose="CloseCostingMethodDialog">
+    <ChildContent>
+        <div data-order-child="@formKey" data-costing-dialog>
+            <p class="fs-8 text-muted mb-2">
+                مبنای محاسبهٔ بهای تمام‌شده و سود فروش. همین گزینه در «تنظیمات ← انبار و کالا» هم ثبت می‌شود.
+            </p>
+            <div class="d-flex flex-column gap-2">
+                @foreach (var (code, title, hint) in CostingMethods)
+                {
+                    <label class="costing-opt @(costingDraft == code ? "on" : "")" data-costing-option="@code">
+                        <input type="radio" name="costingMethod-@formKey" class="form-check-input mt-1"
+                               checked="@(costingDraft == code)" @onchange="() => PickCostingMethod(code)" />
+                        <span>
+                            <b>@title <em dir="ltr">@code</em></b>
+                            <small>@hint</small>
+                        </span>
+                    </label>
+                }
+            </div>
+            @if (!string.IsNullOrEmpty(costingError))
+            {
+                <div class="order-form-error mt-2" role="alert"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span>@costingError</span></div>
+            }
+            @if (!string.IsNullOrEmpty(costingSavedNote))
+            {
+                <div class="form-text mt-2">@costingSavedNote</div>
+            }
+            <div class="mt-2">
+                <a href="@CostingSettingsPath" class="fs-8 text-primary" data-costing-settings-link>
+                    <i class="bi bi-gear" aria-hidden="true"></i> باز کردن همین بخش در تنظیمات
+                </a>
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn btn-light" @onclick="CloseCostingMethodDialog" disabled="@costingSaving">انصراف (Esc)</button>
+        <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SaveCostingMethodAsync" disabled="@costingSaving">
+            <i class="bi bi-check2-circle"></i> @(costingSaving ? "در حال ذخیره…" : "ذخیره و اعمال (F1)")
+        </button>
     </Footer>
 </Modal>
 
@@ -2590,10 +2636,75 @@
 
     // ---------------- کادر روش قیمت‌گذاری بالای اقلام فاکتور ----------------
     // منبع روش: همان اندپوینت تاریخچهٔ بهای تمام‌شده (روش مؤثر تنظیمات) — نه حدس کلاینت.
-    // تا وقتی تاریخچه نرسیده، کادر وضعیت «در حال تعیین…» را نشان می‌دهد و لینک تنظیمات باز است.
+    // تا وقتی تاریخچه نرسیده، کادر وضعیت «در حال تعیین…» را نشان می‌دهد.
+    // کلیک روی کادر، دیالوگ کوچک همان بخش «تنظیمات ← انبار و کالا» را باز می‌کند و انتخاب
+    // کاربر با همان API تنظیمات ذخیره می‌شود؛ پس در صفحهٔ تنظیمات هم همان گزینه انتخاب‌شده است.
     private const string CostingSettingsPath = "/settings?tab=inventory";
 
-    private string WarehousingSettingsHref => CostingSettingsPath;
+    private bool showCostingDialog, costingSaving;
+    private string? costingError, costingSavedNote;
+    private string costingDraft = SaleCostLayers.Average;
+
+    /// <summary>همان سه گزینهٔ کارت «روش قیمت‌گذاری خروج انبار» در تنظیمات.</summary>
+    private static readonly (string Code, string Title, string Hint)[] CostingMethods =
+    {
+        (SaleCostLayers.Average, "میانگین موزون", "میانگین قیمت خریدهای قبلی — پیش‌فرض و متداول"),
+        (SaleCostLayers.Fifo, "اولین صادره از اولین وارده", "فروش از قدیمی‌ترین خریدها قیمت می‌گیرد"),
+        (SaleCostLayers.Lifo, "اولین صادره از آخرین وارده", "فروش از جدیدترین خریدها قیمت می‌گیرد")
+    };
+
+    private void OpenCostingMethodDialog()
+    {
+        costingDraft = SaleCostLayers.NormalizeMethod(saleCostMethod);
+        costingError = null;
+        costingSavedNote = null;
+        showCostingDialog = true;
+    }
+
+    private void CloseCostingMethodDialog()
+    {
+        if (costingSaving) return;
+        showCostingDialog = false;
+        costingError = null;
+    }
+
+    private void PickCostingMethod(string method) => costingDraft = SaleCostLayers.NormalizeMethod(method);
+
+    /// <summary>
+    /// روش را همان‌جا ذخیره می‌کند (همان API صفحهٔ تنظیمات)، سپس پیش‌نمایش سود را دوباره
+    /// می‌سازد تا عدد روی فرم با روش تازه یکی باشد.
+    /// </summary>
+    private async Task SaveCostingMethodAsync()
+    {
+        if (costingSaving) return;
+        costingSaving = true;
+        costingError = null;
+        try
+        {
+            var settings = await SettingsSvc.GetAsync();
+            if (string.Equals(SaleCostLayers.NormalizeMethod(settings.CostingMethod), costingDraft, StringComparison.Ordinal))
+            {
+                costingSavedNote = $"روش قبلاً «{SaleCostLayers.MethodTitle(costingDraft)}» بود.";
+                showCostingDialog = false;
+                return;
+            }
+            settings.CostingMethod = costingDraft;
+            await SettingsSvc.SaveAsync(settings);
+            saleCost.Invalidate();
+            showCostingDialog = false;
+            Toast.ShowAtTopRight($"روش قیمت‌گذاری به «{SaleCostLayers.MethodTitle(costingDraft)}» تغییر کرد.", "success");
+            await EnsureSaleCostHistoryAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            costingError = ex.Message;
+        }
+        finally
+        {
+            costingSaving = false;
+        }
+    }
 
     private string saleCostMethodTitle
     {

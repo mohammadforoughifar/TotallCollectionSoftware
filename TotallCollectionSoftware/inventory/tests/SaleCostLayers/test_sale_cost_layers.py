@@ -280,7 +280,7 @@ class ContractTests(unittest.TestCase):
         # the badge lives in the "اقلام فاکتور" header row, only for sales
         header = form[form.index("اقلام فاکتور"):form.index("اقلام فاکتور") + 2000]
         self.assertIn("costing-badge", header)
-        self.assertIn("href=\"@WarehousingSettingsHref\"", header)
+        self.assertIn("@onclick=\"OpenCostingMethodDialog\"", header, "the badge opens the settings dialog")
         self.assertIn("data-costing-method", header)
         self.assertIn("saleCostMethodTitle", header)
         # the method comes from the server history endpoint, never guessed on the client
@@ -289,6 +289,23 @@ class ContractTests(unittest.TestCase):
         self.assertIn(".costing-badge", css)
         self.assertIn(".costing-badge.is-pending", css)
         self.assertIn("@media (max-width: 576px)", css)
+
+    def test_preview_settings_page_reads_the_saved_method(self):
+        page = (PREVIEW_PAGE.parent / "settings.html").read_text(encoding="utf-8")
+        self.assertIn("tcs.settings.inventory", page, "same shared settings key as the invoice modal")
+        self.assertIn("costingMethod", page)
+        self.assertIn("?tab=inventory", page)
+
+    def test_costing_dialog_saves_through_the_settings_api(self):
+        form = CLIENT_FORM.read_text(encoding="utf-8")
+        # the dialog exists, has the three options and saves with the same settings API as the settings page
+        self.assertIn("روش قیمت‌گذاری خروج انبار", form)
+        self.assertIn("data-costing-option", form)
+        self.assertIn("SettingsSvc.GetAsync()", form)
+        self.assertIn("SettingsSvc.SaveAsync(settings)", form)
+        self.assertIn("settings.CostingMethod = costingDraft;", form)
+        self.assertIn("saleCost.Invalidate();", form, "the invoice reprices after the method changes")
+        self.assertIn("href=\"@CostingSettingsPath\"", form, "the dialog still links to the settings section")
 
     def test_settings_page_accepts_a_direct_tab_link(self):
         settings = SETTINGS_PAGE.read_text(encoding="utf-8")
@@ -301,8 +318,15 @@ class ContractTests(unittest.TestCase):
         self.assertIn("function compute(moves, targetIds, method, defaultCost)", page, "same engine shape")
         self.assertIn("میانگین موزون", page)
         self.assertIn("costing-badge", page, "the method badge is shown above the lines")
-        self.assertIn("settings?tab=inventory", page, "the badge links to the settings tab")
+        self.assertIn("settings.html?tab=inventory", page, "saving in the modal goes to the settings tab")
         self.assertIn("تخمینی", page, "the estimated label is part of the preview")
+        # requested cleanup: the two extra panels are gone
+        self.assertNotIn('class="grid2"', page)
+        self.assertNotIn("چرا این عدد؟", page)
+        self.assertNotIn("مقایسهٔ سه روش", page)
+        # the modal writes into the shared settings store and links to the settings tab
+        self.assertIn("tcs.settings.inventory", page)
+        self.assertIn("settings.html?tab=inventory", page)
         self.assertIn("1,200,000".replace(",", "") if False else "1200000", page, "reported scenario is the default")
 
     def test_profit_column_shows_the_method(self):

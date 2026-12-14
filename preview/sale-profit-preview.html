@@ -220,34 +220,6 @@
     </div>
   </div>
 
-  <div class="grid2">
-    <!-- ================= چرا این عدد؟ ================= -->
-    <div class="card">
-      <div class="card-head">
-        <div><b>چرا این عدد؟ (مصرف لایه‌ها)</b><small>هر سطر فروش، لایه‌های خرید را به ترتیب روش انتخابی مصرف می‌کند</small></div>
-      </div>
-      <div class="card-body trace" id="traceBody"></div>
-    </div>
-
-    <!-- ================= مقایسه سه روش ================= -->
-    <div class="card">
-      <div class="card-head">
-        <div><b>مقایسهٔ سه روش روی همین فاکتور</b><small>عدد قبلی فرم همیشه «میانگین موزون» بود — نه روش انتخاب‌شده</small></div>
-      </div>
-      <div class="card-body">
-        <table>
-          <thead>
-            <tr><th>روش</th><th>بهای تمام‌شده<small>ریال</small></th><th>سود<small>ریال</small></th><th></th></tr>
-          </thead>
-          <tbody id="compareBody"></tbody>
-        </table>
-        <p class="note" style="margin-top:8px">
-          ستون «وضعیت» نشان می‌دهد کدام روش همین حالا در تنظیمات فعال است؛ همان چیزی که کادر بالای اقلام نمایش می‌دهد.
-        </p>
-      </div>
-    </div>
-  </div>
-
   <p class="note">
     این صفحه فقط شبیه‌سازی است (بدون سرور). موتور محاسبه، پورت مستقیم
     <code>Inventory.Shared/SaleCostLayers.cs</code> است، پس اعداد با سند ثبت‌شده یکی درمی‌آید.
@@ -275,12 +247,14 @@
         <span><b>اولین صادره از آخرین وارده <em>LIFO</em></b><small>فروش از جدیدترین خریدها قیمت می‌گیرد</small></span>
       </label>
       <p class="note">
-        در برنامهٔ واقعی، این کادر به <code>/settings?tab=inventory</code> لینک است و همین سه گزینه را در همان صفحه نشان می‌دهد.
+        همین انتخاب در بخش «انبار و کالا» صفحهٔ تنظیمات ذخیره می‌شود؛ پس اگر بعداً تنظیمات را باز کنید،
+        همان گزینه انتخاب‌شده است. با «ذخیره و رفتن به تنظیمات» همان بخش باز می‌شود.
       </p>
     </div>
     <div class="modal-foot">
       <button class="btn ghost" id="cancelModal">انصراف</button>
-      <button class="btn solid" id="saveModal">ذخیرهٔ روش</button>
+      <button class="btn" id="saveOnlyModal">ذخیره</button>
+      <button class="btn solid" id="saveModal">ذخیره و رفتن به تنظیمات</button>
     </div>
   </div>
 </div>
@@ -409,8 +383,22 @@ const SCENARIO_LINES = [
   { qty: 200, price: 1200000, discount: 0, vat: 0 },
 ];
 
+/* «تنظیمات» مشترک برنامه: همان کلیدی که صفحهٔ تنظیمات می‌خواند. */
+const SETTINGS_KEY = 'tcs.settings.inventory';
+function readSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { costingMethod: 'FIFO' };
+    const parsed = JSON.parse(raw);
+    return { costingMethod: NORMALIZE(parsed.costingMethod || 'FIFO') };
+  } catch { return { costingMethod: 'FIFO' }; }
+}
+function writeSettings(next) {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...readSettings(), ...next }));
+}
+
 let state = {
-  method: 'FIFO',            // روش انتخاب‌شده در تنظیمات
+  method: readSettings().costingMethod,   // روش انتخاب‌شده در تنظیمات
   purchases: structuredClone(SCENARIO_PURCHASES),
   lines: structuredClone(SCENARIO_LINES),
   pendingMethod: 'FIFO',
@@ -552,54 +540,7 @@ function renderInvoice() {
   $('badgeMethod').textContent = state.method === 'Average' ? 'میانگین موزون' : state.method;
   badge.title = `سود این فاکتور بر مبنای «${TITLE(state.method)}» محاسبه می‌شود (تنظیمات ← انبار و کالا). برای تغییر، کلیک کنید.`;
 
-  renderTrace(calc);
-  renderCompare();
-}
 
-function renderTrace(calc) {
-  const body = $('traceBody');
-  if (!calc.rows.length) { body.innerHTML = '<p class="empty">سطر فروشی وجود ندارد.</p>'; return; }
-  body.innerHTML = calc.rows.map(r => {
-    if (!r.estimateKnown) {
-      return `<div><b>سطر ${FA.format(r.index + 1)} — ${FA.format(r.line.qty)} عدد</b>
-        <p class="empty">بهای تمام‌شده در دسترس نیست؛ فرم برای این سطر بهای میانگین کالا را با برچسب «تخمینی» نشان می‌دهد.</p></div>`;
-    }
-    const items = r.trace.map(t => `
-      <div class="trace-item">
-        <span class="trace-label">${t.label}</span>
-        <span class="money">${FA.format(t.qty)} × ${money(t.cost)} = <b>${money(t.qty * t.cost)}</b></span>
-      </div>`).join('') || '<p class="empty">لایه‌ای برای مصرف نمانده بود.</p>';
-    return `<div>
-      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px">
-        <b>سطر ${FA.format(r.index + 1)} — ${FA.format(r.line.qty)} عدد</b>
-        <span class="chip ${r.estimated ? 'warn' : 'info'}">بهای واحد: ${money(r.unit)}${r.estimated ? ' · تخمینی' : ''}</span>
-      </div>
-      ${items}
-      <div class="trace-item" style="border-bottom:0;padding-top:6px">
-        <span>سود سطر</span>
-        <span class="money ${r.profit >= 0 ? 'profit-pos' : 'profit-neg'}">${money(r.profit)}</span>
-      </div>
-    </div>`;
-  }).join('<hr style="border:0;border-top:1px solid #eef2f7;margin:8px 0" />');
-}
-
-function renderCompare() {
-  const methods = ['Average', 'FIFO', 'LIFO'];
-  const rows = methods.map(m => {
-    const calc = calculate(m);
-    const cost = calc.rows.reduce((s, r) => s + (r.estimateKnown ? r.unit * r.line.qty : 0), 0);
-    return { method: m, title: TITLE(m), cost, profit: calc.totalProfit, active: m === state.method };
-  });
-  $('compareBody').innerHTML = rows.map(r => `
-    <tr style="${r.active ? 'background:#f5f7ff' : ''}">
-      <td style="text-align:right">
-        ${r.title}
-        ${r.active ? '<span class="chip info" style="margin-inline-start:6px">فعال</span>' : ''}
-      </td>
-      <td class="money">${money(r.cost)}</td>
-      <td class="money ${r.profit >= 0 ? 'profit-pos' : 'profit-neg'}">${money(r.profit)}</td>
-      <td>${r.active ? '—' : `<button class="btn sm" data-usemethod="${r.method}">انتخاب</button>`}</td>
-    </tr>`).join('');
 }
 
 /* ============================================================
@@ -622,10 +563,9 @@ document.addEventListener('click', e => {
   if (!t) return;
   if (t.id === 'addPurchase') { state.purchases.push({ qty: 10, price: 1000000 }); renderAll(); }
   else if (t.id === 'addLine') { state.lines.push({ qty: 1, price: 1200000, discount: 0, vat: 0 }); renderAll(); }
-  else if (t.id === 'resetAll') { state.purchases = structuredClone(SCENARIO_PURCHASES); state.lines = structuredClone(SCENARIO_LINES); state.method = 'FIFO'; renderAll(); }
+  else if (t.id === 'resetAll') { state.purchases = structuredClone(SCENARIO_PURCHASES); state.lines = structuredClone(SCENARIO_LINES); state.method = readSettings().costingMethod; renderAll(); }
   else if (t.dataset.premove !== undefined) { state.purchases.splice(+t.dataset.premove, 1); renderAll(); }
   else if (t.dataset.lremove !== undefined) { if (state.lines.length > 1) state.lines.splice(+t.dataset.lremove, 1); renderAll(); }
-  else if (t.dataset.usemethod) { state.method = t.dataset.usemethod; renderAll(); }
   else if (t.id === 'costingBadge') { openModal(); }
 });
 
@@ -650,7 +590,13 @@ document.querySelectorAll('.opt').forEach(o => o.addEventListener('click', () =>
 const closeModal = () => $('overlay').classList.remove('show');
 $('closeModal').onclick = closeModal;
 $('cancelModal').onclick = closeModal;
-$('saveModal').onclick = () => { state.method = state.pendingMethod; closeModal(); renderAll(); };
+function persistMethod() {
+  state.method = NORMALIZE(state.pendingMethod);
+  writeSettings({ costingMethod: state.method });
+  renderAll();
+}
+$('saveOnlyModal').onclick = () => { persistMethod(); closeModal(); };
+$('saveModal').onclick = () => { persistMethod(); closeModal(); location.href = 'settings.html?tab=inventory'; };
 $('overlay').addEventListener('click', e => { if (e.target === $('overlay')) closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
