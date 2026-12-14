@@ -32,6 +32,17 @@ class ProductExportImportFormatTests(unittest.TestCase):
         self.assertIn('Title = isService ? "خدمات" : "کالاها"', EXPORT)
         self.assertIn('ShowRowNumbers = false', EXPORT)
 
+    def test_fraction_permission_is_opt_in_and_exported(self):
+        self.assertIn("allowsFraction = importedFraction ?? false;", INVENTORY)
+        self.assertIn("importedFraction.Value != allowsFraction", INVENTORY)
+        self.assertIn('cells.Add(detail.AllowsFractionalQuantity == true ? "بله" : "خیر")', EXPORT)
+
+    def test_integer_formats_have_no_decimal_separator(self):
+        self.assertIn('if (value == decimal.Truncate(value)) return forImport ? "0" : MoneyFormat;', EXCEL_WRITER)
+        self.assertIn('NumberFormat(num, preserveFractionalDigits)', EXCEL_WRITER)
+        self.assertIn('NumberFormat(money, true)', EXCEL_WRITER)
+        self.assertIn('ws.Column(column).Style.NumberFormat.Format = "@"', INVENTORY)
+
     def test_opening_documents_and_manual_fields(self):
         self.assertIn("t.Type == TransactionType.Initial", INVENTORY)
         self.assertIn('t.Description.StartsWith("[OPENING:STOCK]")', INVENTORY)

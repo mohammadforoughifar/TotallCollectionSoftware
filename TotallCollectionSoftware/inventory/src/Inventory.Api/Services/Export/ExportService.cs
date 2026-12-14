@@ -337,9 +337,10 @@ public class ExportService : IExportService
             (ExportValueKind.Text, 22, false, false),
             (ExportValueKind.Number, 20, false, true),
             (ExportValueKind.Text, 24, false, false),
-            (ExportValueKind.Text, 48, false, false)
+            (ExportValueKind.Text, 48, false, false),
+            (ExportValueKind.Text, 18, false, false)
         };
-        if (headers.Length != formats.Length - (isService ? 2 : 0))
+        if (headers.Length != formats.Length - (isService ? 3 : 0))
             throw new InvalidOperationException("تعداد ستون‌های قالب ورود کالا با خروجی اکسل سازگار نیست.");
 
         var spec = new ExportSpec
@@ -374,6 +375,7 @@ public class ExportService : IExportService
             {
                 cells.Add(detail.WarehouseName);
                 cells.Add(detail.ImageUrl);
+                cells.Add(detail.AllowsFractionalQuantity == true ? "بله" : "خیر");
             }
             spec.Rows.Add(new ExportRow(cells.ToArray()));
         }
