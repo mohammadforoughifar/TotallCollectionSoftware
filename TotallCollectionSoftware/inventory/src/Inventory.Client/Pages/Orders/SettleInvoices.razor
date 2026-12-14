@@ -1,0 +1,294 @@
+@page "/shop/settlement"
+@inject IOrderService OrderSvc
+@inject IPartyService PartySvc
+@inject IToastService Toast
+@inject NavigationManager Nav
+
+<PageTitle>تسویه فاکتورها</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>تسویه فاکتورها</h1>
+        <p class="lead">دریافت/پرداخت نسیهٔ فاکتورهای فروش و خرید فروشگاه — طرف حساب را انتخاب کنید و یک مبلغ را بین چند فاکتور باز تقسیم کنید</p>
+    </div>
+</div>
+
+<!-- ---------- طرف حساب و جهت ---------- -->
+<div class="card mb-3">
+    <div class="card-header">
+        <i class="bi bi-person-check text-primary"></i>
+        <span class="card-title">طرف حساب و جهت تسویه</span>
+    </div>
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-md-5">
+                <label class="form-label">طرف حساب</label>
+                <SearchSelect Items="parties" Value="partyId" ValueChanged="OnParty" Placeholder="انتخاب طرف حساب…" />
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label">جهت تسویه</label>
+                <div class="btn-group w-100">
+                    <button type="button" class="btn @(direction == TransactionType.Sale ? "btn-primary" : "btn-outline-primary")"
+                            @onclick="() => SetDirection(TransactionType.Sale)">
+                        <i class="bi bi-box-arrow-in-down"></i> دریافت — فاکتورهای فروش
+                    </button>
+                    <button type="button" class="btn @(direction == TransactionType.Purchase ? "btn-primary" : "btn-outline-primary")"
+                            @onclick="() => SetDirection(TransactionType.Purchase)">
+                        <i class="bi bi-box-arrow-up"></i> پرداخت — فاکتورهای خرید
+                    </button>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">تاریخ گردش</label>
+                <DatePicker Value="date" ValueChanged="OnDate" />
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ---------- فاکتورهای باز ---------- -->
+<div class="card mb-3">
+    <div class="card-header">
+        <i class="bi bi-receipt-cutoff text-primary"></i>
+        <span class="card-title">فاکتورهای باز</span>
+        @if (items.Count > 0)
+        {
+            <span class="badge badge-soft-primary ms-2 num">@items.Count.Num() فاکتور</span>
+        }
+    </div>
+    <div class="card-body">
+        @if (partyId is not > 0)
+        {
+            <div class="alert alert-light border mb-0">ابتدا طرف حساب را انتخاب کنید تا فاکتورهای باز او نمایش داده شود.</div>
+        }
+        else if (loading)
+        {
+            <div class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></div>
+        }
+        else if (items.Count == 0)
+        {
+            <div class="alert alert-light border mb-0">
+                برای این طرف حساب، فاکتور @(direction == TransactionType.Sale ? "فروش" : "خرید") بازی با ماندهٔ تسویه‌نشده پیدا نشد.
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>شماره</th>
+                            <th>تاریخ</th>
+                            <th class="text-end">کل فاکتور</th>
+                            <th class="text-end">تسویه‌شده</th>
+                            <th class="text-end">مانده نسیه آزاد</th>
+                            <th style="width:170px">مبلغ تسویه</th>
+                            <th>یادداشت</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in items)
+                        {
+                            <tr class="@(item.AvailableCredit <= 0 ? "table-light" : "")">
+                                <td class="num">@item.Number</td>
+                                <td class="num">@item.Date.ToFa()</td>
+                                <td class="text-end num">@item.TotalAmount.Money()</td>
+                                <td class="text-end num">@item.SettledAmount.Money()</td>
+                                <td class="text-end num">@item.AvailableCredit.Money()</td>
+                                <td>
+                                    @if (item.AvailableCredit > 0)
+                                    {
+                                        <input class="form-control form-control-sm num text-start" inputmode="decimal" dir="ltr"
+                                               placeholder="0" value="@AmountText(item)" @oninput="e => OnAmountInput(item, e)" />
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted fs-8">قابل تسویه نیست</span>
+                                    }
+                                </td>
+                                <td class="fs-8 text-muted">@ItemNote(item)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="5" class="text-end fw-700">جمع مبلغ تسویه</td>
+                            <td class="text-end num fw-700">@TotalAllocated.Money()</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <div class="row g-3 align-items-end mt-1">
+                <div class="col-12 col-md-5">
+                    <label class="form-label">@(direction == TransactionType.Sale ? "حساب دریافت‌کننده" : "حساب پرداخت‌کننده")</label>
+                    <select class="form-select" value="@accountId" @onchange="OnAccount">
+                        <option value="0">— انتخاب صندوق یا بانک —</option>
+                        @foreach (var account in accounts)
+                        {
+                            <option value="@account.Id">@account.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-7 text-end">
+                    <button type="button" class="btn btn-primary" data-hotkey="f1" @onclick="SubmitAsync" disabled="@saving">
+                        <i class="bi bi-check2"></i> ثبت تسویه
+                    </button>
+                </div>
+            </div>
+            @if (accounts.Count == 0)
+            {
+                <div class="alert alert-warning py-2 fs-8 mt-2 mb-0">حساب فعال صندوق یا بانک برای شرکت یافت نشد؛ ابتدا آن را تعریف کنید.</div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    private List<LookupItem> parties = new();
+    private int partyId;
+    private TransactionType direction = TransactionType.Sale;
+    private List<ShopOrderCreditOpenItem> items = new();
+    private readonly Dictionary<int, string> amountTexts = new();
+    // شناسهٔ عملیات هر فاکتور تا ثبت موفق پایدار می‌ماند تا تلاش دوباره سند تکراری نسازد.
+    private readonly Dictionary<int, Guid> operationIds = new();
+    private List<TrsAccount> accounts = new();
+    private int accountId;
+    private DateTime date = DateTime.Today;
+    private bool loading, saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var customers = await PartySvc.GetLookupsAsync(PartyType.Customer, true);
+            var suppliers = await PartySvc.GetLookupsAsync(PartyType.Supplier, true);
+            parties = customers.Concat(suppliers).DistinctBy(p => p.Id).OrderBy(p => p.Name).ToList();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+
+    private async Task OnParty(int id)
+    {
+        partyId = id > 0 ? id : 0;
+        await ReloadAsync();
+    }
+
+    private async Task SetDirection(TransactionType type)
+    {
+        if (direction == type) return;
+        direction = type;
+        await ReloadAsync();
+    }
+
+    private void OnDate(DateTime? d) => date = d ?? DateTime.Today;
+
+    private void OnAccount(ChangeEventArgs e)
+    {
+        var id = int.Parse(e.Value?.ToString() ?? "0");
+        accountId = id > 0 ? id : 0;
+    }
+
+    private async Task ReloadAsync()
+    {
+        items = new();
+        amountTexts.Clear();
+        operationIds.Clear();
+        if (partyId is not > 0) return;
+        loading = true;
+        try
+        {
+            items = await OrderSvc.GetOpenOrderCreditAsync(partyId, direction);
+            // تاریخ گردش نباید پیش‌تر از فاکتورها باشد (قاعدهٔ دفتر نسیه).
+            var minDate = items.Select(i => i.Date.Date).DefaultIfEmpty(DateTime.Today).Max();
+            if (date < minDate) date = minDate;
+            if (accounts.Count == 0 && items.Any(i => i.AvailableCredit > 0))
+                accounts = await OrderSvc.GetActiveTreasuryAccountsAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private string AmountText(ShopOrderCreditOpenItem item)
+        => amountTexts.TryGetValue(item.OrderId, out var text) ? text : "";
+
+    private void OnAmountInput(ShopOrderCreditOpenItem item, ChangeEventArgs e)
+    {
+        amountTexts[item.OrderId] = e.Value?.ToString() ?? "";
+        if (!operationIds.ContainsKey(item.OrderId)) operationIds[item.OrderId] = Guid.NewGuid();
+    }
+
+    private decimal AmountOf(ShopOrderCreditOpenItem item) => Math.Max(0m, Fa.ParseDecimal(AmountText(item)));
+
+    private decimal TotalAllocated => items.Sum(AmountOf);
+
+    private static string ItemNote(ShopOrderCreditOpenItem item)
+    {
+        if (item.IsCancelled) return "ابطال‌شده";
+        if (item.AvailableCredit <= 0)
+            return item.ReservedForCheques > 0 || item.ReservedForInstallments > 0
+                ? "با چک/قسط تعهد دارد؛ از مسیر اختصاصی خودش تسویه می‌شود"
+                : "مانده‌ای برای تسویه ندارد";
+        if (item.ReservedForCheques > 0 || item.ReservedForInstallments > 0)
+            return "بخشی از مانده با چک/قسط تعهد شده است";
+        return "";
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (saving) return;
+        var selected = items.Where(i => i.AvailableCredit > 0 && AmountOf(i) > 0).ToList();
+        if (selected.Count == 0)
+        {
+            Toast.Info("مبلغ تسویهٔ حداقل یک فاکتور را وارد کنید.");
+            return;
+        }
+
+        foreach (var item in selected)
+        {
+            var amount = AmountOf(item);
+            if (amount > item.AvailableCredit)
+            {
+                Toast.Error($"مبلغ تسویهٔ فاکتور {item.Number} از ماندهٔ نسیهٔ آزاد بیشتر است.");
+                return;
+            }
+            if (direction == TransactionType.Purchase && amount != decimal.Truncate(amount))
+            {
+                Toast.Error("مبلغ پرداخت نسیهٔ خرید باید به ریال صحیح باشد.");
+                return;
+            }
+        }
+
+        if (accountId <= 0)
+        {
+            Toast.Error("حساب صندوق یا بانک را انتخاب کنید.");
+            return;
+        }
+
+        saving = true;
+        try
+        {
+            var cmd = new ShopOrderCreditBatchCommand
+            {
+                TrsAccountId = accountId,
+                Date = date,
+                Items = selected.Select(i =>
+                {
+                    if (!operationIds.ContainsKey(i.OrderId)) operationIds[i.OrderId] = Guid.NewGuid();
+                    return new ShopOrderCreditBatchItem
+                    {
+                        OrderId = i.OrderId,
+                        Amount = AmountOf(i),
+                        OperationId = operationIds[i.OrderId]
+                    };
+                }).ToList()
+            };
+            await OrderSvc.SettleOrderCreditAsync(cmd);
+            Toast.Success(direction == TransactionType.Sale ? "دریافت نسیهٔ فروش ثبت شد." : "پرداخت نسیهٔ خرید ثبت شد.");
+            await ReloadAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+}
