@@ -12,7 +12,8 @@ class OpeningHistoryTests(unittest.TestCase):
         self.assertIn('await historyTask;', load)
         self.assertLess(load.index('loading = false;'), load.index('await historyTask;'))
         self.assertIn('openingOnly: true', page)
-        self.assertIn('loaded >= result.TotalCount', page)
+        self.assertIn('orders.Count >= result.TotalCount', page)
+        self.assertIn('Task.WhenAll(saleTask, purchaseTask)', page)
         for target in ('recentPartyBalances = balances;', 'recentInstallmentOrders = installments;', 'recentStockLines = stocks;'):
             self.assertIn(target, page)
         for kind in ('PARTY', 'INSTALLMENT', 'STOCK'):
@@ -41,6 +42,22 @@ class OpeningHistoryTests(unittest.TestCase):
         self.assertLess(service.index('if (openingOnly)'), service.index('var total = await q.CountAsync();'))
         for legacy in ('OPN-SVC', 'OPN-GDS', 'مانده اقساط بدهی باز اول دوره', 'موجودی اولیه اول دوره انبار'):
             self.assertIn(legacy, service)
+
+    def test_opening_history_uses_batched_lightweight_projection(self):
+        service = (SRC / 'Inventory.Api/Services/Catalog/InventoryService.cs').read_text()
+        listing = service.split('public async Task<PagedResult<Order>> GetOrdersAsync(', 1)[1].split('private async Task<Order> ToOrderDtoAsync', 1)[0]
+        self.assertLess(listing.index('return await GetOpeningOrderSummariesAsync(q, total, page, pageSize);'),
+                        listing.index('ToOrderDtoAsync(t, chargeBySale.GetValueOrDefault(t.Id))'))
+        summary = listing.split('private async Task<PagedResult<Order>> GetOpeningOrderSummariesAsync(', 1)[1]
+        self.assertIn('query.AsNoTracking()', summary)
+        self.assertIn('.Skip(Paging.Offset(page, pageSize)).Take(pageSize)', summary)
+        for collection in ('_db.TransactionLines.AsNoTracking()', '_db.Cheques.AsNoTracking()',
+                           '_db.Installments.AsNoTracking()'):
+            self.assertIn(collection, summary)
+        for field in ('IsCancelled =', 'ShopCashLedgerEnabled =', 'SettledAmount =',
+                      'ProductName = p.Name', 'IsCleared = c.IsCleared', 'IsPaid = i.IsPaid'):
+            self.assertIn(field, summary)
+        self.assertNotIn('ToOrderDtoAsync(', summary)
 
     def test_filter_is_forwarded_through_api(self):
         client = (SRC / 'Inventory.Client/Services/InventoryApiServices.cs').read_text()

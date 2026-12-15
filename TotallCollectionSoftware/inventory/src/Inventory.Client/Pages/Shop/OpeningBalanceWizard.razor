@@ -2516,18 +2516,11 @@ select.op-input,
 
     private async Task LoadOpeningHistoryAsync()
     {
-        var orders = new List<Order>();
-        foreach (var type in new[] { TransactionType.Sale, TransactionType.Purchase })
-        {
-            var loaded = 0;
-            for (var page = 1; ; page++)
-            {
-                var result = await OrderSvc.GetOrdersAsync(type, page: page, pageSize: 100, openingOnly: true);
-                orders.AddRange(result.Items);
-                loaded += result.Items.Count;
-                if (result.Items.Count == 0 || loaded >= result.TotalCount) break;
-            }
-        }
+        // The two document types are independent HTTP requests; load them together.
+        var saleTask = LoadOpeningOrdersAsync(TransactionType.Sale);
+        var purchaseTask = LoadOpeningOrdersAsync(TransactionType.Purchase);
+        await Task.WhenAll(saleTask, purchaseTask);
+        var orders = saleTask.Result.Concat(purchaseTask.Result);
 
         var balances = new List<PartyBalanceItem>();
         var installments = new List<Order>();
@@ -2577,6 +2570,18 @@ select.op-input,
         recentPartyBalances = balances;
         recentInstallmentOrders = installments;
         recentStockLines = stocks;
+    }
+
+    private async Task<List<Order>> LoadOpeningOrdersAsync(TransactionType type)
+    {
+        var orders = new List<Order>();
+        for (var page = 1; ; page++)
+        {
+            var result = await OrderSvc.GetOrdersAsync(type, page: page, pageSize: 200, openingOnly: true);
+            orders.AddRange(result.Items);
+            if (result.Items.Count == 0 || orders.Count >= result.TotalCount) break;
+        }
+        return orders;
     }
 
     private void OnChequeKindChanged(ChequeKind k)
