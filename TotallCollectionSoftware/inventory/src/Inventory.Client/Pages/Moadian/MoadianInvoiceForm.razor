@@ -60,19 +60,36 @@ else
         </div>
     }
 
-    @* ---------- صورتحساب موضوع ماده ۹ (ارسال خارج از مهلت مجاز) ---------- *@
-    @if (Article9GapDays is { } gap)
+    @* ---------- صورتحساب موضوع ماده ۹ (انتخاب کاربر، مانند سپیدار) ----------
+       نرم‌افزار خودش تشخیص نمی‌دهد؛ هرچه کاربر تیک بزند همان ارسال می‌شود. *@
+    @if (vm.IsArticle9 && Article9GapDays is { } gap && gap <= Article9DeadlineDays && gap >= 0)
     {
         <div class="alert alert-warning d-flex align-items-start gap-2">
-            <i class="bi bi-clock-history fs-5"></i>
+            <i class="bi bi-exclamation-triangle fs-5"></i>
             <div>
-                <div class="fw-bold">این صورتحساب موضوع <b>ماده ۹</b> است.</div>
+                <div class="fw-bold">این صورتحساب «موضوع ماده ۹» علامت خورده است، ولی تاریخش در مهلت مجاز است.</div>
                 <div class="small">
                     تاریخ صدور <b class="num">@MoadianUi.Shamsi(vm.DateOrder)</b> است، یعنی
-                    <b class="num">@MoadianUi.Num(gap)</b> روز پیش — بیشتر از مهلت مجاز
+                    <b class="num">@MoadianUi.Num(gap)</b> روز پیش — کمتر از مهلت
                     (<b class="num">@Article9DeadlineDays</b> روز).
-                    ارسال با روال عادی رد می‌شود؛ صورتحساب با «قاعدهٔ ارسال ماده ۹» و
-                    تاریخ ثبت امروز ارسال خواهد شد.
+                    سامانه ممکن است این صورتحساب را «خارج از الگو» بداند و با خطای
+                    <b class="num">14003</b> رد کند. اگر مطمئن نیستید، تیک را بردارید.
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (vm.IsArticle9 && Article9GapDays is { } overdueGap && overdueGap > Article9DeadlineDays)
+    {
+        <div class="alert alert-info d-flex align-items-start gap-2">
+            <i class="bi bi-clock-history fs-5"></i>
+            <div>
+                <div class="fw-bold">ارسال با قاعدهٔ <b>ماده ۹</b></div>
+                <div class="small">
+                    تاریخ صدور <b class="num">@MoadianUi.Shamsi(vm.DateOrder)</b> است، یعنی
+                    <b class="num">@MoadianUi.Num(overdueGap)</b> روز پیش — بیشتر از مهلت مجاز
+                    (<b class="num">@Article9DeadlineDays</b> روز). صورتحساب با «قاعدهٔ ارسال ماده ۹»
+                    و تاریخ ثبت امروز ارسال می‌شود.
                 </div>
                 <div class="small text-muted mt-1">
                     <i class="bi bi-info-circle"></i>
@@ -87,6 +104,20 @@ else
         <div class="card-header"><i class="bi bi-info-circle"></i> مشخصات صورتحساب</div>
         <div class="card-body">
             <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">صورتحساب موضوع ماده ۹</label>
+                    <div class="form-check form-switch mt-2" style="direction:ltr;text-align:right">
+                        <input class="form-check-input" type="checkbox" role="switch" id="art9-switch"
+                               checked="@vm.IsArticle9"
+                               @onchange="e => { vm.IsArticle9 = (bool)(e.Value ?? false); }" />
+                        <label class="form-check-label ms-2" for="art9-switch" style="direction:rtl">
+                            این صورتحساب خارج از مهلت ارسال شده است
+                        </label>
+                    </div>
+                    <div class="form-text small">
+                        اگر معامله در موعد عادی ارسال نشده، این گزینه را فعال کنید. تشخیص نهایی با سامانه است.
+                    </div>
+                </div>
                 <div class="col-md-3">
                     <label class="form-label">شمارهٔ فاکتور</label>
                     <input class="form-control num fw-bold text-primary" readonly
@@ -740,24 +771,17 @@ else
     private const int Article9DeadlineDays = 12;
 
     /// <summary>
-    /// اگر تاریخ فاکتور از مهلت مجاز گذشته باشد، تعداد روز فاصله را برمی‌گرداند؛
-    /// در غیر این صورت null. فرم با این مقدار هشدار ماده ۹ را نشان می‌دهد.
-    ///
-    /// توجه: تصمیم نهاییِ «فرستادن با قاعدهٔ ماده ۹» در سرور گرفته می‌شود
-    /// (<c>MoadianIssueTime.IsArticle9</c>)؛ این فقط یک نمایش زنده برای کاربر است
-    /// تا غافلگیر نشود. هر دو از همان مهلت ۱۲ روز استفاده می‌کنند.
+    /// فاصلهٔ روزهای تاریخ فاکتور تا امروز (یا null اگر تاریخ انتخاب نشده باشد).
+    /// همیشه مقدار واقعی را برمی‌گرداند — تصمیمِ «ماده ۹ بودن» با کاربر است، نه با فرمول.
+    /// فرم فقط برای اطلاع‌رسانی از این عدد استفاده می‌کند: اگر از مهلت گذشته باشد
+    /// پیام تأییدی و اگر در مهلت باشد هشدارِ «ممکن است 14003 بگیرید» نمایش می‌دهد.
     /// </summary>
     private int? Article9GapDays
     {
         get
         {
-            // اصلاحی هم مشمول ماده ۹ است: راهنمای رسمی v7.9 این قاعده را برای موضوعات
-            // «اصلی، اصلاحی، ابطالی و برگشت از فروش» پیش‌بینی کرده و سرور هم insr می‌فرستد.
             if (vm.DateOrder is not { } d) return null;
-
-            var today = DateOnly.FromDateTime(DateTime.Now);
-            var gap = today.DayNumber - d.DayNumber;
-            return gap > Article9DeadlineDays ? gap : null;
+            return DateOnly.FromDateTime(DateTime.Now).DayNumber - d.DayNumber;
         }
     }
 

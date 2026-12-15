@@ -473,7 +473,8 @@ namespace Inventory.Api.Services.Moadian
                             long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
                             // آیا خارج از مهلت مجاز است؟ → صورتحساب موضوع ماده ۹
-                            bool isArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                            // کاربر در فرم تعیین کرده است که این سند «موضوع ماده ۹» است یا نه.
+                        bool isArticle9 = invoice.IsArticle9;
                             long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
                             if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
 
@@ -629,7 +630,8 @@ namespace Inventory.Api.Services.Moadian
 
                             // ── تاریخ صدور: تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت ──
                             long indatim = MoadianIssueTime.Build(newInvoice.DateOrder, DateTimeOffset.UtcNow);
-                            bool isArticle9 = MoadianIssueTime.IsArticle9(newInvoice.DateOrder, DateTimeOffset.UtcNow);
+                            // پرچم دستی کاربر (مثل سپیدار) — نه تشخیص خودکار از فاصلهٔ تاریخ.
+                            bool isArticle9 = newInvoice.IsArticle9;
                             long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
                             if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
 
@@ -1531,8 +1533,8 @@ context.Customers.Any(x =>
                 long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
 
                 // ماده ۹ فقط برای «ارسال عادی» معنا دارد (نوع ۱/۲، موضوع اصلی).
-                bool isArticle9 = isNormalSend
-                                  && MoadianIssueTime.IsArticle9(invoiceForEdit.DateOrder, DateTimeOffset.UtcNow);
+                // تصمیم با کاربر است — پرچمی که در فرم ثبت شده، نه فرمول فاصلهٔ تاریخ.
+                bool isArticle9 = isNormalSend && invoiceForEdit.IsArticle9;
                 if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
 
                 if (MoadianIssueTime.Validate(indatim, indati2m, DateTimeOffset.UtcNow) is { } timeErr)
@@ -1798,7 +1800,7 @@ context.Customers.Any(x =>
                         long indatim1 = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
                         // برگشت از فروش هم در چارچوب ماده ۹ پیش‌بینی شده است (راهنمای v7.9).
-                        bool isReturnArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                        bool isReturnArticle9 = invoice.IsArticle9;
                         long returnIndati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
                         if (isReturnArticle9) MoadianArticle9.Mark(taxId1, returnIndati2m);
 
@@ -2364,6 +2366,8 @@ context.Customers.Any(x =>
                     }
 
                     invoiceInfo.DateOrder = invoice.DateOrder;
+                    // پرچم ماده ۹ باید به فرم ویرایش برگردد؛ وگرنه ذخیرهٔ دوباره آن را صفر می‌کند.
+                    invoiceInfo.IsArticle9 = invoice.IsArticle9;
                     invoiceInfo.TypePattern = invoice.TypePattern == 1 ? "نوع اول" : invoice.TypePattern == 2 ? "نوع دوم" : "نوع سوم";
                     invoiceInfo.Description = invoice.Description;
                     invoiceInfo.Name = invoice.Subject;
@@ -3212,7 +3216,9 @@ context.Customers.Any(x =>
                             StatusSentToSystem = "1",///"ارسال شده در انتظار واکنش"
                             ShowButtons = true,
                             CpInfo = modeldata.CPInfoId,
-                            Subject = "اصلاحی"
+                            Subject = "اصلاحی",
+                            // پرچم دستی کاربر — فرم اصلاحی هم کلید ماده ۹ را دارد.
+                            IsArticle9 = modeldata.IsArticle9
                         };
                         // اصلاحی باید به همان سال مالی صورتحساب اصلی وابسته باشد؛ وگرنه بارگذاری جزئیات (GetInvoiceByIdAsync) با خطای ۵۰۰ شکست می‌خورد
                         invoice.FiscalYearId = context.Invoices.AsNoTracking().FirstOrDefault(c => c.Id == modeldata.Id)?.FiscalYearId;
@@ -3257,7 +3263,8 @@ context.Customers.Any(x =>
                         // این قاعده را برای موضوعات «اصلی، اصلاحی، ابطالی و برگشت از فروش»
                         // پیش‌بینی کرده است. اگر تاریخ سند قدیمی باشد و از مهلت گذشته باشد،
                         // نبودنِ insr باعث خطای 00107 («قاعدهٔ ارسال خالی است») می‌شود.
-                        bool isArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                        // کاربر در فرم تعیین کرده است که این سند «موضوع ماده ۹» است یا نه.
+                        bool isArticle9 = invoice.IsArticle9;
                         long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
                         if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
 
@@ -3500,7 +3507,8 @@ context.Customers.Any(x =>
                         long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
                         // مانند اصلاحی: ابطالی نیز در چارچوب ماده ۹ پیش‌بینی شده است (v7.9).
-                        bool isArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                        // کاربر در فرم تعیین کرده است که این سند «موضوع ماده ۹» است یا نه.
+                        bool isArticle9 = invoice.IsArticle9;
                         long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
                         if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
 
@@ -4085,6 +4093,8 @@ context.Customers.Any(x =>
             invoiceForEdit.PriceNesye = modeldata.PaymentType == "نقدی" ? null : modeldata.PriceNesye;
             invoiceForEdit.PriceNaghd = modeldata.PaymentType == "نسیه" ? null : modeldata.PriceNaghd;
             invoiceForEdit.TypePattern = TypePatternToCode(modeldata.TypePattern);
+            // تا وقتی ارسال نشده، کاربر می‌تواند پرچم ماده ۹ را تغییر دهد.
+            invoiceForEdit.IsArticle9 = modeldata.IsArticle9;
             context.InvoiceItems.RemoveRange(await context.InvoiceItems.Where(x => x.InvoiceId == modeldata.Id).ToListAsync());
             await context.InvoiceItems.AddRangeAsync(replacements);
             try
@@ -4132,7 +4142,10 @@ context.Customers.Any(x =>
                     Description = modeldata.Description,
                     StatusSentToSystem = "0",
                     ShowButtons = true,
-                    Subject = "اصلی"
+                    Subject = "اصلی",
+                    // پرچم «صورتحساب موضوع ماده ۹» را کاربر در فرم تعیین می‌کند
+                    // (مانند سپیدار). نرم‌افزار خودش تشخیص نمی‌دهد.
+                    IsArticle9 = modeldata.IsArticle9
                 };
                 var items = modeldata.InvoiceItems.Select(item => BuildInvoiceItem(item, 0)).ToList();
                 // The header and its lines must either both persist or both roll back.
