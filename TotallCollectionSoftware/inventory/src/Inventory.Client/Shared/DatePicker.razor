@@ -282,14 +282,18 @@
     private bool _needPlace;
 
     private const string DpJs = @"
-        window.dpPlace = function (anchor, pop) {
+        window.dpPlaceV = 2;
+        window.dpPlace = function (anchor, pop, allowScroll) {
             try {
                 if (!anchor || !pop) return false;
                 if (!window._dpBound) {
                     window._dpBound = true;
                     var rp = function () {
+                        // جای‌گذاری مجدد هنگام اسکرول/تغییر اندازه فقط موقعیت را تازه می‌کند
+                        // و هرگز دوباره اسکرول نمی‌کند؛ وگرنه هر رویداد اسکرول یک اسکرول تازه
+                        // راه می‌انداخت و تقویم در همان جای فشرده گیر می‌کرد.
                         document.querySelectorAll('.dp-popover').forEach(function (p) {
-                            if (p.style.visibility === 'visible' && p._dpAnchor) window.dpPlace(p._dpAnchor, p);
+                            if (p.style.visibility === 'visible' && p._dpAnchor) window.dpPlace(p._dpAnchor, p, false);
                         });
                     };
                     window.addEventListener('scroll', rp, true);
@@ -318,10 +322,23 @@
                 var top = r.bottom + 6;
                 var minCalendarHeight = Math.min(naturalHeight, Math.max(180, Math.min(320, vh - m * 2)));
                 var spaceBelow = vb - m - top;
-                if (spaceBelow < minCalendarHeight && typeof anchor.scrollIntoView === 'function') {
-                    try { anchor.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' }); } catch (e) { }
+                if (allowScroll !== false && spaceBelow < minCalendarHeight && typeof anchor.scrollIntoView === 'function') {
+                    // ⚠️ behavior باید 'instant' باشد نه 'auto': بوت‌استرپ روی :root مقدار
+                    // scroll-behavior:smooth گذاشته و 'auto' همان اسکرول نرمِ متحرک است؛
+                    // در آن صورت getBoundingClientRect بلافاصله بعد، موقعیتِ «قبل از
+                    // اسکرول» را برمی‌گرداند و تقویم با ارتفاعِ فشرده همان‌جا می‌ماند
+                    // (روزهای پایانی ماه و دکمهٔ «امروز» بریده می‌شد).
+                    // فیلد زیر نوار بالای چسبان (۶۶px) نرود:
+                    if (anchor.style) { try { anchor.style.scrollMarginTop = '76px'; } catch (e0) { } }
+                    try { anchor.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' }); } catch (e) { }
                     r = anchor.getBoundingClientRect();
                     top = r.bottom + 6;
+                    // در مرورگرهای قدیمی‌تر که اسکرول ناگهانی پشتیبانی نمی‌شود، یک بار
+                    // پس از نشستن اسکرول، جای‌گذاری را تازه می‌کنیم (بدون اسکرول دوباره)؛
+                    // فراخوانی دوباره با allowScroll=false وارد این شاخه نمی‌شود.
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(function () { window.dpPlace(anchor, pop, false); });
+                    }
                 }
                 top = Math.max(vt + m, top);
                 var availableBelow = Math.max(0, vb - m - top);
@@ -369,7 +386,9 @@
             _needPlace = false;
             try
             {
-                var has = await JS.InvokeAsync<bool>("eval", "typeof window.dpPlace === 'function'");
+                // نسخهٔ اسکریپت هم بررسی می‌شود تا منطقِ قدیمیِ باقی‌مانده در window
+                // (بدون رفرش کامل صفحه) با نسخهٔ تازه جایگزین شود.
+                var has = await JS.InvokeAsync<bool>("eval", "window.dpPlaceV === 2 && typeof window.dpPlace === 'function'");
                 if (!has) await JS.InvokeVoidAsync("eval", DpJs);
                 await JS.InvokeVoidAsync("dpPlace", _inputGroup, _pop);
             }
