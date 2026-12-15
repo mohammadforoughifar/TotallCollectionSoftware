@@ -233,8 +233,9 @@ public partial class InventoryService
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
         var page = Math.Clamp(query.Page, 1, int.MaxValue / pageSize);
 
+        var sourceType = query.IsSale ? TransactionType.Sale : TransactionType.Purchase;
         var purchaseQuery = _db.Transactions.AsNoTracking()
-            .Where(t => t.Type == TransactionType.Purchase);
+            .Where(t => t.Type == sourceType);
         // همان قاعدهٔ GetOrdersAsync: اسناد افتتاحیه سند خرید واقعی نیستند.
         purchaseQuery = purchaseQuery.Where(t => !((t.Description != null &&
                 (t.Description.StartsWith("[OPENING:") ||

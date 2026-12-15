@@ -1047,6 +1047,7 @@ public class PurchaseReturnLineCandidateDto
 /// <summary>پارامترهای جستجوی «برگشت از خرید کالا محور» در فهرست ردیف‌های خرید.</summary>
 public class PurchaseReturnLineQuery
 {
+    public bool IsSale { get; set; }
     /// <summary>کالای انتخاب‌شده؛ در صورت نبودن، <see cref="Search"/> روی نام/کد/بارکد اعمال می‌شود.</summary>
     public int? ProductId { get; set; }
     /// <summary>عبارت جستجوی کالا (نام، کد، بارکد) با پشتیبانی از ارقام فارسی/عربی.</summary>

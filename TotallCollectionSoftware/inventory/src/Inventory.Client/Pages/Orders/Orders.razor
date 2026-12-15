@@ -37,6 +37,7 @@
         {
             @if (saleTab == 0)
             {
+                <button type="button" class="btn btn-outline-primary" @onclick="OpenPurchaseReturnFinder"><i class="bi bi-arrow-return-left"></i> برگشت از فروش</button>
                 <button class="btn btn-primary" @onclick="OpenNew">
                     <i class="bi bi-plus-lg"></i> فروش جدید
                 </button>
@@ -646,7 +647,7 @@ else
     </Footer>
 </Modal>
 
-<PurchaseReturnFinder @ref="purchaseReturnFinder" Parties="partyLookup" Warehouses="whLookup" OnSelect="OpenFinderReturn" />
+<PurchaseReturnFinder @key="isPurchase" IsSale="@(!isPurchase)" @ref="purchaseReturnFinder" Parties="partyLookup" Warehouses="whLookup" OnSelect="OpenFinderReturn" />
 <OrderReturnDialog @key="txnType" @ref="returnDialog" OnSaved="ReturnSaved" />
 <Modal Visible="historyOrder is not null" Title="@($"سوابق برگشت — فاکتور {historyOrder?.Number}")" OnClose="() => historyOrder = null">
     @if (historyOrder is not null) { <OrderReturnHistory Document="historyOrder" ShowCheque="CanSeeProfit" /> }

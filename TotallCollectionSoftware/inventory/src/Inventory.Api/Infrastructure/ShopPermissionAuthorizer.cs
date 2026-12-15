@@ -142,7 +142,12 @@ public static class ShopPermissionAuthorizer
         if (name is "PreviewChequeReturn" or "ReturnChequeOrder" or "RefundCredit" or "AllocateCredit" or "CancelChequeOrder" or "EditChequeOrder")
             return Section(permissions, "Sale", true);
         if (name is "PurchaseReturnLines" or "PurchaseReturnProducts")
-            return !write && OrderType(permissions, TransactionType.Purchase, false);
+        {
+            var sale = name == "PurchaseReturnLines"
+                ? context.ActionArguments.TryGetValue("query", out var q) && q is PurchaseReturnLineQuery { IsSale: true }
+                : context.ActionArguments.TryGetValue("isSale", out var flag) && flag is true;
+            return !write && OrderType(permissions, sale ? TransactionType.Sale : TransactionType.Purchase, false);
+        }
         if (name is "GetAll" or "SuggestPrice" or "InvoiceProducts" or "InvoiceWarehouses" or "InvoiceParties")
             return context.ActionArguments.TryGetValue("type", out var typeArg) && typeArg is TransactionType requestedType && OrderType(permissions, requestedType, write);
         if (name == "Create")
