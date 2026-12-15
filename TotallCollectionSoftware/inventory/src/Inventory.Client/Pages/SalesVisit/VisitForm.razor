@@ -473,10 +473,10 @@ else
                                               ConstrainToModal="true" />
                             </div>
                             <div class="col-12 col-md-4">
-                                <label class="form-label fs-8">صندوق/بانک</label>
+                                <label class="form-label fs-8">صندوق/بانک/کارتخوان</label>
                                 <div class="vis-pay-account" data-vis-cash-account>
                                     <SearchSelect Items="@CashAccountLookup" Value="@(trsAccountId ?? 0)"
-                                                  ValueChanged="OnCashAccountPicked" Placeholder="انتخاب صندوق/بانک…"
+                                                  ValueChanged="OnCashAccountPicked" Placeholder="انتخاب صندوق/بانک/کارتخوان…"
                                                   ConstrainToModal="true" />
                                     <button type="button" class="btn btn-outline-primary"
                                             title="تعریف صندوق/بانک جدید" aria-label="تعریف صندوق/بانک جدید"
@@ -1868,16 +1868,55 @@ else
         new() { Id = 3, Name = "کارت به کارت" }
     };
 
-    private List<LookupItem> CashAccountLookup =>
-        AccountsForCashType(cashKind).Select(a => new LookupItem { Id = a.Id, Name = a.DisplayName }).ToList();
+    /// <summary>
+    /// فهرست حساب‌های «صندوق/بانک» از «اطلاعات پایه»: همهٔ حساب‌های فعال خزانه
+    /// (صندوق، تنخواه، بانک و کارتخوان). نقدی می‌تواند پول نقد، کارت به کارت یا کارتخوان باشد؛
+    /// پس فهرست به صندوق‌ها محدود نمی‌شود و نوع دریافت با انتخاب حساب هم‌خوان می‌شود.
+    /// </summary>
+    private List<LookupItem> CashAccountLookup => bankAccounts
+        .Select(a => new LookupItem { Id = a.Id, Name = a.DisplayName, InfoText = a.KindTitle })
+        .ToList();
 
-    private List<TrsAccount> AccountsForCashType(CashType ct) => ct switch
+    /// <summary>سازگاری نوع دریافت نقدی با نوع حساب خزانه (همان قاعدهٔ سرور).</summary>
+    private static bool IsCompatibleCashAccount(CashType ct, TreasuryAccountKind kind) => ct switch
     {
-        CashType.Cash => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash).ToList(),
-        CashType.CardReader => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Pos or TreasuryAccountKind.Bank).ToList(),
-        CashType.CardTransfer => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Bank or TreasuryAccountKind.Pos).ToList(),
-        _ => bankAccounts
+        CashType.Cash => kind is TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash,
+        CashType.CardReader => kind is TreasuryAccountKind.Pos or TreasuryAccountKind.Bank,
+        CashType.CardTransfer => kind is TreasuryAccountKind.Bank or TreasuryAccountKind.Pos,
+        _ => true
     };
+
+    /// <summary>نوع دریافت نقدی متناظر با حساب انتخابی: بانک «کارت به کارت» و کارتخوان «POS».</summary>
+    private static CashType CashTypeForAccountKind(TreasuryAccountKind kind) => kind switch
+    {
+        TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash => CashType.Cash,
+        TreasuryAccountKind.Pos => CashType.CardReader,
+        TreasuryAccountKind.Bank => CashType.CardTransfer,
+        _ => CashType.Cash
+    };
+
+    private List<TrsAccount> AccountsForCashType(CashType ct) =>
+        bankAccounts.Where(a => IsCompatibleCashAccount(ct, a.Kind)).ToList();
+
+    /// <summary>اگر حساب انتخابی با نوع دریافت جاری سازگار نیست، نوع دریافت از روی خود حساب تنظیم می‌شود.</summary>
+    private void SyncCashTypeWithAccount()
+    {
+        if (trsAccountId is not > 0) return;
+        var account = bankAccounts.FirstOrDefault(a => a.Id == trsAccountId.Value);
+        if (account is null) return;
+        if (!IsCompatibleCashAccount(cashKind, account.Kind))
+            cashKind = CashTypeForAccountKind(account.Kind);
+    }
+
+    /// <summary>انتخاب حساب پیش‌فرضِ هم‌سازگار با نوع دریافت جاری (و در نبود آن، پیش‌فرض کلی + هم‌خوان‌سازی نوع).</summary>
+    private void SelectDefaultAccount()
+    {
+        var compatible = AccountsForCashType(cashKind);
+        var def = compatible.FirstOrDefault(a => a.IsDefault) ?? compatible.FirstOrDefault()
+                  ?? bankAccounts.FirstOrDefault(a => a.IsDefault) ?? bankAccounts.FirstOrDefault();
+        trsAccountId = def?.Id;
+        SyncCashTypeWithAccount();
+    }
 
     private void OnCashTypePicked(int id)
     {
@@ -1887,7 +1926,11 @@ else
             trsAccountId = valid.FirstOrDefault(a => a.IsDefault)?.Id ?? valid.FirstOrDefault()?.Id;
     }
 
-    private void OnCashAccountPicked(int id) => trsAccountId = id > 0 ? id : null;
+    private void OnCashAccountPicked(int id)
+    {
+        trsAccountId = id > 0 ? id : null;
+        SyncCashTypeWithAccount();
+    }
 
     private void OpenChequeBank(int index) { chequeBankIndex = index; newChequeBankName = ""; showChequeBank = true; }
     private void CloseChequeBank() => showChequeBank = false;
@@ -1924,7 +1967,9 @@ else
     private void OnQuickBankCreated(TrsAccount account)
     {
         if (!bankAccounts.Any(a => a.Id == account.Id)) bankAccounts.Add(account);
-        if (AccountsForCashType(cashKind).Any(a => a.Id == account.Id)) trsAccountId = account.Id;
+        // حساب تازه‌ساخته‌شده (صندوق/بانک/کارتخوان) انتخاب می‌شود و نوع دریافت با آن هم‌خوان می‌گردد.
+        trsAccountId = account.Id;
+        SyncCashTypeWithAccount();
         StateHasChanged();
     }
 
@@ -2073,6 +2118,9 @@ else
         if (cash > 0 && trsAccountId is not > 0)
             return "برای دریافت نقدی، صندوق یا بانک را انتخاب کنید.";
 
+        // نوع دریافت نقدی باید با نوع حساب انتخابی سازگار باشد (همان قاعدهٔ سرور).
+        if (cash > 0) SyncCashTypeWithAccount();
+
         model.PaymentMethod = DeclaredMethod;
         model.CashAmount = cash;
         model.CashType = cash > 0 ? cashKind : null;
@@ -2128,8 +2176,8 @@ else
         try
         {
             bankAccounts = await AccountSvc.GetAllAsync(activeOnly: true) ?? new();
-            var def = bankAccounts.FirstOrDefault(a => a.IsDefault) ?? bankAccounts.FirstOrDefault();
-            trsAccountId ??= def?.Id;
+            if (trsAccountId is > 0) SyncCashTypeWithAccount();
+            else SelectDefaultAccount();
         }
         catch { /* انتخاب حساب در فرم هم اختیاری است؛ سرور در ثبت نهایی کنترل می‌کند */ }
     }
@@ -2143,6 +2191,7 @@ else
         useCredit = o.PaymentMethod is PaymentMethod.Credit || o.CreditRemainder > PaymentMix.Tolerance / 2;
         cashKind = o.CashType ?? CashType.Cash;
         trsAccountId = o.TrsAccountId;
+        SyncCashTypeWithAccount();
         cashAmountText = o.CashAmount > 0 ? Fa.FormatTyping(o.CashAmount.ToString("0")) : "";
         creditDue = o.DueDate?.Date ?? (useCredit ? DateTime.Today.AddMonths(1) : null);
         chequePhotos = o.ChequeAttachments.ToList();
@@ -2182,8 +2231,7 @@ else
         cheques.Clear(); chequeAmounts.Clear(); chequeDates.Clear();
         installments.Clear(); instAmounts.Clear(); instDates.Clear();
         chequePhotos = new();
-        var def = bankAccounts.FirstOrDefault(a => a.IsDefault) ?? bankAccounts.FirstOrDefault();
-        trsAccountId = def?.Id;
+        SelectDefaultAccount();
     }
 
     private static bool ExceedsCap(VisOrderLineDto line, decimal cap) => line.DiscountIsAmount
