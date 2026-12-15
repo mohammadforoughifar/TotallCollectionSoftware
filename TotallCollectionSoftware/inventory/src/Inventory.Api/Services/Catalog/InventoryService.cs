@@ -7151,7 +7151,16 @@ public partial class InventoryService : IInventoryService
             });
         }
         var openingRows = result.Rows.Where(r => r.IsOpening).ToList();
-        var datedRows = result.Rows.Where(r => !r.IsOpening).OrderBy(r => r.Date.Date).ThenBy(r => r.TransactionId).ToList();
+        // ترتیب زمانی واقعی (با ساعت ثبت)، نه فقط روز؛ در تساوی کامل، برگشت/تسویه پس از فاکتور
+        // مبدأ خودش می‌نشیند (سطر برگشت همان TransactionId فاکتور را دارد و پیش از آن ساخته می‌شود).
+        var datedRows = result.Rows.Where(r => !r.IsOpening)
+            .Select((row, index) => (row, index))
+            .OrderBy(x => x.row.Date)
+            .ThenBy(x => x.row.TransactionId)
+            .ThenBy(x => StatementRowRank(x.row))
+            .ThenBy(x => x.index)
+            .Select(x => x.row)
+            .ToList();
         runningBalance = result.OpeningBalance;
         foreach (var row in datedRows)
         {
@@ -7161,6 +7170,17 @@ public partial class InventoryService : IInventoryService
         result.Rows = openingRows.Concat(datedRows).ToList();
         result.ClosingBalance = runningBalance;
         return result;
+    }
+
+    /// <summary>
+    /// رتبهٔ هم‌زمان‌ها در گردش حساب: ابتدا خود فاکتور، سپس گردش‌های وابسته به آن
+    /// (تسویه، سود، تعدیل) و در آخر برگشت/ابطال که منطقاً نمی‌تواند پیش از فاکتور رخ دهد.
+    /// </summary>
+    private static int StatementRowRank(PartyStatementRowDto row)
+    {
+        if (row.Title is "فاکتور فروش" or "فاکتور خرید") return 0;
+        if (row.Title.StartsWith("برگشت", StringComparison.Ordinal) || row.Title.StartsWith("ابطال", StringComparison.Ordinal)) return 2;
+        return 1;
     }
 
 }

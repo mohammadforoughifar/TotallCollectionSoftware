@@ -3163,7 +3163,23 @@
 
     // Document dates are local calendar values, not instants: JSON must not shift the
     // selected day when the browser and the API server are in different time zones.
-    private DateTime InvoiceDocumentDate => DateTime.SpecifyKind(date!.Value, DateTimeKind.Unspecified);
+    /// <summary>
+    /// تاریخ سند برای ارسال به سرور. تاریخ انتخاب‌شده از تقویم ساعت ندارد (۰۰:۰۰)؛ ساعت سیستم کاربر
+    /// به آن اضافه می‌شود تا در گزارش‌ها (گردش اسناد، کاردکس) فاکتور پیش از برگشت/تسویهٔ همان روز
+    /// بنشیند — هم‌سان با دیالوگ برگشت که همین کار را می‌کند. در ویرایش، اگر کاربر تاریخ را دست
+    /// نزده باشد زمان ثبت‌شدهٔ قبلی حفظ می‌شود.
+    /// </summary>
+    private DateTime InvoiceDocumentDate
+    {
+        get
+        {
+            var value = date!.Value;
+            var untouchedEdit = IsEdit && EditOrder is not null && EditOrder.Date == value;
+            if (value.TimeOfDay == TimeSpan.Zero && !untouchedEdit)
+                value = value.Date.Add(DateTime.Now.TimeOfDay);
+            return DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+        }
+    }
 
     private Task<bool> LoadWarehouseStocksAsync()
         // موجودی فاکتور همیشه «تا تاریخ سند» است؛ نبودِ تاریخ یعنی امروز، نه تجمیع بی‌تاریخ.
