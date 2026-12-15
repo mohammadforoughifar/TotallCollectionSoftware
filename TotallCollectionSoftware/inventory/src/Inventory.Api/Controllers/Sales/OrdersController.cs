@@ -115,7 +115,7 @@ public class OrdersController : ApiControllerBase
     /// جستجوی کالا برای انتخاب در فرایند برگشت از خرید، بدون اطلاعات هزینه.
     /// </summary>
     [HttpGet("purchase-return-products")]
-    public async Task<ActionResult<PagedResult<PurchaseReturnProductDto>>> PurchaseReturnProducts([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    public async Task<ActionResult<PagedResult<PurchaseReturnProductDto>>> PurchaseReturnProducts([FromQuery] string? search, [FromQuery] bool isSale = false, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         => Ok(await _service.SearchPurchaseReturnProductsAsync(search, page, pageSize));
 
     /// <summary>فهرست ردیف‌های خرید نامزد برگشت؛ ثبت فقط از مسیر عادی برگشت انجام می‌شود.</summary>
