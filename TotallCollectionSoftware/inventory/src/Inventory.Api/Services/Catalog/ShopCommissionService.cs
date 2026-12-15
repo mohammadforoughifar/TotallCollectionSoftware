@@ -1,6 +1,7 @@
 using System.Data;
 using Inventory.Api.Data;
 using Inventory.Api.Services.Export;
+using Inventory.Api.Services.Invoicing;
 using Inventory.Api.Services.Treasury;
 using Inventory.Shared;
 using Inventory.Shared.Dtos;
@@ -487,10 +488,11 @@ public class ShopCommissionService
         CreatedAt = p.CreatedAt
     };
 
-    /// <summary>صندوق/بانک‌های فعال برای پرداخت + ماندهٔ جاری.</summary>
+    /// <summary>صندوق/بانک‌های فعال شرکت جاری برای پرداخت + ماندهٔ جاری.</summary>
     public async Task<List<CommissionAccountOption>> GetAccountsAsync()
     {
-        var accounts = await _db.TrsAccounts.AsNoTracking().Where(a => a.IsActive).OrderBy(a => a.SortOrder)
+        var entities = await SaleChequeTreasuryGuard.ListCompanyAccountsAsync(_db);
+        var accounts = entities
             .Select(a => new CommissionAccountOption
             {
                 Id = a.Id,
@@ -499,7 +501,9 @@ public class ShopCommissionService
                 KindTitle = a.Kind == TreasuryAccountKind.Cash ? "صندوق"
                     : a.Kind == TreasuryAccountKind.Bank ? "بانک" : "کارتخوان",
                 HasAccountingAccount = a.AccountId != null
-            }).ToListAsync();
+            }).ToList();
+
+        if (accounts.Count == 0) return accounts;
 
         try
         {
@@ -578,6 +582,7 @@ public class ShopCommissionService
     {
         if (!referrer.IsActive)
             throw new InvalidOperationException($"معرف «{referrer.Name}» غیرفعال است؛ پرداخت پورسانت برای او مجاز نیست.");
+        await SaleChequeTreasuryGuard.VerifyCompanyOwnershipAsync(_db, account, referrer.CompanyId);
         if (!account.IsActive)
             throw new InvalidOperationException("صندوق/بانک انتخاب‌شده غیرفعال است.");
 
