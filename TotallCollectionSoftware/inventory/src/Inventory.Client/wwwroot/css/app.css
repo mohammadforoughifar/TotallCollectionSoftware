@@ -3863,8 +3863,10 @@ label .text-danger { --bs-danger-rgb: 176, 42, 55; }          /* ستارهٔ ا
    نگه‌دارنده‌ی صفحاتِ تب‌ها — تبِ غیرفعال فقط مخفی می‌شود
    ============================================================ */
 .tabpane { display: none; }
+/* فقط opacity: transform هنگام انیمیشن، .tabpane را containing block عناصر
+   position:fixed (تقویم شمسی DatePicker) می‌کند و تقویم را چند پیکسل جابه‌جا می‌کند. */
 .tabpane.on { display: block; animation: tabpaneIn .16s ease-out; }
-@keyframes tabpaneIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes tabpaneIn { from { opacity: 0; } to { opacity: 1; } }
 .tabpane-wait {
     display: flex;
     align-items: center;

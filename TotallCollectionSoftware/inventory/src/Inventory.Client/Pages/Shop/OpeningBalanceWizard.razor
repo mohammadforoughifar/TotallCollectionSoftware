@@ -1825,12 +1825,15 @@ select.op-input,
     padding: 2rem 1rem;
 }
 
+/* ⚠️ فقط opacity: transform روی این کانتینر، آن را به «containing block» عناصر
+   position:fixed (تقویم شمسی DatePicker و منوهای شناور) تبدیل می‌کند و تقویم
+   را جابه‌جا می‌کند — همان قاعده‌ای که در app.css برای .app-content آمده است. */
 .fade-in {
     animation: opFadeIn 0.25s ease-in-out;
 }
 @@keyframes opFadeIn {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 </style>
 
