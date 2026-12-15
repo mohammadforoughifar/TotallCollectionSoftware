@@ -3400,6 +3400,12 @@ public partial class InventoryService : IInventoryService
                     (p.Code == "OPN-SVC" || p.Code == "OPN-GDS")))));
 
         var total = await q.CountAsync();
+        // The opening wizard needs a summary, not full invoice costing, returns,
+        // commissions and pricing. ToOrderDtoAsync performs many DB reads per row;
+        // on a large history that makes opening the wizard take minutes.
+        if (openingOnly)
+            return await GetOpeningOrderSummariesAsync(q, total, page, pageSize);
+
         var pageItems = await q.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
                                .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
 
@@ -3410,6 +3416,59 @@ public partial class InventoryService : IInventoryService
         foreach (var t in pageItems) items.Add(await ToOrderDtoAsync(t, chargeBySale.GetValueOrDefault(t.Id)));
 
         return new PagedResult<Order> { Items = items, TotalCount = total };
+    }
+
+    /// <summary>Only fields displayed by the opening wizard; batched children instead of per-document queries.</summary>
+    private async Task<PagedResult<Order>> GetOpeningOrderSummariesAsync(
+        IQueryable<Db.Transaction> query, int total, int page, int pageSize)
+    {
+        var orders = await query.AsNoTracking()
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
+            .Skip(Paging.Offset(page, pageSize)).Take(pageSize)
+            .Select(t => new Order
+            {
+                Id = t.Id, Type = t.Type, Number = t.Number, Date = t.Date,
+                Description = t.Description ?? "", TotalAmount = t.Amount,
+                PartyId = t.PartyId ?? 0, WarehouseId = t.WarehouseId,
+                PartyName = _db.Parties.Where(p => p.Id == t.PartyId).Select(p => p.Name).FirstOrDefault(),
+                WarehouseName = _db.Warehouses.Where(w => w.Id == t.WarehouseId).Select(w => w.Name).FirstOrDefault(),
+                PaymentMethod = t.PaymentMethod, DueDate = t.DueDate,
+                CashAmount = t.CashAmount, SettledAmount = t.SettledAmount,
+                ShopCashLedgerEnabled = t.ShopCashLedgerEnabled,
+                IsCancelled = _db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id)
+            }).ToListAsync();
+        if (orders.Count == 0) return new PagedResult<Order> { Items = orders, TotalCount = total };
+
+        var ids = orders.Select(o => o.Id).ToArray();
+        // No Include of three collections: that would multiply line/cheque/installment rows.
+        var lines = await (from l in _db.TransactionLines.AsNoTracking()
+                           join p in _db.Products.AsNoTracking() on l.ProductId equals p.Id
+                           where ids.Contains(l.TransactionId)
+                           select new { l.TransactionId, Line = new OrderLine
+                           {
+                               Id = l.Id, ProductId = l.ProductId, ProductName = p.Name,
+                               Quantity = l.Quantity, Price = l.Price
+                           } }).ToListAsync();
+        var cheques = await _db.Cheques.AsNoTracking().Where(c => ids.Contains(c.TransactionId))
+            .Select(c => new { c.TransactionId, Cheque = new ChequeDto
+            {
+                Id = c.Id, IsCleared = c.IsCleared, Status = c.Status
+            } }).ToListAsync();
+        var installments = await _db.Installments.AsNoTracking().Where(i => ids.Contains(i.TransactionId))
+            .Select(i => new { i.TransactionId, Installment = new InstallmentDto
+            {
+                Id = i.Id, No = i.No, DueDate = i.DueDate, IsPaid = i.IsPaid
+            } }).ToListAsync();
+        var linesByOrder = lines.ToLookup(x => x.TransactionId, x => x.Line);
+        var chequesByOrder = cheques.ToLookup(x => x.TransactionId, x => x.Cheque);
+        var installmentsByOrder = installments.ToLookup(x => x.TransactionId, x => x.Installment);
+        foreach (var order in orders)
+        {
+            order.Lines = linesByOrder[order.Id].ToList();
+            order.Cheques = chequesByOrder[order.Id].ToList();
+            order.Installments = installmentsByOrder[order.Id].OrderBy(i => i.No).ToList();
+        }
+        return new PagedResult<Order> { Items = orders, TotalCount = total };
     }
 
     private async Task<Order> ToOrderDtoAsync(Db.Transaction t, decimal? knownChequeIncome = null)
