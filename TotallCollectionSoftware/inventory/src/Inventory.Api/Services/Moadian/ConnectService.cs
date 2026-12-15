@@ -1292,6 +1292,19 @@ context.Customers.Any(x =>
  );
                     // query = query.Where(c => c.Subject.Trim().Contains(request.SearchTerm) || c.TaxNumber.Trim().Contains(request.SearchTerm)|| c.NewTaxNumber.Trim().Contains(request.SearchTerm) || c.StatusSentToSystem.Trim().Contains(request.SearchTerm) );
                 }
+                // ── فیلتر «صورتحساب موضوع ماده ۹» ──
+                // کنترلر از قبل filterColumn/filterValue را می‌فرستد ولی تا امروز هیچ‌جا
+                // خوانده نمی‌شد. اکنون فهرست می‌تواند فقط صورتحساب‌های ماده ۹ را نشان دهد
+                // (مانند ستون/فیلتر سپیدار) تا حسابدار بداند کدام اسناد خارج از مهلت رفته‌اند.
+                if (string.Equals(request.FilterColumn, "IsArticle9", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(request.FilterValue))
+                {
+                    bool wantArticle9 = request.FilterValue is "1" or "true" or "True" or "بله";
+                    query = wantArticle9
+                        ? query.Where(c => c.IsArticle9)
+                        : query.Where(c => !c.IsArticle9);
+                }
+
                 if (request.FirstDate != null || request.EndDate != null)
                 {
                     var firstDateOnly = DateOnly.FromDateTime(request.FirstDate.Value);
@@ -1784,6 +1797,11 @@ context.Customers.Any(x =>
                         // پس تاریخ صدورش همان تاریخ امروزِ خودش است، نه تاریخ فاکتور مرجع.
                         long indatim1 = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
+                        // برگشت از فروش هم در چارچوب ماده ۹ پیش‌بینی شده است (راهنمای v7.9).
+                        bool isReturnArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                        long returnIndati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
+                        if (isReturnArticle9) MoadianArticle9.Mark(taxId1, returnIndati2m);
+
 
 
                         var invoiceItem = (from ii in context.InvoiceItems
@@ -1876,7 +1894,8 @@ context.Customers.Any(x =>
                             Tvam = bodyItems.Sum(x => x.Vam),
                             Todam = 0,
                             Tbill = bodyItems.Sum(x => x.Tsstam),
-                            Setm = pamentType
+                            Setm = pamentType,
+                            Indati2m = isReturnArticle9 ? returnIndati2m : null // تاریخ ثبت — فقط ماده ۹
 
                         };
 
@@ -3234,8 +3253,13 @@ context.Customers.Any(x =>
                         // ── تاریخ صدور: تاریخ واقعی سند اصلاحی + ساعت لحظهٔ ثبت ──
                         long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
-                        // صورتحساب اصلاحی ماده ۹ نمی‌شود: سند مرجع باید از قبل در سامانه
-                        // باشد و تاریخِ صدور اصلاحی، تاریخ همین سند جدید است.
+                        // صورتحساب اصلاحی هم می‌تواند موضوع ماده ۹ باشد: راهنمای رسمی v7.9
+                        // این قاعده را برای موضوعات «اصلی، اصلاحی، ابطالی و برگشت از فروش»
+                        // پیش‌بینی کرده است. اگر تاریخ سند قدیمی باشد و از مهلت گذشته باشد،
+                        // نبودنِ insr باعث خطای 00107 («قاعدهٔ ارسال خالی است») می‌شود.
+                        bool isArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                        long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
+                        if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
 
                         var invoiceItem = (from ii in context.InvoiceItems
                                            join g in context.GoodsOrServices on ii.GoodsOrServicesId equals g.Id
@@ -3333,7 +3357,8 @@ context.Customers.Any(x =>
                             Tvam = bodyItems.Sum(x => x.Vam),
                             Todam = 0,
                             Tbill = bodyItems.Sum(x => x.Tsstam),
-                            Setm = pamentType
+                            Setm = pamentType,
+                            Indati2m = isArticle9 ? indati2m : null // تاریخ ثبت — فقط ماده ۹
 
                         };
 
@@ -3474,7 +3499,10 @@ context.Customers.Any(x =>
                         // ── تاریخ صدور: تاریخ واقعی سند ابطالی + ساعت لحظهٔ ثبت ──
                         long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
-                        // صورتحساب ابطالی ماده ۹ نمی‌شود (سند مرجع از قبل در سامانه است).
+                        // مانند اصلاحی: ابطالی نیز در چارچوب ماده ۹ پیش‌بینی شده است (v7.9).
+                        bool isArticle9 = MoadianIssueTime.IsArticle9(invoice.DateOrder, DateTimeOffset.UtcNow);
+                        long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
+                        if (isArticle9) MoadianArticle9.Mark(taxId, indati2m);
 
                         var invoiceItem = (from ii in context.InvoiceItems
                                            join g in context.GoodsOrServices on ii.GoodsOrServicesId equals g.Id
@@ -3572,7 +3600,8 @@ context.Customers.Any(x =>
                             Tvam = bodyItems.Sum(x => x.Vam),
                             Todam = 0,
                             Tbill = bodyItems.Sum(x => x.Tsstam),
-                            Setm = pamentType
+                            Setm = pamentType,
+                            Indati2m = isArticle9 ? indati2m : null // تاریخ ثبت — فقط ماده ۹
 
                         };
 

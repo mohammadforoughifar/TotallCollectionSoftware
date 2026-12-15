@@ -32,7 +32,7 @@ public interface IMoadianService
     Task<ApiModel> SaveConnectionAsync(VMConnection vm);
 
     // ---------- صورتحساب ----------
-    Task<ApiModel> GetAllInvoicesAsync(string operation, int cpinfoId, DateTime? firstDate, DateTime? endDate, string? search, int page, int pageSize);
+    Task<ApiModel> GetAllInvoicesAsync(string operation, int cpinfoId, DateTime? firstDate, DateTime? endDate, string? search, int page, int pageSize, bool? onlyArticle9 = null);
     Task<ApiModel> AddInvoiceAsync(InvoiceVM vm);
     Task<ApiModel> SendInvoiceAsync(InvoiceVM vm);
     Task<ApiModel> PreviewSendInvoiceAsync(InvoiceVM vm);
@@ -205,11 +205,14 @@ public class MoadianService : IMoadianService
         => _api.PostAsync<ApiModel>("Moadian/ConnectionApiAsync", vm);
 
     // ---------- صورتحساب ----------
-    public Task<ApiModel> GetAllInvoicesAsync(string operation, int cpinfoId, DateTime? firstDate, DateTime? endDate, string? search, int page, int pageSize)
+    public Task<ApiModel> GetAllInvoicesAsync(string operation, int cpinfoId, DateTime? firstDate, DateTime? endDate, string? search, int page, int pageSize, bool? onlyArticle9 = null)
     {
         var qs = $"operation={Uri.EscapeDataString(operation)}&CpinfoId={cpinfoId}"
              + $"&firstDate={firstDate:yyyy-MM-dd HH:mm:ss}&endDate={endDate:yyyy-MM-dd HH:mm:ss}"
              + $"&searchTerm={Uri.EscapeDataString(search ?? "")}&page={page}&pageSize={pageSize}";
+        // فیلتر «صورتحساب موضوع ماده ۹»؛ کنترلر این دو پارامتر را از قبل داشت.
+        if (onlyArticle9 is { } a9)
+            qs += $"&filterColumn=IsArticle9&filterValue={(a9 ? "1" : "0")}";
         return _api.GetAsync<ApiModel>($"Moadian/GetAllInvoice?{qs}");
     }
 

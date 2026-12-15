@@ -751,7 +751,8 @@ else
     {
         get
         {
-            if (Mode == FormMode.Eslahi) return null; // صورتحساب اصلاحی موضوع ماده ۹ نمی‌شود
+            // اصلاحی هم مشمول ماده ۹ است: راهنمای رسمی v7.9 این قاعده را برای موضوعات
+            // «اصلی، اصلاحی، ابطالی و برگشت از فروش» پیش‌بینی کرده و سرور هم insr می‌فرستد.
             if (vm.DateOrder is not { } d) return null;
 
             var today = DateOnly.FromDateTime(DateTime.Now);

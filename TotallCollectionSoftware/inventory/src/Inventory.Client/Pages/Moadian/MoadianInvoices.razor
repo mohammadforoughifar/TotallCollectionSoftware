@@ -87,6 +87,11 @@ else
                 <span>تا تاریخ</span>
                 <DatePicker Value="fTo" ValueChanged="OnTo" AllowClear="true" />
             </div>
+            <button type="button" class="btn btn-sm @(fArticle9 ? "btn-warning" : "btn-outline-warning")"
+                    aria-pressed="@fArticle9" title="فقط صورتحساب‌های ارسال‌شده با قاعدهٔ ماده ۹"
+                    @onclick="ToggleArticle9Filter">
+                <i class="bi bi-shield-exclamation" aria-hidden="true"></i> ماده ۹
+            </button>
             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => ResetFilters()">
                 <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> حذف فیلترها
             </button>
@@ -588,6 +593,8 @@ else
     private List<InvoiceVM>? items;
     private InvoiceVM? labels;
     private string fOp = "همه";
+    /// <summary>فقط صورتحساب‌های موضوع ماده ۹ نمایش داده شوند.</summary>
+    private bool fArticle9;
     private string search = "";
     private DateTime? fFrom, fTo;
     private int pno = 1;
@@ -596,7 +603,7 @@ else
     private int loadVersion;
     private string? loadError;
     private string? dateFilterError;
-    private bool HasActiveFilters => !string.IsNullOrWhiteSpace(search) || fFrom.HasValue || fTo.HasValue || fOp != "همه";
+    private bool HasActiveFilters => !string.IsNullOrWhiteSpace(search) || fFrom.HasValue || fTo.HasValue || fOp != "همه" || fArticle9;
     private IEnumerable<int> VisiblePages
     {
         get
@@ -732,11 +739,18 @@ else
 
     private void ResetFilters()
     {
-        search = ""; fFrom = null; fTo = null; fOp = "همه"; dateFilterError = null;
+        search = ""; fFrom = null; fTo = null; fOp = "همه"; fArticle9 = false; dateFilterError = null;
         _ = LoadAsync(1);
     }
 
     private void GoPage(int p) => _ = LoadAsync(p);
+
+    /// <summary>جابه‌جایی فیلتر «ماده ۹» — فهرست از سرِ صفحهٔ اول دوباره خوانده می‌شود.</summary>
+    private void ToggleArticle9Filter()
+    {
+        fArticle9 = !fArticle9;
+        _ = LoadAsync(1);
+    }
 
     private async Task AfterExcelImportAsync()
     {
@@ -770,7 +784,7 @@ else
         try
         {
             loadError = null;
-            var model = await Moadian.GetAllInvoicesAsync(operation, cpInfoId, from, to, query, p, PageSize);
+            var model = await Moadian.GetAllInvoicesAsync(operation, cpInfoId, from, to, query, p, PageSize, fArticle9 ? true : null);
             if (requestVersion != Volatile.Read(ref loadVersion)) return;
             var resp = MoadianService.AsStrict<InvoiceResponse>(model, "دریافت فهرست صورتحساب‌ها");
             data = resp?.Invoices;
