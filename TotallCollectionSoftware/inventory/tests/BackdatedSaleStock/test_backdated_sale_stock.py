@@ -113,7 +113,9 @@ class ClientContract(unittest.TestCase):
     def test_editing_uses_server_snapshot_not_a_blind_quantity_addback(self):
         self.assertIn('IsEdit && Type == TransactionType.Sale ? EditOrder!.Id : null', FORM)
         self.assertNotIn('OwnInvoiceQuantity(', FORM)
-        self.assertIn('DateTime.SpecifyKind(date!.Value, DateTimeKind.Unspecified)', FORM)
+        self.assertIn('DateTime.SpecifyKind(value, DateTimeKind.Unspecified)', FORM)
+        # تاریخ تقویمی (۰۰:۰۰) ساعت سیستم کاربر را می‌گیرد تا فاکتور پیش از برگشت همان روز بنشیند.
+        self.assertIn('value = value.Date.Add(DateTime.Now.TimeOfDay);', FORM)
         self.assertIn('Date = InvoiceDocumentDate,', FORM)
         self.assertIn('t.Id == editingSaleId && t.Type == TransactionType.Sale && t.WarehouseId == warehouseId', SERVICE)
         self.assertIn('_db.Transactions.Any(r => r.ReturnOfOrderId == t.Id)', SERVICE)
