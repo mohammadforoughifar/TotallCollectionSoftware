@@ -3,6 +3,8 @@
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject IJSRuntime JS
+@inject IApiClient Api
+@inject NavigationManager Nav
 
 <PageTitle>گزارش هزینه‌ها</PageTitle>
 
@@ -12,15 +14,16 @@
             <h1 class="h4 fw-bold mb-1"><i class="bi bi-receipt text-primary ms-2"></i>گزارش هزینه‌ها</h1>
             <div class="text-muted fs-8">جمع و جزئیات اسناد هزینه در بازه و نوع انتخاب‌شده</div>
         </div>
-        <button type="button" class="btn btn-outline-secondary d-print-none" @onclick="Print" disabled="@(report is null || loading)">
+        <div class="d-flex gap-2 flex-wrap d-print-none"><button type="button" class="btn btn-light" @onclick="OpenNewExpense">هزینه جدید</button><button type="button" class="btn btn-outline-primary" @onclick="Export" disabled="@(report is null || loading)"><i class="bi bi-download ms-1"></i> خروجی اکسل</button>
+        <button type="button" class="btn btn-outline-secondary" @onclick="Print" disabled="@(report is null || loading)">
             <i class="bi bi-printer ms-1"></i> پیش‌نمایش چاپ
-        </button>
+        </button></div>
     </div>
 
     <div class="card mb-3 d-print-none">
         <div class="card-body">
             <div class="row g-2 align-items-end">
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-3">
                     <label class="form-label">نوع هزینه</label>
                     <select class="form-select" @bind="categoryId">
                         <option value="0">همه انواع هزینه</option>
@@ -30,8 +33,9 @@
                         }
                     </select>
                 </div>
-                <div class="col-6 col-md-3"><label class="form-label">از تاریخ</label><DatePicker @bind-Value="from" AllowClear="true" /></div>
-                <div class="col-6 col-md-3"><label class="form-label">تا تاریخ</label><DatePicker @bind-Value="to" AllowClear="true" /></div>
+                <div class="col-12 col-md-3"><label class="form-label">روش پرداخت</label><select class="form-select" @bind="payment"><option value="">همه روش‌ها</option><option value="cash">وجه نقد</option><option value="pos">کارت‌خوان</option><option value="transfer">کارت به کارت</option><option value="issued">چک صادره</option><option value="received">خرج چک دریافتی</option></select></div>
+                <div class="col-6 col-md-2"><label class="form-label">از تاریخ</label><DatePicker @bind-Value="from" AllowClear="true" /></div>
+                <div class="col-6 col-md-2"><label class="form-label">تا تاریخ</label><DatePicker @bind-Value="to" AllowClear="true" /></div>
                 <div class="col-12 col-md-2"><button type="button" class="btn btn-primary w-100" @onclick="Load" disabled="@loading">اعمال فیلتر</button></div>
             </div>
         </div>
@@ -43,10 +47,11 @@
     }
     else if (report is not null)
     {
-        <div class="expense-report-applied">نوع هزینه: <b>@appliedCategory</b> <span> | </span> از <b>@appliedFrom</b> تا <b>@appliedTo</b></div>
+        <div class="expense-report-applied">نوع هزینه: <b>@appliedCategory</b> <span> | </span> روش پرداخت: <b>@appliedPaymentName</b> <span> | </span> از <b>@appliedFrom</b> تا <b>@appliedTo</b></div>
         <div class="expense-report-summary">
             <div><span>تعداد اسناد</span><strong class="num">@report.Count.Num()</strong></div>
             <div><span>جمع هزینه‌ها (ریال)</span><strong class="num">@report.TotalAmount.MoneyExact()</strong></div>
+            <div><span>میانگین هر سند (ریال)</span><strong class="num">@((report.Count == 0 ? 0 : report.TotalAmount / report.Count).MoneyExact())</strong></div>
         </div>
         <div class="card mb-3">
             <div class="card-header fw-bold">جمع به تفکیک نوع هزینه</div>
@@ -57,12 +62,20 @@
             else
             {
                 <div class="table-responsive"><table class="table align-middle mb-0">
-                    <thead><tr><th>نوع هزینه</th><th class="text-start">تعداد</th><th class="text-start">مبلغ (ریال)</th></tr></thead>
+                    <thead><tr><th>نوع هزینه</th><th class="text-start">تعداد</th><th class="text-start">مبلغ (ریال)</th><th class="text-start">درصد از کل</th></tr></thead>
                     <tbody>@foreach (var category in report.Categories)
                     {
-                        <tr><td>@category.Name</td><td class="text-start num">@category.Count.Num()</td><td class="text-start num fw-bold">@category.Amount.MoneyExact()</td></tr>
+                        <tr><td>@category.Name</td><td class="text-start num">@category.Count.Num()</td><td class="text-start num fw-bold">@category.Amount.MoneyExact()</td><td class="text-start num">@Percent(category.Amount)٪</td></tr>
                     }</tbody>
+                    <tfoot><tr><th>جمع کل</th><th class="text-start num">@report.Count.Num()</th><th class="text-start num">@report.TotalAmount.MoneyExact()</th><th class="text-start num">@(report.TotalAmount == 0 ? "۰" : "۱۰۰")٪</th></tr></tfoot>
                 </table></div>
+                <div class="expense-chart" aria-label="سهم نوع هزینه از کل">
+                    @foreach (var category in report.Categories)
+                    {
+                        <div class="expense-chart-row"><span>@category.Name</span><span class="num">@Percent(category.Amount)٪</span></div>
+                        <div class="expense-chart-track"><div class="expense-chart-bar" style="width:@BarWidth(category.Amount)%"></div></div>
+                    }
+                </div>
             }
         </div>
         <div class="card">
@@ -71,7 +84,7 @@
                 <thead><tr><th>شماره</th><th>تاریخ</th><th>نوع</th><th>دریافت‌کننده</th><th>روش پرداخت</th><th>توضیحات</th><th class="text-start">مبلغ (ریال)</th></tr></thead>
                 <tbody>@foreach (var row in report.Items)
                 {
-                    <tr><td class="num">@row.Number</td><td class="num">@row.Date.ToFa()</td><td>@row.CategoryName</td><td>@(row.Payee ?? "—")</td><td>@PayTypeName(row)</td><td>@(row.Description ?? "—")</td><td class="text-start num">@row.Amount.MoneyExact()</td></tr>
+                    <tr class="expense-detail-row" tabindex="0" role="link" @onclick="() => OpenExpense(row)" @onkeydown="(e => OpenExpenseKey(e, row))"><td class="num">@row.Number</td><td class="num">@row.Date.ToFa()</td><td>@row.CategoryName</td><td>@(row.Payee ?? "—")</td><td>@PayTypeName(row)</td><td>@(row.Description ?? "—")</td><td class="text-start num">@row.Amount.MoneyExact()</td></tr>
                 }</tbody>
                 @if (report.Items.Count > 0)
                 {
@@ -86,10 +99,12 @@
 .expense-report { max-width: 1500px; margin: auto; }
 .expense-report-head { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1rem; }
 .expense-report-applied { color:#475569; font-size:.85rem; padding:.65rem 0; }
-.expense-report-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; margin-bottom:1rem; }
-.expense-report-summary > div { background:#fff; border:1px solid #e2e8f0; border-radius:.75rem; padding:1rem; }
+.expense-report-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; margin-bottom:1rem; }
+.expense-report-summary > div { background:#fff; border:1px solid #e2e0e9; border-radius:.3rem; padding:1rem; }
 .expense-report-summary span { display:block; color:#64748b; font-size:.8rem; }
-.expense-report-summary strong { display:block; color:#312e81; margin-top:.3rem; font-size:1.2rem; }
+.expense-report-summary strong { display:block; color:#554680; margin-top:.3rem; font-size:1.2rem; }
+.expense-chart {padding:1rem 1.2rem; border-top:1px solid #e2e8f0; max-width:600px;}
+.expense-chart-row{display:flex;justify-content:space-between;font-size:.8rem;margin-top:.6rem}.expense-chart-track{height:8px;background:#eeeaf4;border-radius:4px}.expense-chart-bar{height:100%;background:#655391;border-radius:4px}.expense-chart-track:nth-of-type(6n+4) .expense-chart-bar{background:#9684bb}.expense-chart-track:nth-of-type(6n) .expense-chart-bar{background:#c1b5d8}.expense-detail-row{cursor:pointer}.expense-detail-row:focus{outline:2px solid #655391;outline-offset:-2px}
 @@media (max-width: 480px) { .expense-report-summary { grid-template-columns:1fr; } }
 @@media print { .expense-report .table-responsive { overflow:visible; } .expense-report-details { font-size:9pt; } .expense-report .card { break-inside:auto; } .expense-report tr { break-inside:avoid; } }
 </style>
@@ -102,6 +117,9 @@
     private DateTime? to;
     private string appliedCategory = "همه", appliedFrom = "ابتدای سوابق", appliedTo = "پایان سوابق";
     private bool loading;
+    private string payment = "", appliedPayment = "", appliedPaymentName = "همه";
+    private int appliedCategoryId;
+    private DateTime? appliedStart, appliedEnd;
     private ElementReference printRoot;
 
     protected override async Task OnInitializedAsync()
@@ -125,7 +143,10 @@
             var selectedCategory = categoryId;
             var start = from;
             var end = to;
-            var result = await ExpenseSvc.GetReportAsync(selectedCategory > 0 ? selectedCategory : null, start, end);
+            var selectedPayment = payment;
+            var result = await ExpenseSvc.GetReportAsync(selectedCategory > 0 ? selectedCategory : null, start, end, selectedPayment);
+            appliedCategoryId = selectedCategory; appliedStart = start; appliedEnd = end; appliedPayment = selectedPayment;
+            appliedPaymentName = selectedPayment switch { "cash" => "وجه نقد", "pos" => "کارت‌خوان", "transfer" => "کارت به کارت", "issued" => "چک صادره", "received" => "خرج چک دریافتی", _ => "همه" };
             report = result;
             appliedCategory = selectedCategory > 0 ? categories.FirstOrDefault(c => c.Id == selectedCategory)?.Name ?? "—" : "همه";
             appliedFrom = start.HasValue ? start.Value.ToFa() : "ابتدای سوابق";
@@ -133,6 +154,24 @@
         }
         catch (Exception ex) { report = null; Toast.Error(ex.Message); }
         finally { loading = false; }
+    }
+
+    private string Percent(decimal amount) => (report is null || report.TotalAmount == 0 ? 0 : amount * 100 / report.TotalAmount).ToString("0.##");
+    private string BarWidth(decimal amount) => (report is null || report.TotalAmount <= 0 ? 0 : Math.Clamp(amount * 100 / report.TotalAmount, 0, 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    private void OpenNewExpense() => Nav.NavigateTo("/expenses?newExpense=true");
+    private void OpenExpense(ExpenseDto row) => Nav.NavigateTo($"/expenses?document={Uri.EscapeDataString(row.Number)}&documentId={row.Id}");
+    private void OpenExpenseKey(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, ExpenseDto row) { if (e.Key == "Enter" || e.Key == " ") OpenExpense(row); }
+    private async Task Export()
+    {
+        try
+        {
+            var url = $"api/expenses/report.xlsx?categoryId={appliedCategoryId}&payment={Uri.EscapeDataString(appliedPayment)}";
+            if (appliedStart.HasValue) url += $"&from={appliedStart:yyyy-MM-dd}";
+            if (appliedEnd.HasValue) url += $"&to={appliedEnd:yyyy-MM-dd}";
+            var (data, fileName, contentType) = await Api.GetFileAsync(url);
+            await JS.InvokeVoidAsync("downloadBlob", fileName, contentType, Convert.ToBase64String(data));
+        }
+        catch (Exception ex) { Toast.Error("خروجی اکسل آماده نشد: " + ex.Message); }
     }
 
     private async Task Print()
@@ -145,14 +184,11 @@
         catch (Exception ex) { Toast.Error("پیش‌نمایش چاپ آماده نشد: " + ex.Message); }
     }
 
-    private static string PayTypeName(ExpenseDto row) => row.Cheques.Count > 0
-        ? (row.Cheques.Last().Kind == ExpenseChequeKind.Issued ? "چک صادره" : "چک دریافتی خرج‌شده") + " — " +
-          (row.Cheques.Last().State == ExpenseChequeState.Outstanding ? "در جریان" : row.Cheques.Last().State == ExpenseChequeState.Cleared ? "پاس‌شده" : "برگشتی / ابطال")
-        : row.PayType switch
+    private static string PayTypeName(ExpenseDto row)
     {
-        CashType.Cash => "نقدی",
-        CashType.CardReader => "کارت‌خوان",
-        CashType.CardTransfer => "کارت به کارت",
-        _ => "—"
-    };
+        var name = ExpensePaymentFilter.Name(row);
+        if (row.ReplacementVoucherId.HasValue) return name + " — پرداخت جایگزین";
+        return row.Cheques.Count == 0 ? name : name + " — " +
+            (row.Cheques.Last().State == ExpenseChequeState.Outstanding ? "در جریان" : row.Cheques.Last().State == ExpenseChequeState.Cleared ? "پاس‌شده" : "برگشتی / ابطال");
+    }
 }

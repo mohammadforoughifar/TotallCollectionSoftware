@@ -47,6 +47,8 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
             ["Referrers.GetPayments"] = new("ReferrerWallets", "Read"),
             ["Referrers.AddPayment"] = new("ReferrerWallets", "Update"),
             ["Referrers.DeletePayment"] = new("ReferrerWallets", "Update"),
+            ["ExpenseReceipts.Upload"] = new("Expenses", "Update"),
+            ["ExpenseReceipts.Delete"] = new("Expenses", "Update"),
             ["Expenses.IssuedChequeStatus"] = new("Expenses", "Update"),
             ["Expenses.ReceivedChequeStatus"] = new("Expenses", "Update"),
             ["ShopWarranty.FinalizeWarranty"] = new("Repairs", "Update"),

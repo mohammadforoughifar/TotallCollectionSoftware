@@ -1,8 +1,12 @@
 using Inventory.Api.Services;
+using ClosedXML.Excel;
 using Inventory.Api.Services.Finance;
 using Inventory.Api.Infrastructure;
 using Inventory.Shared.Dtos;
+using Inventory.Shared;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Inventory.Api.Data;
 
 namespace Inventory.Api.Controllers;
 
@@ -24,10 +28,53 @@ public class ExpensesController : ApiControllerBase
         [FromQuery] int page = 1, [FromQuery] int pageSize = 15, [FromQuery] int? skip = null, [FromQuery] int? take = null)
         => Ok(await _svc.GetExpensesAsync(search, categoryId, from, to, Paging.ToPage(skip, take, page), Paging.ToPageSize(take, pageSize)));
 
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<ExpenseDto>> Get(int id)
+    {
+        var expense = await _svc.GetExpenseAsync(id);
+        return expense is null ? NotFound() : Ok(expense);
+    }
+
     /// <summary>گزارش همه اسناد هزینه مطابق فیلتر، بدون دوباره‌شماری تسویه‌ها.</summary>
     [HttpGet("report")]
-    public async Task<ActionResult<ExpenseReportDto>> Report([FromQuery] int? categoryId, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
-        => Ok(await _svc.GetReportAsync(categoryId, from, to));
+    public async Task<ActionResult<ExpenseReportDto>> Report([FromQuery] int? categoryId, [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? payment)
+        => Ok(await _svc.GetReportAsync(categoryId, from, to, payment));
+
+    [HttpGet("report.xlsx")]
+    public async Task<IActionResult> ExportReport([FromQuery] int? categoryId, [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? payment)
+    {
+        var report = await _svc.GetReportAsync(categoryId, from, to, payment);
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("هزینه‌ها");
+        sheet.RightToLeft = true;
+        string[] headers = { "شماره", "تاریخ", "نوع هزینه", "دریافت‌کننده", "روش پرداخت", "توضیحات", "مبلغ (ریال)" };
+        for (int i = 0; i < headers.Length; i++) sheet.Cell(1, i + 1).Value = headers[i];
+        sheet.Row(1).Style.Font.Bold = true;
+        var calendar = new System.Globalization.PersianCalendar();
+        var rowNumber = 2;
+        foreach (var row in report.Items)
+        {
+            sheet.Cell(rowNumber, 1).Value = row.Number;
+            sheet.Cell(rowNumber, 2).Value = $"{calendar.GetYear(row.Date):0000}/{calendar.GetMonth(row.Date):00}/{calendar.GetDayOfMonth(row.Date):00}";
+            sheet.Cell(rowNumber, 3).Value = row.CategoryName ?? "";
+            sheet.Cell(rowNumber, 4).Value = row.Payee ?? "";
+            sheet.Cell(rowNumber, 5).Value = ExpensePaymentFilter.Name(row);
+            sheet.Cell(rowNumber, 6).Value = row.Description ?? "";
+            sheet.Cell(rowNumber, 7).Value = row.Amount;
+            rowNumber++;
+        }
+        sheet.Cell(rowNumber, 1).Value = "جمع کل";
+        sheet.Cell(rowNumber, 7).Value = report.TotalAmount;
+        sheet.Row(rowNumber).Style.Font.Bold = true;
+        sheet.Column(7).Style.NumberFormat.Format = "#,##0.##";
+        sheet.Columns().AdjustToContents();
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return File(stream.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "expenses.xlsx");
+    }
+
+    [HttpGet("payees")]
+    public async Task<IActionResult> Payees([FromQuery] string? term) => Ok(await _svc.SuggestPayeesAsync(term ?? ""));
 
     [HttpGet("cheque-banks")]
     public async Task<IActionResult> ChequeBanks() => Ok(await _cheques.BanksAsync());
@@ -68,9 +115,14 @@ public class ExpensesController : ApiControllerBase
 
     /// <summary>حذف سند هزینه.</summary>
     [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, [FromServices] AppDbContext db, [FromServices] FileStore store, [FromServices] ILogger<ExpensesController> logger)
     {
+        if (!await db.Expenses.AnyAsync(e => e.Id == id)) return NotFound();
         await _svc.DeleteExpenseAsync(id);
+        // حذف فایل پس از حذف موفق سند؛ خطای دیسک نباید نتیجهٔ ثبت‌شده را وارونه گزارش کند.
+        try { System.IO.File.Delete(Path.Combine(store.RootPath, "expense-receipts", $"{id}.bin")); }
+        catch (IOException ex) { logger.LogWarning(ex, "Receipt cleanup failed for expense {ExpenseId}", id); }
+        catch (UnauthorizedAccessException ex) { logger.LogWarning(ex, "Receipt cleanup failed for expense {ExpenseId}", id); }
         return Ok(new { ok = true });
     }
 }

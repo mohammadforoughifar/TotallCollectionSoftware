@@ -648,12 +648,15 @@ public class ExpenseService : IExpenseService
         return _api.GetAsync<PagedResult<ExpenseDto>>(url);
     }
 
-    public Task<ExpenseReportDto> GetReportAsync(int? categoryId, DateTime? from, DateTime? to)
+    public Task<ExpenseDto?> GetExpenseAsync(int id) => _api.GetAsync<ExpenseDto?>($"api/expenses/{id}");
+
+    public Task<ExpenseReportDto> GetReportAsync(int? categoryId, DateTime? from, DateTime? to, string? payment = null)
     {
         var url = "api/expenses/report?";
         if (categoryId is > 0) url += $"categoryId={categoryId}&";
         if (from.HasValue) url += $"from={from:yyyy-MM-dd}&";
         if (to.HasValue) url += $"to={to:yyyy-MM-dd}&";
+        if (!string.IsNullOrEmpty(payment)) url += $"payment={Uri.EscapeDataString(payment)}&";
         return _api.GetAsync<ExpenseReportDto>(url.TrimEnd('?', '&'));
     }
 
@@ -666,6 +669,8 @@ public class ExpenseService : IExpenseService
         => _api.PostAsync<ExpenseChequeCreatedResult>($"api/expenses/{(command.Kind == ExpenseChequeKind.Issued ? "issued-cheque" : "received-cheque")}", command);
     public async Task ChangeChequeStatusAsync(int id, ExpenseChequeKind kind, ExpenseChequeStatusCommand command)
         => await _api.PostAsync<object>($"api/expenses/cheques/{id}/{(kind == ExpenseChequeKind.Issued ? "issued-status" : "received-status")}", command);
+
+    public Task<List<string>> SuggestExpensePayeesAsync(string term) => _api.GetAsync<List<string>>($"api/expenses/payees?term={Uri.EscapeDataString(term)}");
 
     public Task<ExpenseDto> SaveExpenseAsync(ExpenseDto expense)
         => _api.PostAsync<ExpenseDto>("api/expenses", expense);

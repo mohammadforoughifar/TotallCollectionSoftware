@@ -167,6 +167,17 @@ Check(await TreasuryBalanceCalculator.GetAmountAsync(db, bank.Id) == 1010 &&
       (await new ExpenseService(db).GetReportAsync(null, null, null)).TotalAmount == 100,
       "actual cheque clearance debits bank once without duplicating expense");
 
+var replacementPayment = new ExpenseDto { PayType = CashType.CardTransfer, ReplacementVoucherId = 1,
+    Cheques = new() { new ExpenseChequeDto { Kind = ExpenseChequeKind.Issued } } };
+Check(ExpensePaymentFilter.Matches(replacementPayment, "transfer") && !ExpensePaymentFilter.Matches(replacementPayment, "issued"),
+      "replacement payment is filtered by its current method, not the historical cheque");
+var reportService = new ExpenseService(db);
+Check((await reportService.GetReportAsync(null, null, null, "issued")).Count == 1 &&
+      (await reportService.GetReportAsync(null, null, null, "cash")).Count == 0,
+      "payment filter classifies cheque expense separately from ordinary cash");
+Check((await reportService.SuggestPayeesAsync("گيرنده")).Contains("گیرنده"),
+      "payee suggestions normalize Arabic and Persian yeh");
+
 var chequeSale = new Db.Transaction { Number = "SL-CHEQUE", Type = TransactionType.Sale, Date = today, PartyId = customer.Id,
     WarehouseId = warehouse.Id, Amount = 70, PaymentMethod = PaymentMethod.Cheque,
     Cheques = new() { new Db.Cheque { Number = "RECEIVED-1", Amount = 70, DueDate = today.AddDays(20), Status = ChequeStatus.InHand } } };
