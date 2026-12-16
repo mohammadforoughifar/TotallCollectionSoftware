@@ -462,15 +462,16 @@ namespace Inventory.Api.Services.Moadian
 
                             //تولید شماره مالیاتی یکتا برای صورتحساب
 
+                            // ── تاریخ صدور: تاریخ واقعی فاکتور (DateOrder) + ساعت لحظهٔ ثبت ──
+                            // پیش‌تر اینجا «لحظهٔ ارسال» مهر می‌شد و تاریخ واقعی فاکتور از بین می‌رفت.
+                            // باید پیش از taxId محاسبه شود؛ تاریخِ داخل taxid باید با indatim یکی باشد.
+                            long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
+
                             DateTimeOffset now = SafeIssueTime();
                             string taxId = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
                             conection.TaxMemoryID,
-                            invoice.Id, now.DateTime);
+                            invoice.Id, MoadianIssueTime.ToUtcDateTime(indatim));
                             string inno = invoice.Id.ToString("X").PadLeft(10, '0');
-
-                            // ── تاریخ صدور: تاریخ واقعی فاکتور (DateOrder) + ساعت لحظهٔ ثبت ──
-                            // پیش‌تر اینجا «لحظهٔ ارسال» مهر می‌شد و تاریخ واقعی فاکتور از بین می‌رفت.
-                            long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
                             // آیا خارج از مهلت مجاز است؟ → صورتحساب موضوع ماده ۹
                             // کاربر در فرم تعیین کرده است که این سند «موضوع ماده ۹» است یا نه.
@@ -610,10 +611,13 @@ namespace Inventory.Api.Services.Moadian
 
 
                             //تولید شماره مالیاتی یکتا برای صورتحساب
+                            // indatim باید پیش از taxId معلوم باشد (تاریخِ داخل taxid = تاریخ indatim)
+                            long indatim = MoadianIssueTime.Build(newInvoice.DateOrder, DateTimeOffset.UtcNow);
+
                             DateTimeOffset now = SafeIssueTime();
                             string taxId = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
                                conection.TaxMemoryID,
-                                newInvoice.Id, now.DateTime);
+                                newInvoice.Id, MoadianIssueTime.ToUtcDateTime(indatim));
 
 
 
@@ -628,8 +632,6 @@ namespace Inventory.Api.Services.Moadian
 
                             string inno = modeldata.Id.ToString("X").PadLeft(10, '0');
 
-                            // ── تاریخ صدور: تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت ──
-                            long indatim = MoadianIssueTime.Build(newInvoice.DateOrder, DateTimeOffset.UtcNow);
                             // پرچم دستی کاربر (مثل سپیدار) — نه تشخیص خودکار از فاصلهٔ تاریخ.
                             bool isArticle9 = newInvoice.IsArticle9;
                             long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
@@ -1516,20 +1518,22 @@ context.Customers.Any(x =>
                 // بین سرور و SDK جلوگیری می‌کند و سریال Inno نیز باید با ورودی Generator یکی باشد.
                 // حاشیهٔ ۶۰ ثانیه: سامانهٔ مودیان زمان صدورِ «در آینده» را با خطای ۰۲۰۰۲۰۱ رد می‌کند
                 // و ساعت سرورها عملاً چند ثانیه جلو/عقب دریفت دارند؛ صدورِ چندثانیه‌درگذشته معتبر است.
-                var issueTime = SafeIssueTime();
                 var invoiceSerial = invoiceForEdit.Id;
                 var fiscalId = conection.TaxMemoryID?.Trim();
                 if (string.IsNullOrWhiteSpace(fiscalId))
                     return new ApiModel { Data = null, Status = 400, Success = false,
                         Message = "شناسهٔ یکتای حافظهٔ مالیاتی برای شرکت تنظیم نشده است." };
-                string taxId = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
-                    fiscalId, invoiceSerial, issueTime.UtcDateTime);
-                string inno = invoiceSerial.ToString("X").PadLeft(10, '0');
 
                 // ── تاریخ صدور: تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت ──
                 // «برگشت از فروش» صورتحساب جدیدی نیست که تاریخ صدور مستقل داشته باشد؛
                 // تاریخ سند اصلی (Invoice.DateOrder) ملاک است.
+                // باید پیش از taxId محاسبه شود: پنج کاراکتر تاریخ داخل taxid باید با
+                // indatim یکی باشد، وگرنه سامانه خطای 0300101 می‌دهد.
                 long indatim = MoadianIssueTime.Build(invoiceForEdit.DateOrder, DateTimeOffset.UtcNow);
+
+                string taxId = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
+                    fiscalId, invoiceSerial, MoadianIssueTime.ToUtcDateTime(indatim));
+                string inno = invoiceSerial.ToString("X").PadLeft(10, '0');
                 long indati2m = MoadianIssueTime.NowRegistrationEpochMs(DateTimeOffset.UtcNow);
 
                 // ماده ۹ فقط برای «ارسال عادی» معنا دارد (نوع ۱/۲، موضوع اصلی).
@@ -1788,16 +1792,14 @@ context.Customers.Any(x =>
                         await context.SaveChangesAsync();
                         //تولید شماره مالیاتی یکتا برای صورتحساب
 
+                        // indatim1 باید پیش از taxId1 معلوم باشد (تاریخِ داخل taxid = تاریخ indatim)
+                        long indatim1 = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
+
                         var returnIssueTime = SafeIssueTime();
                         string taxId1 = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
-                            fiscalId, invoice.Id, returnIssueTime.UtcDateTime);
+                            fiscalId, invoice.Id, MoadianIssueTime.ToUtcDateTime(indatim1));
                         // TaxID و Inno باید از یک سریال داخلی ساخته شوند.
                         string inno1 = invoice.Id.ToString("X").PadLeft(10, '0');
-
-                        // ── تاریخ صدور: تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت ──
-                        // برگشت از فروش سند جدید است (Ins=4) و همین حالا ثبت می‌شود؛
-                        // پس تاریخ صدورش همان تاریخ امروزِ خودش است، نه تاریخ فاکتور مرجع.
-                        long indatim1 = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
                         // برگشت از فروش هم در چارچوب ماده ۹ پیش‌بینی شده است (راهنمای v7.9).
                         bool isReturnArticle9 = invoice.IsArticle9;
@@ -3250,14 +3252,14 @@ context.Customers.Any(x =>
                         }
                         //تولید شماره مالیاتی یکتا برای صورتحساب
 
+                        // ── تاریخ صدور: تاریخ واقعی سند اصلاحی + ساعت لحظهٔ ثبت ──
+                        long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
+
                         DateTimeOffset now = SafeIssueTime();
                         string taxId = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
                         conection.TaxMemoryID,
-                        invoice.Id, now.DateTime);
+                        invoice.Id, MoadianIssueTime.ToUtcDateTime(indatim));
                         string inno = invoice.Id.ToString("X").PadLeft(10, '0');
-
-                        // ── تاریخ صدور: تاریخ واقعی سند اصلاحی + ساعت لحظهٔ ثبت ──
-                        long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
                         // صورتحساب اصلاحی هم می‌تواند موضوع ماده ۹ باشد: راهنمای رسمی v7.9
                         // این قاعده را برای موضوعات «اصلی، اصلاحی، ابطالی و برگشت از فروش»
@@ -3497,14 +3499,14 @@ context.Customers.Any(x =>
                         await context.SaveChangesAsync();
                         //تولید شماره مالیاتی یکتا برای صورتحساب
 
+                        // ── تاریخ صدور: تاریخ واقعی سند ابطالی + ساعت لحظهٔ ثبت ──
+                        long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
+
                         DateTimeOffset now = SafeIssueTime();
                         string taxId = TaxApiService.Instance.TaxIdGenerator.GenerateTaxId(
                         conection.TaxMemoryID,
-                        invoice.Id, now.DateTime);
+                        invoice.Id, MoadianIssueTime.ToUtcDateTime(indatim));
                         string inno = modeldata.Id.ToString("X").PadLeft(10, '0');
-
-                        // ── تاریخ صدور: تاریخ واقعی سند ابطالی + ساعت لحظهٔ ثبت ──
-                        long indatim = MoadianIssueTime.Build(invoice.DateOrder, DateTimeOffset.UtcNow);
 
                         // مانند اصلاحی: ابطالی نیز در چارچوب ماده ۹ پیش‌بینی شده است (v7.9).
                         // کاربر در فرم تعیین کرده است که این سند «موضوع ماده ۹» است یا نه.

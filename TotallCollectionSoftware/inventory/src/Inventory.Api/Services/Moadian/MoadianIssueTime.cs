@@ -104,6 +104,25 @@ public static class MoadianIssueTime
     }
 
     /// <summary>
+    /// همان لحظهٔ <paramref name="epochMs"/> به‌صورت <see cref="DateTime"/> با Kind=Utc.
+    ///
+    /// ── چرا لازم است؟
+    /// شمارهٔ مالیاتی یکتا (taxid) ۲۲ کاراکتری است:
+    /// <code>
+    ///   [۶] شناسهٔ حافظهٔ مالیاتی
+    ///   [۵] تاریخ صورتحساب — تعداد روز از ۱۹۷۰/۰۱/۰۱ به HEX
+    ///   [۱۰] سریال داخلی به HEX
+    ///   [۱] رقم کنترلی Verhoeff
+    /// </code>
+    /// اگر تاریخِ داخل taxid با <c>indatim</c> یکی نباشد، سامانه خطای
+    /// **0300101** می‌دهد: «مقدار فیلد شماره مالیاتی صورتحساب با اطلاعات سامانه منطبق نیست».
+    /// پیش‌تر taxid از لحظهٔ ارسال ساخته می‌شد و indatim از تاریخ فاکتور؛ برای فاکتور
+    /// با تاریخ گذشته، این دو روزِ متفاوت داشتند و ارسال شکست می‌خورد.
+    /// </summary>
+    public static DateTime ToUtcDateTime(long epochMs) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(epochMs).UtcDateTime;
+
+    /// <summary>
     /// <c>indati2m</c> = تاریخ و زمان ثبت صورتحساب در سامانه.
     /// همیشه «همین حالا» است (با تلورانس منفی برای جلوگیری از رد شدن).
     /// </summary>
