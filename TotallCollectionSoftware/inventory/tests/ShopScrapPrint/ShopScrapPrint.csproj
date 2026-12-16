@@ -4,5 +4,6 @@
     <ProjectReference Include="../../src/Inventory.Shared/Inventory.Shared.csproj" />
     <Compile Include="../../src/Inventory.Client/Extensions/PersianExtensions.cs" Link="PersianExtensions.cs" />
     <Compile Include="../../src/Inventory.Client/Pages/Shop/ScrapPrint.cs" Link="ScrapPrint.cs" />
+    <Compile Include="../../src/Inventory.Client/Pages/Orders/ShopSaleInvoicePrint.cs" Link="ShopSaleInvoicePrint.cs" />
   </ItemGroup>
 </Project>

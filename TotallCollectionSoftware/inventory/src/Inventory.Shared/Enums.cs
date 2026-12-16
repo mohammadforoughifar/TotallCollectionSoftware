@@ -32,7 +32,10 @@ public enum TransactionType
     PurchaseReturn = 6,
 
     /// <summary>خروج کالای غیرقابل استفاده در سند ضایعات.</summary>
-    Scrap = 7
+    Scrap = 7,
+
+    /// <summary>بازگشت کالا از ضایعات به انبار با بهای تاریخی سند مبدأ.</summary>
+    ScrapReturn = 8
 }
 
 /// <summary>وضعیت پذیرش تعمیر</summary>

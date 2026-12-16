@@ -521,6 +521,7 @@ public partial class InventoryService : IInventoryService
     {
         var reliable = true;
         var available = 0m;
+        var hasMovement = false;
         var result = new HashSet<int>();
         foreach (var txn in ordered)
         {
@@ -529,11 +530,19 @@ public partial class InventoryService : IInventoryService
                 if (line.Quantity <= 0) reliable = false;
                 switch (txn.Type)
                 {
+                    case TransactionType.Initial:
+                        // Only a priced opening before all other movements is an
+                        // unambiguous layer. Later openings/adjustments can reset
+                        // history and must not be treated as a reliable cost.
+                        if (hasMovement || line.Price <= 0) reliable = false;
+                        available = line.Quantity;
+                        break;
                     case TransactionType.Purchase:
                         if (line.Price < 0) reliable = false;
                         available += line.Quantity;
                         break;
                     case TransactionType.SaleReturn:
+                    case TransactionType.ScrapReturn:
                         if (!line.UnitCostSnapshot.HasValue || line.UnitCostSnapshot.Value < 0) reliable = false;
                         available += line.Quantity;
                         break;
@@ -550,6 +559,7 @@ public partial class InventoryService : IInventoryService
                         available = line.Quantity;
                         break;
                 }
+                hasMovement = true;
             }
         }
         return result;
@@ -2504,7 +2514,7 @@ public partial class InventoryService : IInventoryService
         public decimal Next(decimal balance, decimal warehouseBalance) => ShopType switch
         {
             TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => balance - Quantity,
-            null or TransactionType.Purchase or TransactionType.SaleReturn => balance + Quantity,
+            null or TransactionType.Purchase or TransactionType.SaleReturn or TransactionType.ScrapReturn => balance + Quantity,
             _ => warehouseBalance + Quantity // Initial/Adjustment resets the shop balance only
         };
     }
@@ -2762,8 +2772,8 @@ public partial class InventoryService : IInventoryService
                 throw new InvalidOperationException("برگشت کالا فقط از گردش ویژه فاکتور قابل ثبت است.");
             if (cmd.Type == TransactionType.WarrantyOut)
                 throw new InvalidOperationException("خروج گارانتی فقط از پذیرش گارانتی قابل ثبت است.");
-            if (cmd.Type == TransactionType.Scrap)
-                throw new InvalidOperationException("ضایعات فقط از بخش ضایعات قابل ثبت است.");
+            if (cmd.Type is TransactionType.Scrap or TransactionType.ScrapReturn)
+                throw new InvalidOperationException("ضایعات و برگشت آن فقط از بخش ضایعات قابل ثبت است.");
             if (cmd.ChequeCharge is not null && cmd.Type != TransactionType.Sale)
                 throw new InvalidOperationException("تاخیر تادیه چک فقط برای فاکتور فروش مجاز است.");
             if (cmd.PurchaseChequeInterest is not null && cmd.Type != TransactionType.Purchase)
@@ -4120,7 +4130,7 @@ public partial class InventoryService : IInventoryService
 
             if (!allowUntrackedRollback)
                 throw new InvalidOperationException("حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی مجاز نیست.");
-            if (t.Type is TransactionType.WarrantyOut or TransactionType.Scrap)
+            if (t.Type is TransactionType.WarrantyOut or TransactionType.Scrap or TransactionType.ScrapReturn)
                 throw new InvalidOperationException("این سند خروج انبار از مسیر فاکتور قابل حذف نیست.");
             await RejectLinkedWarrantyInvoiceMutationAsync(t.Id);
             await RejectUnimplementedChequeChargeMutationAsync(t.Id);
@@ -4422,14 +4432,14 @@ public partial class InventoryService : IInventoryService
         var first = selected[0];
         var preceding = chronological.Where(r => r.SortDate < first.SortDate || (r.SortDate == first.SortDate &&
             (r.TransactionId < first.TransactionId || (r.TransactionId == first.TransactionId && r.LineId < first.LineId))));
-        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Scrap && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn)
+        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Scrap && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn && r.Type != TransactionType.ScrapReturn)
             .OrderByDescending(r => r.SortDate).ThenByDescending(r => r.TransactionId).ThenByDescending(r => r.LineId)
             .FirstOrDefaultAsync();
         decimal balance = reset?.Quantity ?? 0;
         if (reset != null)
             preceding = preceding.Where(r => r.SortDate > reset.SortDate || (r.SortDate == reset.SortDate &&
                 (r.TransactionId > reset.TransactionId || (r.TransactionId == reset.TransactionId && r.LineId > reset.LineId))));
-        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn)
+        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn || r.Type == TransactionType.ScrapReturn)
             .Select(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn ? -r.Quantity : r.Quantity);
         balance += _db.Database.IsSqlite()
             ? (decimal)Math.Round(await deltas.SumAsync(q => (double?)q) ?? 0, 3)
@@ -4442,7 +4452,7 @@ public partial class InventoryService : IInventoryService
         {
             decimal inQty = 0, outQty = 0;
             if (r.Type is TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap) { outQty = r.Quantity; balance -= r.Quantity; }
-            else if (r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn) { inQty = r.Quantity; balance += r.Quantity; }
+            else if (r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn || r.Type == TransactionType.ScrapReturn) { inQty = r.Quantity; balance += r.Quantity; }
             else
             {
                 var delta = r.Quantity - balance;
@@ -4454,7 +4464,7 @@ public partial class InventoryService : IInventoryService
                 Date = r.DisplayDate, Type = r.Type, DocumentNo = r.Number,
                 PartyName = r.PartyId.HasValue && parties.TryGetValue(r.PartyId.Value, out var name) ? name : "",
                 Description = r.Description ?? "", InQty = inQty, OutQty = outQty,
-                Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn or TransactionType.Scrap ? (r.UnitCostSnapshot ?? r.Price) : r.Price
+                Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn or TransactionType.Scrap or TransactionType.ScrapReturn ? (r.UnitCostSnapshot ?? r.Price) : r.Price
             });
         }
         return rows;
@@ -5732,6 +5742,7 @@ public partial class InventoryService : IInventoryService
                         qty -= l.Quantity;
                         break;
                     case TransactionType.SaleReturn:
+                    case TransactionType.ScrapReturn:
                         if (!l.UnitCostSnapshot.HasValue || l.UnitCostSnapshot.Value < 0)
                             throw new InvalidOperationException("بهای ثبت‌شده کالای برگشتی معتبر نیست.");
                         var returnedQty = qty + l.Quantity;

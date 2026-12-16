@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Inventory.Api.Services;
 using Inventory.Shared;
 using Microsoft.Data.SqlClient;
@@ -278,6 +278,8 @@ public static class DbInitializer
                 await PushDeliverySchema.EnsureAsync(db);
                 // مدت نمایش اعلان‌ها/پیام‌ها (سراسری، مدیر سامانه) — ستون‌های AppSettings
                 await AppSettingsSchemaV1.EnsureAsync(db);
+                await ScrapReasonSchemaV1.EnsureAsync(db);
+                await ScrapDraftSchemaV1.EnsureAsync(db);
                 await MeetingMinutesSchemaV1.EnsureAsync(db);
                 await CompanyAccessSchemaV1.EnsureAsync(db);
                 await AiSchemaV1.EnsureAsync(db);

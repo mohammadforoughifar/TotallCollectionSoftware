@@ -36,7 +36,7 @@ internal readonly record struct ShopStockChronology(DateTime SortDate, DateTime 
         Db.AppDbContext db, IReadOnlyCollection<Db.Transaction> transactions)
     {
         var legacyCandidates = transactions.Where(t =>
-            t.Date == t.Date.Date && t.Type is TransactionType.SaleReturn or TransactionType.PurchaseReturn).ToList();
+            t.Date == t.Date.Date && t.Type is TransactionType.SaleReturn or TransactionType.PurchaseReturn or TransactionType.ScrapReturn).ToList();
         var sourceDates = new Dictionary<int, DateTime>();
         if (legacyCandidates.Count > 0)
         {

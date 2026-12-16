@@ -208,6 +208,9 @@ public partial class AppDbContext : DbContext
     public DbSet<Stock> Stocks => Set<Stock>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<TransactionLine> TransactionLines => Set<TransactionLine>();
+    public DbSet<ScrapReason> ScrapReasons => Set<ScrapReason>();
+    public DbSet<ScrapDraft> ScrapDrafts => Set<ScrapDraft>();
+    public DbSet<ScrapDraftLine> ScrapDraftLines => Set<ScrapDraftLine>();
     public DbSet<SaleChequeCharge> SaleChequeCharges => Set<SaleChequeCharge>();
     public DbSet<PurchaseChequeInterest> PurchaseChequeInterests => Set<PurchaseChequeInterest>();
     public DbSet<SaleChequeChargeEvent> SaleChequeChargeEvents => Set<SaleChequeChargeEvent>();
@@ -2051,6 +2054,14 @@ public partial class AppDbContext : DbContext
         mb.Entity<ShopWarrantyItem>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopWarrantyDevice>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ExpenseCategory>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapReason>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapReason>().HasIndex(x => new { x.CompanyId, x.Name }).IsUnique();
+        mb.Entity<ScrapDraft>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapDraft>().Property(x => x.Version).IsConcurrencyToken();
+        mb.Entity<ScrapDraftLine>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapDraftLine>().HasOne(x => x.ScrapDraft).WithMany(x => x.Lines)
+            .HasForeignKey(x => x.ScrapDraftId).OnDelete(DeleteBehavior.Cascade);
+        mb.Entity<ScrapDraftLine>().Property(x => x.Quantity).HasPrecision(18, 2);
         mb.Entity<ShopOrderCreditReceipt>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopOrderCashEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopCommissionEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);

@@ -27,6 +27,13 @@ public partial class InventoryService
                 ?? throw new InvalidOperationException("کالای انباری فعال یافت نشد.");
             if (product.WarehouseId is > 0 && product.WarehouseId != warehouse.Id)
                 throw new InvalidOperationException("کالا متعلق به انبار انتخاب‌شده نیست.");
+            string? reason = null;
+            if (command.ReasonId.HasValue)
+            {
+                reason = await _db.ScrapReasons.AsNoTracking().Where(r => r.Id == command.ReasonId.Value)
+                    .Select(r => r.Name).FirstOrDefaultAsync()
+                    ?? throw new InvalidOperationException("علت ضایعات یافت نشد.");
+            }
             var line = new OrderLineInput { ProductId = product.Id, Quantity = command.Quantity, Price = 0 };
             var validation = new OrderCommand { WarehouseId = warehouse.Id, Lines = new() { line } };
             await ValidateShopLineRulesAsync(validation, new Dictionary<int, Db.Product> { [product.Id] = product });
@@ -46,7 +53,7 @@ public partial class InventoryService
             var movement = new Db.Transaction { Type = TransactionType.Scrap, Date = command.Date.Date,
                 Number = "SCR-TEMP-" + Guid.NewGuid().ToString("N")[..20], WarehouseId = warehouse.Id,
                 Description = string.IsNullOrWhiteSpace(command.Description) ? null : command.Description.Trim(),
-                Lines = new() { new Db.TransactionLine { ProductId = product.Id, Quantity = command.Quantity, Price = 0 } } };
+                Lines = new() { new Db.TransactionLine { ProductId = product.Id, Quantity = command.Quantity, Price = 0, Description = reason } } };
             _db.Transactions.Add(movement);
             await _db.SaveChangesAsync();
             movement.Number = $"SCR-{movement.Id:000000}";
@@ -71,7 +78,9 @@ public partial class InventoryService
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return new ScrapDocument { Id = movement.Id, Number = movement.Number, Date = movement.Date, WarehouseName = warehouse.Name,
-                ProductName = product.Name, Unit = product.Unit, Quantity = command.Quantity, Description = movement.Description };
+                ProductName = product.Name, Unit = product.Unit, Quantity = command.Quantity, Reason = reason, Description = movement.Description,
+                Lines = new() { new ScrapLineDocument { Id = movement.Lines.Single().Id, ProductId = product.Id,
+                    ProductName = product.Name, Unit = product.Unit, Quantity = command.Quantity, Reason = reason } } };
         }
         catch
         {
@@ -86,13 +95,46 @@ public partial class InventoryService
         pageSize = Math.Clamp(pageSize, 1, 100); page = Math.Clamp(page, 1, int.MaxValue / pageSize);
         var docs = _db.Transactions.AsNoTracking().Where(t => t.Type == TransactionType.Scrap);
         var total = await docs.CountAsync();
-        var rows = await (from t in docs join l in _db.TransactionLines.AsNoTracking() on t.Id equals l.TransactionId
-            join p in _db.Products.AsNoTracking() on l.ProductId equals p.Id
-            join w in _db.Warehouses.AsNoTracking() on t.WarehouseId equals w.Id
-            orderby t.Date descending, t.Id descending
-            select new ScrapDocument { Id = t.Id, Number = t.Number, Date = t.Date, WarehouseName = w.Name,
-                ProductName = p.Name, Unit = p.Unit, Quantity = l.Quantity, Description = t.Description })
+        var pageDocs = await docs.Include(t => t.Lines).OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var productIds = pageDocs.SelectMany(t => t.Lines).Select(l => l.ProductId).Distinct().ToList();
+        var warehouseIds = pageDocs.Select(t => t.WarehouseId).Distinct().ToList();
+        var documentIds = pageDocs.Select(t => t.Id).ToList();
+        var returnDocs = await _db.Transactions.AsNoTracking().Include(t => t.Lines)
+            .Where(t => t.Type == TransactionType.ScrapReturn && t.ReturnOfOrderId.HasValue && documentIds.Contains(t.ReturnOfOrderId.Value))
+            .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync();
+        var returned = returnDocs.SelectMany(t => t.Lines).Where(l => l.ReturnOfLineId.HasValue)
+            .GroupBy(l => l.ReturnOfLineId!.Value).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        var products = await _db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var warehouses = await _db.Warehouses.AsNoTracking().Where(w => warehouseIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id);
+        var rows = pageDocs.Select(t =>
+        {
+            var lines = t.Lines.OrderBy(l => l.Id).Select(l => new ScrapLineDocument
+            {
+                Id = l.Id, ProductId = l.ProductId,
+                ProductName = products.TryGetValue(l.ProductId, out var p) ? p.Name : "—",
+                Unit = products.TryGetValue(l.ProductId, out var item) ? item.Unit : "",
+                Quantity = l.Quantity, ReturnedQuantity = returned.GetValueOrDefault(l.Id), Reason = l.Description
+            }).ToList();
+            var first = lines.FirstOrDefault();
+            var warehouseName = warehouses.TryGetValue(t.WarehouseId, out var w) ? w.Name : "—";
+            var history = returnDocs.Where(r => r.ReturnOfOrderId == t.Id).Select(r =>
+            {
+                var returnLines = r.Lines.OrderBy(l => l.Id).Select(l => new ScrapLineDocument
+                {
+                    Id = l.Id, ProductId = l.ProductId, ProductName = products.TryGetValue(l.ProductId, out var p) ? p.Name : "—",
+                    Unit = products.TryGetValue(l.ProductId, out var item) ? item.Unit : "", Quantity = l.Quantity, Reason = l.Description
+                }).ToList();
+                var firstReturn = returnLines.FirstOrDefault();
+                return new ScrapDocument { Id = r.Id, Number = r.Number, Date = r.Date, WarehouseName = warehouseName,
+                    ProductName = firstReturn?.ProductName ?? "—", Unit = firstReturn?.Unit ?? "", Quantity = firstReturn?.Quantity ?? 0,
+                    Reason = firstReturn?.Reason, Description = r.Description, IsReturn = true, Lines = returnLines };
+            }).ToList();
+            return new ScrapDocument { Id = t.Id, Number = t.Number, Date = t.Date,
+                WarehouseName = warehouseName, Description = t.Description,
+                ProductName = first?.ProductName ?? "—", Unit = first?.Unit ?? "", Quantity = first?.Quantity ?? 0,
+                Reason = first?.Reason, Lines = lines, Returns = history };
+        }).ToList();
         return new() { Items = rows, TotalCount = total, Page = page, PageSize = pageSize };
     }
 }

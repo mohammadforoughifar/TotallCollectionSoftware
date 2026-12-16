@@ -2030,7 +2030,7 @@ public class WarehousingService : IWarehousingService
                 qty = t.Type switch
                 {
                     TransactionType.Purchase => qty + l.Quantity,
-                    TransactionType.SaleReturn => qty + l.Quantity,
+                    TransactionType.SaleReturn or TransactionType.ScrapReturn => qty + l.Quantity,
                     TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => qty - l.Quantity,
                     _ => l.Quantity
                 };
@@ -2176,6 +2176,7 @@ public class WarehousingService : IWarehousingService
                 {
                     case TransactionType.Purchase:
                     case TransactionType.SaleReturn:
+                    case TransactionType.ScrapReturn:
                         ev.Nature = StockNature.Increase;
                         ev.InQty = l.Quantity;
                         ev.InValue = l.Quantity * unitCost;
@@ -2372,6 +2373,7 @@ public class WarehousingService : IWarehousingService
         TransactionType.PurchaseReturn => "برگشت از خرید",
         TransactionType.WarrantyOut => "خروج گارانتی",
         TransactionType.Scrap => "ضایعات",
+        TransactionType.ScrapReturn => "برگشت ضایعات",
         TransactionType.Adjustment => "تعدیل موجودی",
         _ => "سند انبار"
     };

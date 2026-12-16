@@ -162,6 +162,12 @@ public interface IInventoryService
     Task<PagedResult<Order>> GetOrdersAsync(TransactionType type, DateTime? from, DateTime? to, int? partyId, int? warehouseId, int page, int pageSize, bool? hasChequeIncome = null, bool openingOnly = false);
     Task<ScrapDocument> CreateScrapAsync(ScrapCommand command);
     Task<PagedResult<ScrapDocument>> GetScrapAsync(int page, int pageSize);
+    Task<ScrapDraftDto> SaveScrapDraftAsync(int? id, ScrapDraftInput input);
+    Task<ScrapDraftDto?> GetScrapDraftAsync(int id);
+    Task<PagedResult<ScrapDraftDto>> GetScrapDraftsAsync(int page, int pageSize);
+    Task DeleteScrapDraftAsync(int id, string version);
+    Task<ConfirmScrapDraftResult> ConfirmScrapDraftAsync(int id, ConfirmScrapDraftInput input);
+    Task<ScrapReturnResult> ReturnScrapAsync(int id, ScrapReturnInput input);
     Task DeleteOrderAsync(int id, string? user = null, bool allowUntrackedRollback = false);
     Task<decimal> SuggestPriceAsync(int productId, TransactionType type);
 
