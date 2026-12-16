@@ -40,6 +40,56 @@ class ExpenseContracts(unittest.TestCase):
         self.assertIn('form.Id = created.Id;', page)
         self.assertIn('await SaveReceipt(form.Id)', page)
 
+    def test_shop_permissions_cover_new_actions_without_view_granting_write(self):
+        auth = read('Inventory.Api/Infrastructure/ShopPermissionAuthorizer.cs')
+        section = auth.split('if (module.Equals("Expenses"', 1)[1].split('// ViewProfit', 1)[0]
+        for action in ('"ExportReport"', '"Payees"', '"Get"', '"ExpenseReceipts"', '"Upload"', '"Delete"'):
+            self.assertIn(action, section)
+        self.assertIn('known && Section(permissions, "Expenses", writeShop)', section)
+        self.assertIn('var writeShop = !ShopSections.IsViewLike(action)', auth)
+
+    def test_payee_suggestions_are_not_refiltered_by_browser_datalist(self):
+        page = read('Inventory.Client/Pages/Finance/Expenses.razor')
+        service = read('Inventory.Api/Services/Finance/ExpenseService.cs')
+        self.assertNotIn('<datalist id="expense-payees">', page)
+        self.assertIn('role="listbox"', page)
+        self.assertIn('@onclick="() => ChoosePayee(name)"', page)
+        self.assertIn('payeeSearchVersion++', page)
+        self.assertIn("Replace('ي', 'ی').Replace('ك', 'ک')", service)
+        self.assertIn('StringSplitOptions.RemoveEmptyEntries', service)
+
+    def test_receipt_async_operations_do_not_close_or_switch_target_mid_upload(self):
+        page = read('Inventory.Client/Pages/Finance/Expenses.razor')
+        self.assertIn('if (!saving && !receiptLoading) { showForm = false; ResetReceipt(); }', page)
+        self.assertIn('if (!receiptLoading) { chequeDetail = null; ResetReceipt(); }', page)
+        self.assertIn('chequeDetail?.Id != id || version != receiptVersion', page)
+        self.assertIn('if (version != receiptVersion) return;', page)
+        self.assertIn('@key="receiptInputVersion"', page)
+
+    def test_shop_expenses_do_not_post_to_erp_accounting(self):
+        # Bank/cash and shop cheque treasury are deliberately retained; they are
+        # not ERP general-ledger vouchers. This checks the expense-specific paths.
+        for path in ('Inventory.Api/Services/Finance/ExpenseService.cs',
+                     'Inventory.Api/Services/Finance/ShopExpenseChequeService.cs',
+                     'Inventory.Api/Controllers/Finance/ExpensesController.cs',
+                     'Inventory.Api/Controllers/Finance/ExpenseReceiptsController.cs'):
+            text = read(path)
+            for erp_symbol in ('AccVoucher', 'AccAccount', 'AccountingService', 'AccountingApi'):
+                self.assertNotIn(erp_symbol, text, f'{path}: {erp_symbol}')
+        cheque = read('Inventory.Api/Services/Finance/ShopExpenseChequeService.cs')
+        self.assertIn('TrsVoucher', cheque)  # existing shop treasury behavior stays intact
+
+    def test_shop_expense_routes_do_not_require_erp_section(self):
+        sections = read('Inventory.Shared/ShopSections.cs')
+        expense = sections.split('new("Expenses"', 1)[1].split('new("', 1)[0]
+        self.assertIn('Array.Empty<string>()', expense)
+        self.assertIn('"expenses"', expense)
+        self.assertIn('"operations/reports/expenses"', expense)
+        auth = read('Inventory.Api/Infrastructure/ShopPermissionAuthorizer.cs')
+        self.assertIn('known && Section(permissions, "Expenses", writeShop)', auth)
+        # Received-cheque operations intentionally retain their shop sale/installment checks.
+        self.assertIn('Section(permissions, "Sale", true) || Section(permissions, "Installments", true)', auth)
+
     def test_report_uses_document_id(self):
         report = read('Inventory.Client/Pages/Operations/ExpenseReport.razor')
         page = read('Inventory.Client/Pages/Finance/Expenses.razor')

@@ -206,7 +206,7 @@
 </div>
 
 @* ---------------- فرم سند هزینه ---------------- *@
-<Modal Visible="showForm" Title="@(replacement ? $"پرداخت جایگزین برای {form.Number}" : form.Id == 0 ? "هزینه جدید" : $"ویرایش سند {form.Number}")" OnClose="() => showForm = false">
+<Modal Visible="showForm" Title="@(replacement ? $"پرداخت جایگزین برای {form.Number}" : form.Id == 0 ? "هزینه جدید" : $"ویرایش سند {form.Number}")" OnClose="CloseExpenseForm">
     <ChildContent>
         <div class="row g-3">
             <div class="col-md-6">
@@ -326,8 +326,20 @@
             }
             <div class="col-md-6">
                 <label class="form-label">دریافت‌کننده / طرف هزینه @(paymentMode != "ordinary" ? "*" : "")</label>
-                <input class="form-control" value="@form.Payee" @oninput="PayeeChanged" list="expense-payees" autocomplete="off" disabled="@(replacement && paymentMode == "ordinary")" placeholder="مثلاً موجر، اداره برق…" />
-                <datalist id="expense-payees">@foreach (var name in payeeSuggestions) { <option value="@name"></option> }</datalist>
+                <div class="expense-payee-wrap">
+                    <input class="form-control" value="@form.Payee" @oninput="PayeeChanged" @onkeydown="PayeeKeyDown" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="@(payeeSuggestions.Count > 0 ? "true" : "false")" aria-controls="@payeeOptionsId" aria-activedescendant="@(payeeSelectedIndex >= 0 ? $"{payeeOptionsId}-{payeeSelectedIndex}" : null)" disabled="@(replacement && paymentMode == "ordinary")" placeholder="مثلاً موجر، اداره برق…" />
+                    @if (payeeSuggestions.Count > 0)
+                    {
+                        <div id="@payeeOptionsId" class="expense-payee-options" role="listbox" aria-label="دریافت‌کنندگان قبلی">
+                            @for (var index = 0; index < payeeSuggestions.Count; index++)
+                            {
+                                var optionIndex = index;
+                                var name = payeeSuggestions[index];
+                                <button type="button" id="@($"{payeeOptionsId}-{optionIndex}")" role="option" aria-selected="@(payeeSelectedIndex == optionIndex ? "true" : "false")" class="expense-payee-option @(payeeSelectedIndex == optionIndex ? "selected" : "")" @onmousedown:preventDefault="true" @onclick="() => ChoosePayee(name)">@name</button>
+                            }
+                        </div>
+                    }
+                </div>
             </div>
             <div class="col-md-6">
                 <label class="form-label">توضیحات</label>
@@ -337,7 +349,7 @@
             {
                 <div class="col-12">
                     <label class="form-label" for="expense-receipt">پیوست رسید (اختیاری)</label>
-                    <InputFile id="expense-receipt" class="form-control" accept="image/jpeg,image/png,image/webp" OnChange="SelectReceipt" disabled="@(saving || receiptLoading)" />
+                    <InputFile @key="receiptInputVersion" id="expense-receipt" class="form-control" accept="image/jpeg,image/png,image/webp" OnChange="SelectReceipt" disabled="@(saving || receiptLoading)" />
                     <div class="form-text">تصویر JPG، PNG یا WEBP؛ حداکثر ۵ مگابایت.</div>
                     @if (receiptLoading) { <span class="form-text" role="status">در حال دریافت رسید…</span> }
                     @if (!string.IsNullOrEmpty(receiptError)) { <div class="text-danger fs-8" role="alert">@receiptError</div> }
@@ -353,7 +365,7 @@
         </div>
     </ChildContent>
     <Footer>
-        <button class="btn btn-light" @onclick="() => showForm = false">انصراف (Esc)</button>
+        <button class="btn btn-light" @onclick="CloseExpenseForm" disabled="@(saving || receiptLoading)">انصراف (Esc)</button>
         <button class="btn btn-primary" data-hotkey="f1" @onclick="Save" disabled="@(saving || receiptLoading)">
             @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
             ذخیره (F1)
@@ -361,7 +373,7 @@
     </Footer>
 </Modal>
 
-<Modal Visible="chequeDetail is not null" Title="سند هزینه و سابقه چک‌ها" Size="modal-lg" OnClose="() => chequeDetail = null">
+<Modal Visible="chequeDetail is not null" Title="سند هزینه و سابقه چک‌ها" Size="modal-lg" OnClose="CloseChequeDetail">
     <ChildContent>
         @if (chequeDetail is not null)
         {
@@ -402,7 +414,7 @@
             { <button class="btn btn-outline-primary" @onclick="() => OpenReplacement(chequeDetail)">ثبت پرداخت جایگزین برای همین هزینه</button> }
         }
     </ChildContent>
-    <Footer><button class="btn btn-light" @onclick="() => chequeDetail = null">بستن</button></Footer>
+    <Footer><button class="btn btn-light" @onclick="CloseChequeDetail" disabled="@receiptLoading">بستن</button></Footer>
 </Modal>
 
 <Modal Visible="statusCheque is not null" Title="تعیین وضعیت چک" OnClose="() => statusCheque = null">
@@ -583,6 +595,7 @@
     }
     private async Task OpenReplacement(ExpenseDto expense)
     {
+        payeeSuggestions.Clear(); payeeSearchVersion++; payeeSelectedIndex = -1;
         form = new ExpenseDto { Id = expense.Id, Number = expense.Number, CategoryId = expense.CategoryId,
             Amount = expense.Amount, Date = expense.Date, Payee = expense.Payee, Description = expense.Description };
         catIdStr = expense.CategoryId.ToString(); fAmount = Fa.FormatTyping(expense.Amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
@@ -782,9 +795,11 @@
     private string? receiptData, receiptExistingData, receiptError;
     private string receiptFileName = "receipt";
     private bool receiptRemoved, receiptLoading;
-    private int receiptVersion;
+    private int receiptVersion, receiptInputVersion;
     private const int ReceiptMaxBytes = 5 * 1024 * 1024;
 
+    private void CloseExpenseForm() { if (!saving && !receiptLoading) { showForm = false; ResetReceipt(); } }
+    private void CloseChequeDetail() { if (!receiptLoading) { chequeDetail = null; ResetReceipt(); } }
     private void ResetReceipt() { receiptVersion++; receiptBytes = null; receiptData = null; receiptExistingData = null; receiptError = null; receiptRemoved = false; receiptLoading = false; }
     private async Task LoadReceipt(int id)
     {
@@ -805,35 +820,40 @@
         if (file.Size <= 0 || file.Size > ReceiptMaxBytes || file.ContentType is not ("image/jpeg" or "image/png" or "image/webp"))
         { receiptBytes = null; receiptData = receiptExistingData; receiptRemoved = false; receiptError = "تصویر JPG، PNG یا WEBP با حجم حداکثر ۵ مگابایت انتخاب کنید."; return; }
         receiptLoading = true;
+        var version = receiptVersion;
         try
         {
             using var buffer = new MemoryStream();
             await file.OpenReadStream(ReceiptMaxBytes).CopyToAsync(buffer);
+            if (version != receiptVersion) return;
             receiptBytes = buffer.ToArray(); receiptFileName = file.Name;
             receiptData = $"data:{file.ContentType};base64,{Convert.ToBase64String(receiptBytes)}"; receiptRemoved = false;
         }
-        catch (Exception ex) { receiptBytes = null; receiptData = receiptExistingData; receiptRemoved = false; receiptError = "خواندن تصویر انجام نشد: " + ex.Message; }
-        finally { receiptLoading = false; }
+        catch (Exception ex) { if (version == receiptVersion) { receiptBytes = null; receiptData = receiptExistingData; receiptRemoved = false; receiptError = "خواندن تصویر انجام نشد: " + ex.Message; } }
+        finally { if (version == receiptVersion) receiptLoading = false; }
     }
-    private void RemoveReceipt() { receiptData = null; receiptBytes = null; receiptRemoved = receiptExistingData is not null; receiptError = null; }
+    private void RemoveReceipt() { receiptInputVersion++; receiptData = null; receiptBytes = null; receiptRemoved = receiptExistingData is not null; receiptError = null; }
     private async Task SaveReceipt(int id)
     {
+        var version = receiptVersion;
         if (receiptBytes is not null)
         {
             using var stream = new MemoryStream(receiptBytes, writable: false);
             await Api.PostFileAsync<object>($"api/expenses/{id}/receipt", stream, receiptFileName);
         }
         else if (receiptRemoved) await Api.DeleteAsync($"api/expenses/{id}/receipt");
-        receiptExistingData = receiptData; receiptBytes = null; receiptRemoved = false;
+        if (version == receiptVersion) { receiptExistingData = receiptData; receiptBytes = null; receiptRemoved = false; }
     }
     private async Task OpenChequeDetail(ExpenseDto expense) { chequeDetail = expense; await LoadReceipt(expense.Id); }
     private async Task UploadChequeReceipt(InputFileChangeEventArgs args)
     {
+        var id = chequeDetail?.Id;
+        var version = receiptVersion;
         await SelectReceipt(args);
-        if (receiptBytes is null || chequeDetail is null) return;
+        if (receiptBytes is null || !id.HasValue || chequeDetail?.Id != id || version != receiptVersion) return;
         receiptLoading = true;
-        try { await SaveReceipt(chequeDetail.Id); Toast.Success("رسید ذخیره شد."); }
-        catch (Exception ex) { receiptError = "ذخیره رسید انجام نشد: " + ex.Message; await LoadReceipt(chequeDetail.Id); Toast.Error("ذخیره رسید انجام نشد: " + ex.Message); }
+        try { await SaveReceipt(id.Value); Toast.Success("رسید ذخیره شد."); }
+        catch (Exception ex) { if (version == receiptVersion) await LoadReceipt(id.Value); Toast.Error("ذخیره رسید انجام نشد: " + ex.Message); }
         finally { receiptLoading = false; }
     }
     private async Task DeleteChequeReceipt()
@@ -845,13 +865,17 @@
         finally { receiptLoading = false; }
     }
 
+    private readonly string payeeOptionsId = $"expense-payees-{Guid.NewGuid():N}";
     private List<string> payeeSuggestions = new();
     private int payeeSearchVersion;
+    private int payeeSelectedIndex = -1;
     private async Task PayeeChanged(ChangeEventArgs e)
     {
         form.Payee = e.Value?.ToString();
         var version = ++payeeSearchVersion;
         var term = form.Payee ?? "";
+        payeeSelectedIndex = -1;
+        payeeSuggestions.Clear();
         if (string.IsNullOrWhiteSpace(term)) { payeeSuggestions.Clear(); return; }
         try
         {
@@ -861,6 +885,24 @@
             if (version == payeeSearchVersion) payeeSuggestions = names;
         }
         catch { if (version == payeeSearchVersion) payeeSuggestions.Clear(); }
+    }
+
+    private void ChoosePayee(string name)
+    {
+        form.Payee = name;
+        payeeSearchVersion++;
+        payeeSuggestions.Clear();
+        payeeSelectedIndex = -1;
+    }
+    private void PayeeKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "ArrowDown" && payeeSuggestions.Count > 0)
+            payeeSelectedIndex = Math.Min(payeeSelectedIndex + 1, payeeSuggestions.Count - 1);
+        else if (e.Key == "ArrowUp" && payeeSuggestions.Count > 0)
+            payeeSelectedIndex = Math.Max(payeeSelectedIndex - 1, 0);
+        else if (e.Key == "Enter" && payeeSelectedIndex >= 0 && payeeSelectedIndex < payeeSuggestions.Count)
+            ChoosePayee(payeeSuggestions[payeeSelectedIndex]);
+        else if (e.Key == "Escape") { payeeSuggestions.Clear(); payeeSelectedIndex = -1; payeeSearchVersion++; }
     }
 
     private void OpenNew()
@@ -883,6 +925,7 @@
 
     private async Task OpenEdit(ExpenseDto e)
     {
+        payeeSuggestions.Clear(); payeeSearchVersion++; payeeSelectedIndex = -1;
         replacement = false; paymentMode = "ordinary";
         form = new ExpenseDto
         {
