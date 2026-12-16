@@ -2,47 +2,15 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: .4rem;
+    gap: .3rem;
 }
 
-.proforma-icon {
-    width: 36px;
-    height: 36px;
-    padding: 0;
+.proforma-actions .btn {
+    min-width: 28px;
+    min-height: 28px;
+    padding: .2rem .4rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid #e8ebf3;
-    border-radius: 11px;
-    background: #fff;
-    color: #69758a;
-    transition: background .15s, border-color .15s, color .15s;
+    border-radius: 9px;
 }
-
-.proforma-icon-view {
-    color: #6658ba;
-    border-color: #e8e4f7;
-    background: #faf9ff;
-}
-
-.proforma-icon:hover {
-    background: #f4f2ff;
-    border-color: #d9d3f5;
-    color: #5635bf;
-}
-
-.proforma-icon:focus-visible {
-    outline: 3px solid #c9bfff;
-    outline-offset: 2px;
-}
-
-.proforma-icon svg {
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.55;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-.proforma-icon-danger:hover { background: #fff3f3; border-color: #f3d2d5; color: #c34c5b; }
