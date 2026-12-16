@@ -12,10 +12,13 @@ class OpeningHistoryTests(unittest.TestCase):
         self.assertIn('await historyTask;', load)
         self.assertLess(load.index('loading = false;'), load.index('await historyTask;'))
         self.assertIn('openingOnly: true', page)
-        self.assertIn('orders.Count >= result.TotalCount', page)
+        self.assertIn('OpeningHistoryPageSize = 200', page)
+        self.assertIn('LoadMoreOpeningHistoryAsync', page)
         self.assertIn('Task.WhenAll(saleTask, purchaseTask)', page)
-        for target in ('recentPartyBalances = balances;', 'recentInstallmentOrders = installments;', 'recentStockLines = stocks;'):
-            self.assertIn(target, page)
+        self.assertIn('recentPartyBalances.Clear();', page)
+        self.assertIn('recentInstallmentOrders.Clear();', page)
+        self.assertIn('recentStockLines.Clear();', page)
+        self.assertIn('recentStockLines.AddRange', page)
         for kind in ('PARTY', 'INSTALLMENT', 'STOCK'):
             self.assertIn(f'Description = "[OPENING:{kind}] " +', page)
         self.assertNotIn('در این نشست', page)

@@ -118,6 +118,11 @@
         </div>
     </div>
 
+    @if (HistoryHasMore && !historyLoading)
+    {
+        <div class="text-end mb-3"><button type="button" class="btn btn-sm btn-outline-primary op-btn-rounded" @onclick="LoadMoreOpeningHistoryAsync" disabled="@loadingMoreHistory">@(loadingMoreHistory ? "در حال بارگذاری سوابق…" : "نمایش سوابق بیشتر")</button></div>
+    }
+
     <!-- ================== محتوای اصلی تب‌ها ================== -->
     @if (loading)
     {
@@ -1939,6 +1944,12 @@ select.op-input,
     private bool loading = true;
     private bool historyLoading = true;
     private bool historyLoadFailed;
+    private bool loadingMoreHistory;
+    private const int OpeningHistoryPageSize = 200;
+    private int saleHistoryPage = 1, purchaseHistoryPage = 1;
+    private int saleHistoryTotal, purchaseHistoryTotal;
+    private bool HistoryHasMore => saleHistoryPage * OpeningHistoryPageSize < saleHistoryTotal ||
+                                   purchaseHistoryPage * OpeningHistoryPageSize < purchaseHistoryTotal;
     private bool saving;
 
     private List<LookupItem> allPartiesLookup = new();
@@ -2544,15 +2555,57 @@ select.op-input,
 
     private async Task LoadOpeningHistoryAsync()
     {
-        // The two document types are independent HTTP requests; load them together.
-        var saleTask = LoadOpeningOrdersAsync(TransactionType.Sale);
-        var purchaseTask = LoadOpeningOrdersAsync(TransactionType.Purchase);
+        // Load only the newest page on entry. Older history is fetched on demand so
+        // large archives do not freeze the wizard or render thousands of rows.
+        saleHistoryPage = purchaseHistoryPage = 1;
+        var saleTask = OrderSvc.GetOrdersAsync(TransactionType.Sale, page: 1, pageSize: OpeningHistoryPageSize, openingOnly: true);
+        var purchaseTask = OrderSvc.GetOrdersAsync(TransactionType.Purchase, page: 1, pageSize: OpeningHistoryPageSize, openingOnly: true);
         await Task.WhenAll(saleTask, purchaseTask);
-        var orders = saleTask.Result.Concat(purchaseTask.Result);
+        saleHistoryTotal = saleTask.Result.TotalCount;
+        purchaseHistoryTotal = purchaseTask.Result.TotalCount;
+        recentPartyBalances.Clear();
+        recentInstallmentOrders.Clear();
+        recentStockLines.Clear();
+        AppendOpeningOrders(saleTask.Result.Items.Concat(purchaseTask.Result.Items));
+    }
 
-        var balances = new List<PartyBalanceItem>();
-        var installments = new List<Order>();
-        var stocks = new List<OpeningStockLine>();
+    private async Task LoadMoreOpeningHistoryAsync()
+    {
+        if (loadingMoreHistory || !HistoryHasMore) return;
+        loadingMoreHistory = true;
+        try
+        {
+            var tasks = new List<Task<PagedResult<Order>>>();
+            var types = new List<TransactionType>();
+            if (saleHistoryPage * OpeningHistoryPageSize < saleHistoryTotal)
+            {
+                types.Add(TransactionType.Sale);
+                tasks.Add(OrderSvc.GetOrdersAsync(TransactionType.Sale, page: saleHistoryPage + 1,
+                    pageSize: OpeningHistoryPageSize, openingOnly: true));
+            }
+            if (purchaseHistoryPage * OpeningHistoryPageSize < purchaseHistoryTotal)
+            {
+                types.Add(TransactionType.Purchase);
+                tasks.Add(OrderSvc.GetOrdersAsync(TransactionType.Purchase, page: purchaseHistoryPage + 1,
+                    pageSize: OpeningHistoryPageSize, openingOnly: true));
+            }
+            await Task.WhenAll(tasks);
+            var orders = new List<Order>();
+            for (var i = 0; i < tasks.Count; i++)
+            {
+                var result = tasks[i].Result;
+                if (types[i] == TransactionType.Sale) saleHistoryPage++;
+                else purchaseHistoryPage++;
+                orders.AddRange(result.Items);
+            }
+            AppendOpeningOrders(orders);
+        }
+        catch (Exception ex) { Toast.Error("بارگذاری سوابق بیشتر ناموفق بود: " + ex.Message); }
+        finally { loadingMoreHistory = false; }
+    }
+
+    private void AppendOpeningOrders(IEnumerable<Order> orders)
+    {
         foreach (var order in orders.OrderByDescending(o => o.Date).ThenByDescending(o => o.Id))
         {
             if (order.IsCancelled) continue;
@@ -2563,21 +2616,19 @@ select.op-input,
                 (isOpeningProduct && order.PaymentMethod == PaymentMethod.Installment) ||
                 order.Description == "مانده اقساط بدهی باز اول دوره")
             {
-                installments.Add(order);
+                recentInstallmentOrders.Add(order);
             }
             else if (order.Description.StartsWith("[OPENING:PARTY]") || isOpeningProduct ||
                 (order.PaymentMethod == PaymentMethod.Credit && order.Description.Contains("افتتاح")))
             {
-                balances.Add(new PartyBalanceItem
+                recentPartyBalances.Add(new PartyBalanceItem
                 {
                     Id = order.Id,
                     PartyId = order.PartyId, PartyName = order.PartyName ?? "",
                     PartyType = order.Type == TransactionType.Sale ? PartyType.Customer : PartyType.Supplier,
                     Amount = order.TotalAmount, IsDebtor = order.Type == TransactionType.Sale,
                     Date = order.Date, DueDate = order.DueDate, Description = order.Description,
-                    // واقعیت‌های گردش برای تصمیم «ویرایش آزاد است یا غیرفعال»؛ سرور همین را دوباره بررسی می‌کند.
-                    IsCancelled = order.IsCancelled,
-                    CashAmount = order.CashAmount,
+                    IsCancelled = order.IsCancelled, CashAmount = order.CashAmount,
                     SettledAmount = order.SettledAmount,
                     HasCashEntry = order.ShopCashLedgerEnabled && order.CashAmount > 0,
                     ChequesNotInHand = order.Cheques.Count(c => c.IsCleared || c.Status != ChequeStatus.InHand),
@@ -2586,7 +2637,7 @@ select.op-input,
             }
             else if (order.Type == TransactionType.Purchase)
             {
-                stocks.AddRange(order.Lines.Select(line => new OpeningStockLine
+                recentStockLines.AddRange(order.Lines.Select(line => new OpeningStockLine
                 {
                     OrderId = order.Id, WarehouseId = order.WarehouseId, ProductId = line.ProductId,
                     Description = order.Description, IsCancelled = order.IsCancelled,
@@ -2595,21 +2646,6 @@ select.op-input,
                 }));
             }
         }
-        recentPartyBalances = balances;
-        recentInstallmentOrders = installments;
-        recentStockLines = stocks;
-    }
-
-    private async Task<List<Order>> LoadOpeningOrdersAsync(TransactionType type)
-    {
-        var orders = new List<Order>();
-        for (var page = 1; ; page++)
-        {
-            var result = await OrderSvc.GetOrdersAsync(type, page: page, pageSize: 200, openingOnly: true);
-            orders.AddRange(result.Items);
-            if (result.Items.Count == 0 || orders.Count >= result.TotalCount) break;
-        }
-        return orders;
     }
 
     private void OnChequeKindChanged(ChequeKind k)
