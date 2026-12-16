@@ -24,7 +24,9 @@ class OpeningHistoryTests(unittest.TestCase):
         page = (SRC / 'Inventory.Client/Pages/Shop/OpeningBalanceWizard.razor').read_text()
         load = page.split('private async Task LoadDataAsync()', 1)[1].split('private async Task<List<TrsAccount>>', 1)[0]
         self.assertIn('Task.WhenAll(customersTask, suppliersTask, warehousesTask, accountsTask, chequesTask)', load)
-        self.assertLess(load.index('var historyTask = LoadInitialHistoryAsync();'), load.index('await ProductSvc.GetProductsAsync(pageSize: 1000)'))
+        self.assertLess(load.index('var historyTask = LoadInitialHistoryAsync();'), load.index('await ProductSvc.GetProductsAsync(page: productPage, pageSize: 1000)'))
+        self.assertIn('while (allProducts.Count < prods.TotalCount)', load)
+        self.assertIn('productPage++', load)
         for handler in ('SavePartyBalanceAsync', 'GenerateInstallmentsAsync', 'SaveOpeningStockAsync'):
             self.assertIn(f'@onclick="{handler}" disabled="@(saving || historyLoading)"', page)
         self.assertEqual(page.count('@onclick="LoadInitialHistoryAsync" disabled="@saving"'), 3)

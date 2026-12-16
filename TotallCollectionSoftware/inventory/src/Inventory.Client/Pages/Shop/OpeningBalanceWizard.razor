@@ -2175,6 +2175,12 @@ select.op-input,
 
     private async Task OpenStockEditAsync(OpeningStockLine line)
     {
+        if (line.OrderId <= 0)
+        {
+            Toast.Error("شناسهٔ سند این ردیف معتبر نیست. سوابق را تازه‌سازی کنید و دوباره تلاش کنید.");
+            return;
+        }
+
         // The history table is a lightweight summary. Read the canonical document
         // before populating the editor so the quantity always comes from the
         // persisted opening-stock transaction line, not a stale list projection.
@@ -2479,8 +2485,17 @@ select.op-input,
             // History is potentially large. Fetch it while loading the product selector,
             // but display the forms as soon as their prerequisites are ready.
             var historyTask = LoadInitialHistoryAsync();
-            var prods = await ProductSvc.GetProductsAsync(pageSize: 1000);
-            stockProducts = prods.Items.Where(p => p.IsActive && !p.IsService).ToList();
+            var productPage = 1;
+            var prods = await ProductSvc.GetProductsAsync(page: productPage, pageSize: 1000);
+            var allProducts = new List<Product>(prods.Items);
+            while (allProducts.Count < prods.TotalCount)
+            {
+                productPage++;
+                var next = await ProductSvc.GetProductsAsync(page: productPage, pageSize: 1000);
+                if (next.Items.Count == 0) break;
+                allProducts.AddRange(next.Items);
+            }
+            stockProducts = allProducts.Where(p => p.IsActive && !p.IsService).ToList();
             productLookup = stockProducts.Select(p => new LookupItem { Id = p.Id, Name = $"{p.Code} — {p.Name}" }).ToList();
             // Required stock-opening selections intentionally start empty; never pick
             // the first warehouse/product implicitly for a user.
@@ -2884,7 +2899,7 @@ select.op-input,
                 }
             };
 
-            await OrderSvc.CreateAsync(cmd);
+            var createdOrder = await OrderSvc.CreateAsync(cmd);
             stockUnitPriceText = "";
             var prodName = productLookup.FirstOrDefault(p => p.Id == stockProductId)?.Name ?? "";
             var whName = warehouseLookup.FirstOrDefault(w => w.Id == stockWarehouseId)?.Name ?? "";
@@ -2893,11 +2908,15 @@ select.op-input,
 
             recentStockLines.Insert(0, new OpeningStockLine
             {
+                OrderId = createdOrder.Id,
+                WarehouseId = createdOrder.WarehouseId,
+                ProductId = stockProductId,
+                Description = createdOrder.Description,
                 WarehouseName = whName,
                 ProductName = prodName,
                 Quantity = stockQuantity,
                 UnitPrice = stockUnitPrice,
-                Date = DateTime.Today
+                Date = createdOrder.Date
             });
 
             stockQuantity = 1;
