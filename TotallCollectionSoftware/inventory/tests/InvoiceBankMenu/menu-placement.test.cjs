@@ -213,6 +213,89 @@ test('mobile keyboard clamps the visit bank list to the visual viewport', () => 
     assert.equal(menu.style.top, '342px');
 });
 
+test('visit bank list opens fully above the field when less than three rows fit below', () => {
+    // گوشی: فیلد نزدیک پایین صفحه است و زیر آن فقط ~۹۴px (دو ردیف) جا می‌ماند.
+    // قبلاً منو به همان دو ردیف فشرده می‌شد و اسکرول داخلش عملاً بی‌فایده بود.
+    const f = setup({ width: 390, height: 844 });
+    const field = { left: 208, top: 700, right: 358, bottom: 738, width: 150, height: 38 };
+    const anchor = makeAnchor(field, { visit: true });
+    const menu = makeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { height: 250 });
+    assert.equal(f.api.place(anchor, menu), true);
+    assert.equal(menu.style.maxHeight, '250px', 'لیست نباید به دو ردیف فشرده شود');
+    assert.equal(menu.style.top, '446px', '646 - 4 = پایینِ منو دقیقاً بالای فیلد');
+    assert.ok(Number(menu.style.top.replace('px', '')) + 250 <= field.top - 4 + 1,
+        'منو کامل و چسبیده بالای فیلد می‌نشیند');
+    assert.equal(menu.style.left, '128px');
+});
+
+test('scrolling inside the open list does not re-place the menu or reset its scroll', () => {
+    const f = setup({ width: 1280, height: 720 });
+    const box = { getBoundingClientRect: () => ({ left: 100, right: 500, top: 400, bottom: 600 }) };
+    let rect = { left: 150, right: 250, top: 530, bottom: 570, width: 100 };
+    const anchor = { closest: () => box, getBoundingClientRect: () => rect };
+    // منوی بلند که بالای فیلد به 118px بریده می‌شود (مثل فهرست بلند بانک‌ها).
+    const menu = makeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { height: 250 });
+    // رفتار واقعی المان: با افزایش maxHeight، scrollTop به محدودهٔ معتبر بریده می‌شود.
+    const contentHeight = 250;
+    let scrollTop = 0, clientHeight = 250;
+    Object.defineProperty(menu, 'scrollTop', {
+        get: () => scrollTop,
+        set: v => { scrollTop = Math.max(0, Math.min(v, contentHeight - clientHeight)); }
+    });
+    let maxHeightValue = '';
+    Object.defineProperty(menu.style, 'maxHeight', {
+        get: () => maxHeightValue,
+        set: v => {
+            maxHeightValue = v;
+            clientHeight = Math.min(contentHeight, parseInt(v, 10) || 250);
+            scrollTop = Math.max(0, Math.min(scrollTop, contentHeight - clientHeight));
+        }
+    });
+    assert.equal(f.api.place(anchor, menu), true);
+    f.state.menus = [menu];
+    assert.equal(menu.style.maxHeight, '118px');
+    scrollTop = 60; // کاربر فهرست بانک‌ها را پایین کشیده است
+    // اسکرول داخل خود منو (target داخل .ss-menu) نباید جای‌گذاری را دوباره اجرا کند.
+    f.listeners.scroll({ target: { closest: sel => (sel === '.ss-menu' ? {} : null) } });
+    assert.equal(scrollTop, 60, 'جای اسکرول لیست نباید با اسکرول داخل منو به بالا برگردد');
+    assert.equal(menu.style.top, '408px');
+    assert.equal(menu.style.maxHeight, '118px');
+    // اما اسکرول صفحه (هدفِ بیرون منو) هنوز منو را با فیلد همراه می‌کند.
+    rect = { ...rect, top: 430, bottom: 470 };
+    f.listeners.scroll({ target: { closest: () => null } });
+    assert.equal(menu.style.top, '474px');
+});
+
+test('menu never floats mid-page: always glued to its field and inside the box', () => {
+    // جاروب کامل موقعیت فیلد روی صفحهٔ گوشی: منو یا دقیقاً زیر فیلد است یا دقیقاً
+    // بالای آن — هیچ‌گاه جدا و «وسط صفحه» نمی‌افتد.
+    const f = setup({ width: 390, height: 844 });
+    let placed = 0;
+    for (const visit of [true, false]) {
+        for (let top = 8; top <= 844 - 38; top += 37) {
+            for (const height of [30, 38]) {
+                const field = { left: 60, top, right: 210, bottom: top + height, width: 150, height };
+                const anchor = makeAnchor(field, { visit });
+                for (const natural of [45, 135, 180, 250]) {
+                    const menu = makeMenu({ left: 0, top: 0, right: 0, bottom: 0 }, { height: natural });
+                    if (!f.api.place(anchor, menu)) continue; // پنهان‌شده = هرگز شناور
+                    placed++;
+                    const placedTop = Number(menu.style.top.replace('px', ''));
+                    const placedHeight = Number(menu.style.maxHeight.replace('px', ''));
+                    const below = placedTop === field.bottom + 4;
+                    const above = placedTop + placedHeight === field.top - 4;
+                    assert.ok(below || above,
+                        `visit=${visit} top=${top} h=${height} nat=${natural}: menu must touch its field (top=${placedTop}, h=${placedHeight})`);
+                    assert.ok(placedTop >= 8 && placedTop + placedHeight <= 836,
+                        `visit=${visit} top=${top} nat=${natural}: menu must stay inside the viewport box`);
+                    assert.ok(placedHeight <= natural, 'menu must not exceed its natural height');
+                }
+            }
+        }
+    }
+    assert.ok(placed > 300, `expected many placements, got ${placed}`);
+});
+
 test('mobile visit warehouse menu stays inside the screen and under its field', () => {
     const f = setup({ width: 390, height: 844 });
     const field = { left: 22, top: 312, right: 368, bottom: 342, width: 346, height: 30 };

@@ -39,6 +39,9 @@
     }
 
     const MENU_MAX_HEIGHT = 250;
+    // در فرم ویزیت (سبک سطری) اگر فضای زیر فیلد کمتر از ~سه ردیف باشد منو فشرده نشود؛
+    // بالای فیلد کامل باز شود تا لیست صندوق/بانک/کارتخوان اسکرول‌پذیر و خوانا بماند.
+    const VISIT_MENU_MIN_BELOW = 135;
 
     // منوی کمبوباکس داخل فرم فاکتور همیشه باید به «فیلد خودش» چسبیده باشد.
     // مختصات inline که سمت C# (Popover.Below) ساخته می‌شود فقط عکسِ لحظهٔ فوکوس است؛
@@ -109,18 +112,24 @@
         let left = isRtl(anchor) ? a.right - width : a.left;
         left = Math.max(box.left, Math.min(left, box.right - width));
 
+        // جای اسکرولِ فعلی لیست را نگه دار؛ بازنویسی inline نباید فهرست را به بالا برگرداند.
+        const keepScroll = menu.scrollTop || 0;
         menu.style.width = width + 'px';
-        menu.style.maxHeight = MENU_MAX_HEIGHT + 'px';
         // اندازه‌گیری پیش از نمایش تا منو با ارتفاع قبلی/جای قبلی نپرد.
+        // ⚠️ اینجا max-height را موقتاً به سقف برنمی‌گردانیم: بازکردن دوبارهٔ ارتفاع
+        // محتوای لیست را جاداد و اسکرول داخل منو (صندوق/بانک/کارتخوان) را به بالای
+        // فهرست برمی‌گرداند؛ کاربر فکر می‌کند لیست اسکرول نمی‌شود.
         menu.style.visibility = 'hidden';
         const naturalHeight = Math.min(MENU_MAX_HEIGHT, Math.ceil(menu.scrollHeight || menu.getBoundingClientRect().height || 0));
         if (naturalHeight <= 0) { hideMenu(menu); return false; }
         const below = Math.max(0, box.bottom - a.bottom - 4);
         const above = Math.max(0, a.top - box.top - 4);
-        // فرم ویزیت در موبایل فیلد بانک را نزدیک پایین صفحه نشان می‌دهد: به‌جای
-        // پریدن منوی کامل به وسط صفحه، زیر فیلد بازش کن و ارتفاعش را کم کن.
-        // وقتی کیبورد همهٔ فضای زیر را گرفته باشد، مانند قبل بالای فیلد باز می‌شود.
-        const preferBelow = !!anchor.closest('.vis-form') && below >= 64;
+        // فرم ویزیت (سبک سطری) منو را همیشه چسبیده به فیلد باز می‌کند — یا دقیقاً
+        // زیر آن یا دقیقاً بالای آن؛ هرگز جدا و «وسط صفحه». زیر فیلد فقط وقتی
+        // انتخاب می‌شود که حداقل ~سه ردیف (یا کل ارتفاع منو اگر کوچک‌تر است) جا باشد؛
+        // وگرنه منو با ارتفاع کامل بالای فیلد می‌نشیند تا لیست
+        // صندوق/بانک/کارتخوان خوانا و اسکرول‌پذیر بماند.
+        const preferBelow = !!anchor.closest('.vis-form') && below >= Math.min(naturalHeight, VISIT_MENU_MIN_BELOW);
         const placeBelow = preferBelow || below >= naturalHeight || below >= above;
         const height = Math.max(0, Math.min(naturalHeight, placeBelow ? below : above));
         if (height <= 0) { hideMenu(menu); return false; }
@@ -129,6 +138,7 @@
         menu.style.left = Math.round(left - origin.left) + 'px';
         menu.style.top = Math.round(top - origin.top) + 'px';
         menu.style.maxHeight = Math.round(height) + 'px';
+        if (keepScroll && menu.scrollTop !== keepScroll) menu.scrollTop = keepScroll;
         menu.style.visibility = 'visible';
         if (typeof menu.setAttribute === 'function') menu.setAttribute('data-menu-placed', 'true');
         return true;
@@ -142,7 +152,11 @@
         window.requestAnimationFrame(function () { placeSearchMenu(anchor, menu); });
     }
 
-    function placeOpenMenus() {
+    function placeOpenMenus(event) {
+        // اسکرولِ داخل خود لیست (کشیدن فهرست صندوق/بانک/کارتخوان) «تغییر چیدمان» نیست؛
+        // اگر دوباره جای‌گذاری شود، لیست وسط اسکرول می‌پرد یا به بالا برمی‌گردد.
+        const target = event && event.target;
+        if (target && typeof target.closest === 'function' && target.closest('.ss-menu')) return;
         document.querySelectorAll('.ss-menu[data-order-constrained="true"]').forEach(function (menu) {
             if (menu._orderAnchor) placeSearchMenu(menu._orderAnchor, menu);
         });
@@ -154,7 +168,9 @@
     let menuLayoutObserver = null;
     function watchMenuLayout(menu) {
         if (!window.ResizeObserver || !menu || !menu.closest) return;
-        const modal = menu.closest('.modal-content');
+        // در مودالِ فاکتور، مودال و بدنه‌اش؛ در فرم سطری ویزیت (بدون مودال) خود فرم
+        // مشاهده می‌شود تا اگر چیدمان/ارتفاع فرم عوض شد منو روی مختصات کهنه نماند.
+        const modal = menu.closest('.modal-content') || menu.closest('.vis-form');
         if (!modal) return;
         if (!menuLayoutObserver) menuLayoutObserver = new window.ResizeObserver(placeOpenMenus);
         // هر بار مودالِ جاری مشاهده می‌شود (فرم فاکتور هر بار از نو ساخته می‌شود و

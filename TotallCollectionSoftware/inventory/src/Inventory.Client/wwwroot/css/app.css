@@ -513,6 +513,9 @@ a { text-decoration: none; }
     box-shadow: var(--shadow);
     max-height: 250px;
     overflow: auto;
+    /* اسکرول داخل لیست نباید صفحه/فرم پشت را بکشد یا به نوار پایین موبایل سرریز کند */
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     z-index: 4500;
 }
 /* منوی فرم فاکتور تا جای‌گذاری جاوااسکریپتی (window.appMenu) پنهان است؛ بدون این قاعده
