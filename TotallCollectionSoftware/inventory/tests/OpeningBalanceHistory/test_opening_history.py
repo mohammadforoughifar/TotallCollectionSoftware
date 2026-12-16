@@ -12,10 +12,19 @@ class OpeningHistoryTests(unittest.TestCase):
         self.assertIn('await historyTask;', load)
         self.assertLess(load.index('loading = false;'), load.index('await historyTask;'))
         self.assertIn('openingOnly: true', page)
-        self.assertIn('orders.Count >= result.TotalCount', page)
+        self.assertIn('OpeningHistoryPageSize = 200', page)
+        self.assertIn('LoadMoreOpeningHistoryAsync', page)
         self.assertIn('Task.WhenAll(saleTask, purchaseTask)', page)
-        for target in ('recentPartyBalances = balances;', 'recentInstallmentOrders = installments;', 'recentStockLines = stocks;'):
-            self.assertIn(target, page)
+        self.assertIn('recentPartyBalances.Clear();', page)
+        self.assertIn('recentInstallmentOrders.Clear();', page)
+        self.assertIn('recentStockLines.Clear();', page)
+        self.assertIn('recentStockLines.AddRange', page)
+        self.assertIn('ProductCode = line.ProductCode', page)
+        self.assertIn('ProductCode = p.Code', (SRC / 'Inventory.Api/Services/Catalog/InventoryService.cs').read_text())
+        self.assertIn('@sl.ProductCode', page)
+        stock_save = page.split('private async Task SaveOpeningStockAsync()', 1)[1].split('private class PartyBalanceItem', 1)[0]
+        self.assertIn('Date = DateTime.Now', stock_save)
+        self.assertIn('Date = createdOrder.Date', stock_save)
         for kind in ('PARTY', 'INSTALLMENT', 'STOCK'):
             self.assertIn(f'Description = "[OPENING:{kind}] " +', page)
         self.assertNotIn('در این نشست', page)
@@ -24,7 +33,9 @@ class OpeningHistoryTests(unittest.TestCase):
         page = (SRC / 'Inventory.Client/Pages/Shop/OpeningBalanceWizard.razor').read_text()
         load = page.split('private async Task LoadDataAsync()', 1)[1].split('private async Task<List<TrsAccount>>', 1)[0]
         self.assertIn('Task.WhenAll(customersTask, suppliersTask, warehousesTask, accountsTask, chequesTask)', load)
-        self.assertLess(load.index('var historyTask = LoadInitialHistoryAsync();'), load.index('await ProductSvc.GetProductsAsync(pageSize: 1000)'))
+        self.assertLess(load.index('var historyTask = LoadInitialHistoryAsync();'), load.index('await ProductSvc.GetProductsAsync(page: productPage, pageSize: 1000)'))
+        self.assertIn('while (allProducts.Count < prods.TotalCount)', load)
+        self.assertIn('productPage++', load)
         for handler in ('SavePartyBalanceAsync', 'GenerateInstallmentsAsync', 'SaveOpeningStockAsync'):
             self.assertIn(f'@onclick="{handler}" disabled="@(saving || historyLoading)"', page)
         self.assertEqual(page.count('@onclick="LoadInitialHistoryAsync" disabled="@saving"'), 3)

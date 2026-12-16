@@ -717,11 +717,16 @@ else
         warehouseId = QueryWarehouseId;
         try
         {
-            // فهرست انتخاب کالا با سقف ۵۰۰ ردیف می‌آید؛ اگر کالای آدرس (productId در
-            // لینک «کاردکس» صفحهٔ موجودی/کالاها) در آن سقف نباشد، نامش در فهرست
-            // پیدا نمی‌شد و کادر جستجو خالی می‌ماند. با گرفتن همان کالا از API نامش
-            // به فهرست اضافه می‌شود.
-            products = await ProductSvc.GetLookupsAsync();
+            // Read lookup pages so products after the API's 500-row cap remain
+            // searchable; inactive physical goods are included for historical kardex.
+            products = new List<LookupItem>();
+            const int lookupPageSize = 500;
+            for (var skip = 0; ; skip += lookupPageSize)
+            {
+                var lookupPage = await ProductSvc.GetLookupsPageAsync(skip, lookupPageSize);
+                products.AddRange(lookupPage.Items);
+                if (products.Count >= lookupPage.TotalCount || lookupPage.Items.Count == 0) break;
+            }
             if (productId > 0 && products.All(p => p.Id != productId))
             {
                 var picked = await ProductSvc.GetAsync(productId);

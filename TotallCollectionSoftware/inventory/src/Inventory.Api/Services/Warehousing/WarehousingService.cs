@@ -779,6 +779,7 @@ public class WarehousingService : IWarehousingService
 
     public async Task<List<LookupItem>> GetProductLookupsAsync(string? search = null, int? warehouseId = null, Paging.Request? pagination = null)
     {
+        // Kardex selector only contains active physical goods.
         var q = _db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService);
 
         if (!string.IsNullOrWhiteSpace(search))

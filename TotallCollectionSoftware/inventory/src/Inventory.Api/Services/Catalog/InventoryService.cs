@@ -1756,12 +1756,28 @@ public partial class InventoryService : IInventoryService
                 dto.InitialQuantity = null; // multiple opening docs for this product — ambiguous
             else
             {
-                var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
-                    || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == id)
-                    || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == id)
-                    || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
-                    || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == id);
-                dto.InitialQuantity = hasStockHistory ? null : 0m;
+                // Opening-balance wizard stores stock as a marked Purchase document,
+                // not TransactionType.Initial. Show its opening quantity in the catalog
+                // editor, but keep it read-only there to avoid editing the wrong source.
+                var openingPurchaseQuantities = await _db.Transactions.AsNoTracking()
+                    .Where(t => t.Type == TransactionType.Purchase && t.Description != null &&
+                        t.Description.StartsWith("[OPENING:STOCK]") && t.Lines.Any(l => l.ProductId == id))
+                    .SelectMany(t => t.Lines.Where(l => l.ProductId == id).Select(l => l.Quantity))
+                    .ToListAsync();
+                if (openingPurchaseQuantities.Count > 0)
+                {
+                    dto.InitialQuantity = openingPurchaseQuantities.Sum();
+                    dto.InitialQuantityManagedByOpeningBalance = true;
+                }
+                else
+                {
+                    var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                        || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                        || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == id)
+                        || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                        || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == id);
+                    dto.InitialQuantity = hasStockHistory ? null : 0m;
+                }
             }
         }
         var prices = await ShopPricingService.ResolveAsync(_db, new[] { id }, DateTime.Today);
@@ -3368,9 +3384,10 @@ public partial class InventoryService : IInventoryService
     public async Task<PagedResult<Order>> GetOrdersAsync(TransactionType type, DateTime? from, DateTime? to, int? partyId, int? warehouseId, int page, int pageSize, bool? hasChequeIncome = null, bool openingOnly = false)
     {
         DateRangeFilter.EnsureValid(from, to);
-        var q = _db.Transactions.Include(x => x.Lines)
-            .Include(x => x.Cheques).Include(x => x.Installments)
-            .Where(t => t.Type == type);
+        // The opening wizard uses a lean batched projection below; eager-loading
+        // all three collections here causes row multiplication and unnecessary
+        // materialization on large histories. Keep Includes only for regular orders.
+        IQueryable<Db.Transaction> q = _db.Transactions.Where(t => t.Type == type);
         if (from.HasValue) q = q.Where(t => t.Date >= from.Value.Date);
         if (to.HasValue) q = q.Where(t => t.Date < to.Value.Date.AddDays(1));
         if (partyId.HasValue) q = q.Where(t => t.PartyId == partyId.Value);
@@ -3406,7 +3423,8 @@ public partial class InventoryService : IInventoryService
         if (openingOnly)
             return await GetOpeningOrderSummariesAsync(q, total, page, pageSize);
 
-        var pageItems = await q.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
+        var pageItems = await q.Include(x => x.Lines).Include(x => x.Cheques).Include(x => x.Installments)
+                               .OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
                                .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
 
         var saleIds = pageItems.Where(t => t.Type == TransactionType.Sale).Select(t => t.Id).ToList();
@@ -3446,7 +3464,7 @@ public partial class InventoryService : IInventoryService
                            where ids.Contains(l.TransactionId)
                            select new { l.TransactionId, Line = new OrderLine
                            {
-                               Id = l.Id, ProductId = l.ProductId, ProductName = p.Name,
+                               Id = l.Id, ProductId = l.ProductId, ProductName = p.Name, ProductCode = p.Code,
                                Quantity = l.Quantity, Price = l.Price
                            } }).ToListAsync();
         var cheques = await _db.Cheques.AsNoTracking().Where(c => ids.Contains(c.TransactionId))

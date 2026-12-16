@@ -118,6 +118,11 @@
         </div>
     </div>
 
+    @if (HistoryHasMore && !historyLoading)
+    {
+        <div class="text-end mb-3"><button type="button" class="btn btn-sm btn-outline-primary op-btn-rounded" @onclick="LoadMoreOpeningHistoryAsync" disabled="@loadingMoreHistory">@(loadingMoreHistory ? "در حال بارگذاری سوابق…" : "نمایش سوابق بیشتر")</button></div>
+    }
+
     <!-- ================== محتوای اصلی تب‌ها ================== -->
     @if (loading)
     {
@@ -921,7 +926,7 @@
                                         {
                                             <tr class="op-table-row">
                                                 <td class="text-secondary fw-500">@sl.WarehouseName</td>
-                                                <td class="fw-bold text-dark">@sl.ProductName</td>
+                                                <td class="fw-bold text-dark"><span class="badge bg-light text-secondary border num me-1">@sl.ProductCode</span> @sl.ProductName</td>
                                                 <td class="text-center fw-bold num text-emerald fs-7">@sl.Quantity.Qty()</td>
                                                 <td class="text-start num text-secondary fs-8">@sl.UnitPrice.MoneyExact() ریال</td>
                                                 <td class="num text-muted fs-8">@sl.Date.ToFa()</td>
@@ -1939,6 +1944,12 @@ select.op-input,
     private bool loading = true;
     private bool historyLoading = true;
     private bool historyLoadFailed;
+    private bool loadingMoreHistory;
+    private const int OpeningHistoryPageSize = 200;
+    private int saleHistoryPage = 1, purchaseHistoryPage = 1;
+    private int saleHistoryTotal, purchaseHistoryTotal;
+    private bool HistoryHasMore => saleHistoryPage * OpeningHistoryPageSize < saleHistoryTotal ||
+                                   purchaseHistoryPage * OpeningHistoryPageSize < purchaseHistoryTotal;
     private bool saving;
 
     private List<LookupItem> allPartiesLookup = new();
@@ -2006,7 +2017,7 @@ select.op-input,
             o.TotalAmount, o.Date, o.DueDate, o.Installments.Count)).ToList();
 
     private List<OpeningStockLine> FilteredStockLines => recentStockLines.Where(l =>
-        PersianSearch.Matches(stockSearch, l.WarehouseName, l.ProductName, l.Description,
+        PersianSearch.Matches(stockSearch, l.WarehouseName, l.ProductName, l.ProductCode, l.Description,
             l.Quantity, l.UnitPrice, l.Date)).ToList();
 
     /// <summary>پاک کردن جست‌وجوی همان بخش؛ برای دکمهٔ ضربدر داخل کادر.</summary>
@@ -2175,12 +2186,29 @@ select.op-input,
 
     private async Task OpenStockEditAsync(OpeningStockLine line)
     {
-        editStockWarehouseId = line.WarehouseId;
-        editStockProductId = line.ProductId;
-        editStockQuantity = line.Quantity;
-        editStockPriceText = line.UnitPrice.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
-        editStockDate = line.Date;
-        editStockDescription = OpeningBalanceEdit.StripMarker(line.Description);
+        if (line.OrderId <= 0)
+        {
+            Toast.Error("شناسهٔ سند این ردیف معتبر نیست. سوابق را تازه‌سازی کنید و دوباره تلاش کنید.");
+            return;
+        }
+
+        // The history table is a lightweight summary. Read the canonical document
+        // before populating the editor so the quantity always comes from the
+        // persisted opening-stock transaction line, not a stale list projection.
+        var order = await OrderSvc.GetAsync(line.OrderId);
+        var persistedLine = order?.Lines.FirstOrDefault(l => l.ProductId == line.ProductId);
+        if (persistedLine is null)
+        {
+            Toast.Error("جزئیات موجودی اولیهٔ این کالا بارگذاری نشد. لطفاً سوابق را تازه‌سازی و دوباره تلاش کنید.");
+            return;
+        }
+
+        editStockWarehouseId = order!.WarehouseId;
+        editStockProductId = persistedLine.ProductId;
+        editStockQuantity = persistedLine.Quantity;
+        editStockPriceText = persistedLine.Price.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        editStockDate = order.Date;
+        editStockDescription = OpeningBalanceEdit.StripMarker(order.Description);
         OpenEditModal("stock", line.OrderId);
         editState = new OpeningBalanceEditState { CanEdit = !line.IsCancelled, NatureLocked = true };
         await RefreshEditStateAsync(line.OrderId);
@@ -2461,7 +2489,6 @@ select.op-input,
                 })).ToList();
 
             warehouseLookup = await warehousesTask;
-            if (warehouseLookup.Count > 0) stockWarehouseId = warehouseLookup[0].Id;
             myBankAccounts = await accountsTask;
             chequesList = (await chequesTask).Items;
 
@@ -2469,10 +2496,22 @@ select.op-input,
             // History is potentially large. Fetch it while loading the product selector,
             // but display the forms as soon as their prerequisites are ready.
             var historyTask = LoadInitialHistoryAsync();
-            var prods = await ProductSvc.GetProductsAsync(pageSize: 1000);
-            stockProducts = prods.Items.Where(p => p.IsActive && !p.IsService).ToList();
+            var productPage = 1;
+            var prods = await ProductSvc.GetProductsAsync(page: productPage, pageSize: 1000);
+            var allProducts = new List<Product>(prods.Items);
+            while (allProducts.Count < prods.TotalCount)
+            {
+                productPage++;
+                var next = await ProductSvc.GetProductsAsync(page: productPage, pageSize: 1000);
+                if (next.Items.Count == 0) break;
+                allProducts.AddRange(next.Items);
+            }
+            stockProducts = allProducts.Where(p => p.IsActive && !p.IsService).ToList();
             productLookup = stockProducts.Select(p => new LookupItem { Id = p.Id, Name = $"{p.Code} — {p.Name}" }).ToList();
-            if (productLookup.Count > 0) stockProductId = productLookup[0].Id;
+            // Required stock-opening selections intentionally start empty; never pick
+            // the first warehouse/product implicitly for a user.
+            stockWarehouseId = 0;
+            stockProductId = 0;
 
             loading = false;
             StateHasChanged();
@@ -2516,15 +2555,57 @@ select.op-input,
 
     private async Task LoadOpeningHistoryAsync()
     {
-        // The two document types are independent HTTP requests; load them together.
-        var saleTask = LoadOpeningOrdersAsync(TransactionType.Sale);
-        var purchaseTask = LoadOpeningOrdersAsync(TransactionType.Purchase);
+        // Load only the newest page on entry. Older history is fetched on demand so
+        // large archives do not freeze the wizard or render thousands of rows.
+        saleHistoryPage = purchaseHistoryPage = 1;
+        var saleTask = OrderSvc.GetOrdersAsync(TransactionType.Sale, page: 1, pageSize: OpeningHistoryPageSize, openingOnly: true);
+        var purchaseTask = OrderSvc.GetOrdersAsync(TransactionType.Purchase, page: 1, pageSize: OpeningHistoryPageSize, openingOnly: true);
         await Task.WhenAll(saleTask, purchaseTask);
-        var orders = saleTask.Result.Concat(purchaseTask.Result);
+        saleHistoryTotal = saleTask.Result.TotalCount;
+        purchaseHistoryTotal = purchaseTask.Result.TotalCount;
+        recentPartyBalances.Clear();
+        recentInstallmentOrders.Clear();
+        recentStockLines.Clear();
+        AppendOpeningOrders(saleTask.Result.Items.Concat(purchaseTask.Result.Items));
+    }
 
-        var balances = new List<PartyBalanceItem>();
-        var installments = new List<Order>();
-        var stocks = new List<OpeningStockLine>();
+    private async Task LoadMoreOpeningHistoryAsync()
+    {
+        if (loadingMoreHistory || !HistoryHasMore) return;
+        loadingMoreHistory = true;
+        try
+        {
+            var tasks = new List<Task<PagedResult<Order>>>();
+            var types = new List<TransactionType>();
+            if (saleHistoryPage * OpeningHistoryPageSize < saleHistoryTotal)
+            {
+                types.Add(TransactionType.Sale);
+                tasks.Add(OrderSvc.GetOrdersAsync(TransactionType.Sale, page: saleHistoryPage + 1,
+                    pageSize: OpeningHistoryPageSize, openingOnly: true));
+            }
+            if (purchaseHistoryPage * OpeningHistoryPageSize < purchaseHistoryTotal)
+            {
+                types.Add(TransactionType.Purchase);
+                tasks.Add(OrderSvc.GetOrdersAsync(TransactionType.Purchase, page: purchaseHistoryPage + 1,
+                    pageSize: OpeningHistoryPageSize, openingOnly: true));
+            }
+            await Task.WhenAll(tasks);
+            var orders = new List<Order>();
+            for (var i = 0; i < tasks.Count; i++)
+            {
+                var result = tasks[i].Result;
+                if (types[i] == TransactionType.Sale) saleHistoryPage++;
+                else purchaseHistoryPage++;
+                orders.AddRange(result.Items);
+            }
+            AppendOpeningOrders(orders);
+        }
+        catch (Exception ex) { Toast.Error("بارگذاری سوابق بیشتر ناموفق بود: " + ex.Message); }
+        finally { loadingMoreHistory = false; }
+    }
+
+    private void AppendOpeningOrders(IEnumerable<Order> orders)
+    {
         foreach (var order in orders.OrderByDescending(o => o.Date).ThenByDescending(o => o.Id))
         {
             if (order.IsCancelled) continue;
@@ -2535,21 +2616,19 @@ select.op-input,
                 (isOpeningProduct && order.PaymentMethod == PaymentMethod.Installment) ||
                 order.Description == "مانده اقساط بدهی باز اول دوره")
             {
-                installments.Add(order);
+                recentInstallmentOrders.Add(order);
             }
             else if (order.Description.StartsWith("[OPENING:PARTY]") || isOpeningProduct ||
                 (order.PaymentMethod == PaymentMethod.Credit && order.Description.Contains("افتتاح")))
             {
-                balances.Add(new PartyBalanceItem
+                recentPartyBalances.Add(new PartyBalanceItem
                 {
                     Id = order.Id,
                     PartyId = order.PartyId, PartyName = order.PartyName ?? "",
                     PartyType = order.Type == TransactionType.Sale ? PartyType.Customer : PartyType.Supplier,
                     Amount = order.TotalAmount, IsDebtor = order.Type == TransactionType.Sale,
                     Date = order.Date, DueDate = order.DueDate, Description = order.Description,
-                    // واقعیت‌های گردش برای تصمیم «ویرایش آزاد است یا غیرفعال»؛ سرور همین را دوباره بررسی می‌کند.
-                    IsCancelled = order.IsCancelled,
-                    CashAmount = order.CashAmount,
+                    IsCancelled = order.IsCancelled, CashAmount = order.CashAmount,
                     SettledAmount = order.SettledAmount,
                     HasCashEntry = order.ShopCashLedgerEnabled && order.CashAmount > 0,
                     ChequesNotInHand = order.Cheques.Count(c => c.IsCleared || c.Status != ChequeStatus.InHand),
@@ -2558,30 +2637,15 @@ select.op-input,
             }
             else if (order.Type == TransactionType.Purchase)
             {
-                stocks.AddRange(order.Lines.Select(line => new OpeningStockLine
+                recentStockLines.AddRange(order.Lines.Select(line => new OpeningStockLine
                 {
                     OrderId = order.Id, WarehouseId = order.WarehouseId, ProductId = line.ProductId,
                     Description = order.Description, IsCancelled = order.IsCancelled,
                     WarehouseName = order.WarehouseName ?? "", ProductName = line.ProductName,
-                    Quantity = line.Quantity, UnitPrice = line.Price, Date = order.Date
+                    ProductCode = line.ProductCode, Quantity = line.Quantity, UnitPrice = line.Price, Date = order.Date
                 }));
             }
         }
-        recentPartyBalances = balances;
-        recentInstallmentOrders = installments;
-        recentStockLines = stocks;
-    }
-
-    private async Task<List<Order>> LoadOpeningOrdersAsync(TransactionType type)
-    {
-        var orders = new List<Order>();
-        for (var page = 1; ; page++)
-        {
-            var result = await OrderSvc.GetOrdersAsync(type, page: page, pageSize: 200, openingOnly: true);
-            orders.AddRange(result.Items);
-            if (result.Items.Count == 0 || orders.Count >= result.TotalCount) break;
-        }
-        return orders;
     }
 
     private void OnChequeKindChanged(ChequeKind k)
@@ -2857,7 +2921,9 @@ select.op-input,
                 Type = TransactionType.Purchase,
                 PartyId = allPartiesLookup.FirstOrDefault()?.Id ?? 1,
                 WarehouseId = stockWarehouseId,
-                Date = DateTime.Today,
+                // Keep the exact posting timestamp so same-day kardex movements
+                // retain deterministic chronological ordering.
+                Date = DateTime.Now,
                 PaymentMethod = PaymentMethod.Cash,
                 Description = "[OPENING:STOCK] " + stockDescription,
                 Lines = new List<OrderLineInput>
@@ -2871,7 +2937,7 @@ select.op-input,
                 }
             };
 
-            await OrderSvc.CreateAsync(cmd);
+            var createdOrder = await OrderSvc.CreateAsync(cmd);
             stockUnitPriceText = "";
             var prodName = productLookup.FirstOrDefault(p => p.Id == stockProductId)?.Name ?? "";
             var whName = warehouseLookup.FirstOrDefault(w => w.Id == stockWarehouseId)?.Name ?? "";
@@ -2880,11 +2946,16 @@ select.op-input,
 
             recentStockLines.Insert(0, new OpeningStockLine
             {
+                OrderId = createdOrder.Id,
+                WarehouseId = createdOrder.WarehouseId,
+                ProductId = stockProductId,
+                Description = createdOrder.Description,
                 WarehouseName = whName,
-                ProductName = prodName,
-                Quantity = stockQuantity,
+                        ProductName = prodName,
+                        ProductCode = product.Code,
+                        Quantity = stockQuantity,
                 UnitPrice = stockUnitPrice,
-                Date = DateTime.Today
+                Date = createdOrder.Date
             });
 
             stockQuantity = 1;
@@ -2929,6 +3000,7 @@ select.op-input,
         public bool IsCancelled { get; set; }
         public string WarehouseName { get; set; } = "";
         public string ProductName { get; set; } = "";
+        public string ProductCode { get; set; } = "";
         public decimal Quantity { get; set; }
         public decimal UnitPrice { get; set; }
         public DateTime Date { get; set; }

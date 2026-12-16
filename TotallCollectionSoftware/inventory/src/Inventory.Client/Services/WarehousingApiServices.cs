@@ -93,6 +93,9 @@ public class InvProductService : IInvProductService
         if (warehouseId is > 0) q += $"&warehouseId={warehouseId}";
         return _api.GetAsync<List<LookupItem>>(q);
     }
+
+    public Task<PagedResult<LookupItem>> GetLookupsPageAsync(int skip, int take)
+        => _api.GetAsync<PagedResult<LookupItem>>($"api/inv/products/lookups?skip={Math.Max(0, skip)}&take={Math.Clamp(take, 1, 500)}");
 }
 
 /// <summary>پیاده‌سازی سرویس انبارها.</summary>
