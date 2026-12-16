@@ -393,8 +393,13 @@
                     <div class="pf-field">
                         <label class="form-label">موجودی اول دوره</label>
                         <input class="form-control num" value="@fInitial" @oninput="@(e => fInitial = FormatMoney(e.Value))"
-                               inputmode="decimal" dir="ltr" placeholder="۰" data-initial-quantity />
-                        @if (editing && !initialQuantityEditable)
+                               inputmode="decimal" dir="ltr" placeholder="۰" data-initial-quantity
+                               readonly="@(editing && initialQuantityManagedByOpeningBalance)" />
+                        @if (editing && initialQuantityManagedByOpeningBalance)
+                        {
+                            <div class="fs-8 text-muted mt-1">این مقدار از بخش «افتتاح حساب و مانده‌های اولیه» ثبت شده و فقط از همان بخش قابل ویرایش است.</div>
+                        }
+                        else if (editing && !initialQuantityEditable)
                         {
                             <div class="fs-8 text-muted mt-1">برای این کالا سابقه موجودی ثبت شده است. در صورت نیاز مقدار موجودی اول دوره را وارد و ذخیره کنید؛ هنگام ذخیره موجودی نهایی بررسی می‌شود و منفی نخواهد شد.</div>
                         }
@@ -598,7 +603,7 @@
     };
 
     private Product form = new();
-    private bool showModal, saving, initialQuantityEditable = true;
+    private bool showModal, saving, initialQuantityEditable = true, initialQuantityManagedByOpeningBalance;
     private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "", fVat = "0";
     private string originalFInitial = "";
     private bool editing => form.Id != 0;
@@ -981,6 +986,7 @@
         await LoadLookups();
         form = new Product { IsActive = true, Unit = "عدد", InvoiceVatValue = 0 };
         initialQuantityEditable = true;
+        initialQuantityManagedByOpeningBalance = false;
         fSale = fPurchase = fReorder = fMax = fInitial = "";
         originalFInitial = fInitial;
         fVat = "0";
@@ -1005,7 +1011,8 @@
         }
 
         form = details;
-        initialQuantityEditable = details.InitialQuantity.HasValue;
+        initialQuantityManagedByOpeningBalance = details.InitialQuantityManagedByOpeningBalance;
+        initialQuantityEditable = details.InitialQuantity.HasValue && !initialQuantityManagedByOpeningBalance;
         prodWarehouseIdStr = details.WarehouseId?.ToString() ?? "";
 
         // اگر گروه کالای فعلی در فهرست گروه‌های فعال نبود، موقتاً اضافه می‌شود تا انتخاب حفظ شود
@@ -1293,6 +1300,8 @@
             }
             if (!editing)
                 form.InitialQuantity = initial > 0 ? initial : null;
+            else if (initialQuantityManagedByOpeningBalance)
+                form.InitialQuantity = null;
             else if (initialQuantityEditable)
                 form.InitialQuantity = initial;
             else

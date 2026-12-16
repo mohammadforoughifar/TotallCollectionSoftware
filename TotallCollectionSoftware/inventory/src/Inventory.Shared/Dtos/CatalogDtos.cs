@@ -323,6 +323,9 @@ public class Product
     /// </summary>
     public decimal? InitialQuantity { get; set; }
 
+    /// <summary>مقدار اولیه متعلق به سند بخش افتتاح حساب است و از اطلاعات پایه فقط نمایش داده می‌شود.</summary>
+    public bool InitialQuantityManagedByOpeningBalance { get; set; }
+
     /// <summary>زمان ورود (ثبت) کالا</summary>
     public DateTime CreatedAt { get; set; }
 

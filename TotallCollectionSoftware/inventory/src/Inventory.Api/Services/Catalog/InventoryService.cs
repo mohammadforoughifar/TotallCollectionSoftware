@@ -1756,12 +1756,28 @@ public partial class InventoryService : IInventoryService
                 dto.InitialQuantity = null; // multiple opening docs for this product — ambiguous
             else
             {
-                var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
-                    || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == id)
-                    || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == id)
-                    || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
-                    || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == id);
-                dto.InitialQuantity = hasStockHistory ? null : 0m;
+                // Opening-balance wizard stores stock as a marked Purchase document,
+                // not TransactionType.Initial. Show its opening quantity in the catalog
+                // editor, but keep it read-only there to avoid editing the wrong source.
+                var openingPurchaseQuantities = await _db.Transactions.AsNoTracking()
+                    .Where(t => t.Type == TransactionType.Purchase && t.Description != null &&
+                        t.Description.StartsWith("[OPENING:STOCK]") && t.Lines.Any(l => l.ProductId == id))
+                    .SelectMany(t => t.Lines.Where(l => l.ProductId == id).Select(l => l.Quantity))
+                    .ToListAsync();
+                if (openingPurchaseQuantities.Count > 0)
+                {
+                    dto.InitialQuantity = openingPurchaseQuantities.Sum();
+                    dto.InitialQuantityManagedByOpeningBalance = true;
+                }
+                else
+                {
+                    var hasStockHistory = await _db.TransactionLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                        || await _db.InvLedger.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                        || await _db.InvStocks.AsNoTracking().AnyAsync(s => s.ProductId == id)
+                        || await _db.InvDocLines.AsNoTracking().AnyAsync(l => l.ProductId == id)
+                        || await _db.Stocks.AsNoTracking().AnyAsync(s => s.ProductId == id);
+                    dto.InitialQuantity = hasStockHistory ? null : 0m;
+                }
             }
         }
         var prices = await ShopPricingService.ResolveAsync(_db, new[] { id }, DateTime.Today);
