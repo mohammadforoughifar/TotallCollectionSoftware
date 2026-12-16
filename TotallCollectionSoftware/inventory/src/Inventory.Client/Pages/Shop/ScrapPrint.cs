@@ -1,40 +1,44 @@
 using System.Net;
 using System.Text;
 using Inventory.Client.Extensions;
+using Inventory.Client.Pages.Orders;
 using Inventory.Shared.Dtos;
 
 namespace Inventory.Client.Pages.Shop;
 
-/// <summary>چاپ سند ثبت‌شدهٔ ضایعات، بدون تغییر موجودی یا ثبت سند تازه.</summary>
+/// <summary>چاپ سند ضایعات با سبک مشترک فاکتور فروش، بدون ایجاد گردش جدید.</summary>
 public static class ScrapPrint
 {
     private static string Escape(string? value) => WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(value) ? "—" : value);
 
-    public static string Build(ScrapDocument document)
+    public static string Build(ScrapDocument document, CompanyProfileDto? profile = null, string? paperSize = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        var a5 = string.Equals(paperSize, "A5", StringComparison.OrdinalIgnoreCase);
+        var css = ShopSaleInvoicePrint.Style
+            .Replace("__PAGE_SIZE__", a5 ? "A5" : "A4")
+            .Replace("__PAGE_MARGIN__", a5 ? "6mm" : "10mm");
+        var logo = profile?.LogoDataUrl?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true
+            ? "<img src=\"" + Escape(profile.LogoDataUrl) + "\" alt=\"لوگوی شرکت\">"
+            : "<span class=\"letter-logo\" aria-label=\"بدون لوگو\">ض</span>";
         var html = new StringBuilder();
-        html.Append("""
-<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>سند ضایعات</title><style>
-@page { size: A4; margin: 14mm; }
-* { box-sizing: border-box; }
-body { font-family: Tahoma, Arial, sans-serif; color: #172033; margin: 0; font-size: 13px; }
-.document { max-width: 190mm; margin: 0 auto; border: 1px solid #cbd5e1; padding: 9mm; }
-header { display: flex; justify-content: space-between; align-items: start; border-bottom: 2px solid #334155; padding-bottom: 5mm; gap: 12px; }
-h1 { margin: 0 0 5px; font-size: 21px; } header p { margin: 0; color: #64748b; }
-.meta { margin: 0; display: grid; gap: 6px; } .meta div { display: flex; gap: 8px; } dt { color: #64748b; } dd { margin: 0; font-weight: bold; }
-.warehouse { margin: 6mm 0; } table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: right; } th { background: #f1f5f9; }
-.notes { margin-top: 7mm; min-height: 20mm; overflow-wrap: anywhere; white-space: pre-wrap; } .signatures { display: flex; justify-content: space-around; margin-top: 20mm; color: #475569; }
-@media screen { body { padding: 20px; background: #f1f5f9; } .document { background: white; } }
-</style></head><body><article class="document" aria-label="سند ضایعات"><header><div><h1>سند ضایعات</h1><p>خروج کالای غیرقابل استفاده از انبار</p></div><dl class="meta"><div><dt>شماره سند:</dt><dd>
-""");
-        html.Append(Escape(document.Number)).Append("</dd></div><div><dt>تاریخ:</dt><dd>")
-            .Append(Escape(document.Date.ToFa())).Append("</dd></div></dl></header><div class=\"warehouse\">انبار: <strong>")
-            .Append(Escape(document.WarehouseName)).Append("</strong></div><table><thead><tr><th>ردیف</th><th>کالا</th><th>مقدار</th><th>واحد</th></tr></thead><tbody><tr><td>۱</td><td>")
+        html.Append("<!doctype html><html lang=\"fa\" dir=\"rtl\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>سند ضایعات</title><style>")
+            .Append(css).Append("</style></head><body><article class=\"invoice classic")
+            .Append(a5 ? " a5" : "").Append("\" aria-label=\"سند ضایعات\">")
+            .Append("<header class=\"invoice-header\"><div class=\"logo-cell\">").Append(logo)
+            .Append("</div><div class=\"title-cell\"><span class=\"document-kind\">سند ضایعات</span><h2>")
+            .Append(Escape(profile?.Name)).Append("</h2></div><dl class=\"document-meta\"><div><dt>شماره سند</dt><dd><bdi>")
+            .Append(Escape(document.Number)).Append("</bdi></dd></div><div><dt>تاریخ</dt><dd>")
+            .Append(Escape(document.Date.ToFa())).Append("</dd></div></dl></header>")
+            .Append("<section class=\"buyer\"><div class=\"section-tag\">اطلاعات سند</div><div class=\"buyer-details\"><div><span>انبار</span><strong>")
+            .Append(Escape(document.WarehouseName)).Append("</strong></div></div></section>")
+            .Append("<section class=\"items-section\"><div class=\"table-caption\"><strong>اقلام ضایعات</strong><span>۱ ردیف</span></div>")
+            .Append("<table class=\"items proposal-items detailed-items\"><thead><tr><th>ردیف</th><th>کالا</th><th>مقدار</th><th>واحد</th></tr></thead><tbody><tr><td>۱</td><td>")
             .Append(Escape(document.ProductName)).Append("</td><td>").Append(Escape(document.Quantity.Qty()))
-            .Append("</td><td>").Append(Escape(document.Unit)).Append("</td></tr></tbody></table><div class=\"notes\"><strong>شرح: </strong>")
-            .Append(Escape(document.Description)).Append("</div><div class=\"signatures\"><span>امضای ثبت‌کننده</span><span>امضای مسئول انبار</span></div></article></body></html>");
+            .Append("</td><td>").Append(Escape(document.Unit)).Append("</td></tr></tbody></table></section>")
+            .Append("<section class=\"signatures\"><div><strong>امضای ثبت‌کننده</strong><span>نام و امضا</span></div><div><strong>امضای مسئول انبار</strong><span>نام و امضا</span></div></section>")
+            .Append("<section class=\"invoice-notes\"><p>شرح: ").Append(Escape(document.Description))
+            .Append("</p></section></article></body></html>");
         return html.ToString();
     }
 }

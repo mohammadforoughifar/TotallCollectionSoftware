@@ -43,6 +43,28 @@ internal static class ScrapChecks
         check(doc.Number.StartsWith("SCR-") && (await service.GetScrapAsync(1, 20)).Items.Single().Id == doc.Id &&
               !(await db.Transactions.SingleAsync(t => t.Id == doc.Id)).ShopCashLedgerEnabled,
             "scrap is listed and does not create an invoice payment");
+        // Explicit four-unit scenario: the selected shop warehouse and its quantity/value kardex
+        // change together, while a different warehouse remains untouched.
+        var exampleProduct = new Db.Product { Name = "example", Code = "SCR-EXAMPLE", Unit = "عدد" };
+        var otherWarehouse = new Db.Warehouse { Name = "انبار دیگر" };
+        db.AddRange(exampleProduct, otherWarehouse); await db.SaveChangesAsync();
+        db.Transactions.AddRange(
+            new Db.Transaction { Type = TransactionType.Purchase, Number = "SCR-BUY-1", Date = today.AddDays(-1), WarehouseId = warehouse.Id,
+                Lines = new() { new() { ProductId = exampleProduct.Id, Quantity = 10, Price = 100000 } } },
+            new Db.Transaction { Type = TransactionType.Purchase, Number = "SCR-BUY-2", Date = today.AddDays(-1), WarehouseId = otherWarehouse.Id,
+                Lines = new() { new() { ProductId = exampleProduct.Id, Quantity = 9, Price = 100000 } } });
+        db.Stocks.AddRange(new Db.Stock { ProductId = exampleProduct.Id, WarehouseId = warehouse.Id, Quantity = 10, AvgCost = 100000 },
+            new Db.Stock { ProductId = exampleProduct.Id, WarehouseId = otherWarehouse.Id, Quantity = 9, AvgCost = 100000 });
+        await db.SaveChangesAsync();
+        var exampleDoc = await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = exampleProduct.Id, Date = today, Quantity = 4 });
+        var exampleStock = await db.Stocks.AsNoTracking().Where(s => s.ProductId == exampleProduct.Id).ToListAsync();
+        var exampleKardex = await service.GetKardexAsync(exampleProduct.Id, warehouse.Id, null, null);
+        var exampleRow = exampleKardex.Single(r => r.DocumentNo == exampleDoc.Number);
+        check(exampleStock.Single(s => s.WarehouseId == warehouse.Id).Quantity == 6 &&
+              exampleStock.Single(s => s.WarehouseId == otherWarehouse.Id).Quantity == 9 &&
+              exampleRow.OutQty == 4 && exampleRow.Balance == 6 && exampleRow.UnitPrice == 100000 &&
+              exampleRow.OutQty * exampleRow.UnitPrice == 400000,
+              "four-unit scrap reduces only its warehouse and records quantity and historical value in kardex");
         // Backdated scrap posts at the chosen date and consumes the cost layer existing then.
         var backdated = await service.CreateScrapAsync(new() { WarehouseId = warehouse.Id, ProductId = product.Id, Date = today.AddDays(-1), Quantity = 1, Description = "backdated" });
         check(backdated.Date.Date == today.AddDays(-1) && backdated.Quantity == 1,

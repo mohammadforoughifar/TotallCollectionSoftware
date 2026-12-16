@@ -280,7 +280,7 @@ class ContractTests(unittest.TestCase):
         # the badge lives in the "اقلام فاکتور" header row, only for sales
         header = form[form.index("اقلام فاکتور"):form.index("اقلام فاکتور") + 2000]
         self.assertIn("costing-badge", header)
-        self.assertIn("@onclick=\"OpenCostingMethodDialog\"", header, "the badge opens the settings dialog")
+        self.assertNotIn("@onclick=\"OpenCostingMethodDialog\"", header, "the badge is read-only")
         self.assertIn("data-costing-method", header)
         self.assertIn("saleCostMethodTitle", header)
         # the method comes from the server history endpoint, never guessed on the client
@@ -296,19 +296,12 @@ class ContractTests(unittest.TestCase):
         self.assertIn("costingMethod", page)
         self.assertIn("?tab=inventory", page)
 
-    def test_costing_dialog_saves_through_the_settings_api(self):
+    def test_costing_method_is_read_only_in_sale_form(self):
         form = CLIENT_FORM.read_text(encoding="utf-8")
-        # the dialog exists, has the three options and saves with the same settings API as the settings page
         self.assertIn("روش قیمت‌گذاری خروج انبار", form)
-        self.assertIn("data-costing-option", form)
-        self.assertIn("SettingsSvc.GetAsync()", form)
-        self.assertIn("SettingsSvc.SaveAsync(settings)", form)
-        self.assertIn("settings.CostingMethod = costingDraft;", form)
-        self.assertIn("saleCost.Invalidate();", form, "the invoice reprices after the method changes")
-        self.assertIn("href=\"@CostingSettingsPath\"", form, "the dialog still links to the settings section")
-        # no explanatory paragraphs inside forms — only the one-line note
-        self.assertIn("این بخش در تنظیمات هم قابل تغییر است", form)
-        self.assertNotIn("مبنای محاسبهٔ بهای تمام‌شده و سود فروش. همین گزینه", form)
+        self.assertNotIn("data-costing-dialog", form)
+        self.assertNotIn("SettingsSvc.SaveAsync", form)
+        self.assertNotIn("OpenCostingMethodDialog", form)
         self.assertNotIn("costingSavedNote", form)
 
     def test_settings_page_accepts_a_direct_tab_link(self):

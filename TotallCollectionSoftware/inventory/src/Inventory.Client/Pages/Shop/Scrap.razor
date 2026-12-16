@@ -4,6 +4,7 @@
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject IJSRuntime JS
+@inject ICompanyProfileService ProfileSvc
 
 <PageTitle>ضایعات</PageTitle>
 <div class="page-head">
@@ -40,6 +41,7 @@ else {
 <Modal Visible="showForm" Title="ثبت سند ضایعات" OnClose="Close">
 <ChildContent>
     <fieldset disabled="@saving">
+    <div class="card mb-3"><div class="card-header"><strong>اطلاعات سند ضایعات</strong></div><div class="card-body">
     <div class="row g-3">
         <div class="col-12 col-md-6"><label class="form-label">انبار</label><select class="form-select" value="@form.WarehouseId" @onchange="WarehouseChanged"><option value="0">انتخاب انبار</option>@foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }</select></div>
         <div class="col-12 col-md-6"><label class="form-label">تاریخ سند</label><DatePicker @bind-Value="docDate" /></div>
@@ -61,7 +63,7 @@ else {
             <input class="form-control" inputmode="decimal" dir="ltr" placeholder="0" value="@qtyText"
                    @onfocus="OnQtyFocus" @oninput="OnQtyInput" @onblur="OnQtyBlur" /></div>
         <div class="col-12"><label class="form-label">شرح (اختیاری)</label><textarea class="form-control" maxlength="300" @bind="form.Description"></textarea></div>
-    </div>
+    </div></div></div>
     <p class="text-muted small mt-3 mb-0">پس از ثبت، مقدار ضایعات از موجودی انبار کسر می‌شود.</p>
     </fieldset>
 </ChildContent>
@@ -168,7 +170,15 @@ else {
     {
         if (printing) return;
         printing = true;
-        try { if (!await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", ScrapPrint.Build(document))) Toast.Error("پیش‌نمایش چاپ باز نشد."); }
+        try
+        {
+            var paper = await JS.InvokeAsync<string?>("shopPrintPreview.choosePaper");
+            if (paper is null) return;
+            CompanyProfileDto? profile = null;
+            try { profile = await ProfileSvc.GetAsync(); } catch { /* سند بدون اطلاعات شرکت نیز قابل چاپ است. */ }
+            if (!await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", ScrapPrint.Build(document, profile, paper)))
+                Toast.Error("پیش‌نمایش چاپ باز نشد.");
+        }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { printing = false; }
     }
