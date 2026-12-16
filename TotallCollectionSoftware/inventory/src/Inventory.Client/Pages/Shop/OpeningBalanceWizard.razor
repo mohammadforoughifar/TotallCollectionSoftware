@@ -926,7 +926,7 @@
                                         {
                                             <tr class="op-table-row">
                                                 <td class="text-secondary fw-500">@sl.WarehouseName</td>
-                                                <td class="fw-bold text-dark">@sl.ProductName</td>
+                                                <td class="fw-bold text-dark"><span class="badge bg-light text-secondary border num me-1">@sl.ProductCode</span> @sl.ProductName</td>
                                                 <td class="text-center fw-bold num text-emerald fs-7">@sl.Quantity.Qty()</td>
                                                 <td class="text-start num text-secondary fs-8">@sl.UnitPrice.MoneyExact() ریال</td>
                                                 <td class="num text-muted fs-8">@sl.Date.ToFa()</td>
@@ -2017,7 +2017,7 @@ select.op-input,
             o.TotalAmount, o.Date, o.DueDate, o.Installments.Count)).ToList();
 
     private List<OpeningStockLine> FilteredStockLines => recentStockLines.Where(l =>
-        PersianSearch.Matches(stockSearch, l.WarehouseName, l.ProductName, l.Description,
+        PersianSearch.Matches(stockSearch, l.WarehouseName, l.ProductName, l.ProductCode, l.Description,
             l.Quantity, l.UnitPrice, l.Date)).ToList();
 
     /// <summary>پاک کردن جست‌وجوی همان بخش؛ برای دکمهٔ ضربدر داخل کادر.</summary>
@@ -2642,7 +2642,7 @@ select.op-input,
                     OrderId = order.Id, WarehouseId = order.WarehouseId, ProductId = line.ProductId,
                     Description = order.Description, IsCancelled = order.IsCancelled,
                     WarehouseName = order.WarehouseName ?? "", ProductName = line.ProductName,
-                    Quantity = line.Quantity, UnitPrice = line.Price, Date = order.Date
+                    ProductCode = line.ProductCode, Quantity = line.Quantity, UnitPrice = line.Price, Date = order.Date
                 }));
             }
         }
@@ -2921,7 +2921,9 @@ select.op-input,
                 Type = TransactionType.Purchase,
                 PartyId = allPartiesLookup.FirstOrDefault()?.Id ?? 1,
                 WarehouseId = stockWarehouseId,
-                Date = DateTime.Today,
+                // Keep the exact posting timestamp so same-day kardex movements
+                // retain deterministic chronological ordering.
+                Date = DateTime.Now,
                 PaymentMethod = PaymentMethod.Cash,
                 Description = "[OPENING:STOCK] " + stockDescription,
                 Lines = new List<OrderLineInput>
@@ -2949,8 +2951,9 @@ select.op-input,
                 ProductId = stockProductId,
                 Description = createdOrder.Description,
                 WarehouseName = whName,
-                ProductName = prodName,
-                Quantity = stockQuantity,
+                        ProductName = prodName,
+                        ProductCode = product.Code,
+                        Quantity = stockQuantity,
                 UnitPrice = stockUnitPrice,
                 Date = createdOrder.Date
             });
@@ -2997,6 +3000,7 @@ select.op-input,
         public bool IsCancelled { get; set; }
         public string WarehouseName { get; set; } = "";
         public string ProductName { get; set; } = "";
+        public string ProductCode { get; set; } = "";
         public decimal Quantity { get; set; }
         public decimal UnitPrice { get; set; }
         public DateTime Date { get; set; }

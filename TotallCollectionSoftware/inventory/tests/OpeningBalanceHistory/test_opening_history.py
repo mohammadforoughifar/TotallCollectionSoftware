@@ -19,6 +19,12 @@ class OpeningHistoryTests(unittest.TestCase):
         self.assertIn('recentInstallmentOrders.Clear();', page)
         self.assertIn('recentStockLines.Clear();', page)
         self.assertIn('recentStockLines.AddRange', page)
+        self.assertIn('ProductCode = line.ProductCode', page)
+        self.assertIn('ProductCode = p.Code', (SRC / 'Inventory.Api/Services/Catalog/InventoryService.cs').read_text())
+        self.assertIn('@sl.ProductCode', page)
+        stock_save = page.split('private async Task SaveOpeningStockAsync()', 1)[1].split('private class PartyBalanceItem', 1)[0]
+        self.assertIn('Date = DateTime.Now', stock_save)
+        self.assertIn('Date = createdOrder.Date', stock_save)
         for kind in ('PARTY', 'INSTALLMENT', 'STOCK'):
             self.assertIn(f'Description = "[OPENING:{kind}] " +', page)
         self.assertNotIn('در این نشست', page)

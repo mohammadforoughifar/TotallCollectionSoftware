@@ -3464,7 +3464,7 @@ public partial class InventoryService : IInventoryService
                            where ids.Contains(l.TransactionId)
                            select new { l.TransactionId, Line = new OrderLine
                            {
-                               Id = l.Id, ProductId = l.ProductId, ProductName = p.Name,
+                               Id = l.Id, ProductId = l.ProductId, ProductName = p.Name, ProductCode = p.Code,
                                Quantity = l.Quantity, Price = l.Price
                            } }).ToListAsync();
         var cheques = await _db.Cheques.AsNoTracking().Where(c => ids.Contains(c.TransactionId))

@@ -37,6 +37,7 @@ public interface IInvProductService
     Task<InvProduct> SaveAsync(InvProduct product);
     Task DeleteAsync(int id);
     Task<List<LookupItem>> GetLookupsAsync(string? search = null, int? warehouseId = null);
+    Task<PagedResult<LookupItem>> GetLookupsPageAsync(int skip, int take);
 }
 
 /// <summary>انبارها.</summary>
