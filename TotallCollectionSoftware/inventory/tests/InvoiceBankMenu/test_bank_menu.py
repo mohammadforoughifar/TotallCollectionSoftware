@@ -152,6 +152,41 @@ class ComponentsRepositionOnEveryRender(unittest.TestCase):
         self.assertIn('await ReloadProductLookupAsync();', handler)
 
 
+class VisitBankListStaysUsableAndScrollable(unittest.TestCase):
+    """لیست صندوق/بانک/کارتخوان در فرم سطری ویزیت باید کامل باز شود و اسکرول بخورد."""
+
+    def test_visit_menu_is_not_squeezed_under_three_rows(self):
+        self.assertIn('const VISIT_MENU_MIN_BELOW = 135;', JS)
+        self.assertIn("const preferBelow = !!anchor.closest('.vis-form') && below >= Math.min(naturalHeight, VISIT_MENU_MIN_BELOW);", JS)
+        self.assertNotIn('below >= 64', JS, 'آستانهٔ قدیمی منو را به ~۹۴px (دو ردیف) فشرده می‌کرد')
+
+    def test_inner_list_scroll_is_ignored_by_repositioning(self):
+        self.assertIn('function placeOpenMenus(event) {', JS)
+        self.assertIn("if (target && typeof target.closest === 'function' && target.closest('.ss-menu')) return;", JS)
+        self.assertIn("window.addEventListener('scroll', placeOpenMenus, true);", JS)
+
+    def test_placement_keeps_the_list_scroll_offset_and_does_not_flash_max_height(self):
+        place = block(JS, 'function placeSearchMenu(anchor, menu) {', '\n    // نخستین تلاش')
+        self.assertIn('const keepScroll = menu.scrollTop || 0;', place)
+        self.assertIn('if (keepScroll && menu.scrollTop !== keepScroll) menu.scrollTop = keepScroll;', place)
+        self.assertNotIn("menu.style.maxHeight = MENU_MAX_HEIGHT + 'px';", place,
+                         'بازکردن موقت max-height، اسکرول داخل لیست را صفر می‌کرد')
+        self.assertLess(place.index('menu.style.maxHeight = Math.round(height)'), place.index("menu.style.visibility = 'visible'"))
+
+    def test_menu_contains_its_own_scroll_on_touch(self):
+        menu_css = CSS.split('.ss-menu {', 1)[1].split('}', 1)[0]
+        self.assertIn('overflow: auto;', menu_css)
+        self.assertIn('overscroll-behavior: contain;', menu_css)
+        self.assertIn('-webkit-overflow-scrolling: touch;', menu_css)
+
+    def test_visit_form_without_modal_still_watches_layout_for_detached_menu(self):
+        # فرم سطری ویزیت مودال ندارد؛ بدون این fallback هیچ ناظر چیدمانی نبود و
+        # تغییر اندازهٔ فرم می‌توانست منو را روی مختصات کهنه (جدا از فیلد) جا بگذارد.
+        self.assertIn("const modal = menu.closest('.modal-content') || menu.closest('.vis-form');", JS)
+        place = block(JS, 'function placeSearchMenu(anchor, menu) {', '\n    // نخستین تلاش')
+        self.assertIn('menu._orderAnchor = anchor;', place)
+
+
 class CacheBusting(unittest.TestCase):
     def test_published_assets_carry_the_new_version(self):
         self.assertRegex(INDEX, r'js/order-entry\.js\?v=(?:1[2-9]|[2-9][0-9])')
