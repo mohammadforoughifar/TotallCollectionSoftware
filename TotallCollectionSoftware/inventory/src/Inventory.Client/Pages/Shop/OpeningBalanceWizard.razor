@@ -2175,12 +2175,23 @@ select.op-input,
 
     private async Task OpenStockEditAsync(OpeningStockLine line)
     {
-        editStockWarehouseId = line.WarehouseId;
-        editStockProductId = line.ProductId;
-        editStockQuantity = line.Quantity;
-        editStockPriceText = line.UnitPrice.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
-        editStockDate = line.Date;
-        editStockDescription = OpeningBalanceEdit.StripMarker(line.Description);
+        // The history table is a lightweight summary. Read the canonical document
+        // before populating the editor so the quantity always comes from the
+        // persisted opening-stock transaction line, not a stale list projection.
+        var order = await OrderSvc.GetAsync(line.OrderId);
+        var persistedLine = order?.Lines.FirstOrDefault(l => l.ProductId == line.ProductId);
+        if (persistedLine is null)
+        {
+            Toast.Error("جزئیات موجودی اولیهٔ این کالا بارگذاری نشد. لطفاً سوابق را تازه‌سازی و دوباره تلاش کنید.");
+            return;
+        }
+
+        editStockWarehouseId = order!.WarehouseId;
+        editStockProductId = persistedLine.ProductId;
+        editStockQuantity = persistedLine.Quantity;
+        editStockPriceText = persistedLine.Price.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        editStockDate = order.Date;
+        editStockDescription = OpeningBalanceEdit.StripMarker(order.Description);
         OpenEditModal("stock", line.OrderId);
         editState = new OpeningBalanceEditState { CanEdit = !line.IsCancelled, NatureLocked = true };
         await RefreshEditStateAsync(line.OrderId);
@@ -2461,7 +2472,6 @@ select.op-input,
                 })).ToList();
 
             warehouseLookup = await warehousesTask;
-            if (warehouseLookup.Count > 0) stockWarehouseId = warehouseLookup[0].Id;
             myBankAccounts = await accountsTask;
             chequesList = (await chequesTask).Items;
 
@@ -2472,7 +2482,10 @@ select.op-input,
             var prods = await ProductSvc.GetProductsAsync(pageSize: 1000);
             stockProducts = prods.Items.Where(p => p.IsActive && !p.IsService).ToList();
             productLookup = stockProducts.Select(p => new LookupItem { Id = p.Id, Name = $"{p.Code} — {p.Name}" }).ToList();
-            if (productLookup.Count > 0) stockProductId = productLookup[0].Id;
+            // Required stock-opening selections intentionally start empty; never pick
+            // the first warehouse/product implicitly for a user.
+            stockWarehouseId = 0;
+            stockProductId = 0;
 
             loading = false;
             StateHasChanged();

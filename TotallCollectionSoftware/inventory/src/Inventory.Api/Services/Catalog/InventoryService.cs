@@ -3368,9 +3368,10 @@ public partial class InventoryService : IInventoryService
     public async Task<PagedResult<Order>> GetOrdersAsync(TransactionType type, DateTime? from, DateTime? to, int? partyId, int? warehouseId, int page, int pageSize, bool? hasChequeIncome = null, bool openingOnly = false)
     {
         DateRangeFilter.EnsureValid(from, to);
-        var q = _db.Transactions.Include(x => x.Lines)
-            .Include(x => x.Cheques).Include(x => x.Installments)
-            .Where(t => t.Type == type);
+        // The opening wizard uses a lean batched projection below; eager-loading
+        // all three collections here causes row multiplication and unnecessary
+        // materialization on large histories. Keep Includes only for regular orders.
+        IQueryable<Db.Transaction> q = _db.Transactions.Where(t => t.Type == type);
         if (from.HasValue) q = q.Where(t => t.Date >= from.Value.Date);
         if (to.HasValue) q = q.Where(t => t.Date < to.Value.Date.AddDays(1));
         if (partyId.HasValue) q = q.Where(t => t.PartyId == partyId.Value);
@@ -3406,7 +3407,8 @@ public partial class InventoryService : IInventoryService
         if (openingOnly)
             return await GetOpeningOrderSummariesAsync(q, total, page, pageSize);
 
-        var pageItems = await q.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
+        var pageItems = await q.Include(x => x.Lines).Include(x => x.Cheques).Include(x => x.Installments)
+                               .OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
                                .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
 
         var saleIds = pageItems.Where(t => t.Type == TransactionType.Sale).Select(t => t.Id).ToList();
