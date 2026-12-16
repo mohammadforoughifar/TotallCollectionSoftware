@@ -58,7 +58,26 @@ public static class MoadianIssueTime
     }
 
     /// <summary>
-    /// <c>indatim</c> = تاریخ واقعی فاکتور + ساعت لحظهٔ ثبت، به‌وقت تهران، به‌صورت epoch-ms.
+    /// <c>indatim</c> = **تاریخ صورتحسابی که کاربر انتخاب کرده**، به‌صورت epoch-ms.
+    ///
+    /// ── اصل حاکم
+    /// تاریخی که کاربر در فرم ثبت انتخاب می‌کند، همان «تاریخ صورتحساب» برای سامانهٔ
+    /// مودیان است و **نباید** با تاریخی که رکورد در نرم‌افزار ثبت می‌شود یکی گرفته شود.
+    /// تاریخِ ثبت در فیلد جداگانهٔ <c>indati2m</c> می‌رود (نگاه کنید به
+    /// <see cref="NowRegistrationEpochMs"/>).
+    ///
+    /// ── انتخاب ساعت
+    /// کاربر فقط **تاریخ** را انتخاب می‌کند، پس ساعت باید طوری انتخاب شود که
+    /// «روز» تقویمی هرگز جابه‌جا نشود:
+    /// <list type="bullet">
+    /// <item>فاکتور <b>امروز</b>: ساعت واقعیِ همین لحظه — طبیعی‌ترین مقدار و آینده نیست.</item>
+    /// <item>فاکتور <b>روزهای گذشته</b>: ساعت ثابت <b>۱۲:۰۰ تهران</b>.</item>
+    /// </list>
+    /// چرا ۱۲:۰۰ و نه ساعتِ لحظهٔ ارسال؟ چون تهران UTC+3:30 است؛ ساعت‌های
+    /// ۰۰:۰۰ تا ۰۳:۳۰ بامداد به‌وقت تهران، در UTC به **روز قبل** می‌افتند و
+    /// پنج کاراکتر تاریخ در <c>taxid</c> (که از روزِ UTC ساخته می‌شود) یک روز
+    /// عقب‌تر از تاریخی می‌شد که کاربر انتخاب کرده بود. ۱۲:۰۰ تهران = ۰۸:۳۰ UTC
+    /// است و در هر دو تقویم همان روز می‌ماند.
     /// </summary>
     /// <param name="invoiceDate">
     /// تاریخ فاکتور از <c>Invoice.DateOrder</c> (میلادی). اگر null باشد (فاکتورهای قدیمی
@@ -73,16 +92,17 @@ public static class MoadianIssueTime
         if (invoiceDate is null)
             return safeNow.ToUnixTimeMilliseconds();   // فاکتور قدیمی بدون تاریخ ثبت‌شده
 
-        var date = invoiceDate.Value;
-        var time = TimeOnly.FromTimeSpan(safeNow.TimeOfDay);
+        var today = DateOnly.FromDateTime(nowLocal.DateTime);
+
+        // تاریخِ آینده: سامانه با 0200201 رد می‌کند → به امروز محدود می‌شود
+        var date = invoiceDate.Value > today ? today : invoiceDate.Value;
+
+        // امروز → ساعت واقعی ثبت؛ گذشته → ۱۲:۰۰ تهران تا روزِ UTC جابه‌جا نشود
+        var time = date == today
+            ? TimeOnly.FromTimeSpan(safeNow.TimeOfDay)
+            : new TimeOnly(12, 0);
+
         var dt = date.ToDateTime(time);
-
-        // تاریخِ آینده: سامانه با 0200201 رد می‌کند → به لحظهٔ ثبت نزدیکش می‌کنیم
-        var nowOnIran = TimeZoneInfo.ConvertTime(utcNow, IranZone);
-        var today = DateOnly.FromDateTime(nowOnIran.DateTime);
-        if (date > today)
-            dt = new DateTime(today.Year, today.Month, today.Day, time.Hour, time.Minute, time.Second);
-
         var offset = IranZone.GetUtcOffset(dt);
         return new DateTimeOffset(dt, offset).ToUnixTimeMilliseconds();
     }
