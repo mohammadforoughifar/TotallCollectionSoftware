@@ -708,7 +708,7 @@
                             <col style="width:14%" />
                             <col style="width:15%" />
                             <col style="width:11%" />
-                            <col style="width:3%" />
+                            <col style="width:44px" />
                         </colgroup>
                         <thead>
                             <tr>
@@ -746,17 +746,22 @@
                                     </td>
                                     <td>
                                         <div class="ri-cell">
-                                            <SearchSelect Items="productLookup" Value="form.Items[i].ProductId ?? 0"
-                                                          ValueChanged="v => OnItemProduct(i, v)"
-                                                          SearchChanged="query => OnItemProductSearch(form.Items[i], query)" RemoteSearch="true"
-                                                          Placeholder="جستجوی کالا یا خدمت…" CssClass="form-select-sm" />
-                                            @if (CanQuickCreateProduct)
-                                            {
-                                                <button type="button" class="btn btn-sm btn-link text-decoration-none px-0" data-quick-product-open="repair"
-                                                        disabled="@saving" @onclick="() => OpenQuickProduct(form.Items[i])">
-                                                    <i class="bi bi-plus-circle ms-1"></i> تعریف سریع کالا / خدمت
-                                                </button>
-                                            }
+                                            <div class="ri-product-row">
+                                                <div class="ri-product-search">
+                                                    <SearchSelect Items="productLookup" Value="form.Items[i].ProductId ?? 0"
+                                                                  ValueChanged="v => OnItemProduct(i, v)"
+                                                                  SearchChanged="query => OnItemProductSearch(form.Items[i], query)" RemoteSearch="true"
+                                                                  Placeholder="جستجوی کالا یا خدمت…" CssClass="form-select-sm" />
+                                                </div>
+                                                @if (CanQuickCreateProduct)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-primary ri-quick-product" data-quick-product-open="repair"
+                                                            title="تعریف سریع کالا / خدمت" aria-label="تعریف سریع کالا / خدمت"
+                                                            disabled="@saving" @onclick="() => OpenQuickProduct(form.Items[i])">
+                                                        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                                                    </button>
+                                                }
+                                            </div>
                                             @if (GetItemProduct(i) is { } selectedProduct)
                                             {
                                                 <div class="ri-hint">
@@ -810,7 +815,7 @@
                                         </div>
                                     </td>
                                     <td class="text-center">
-                                        <button type="button" class="btn btn-sm btn-light" title="حذف ردیف" @onclick="() => RemoveItem(i)"><i class="bi bi-x-lg text-danger"></i></button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger ri-remove" title="حذف ردیف" aria-label="حذف ردیف" @onclick="() => RemoveItem(i)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
                                     </td>
                                 </tr>
                             }

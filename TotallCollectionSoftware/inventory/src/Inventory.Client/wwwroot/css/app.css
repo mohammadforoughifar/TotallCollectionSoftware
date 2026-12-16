@@ -1130,6 +1130,12 @@ a { text-decoration: none; }
 
 /* سلول: پشتهٔ عمودی با فاصلهٔ ثابت تا همهٔ ردیف‌های هم‌ستون هم‌تراز بمانند */
 .ri-cell { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+/* ورودی‌های ردیف حتی با وجود راهنما یا گزینه‌های گارانتی هم‌تراز بمانند. */
+.table.repair-items-table tbody td { vertical-align: top; }
+.ri-product-row { display: flex; align-items: flex-start; gap: .25rem; min-width: 0; }
+.ri-product-search { flex: 1 1 0; min-width: 0; }
+.ri-quick-product { flex: 0 0 31px; min-height: 31px; padding: .2rem; }
+.ri-remove { display: inline-grid; place-items: center; width: 31px; height: 31px; padding: 0; }
 .ri-hint {
     font-size: .68rem;
     line-height: 1.45;
