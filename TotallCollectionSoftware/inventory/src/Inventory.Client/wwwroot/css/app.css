@@ -469,8 +469,8 @@ a { text-decoration: none; }
 
 /* ---------- تقویم / انتخاب تاریخ شمسی ---------- */
 .date-picker { position: relative; }
-/* منوی شناور: جای‌گذاری دقیق (top/left) توسط استایل inline انجام می‌شود
-   (Popover.CalendarStyle بر اساس نقطه کلیک) — هیچ‌گاه زیر کارت‌ها نمی‌رود */
+/* منوی شناور: موقعیت با dpPlace تنظیم می‌شود؛ در صفحهٔ کوتاه، هدر و فوتر
+   هنگام اسکرولِ روزها در دسترس می‌مانند. */
 .dp-popover {
     position: fixed;
     z-index: 4500;
@@ -480,8 +480,14 @@ a { text-decoration: none; }
     box-shadow: var(--shadow-lg);
     padding: 1rem;
     width: 292px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
 }
 .dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .6rem; }
+.dp-head, .dp-footer { position: sticky; z-index: 2; background: #fff; }
+.dp-head { top: 0; box-shadow: 0 -.3rem 0 .3rem #fff; }
+.dp-footer { bottom: 0; box-shadow: 0 .3rem 0 .3rem #fff; }
 .dp-month-label { font-weight: 700; font-size: .95rem; }
 .dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
 .dp-weekday { font-size: .7rem; color: var(--text-muted); padding: .3rem 0; font-weight: 600; }

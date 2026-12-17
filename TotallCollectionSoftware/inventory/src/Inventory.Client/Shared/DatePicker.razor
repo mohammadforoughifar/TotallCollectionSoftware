@@ -8,6 +8,8 @@
                value="@Text"
                placeholder="@(string.IsNullOrWhiteSpace(Placeholder) ? "1403/05/12" : Placeholder)"
                @oninput="OnInput"
+               @onpointerdown="OnInputPointerDown"
+               @onclick="OnInputClick"
                @onfocus="OnFocus"
                @onblur="OnBlur" />
         @if (AllowClear && Value.HasValue)
@@ -23,7 +25,7 @@
 
     @if (open)
     {
-        <div class="dp-popover" style="@_popStyle;z-index:4600" @ref="_pop">
+        <div class="dp-popover" role="group" aria-label="تقویم شمسی" tabindex="0" style="@_popStyle;z-index:4600" @ref="_pop">
             <div class="dp-head">
                 <button class="btn btn-sm btn-light" type="button" @onclick="() => MoveMonth(1)">
                     <i class="bi bi-chevron-right"></i>
@@ -88,7 +90,7 @@
                 </div>
             }
 
-            <div class="d-flex justify-content-between align-items-center mt-3">
+            <div class="dp-footer d-flex justify-content-between align-items-center mt-3">
                 <button class="btn btn-sm btn-outline-primary" type="button" @onclick="SetToday">
                     <i class="bi bi-arrow-counterclockwise ms-1"></i>امروز
                 </button>
@@ -123,6 +125,7 @@
     private string _text = "";
     private DateTime? _last;
     private bool open;
+    private bool _pointerFocus;
     private int viewYear, viewMonth;
 
     /// <summary>کمترین سال شمسی قابل انتخاب (پیش‌فرض ۱۳۹۰ — برای تاریخ تولد ۱۳۰۰ بدهید)</summary>
@@ -175,13 +178,24 @@
         if (dt.HasValue) _ = Notify(dt.Value);
     }
 
+    // با اشاره‌گر، بازشدن را تا کلیک نگه دار تا اسکرولِ خودکار تقویم، همان کلیک را
+    // روی روزی دیگر نیندازد. فوکوسِ صفحه‌کلید همچنان بلافاصله تقویم را باز می‌کند.
+    private void OnInputPointerDown() => _pointerFocus = true;
+
+    private void OnInputClick()
+    {
+        _pointerFocus = false;
+        if (OpenOnFocus && !open) Toggle();
+    }
+
     private void OnFocus()
     {
-        if (OpenOnFocus && !open) Toggle();
+        if (OpenOnFocus && !open && !_pointerFocus) Toggle();
     }
 
     private async Task OnBlur()
     {
+        _pointerFocus = false;
         if (OpenOnFocus && open)
         {
             await Task.Delay(160);
@@ -282,16 +296,16 @@
     private bool _needPlace;
 
     private const string DpJs = @"
-        window.dpPlaceV = 2;
+        window.dpPlaceV = 5;
         window.dpPlace = function (anchor, pop, allowScroll) {
             try {
                 if (!anchor || !pop) return false;
                 if (!window._dpBound) {
                     window._dpBound = true;
-                    var rp = function () {
-                        // جای‌گذاری مجدد هنگام اسکرول/تغییر اندازه فقط موقعیت را تازه می‌کند
-                        // و هرگز دوباره اسکرول نمی‌کند؛ وگرنه هر رویداد اسکرول یک اسکرول تازه
-                        // راه می‌انداخت و تقویم در همان جای فشرده گیر می‌کرد.
+                    var rp = function (ev) {
+                        // اسکرولِ خودِ تقویم تغییر چیدمان نیست؛ موقعیت یا اسکرول آن را ریست نکن.
+                        var target = ev && ev.target;
+                        if (target && typeof target.closest === 'function' && target.closest('.dp-popover')) return;
                         document.querySelectorAll('.dp-popover').forEach(function (p) {
                             if (p.style.visibility === 'visible' && p._dpAnchor) window.dpPlace(p._dpAnchor, p, false);
                         });
@@ -304,55 +318,118 @@
                     }
                 }
                 var r = anchor.getBoundingClientRect();
-                // صفحه‌کلید/زوم موبایل فقط visualViewport را کوچک یا جابه‌جا می‌کند؛
-                // innerHeight به‌تنهایی می‌تواند تقویم را بیرون فضای قابل دید قرار دهد.
+                // صفحه‌کلید/زوم موبایل فقط visualViewport را کوچک یا جابه‌جا می‌کند.
                 var vp = window.visualViewport;
                 var m = 8, vl = vp ? vp.offsetLeft : 0, vt = vp ? vp.offsetTop : 0;
                 var vw = vp ? vp.width : window.innerWidth, vh = vp ? vp.height : window.innerHeight;
                 var vr = vl + vw, vb = vt + vh;
-                pop.style.width = ''; // پس از چرخش/بزرگ‌شدن صفحه عرض محدود قبلی باقی نماند
-                pop.style.maxHeight = '';
-                pop.style.overflowY = 'auto';
+                var inDialog = anchor.closest && anchor.closest('.modal, [data-shop-dialog], .catord-cart');
+                var stickyBottom = 0, bottomNav = 0;
+                if (!inDialog && document.querySelector) {
+                    var tabbar = document.querySelector('.tabbar');
+                    if (tabbar && tabbar.getClientRects().length) {
+                        var tr = tabbar.getBoundingClientRect();
+                        if (tr.top <= vt + 70 && tr.bottom > vt) stickyBottom = tr.bottom - vt;
+                    }
+                    var nav = document.querySelector('.app-bottom-nav');
+                    if (nav && nav.getClientRects().length) {
+                        var nr = nav.getBoundingClientRect();
+                        if (nr.bottom >= vb - 1 && nr.top < vb) bottomNav = vb - nr.top;
+                    }
+                }
+                var safeTop = Math.min(vt + Math.max(m, stickyBottom + m), vb - m);
+                var safeBottom = Math.max(safeTop, vb - m - bottomNav);
+                var keepScroll = pop.scrollTop || 0;
+                // عرض را فقط هنگام اولین جاگذاری یا تغییر اندازه پاک می‌کنیم؛ پاک‌کردن آن
+                // در هر اسکرول، تقویم را دوباره چیدمان می‌کند و اسکرول داخلی را صفر می‌کند.
+                if (pop._dpViewportWidth !== vw) {
+                    pop.style.width = '';
+                    pop._dpViewportWidth = vw;
+                }
                 var pw = pop.offsetWidth || 292;
-                if (pw > vw - m * 2) { pw = Math.max(0, vw - m * 2); pop.style.width = pw + 'px'; }
-
-                // تقویم همیشه زیر همان فیلد می‌ماند؛ در صفحهٔ کوتاه/گوشی، خود فیلد را
-                // به ابتدای فضای دید می‌آوریم تا تقویم مجبور نشود بالای فیلد باز شود.
-                var naturalHeight = pop.scrollHeight || pop.offsetHeight || 400;
+                if (pw > vw - m * 2) {
+                    pw = Math.max(0, vw - m * 2);
+                    if (!pop.style.width || Math.abs(parseFloat(pop.style.width) - pw) > .1) pop.style.width = pw + 'px';
+                }
+                if (pop.style.overflowY !== 'auto') pop.style.overflowY = 'auto';
+                if (pop.style.overscrollBehavior !== 'contain') pop.style.overscrollBehavior = 'contain';
+                // scrollHeight با maxHeight هم محتوا را کامل می‌سنجد؛ border را هم حساب می‌کنیم.
+                var border = pop.offsetHeight && pop.clientHeight != null ? pop.offsetHeight - pop.clientHeight : 0;
+                var naturalHeight = pop.scrollHeight ? pop.scrollHeight + Math.max(0, border) : (pop._dpNaturalHeight || pop.offsetHeight || 400);
+                pop._dpNaturalHeight = naturalHeight;
                 var top = r.bottom + 6;
-                var minCalendarHeight = Math.min(naturalHeight, Math.max(180, Math.min(320, vh - m * 2)));
-                var spaceBelow = vb - m - top;
-                if (allowScroll !== false && spaceBelow < minCalendarHeight && typeof anchor.scrollIntoView === 'function') {
-                    // ⚠️ behavior باید 'instant' باشد نه 'auto': بوت‌استرپ روی :root مقدار
-                    // scroll-behavior:smooth گذاشته و 'auto' همان اسکرول نرمِ متحرک است؛
-                    // در آن صورت getBoundingClientRect بلافاصله بعد، موقعیتِ «قبل از
-                    // اسکرول» را برمی‌گرداند و تقویم با ارتفاعِ فشرده همان‌جا می‌ماند
-                    // (روزهای پایانی ماه و دکمهٔ «امروز» بریده می‌شد).
-                    // فیلد زیر نوار بالای چسبان (۶۶px) نرود:
-                    if (anchor.style) { try { anchor.style.scrollMarginTop = '76px'; } catch (e0) { } }
+                var safeHeight = Math.max(0, safeBottom - safeTop);
+                var minCalendarHeight = Math.min(naturalHeight, Math.max(180, Math.min(320, safeHeight)));
+                var targetHeight = safeHeight >= naturalHeight ? naturalHeight : minCalendarHeight;
+                var spaceBelow = safeBottom - Math.max(safeTop, top);
+                if (allowScroll !== false && spaceBelow < targetHeight && typeof anchor.scrollIntoView === 'function') {
+                    // 'auto' زیر CSSِ بوت‌استرپ اسکرول نرم است و موقعیت بلافاصله قدیمی می‌ماند.
+                    // فیلد هم زیر نوارهای چسبان نرود؛ در تب‌های بدون نوار مقدار قبلی حفظ می‌شود.
+                    if (anchor.style) { try { anchor.style.scrollMarginTop = (stickyBottom ? stickyBottom + m : 76) + 'px'; } catch (e0) { } }
                     try { anchor.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' }); } catch (e) { }
                     r = anchor.getBoundingClientRect();
                     top = r.bottom + 6;
-                    // در مرورگرهای قدیمی‌تر که اسکرول ناگهانی پشتیبانی نمی‌شود، یک بار
-                    // پس از نشستن اسکرول، جای‌گذاری را تازه می‌کنیم (بدون اسکرول دوباره)؛
-                    // فراخوانی دوباره با allowScroll=false وارد این شاخه نمی‌شود.
+                    // مرورگرهای قدیمی ممکن است اسکرول را ناهمزمان انجام دهند؛ فقط جای‌گذاری مجدد.
                     if (typeof requestAnimationFrame === 'function') {
                         requestAnimationFrame(function () { window.dpPlace(anchor, pop, false); });
                     }
                 }
-                top = Math.max(vt + m, top);
-                var availableBelow = Math.max(0, vb - m - top);
-                pop.style.maxHeight = availableBelow + 'px';
-                pop.style.overflowY = 'auto';
+                top = Math.max(safeTop, top);
+                var availableBelow = Math.max(0, safeBottom - top);
+                var availableAbove = Math.max(0, r.top - 6 - safeTop);
+                if (allowScroll !== false && availableBelow < targetHeight && availableAbove < naturalHeight &&
+                    (safeHeight >= naturalHeight || availableBelow + availableAbove >= minCalendarHeight) &&
+                    typeof anchor.scrollIntoView === 'function') {
+                    // وقتی آخرین سفارش در میانهٔ صفحه مانده و اسکرول به پایین تمام شده،
+                    // کمی به بالا برگرد تا بالای فیلد برای کل تقویم جا باز شود.
+                    if (anchor.style) { try { anchor.style.scrollMarginBottom = (bottomNav + m) + 'px'; } catch (e1) { } }
+                    try { anchor.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'instant' }); } catch (e) { }
+                    r = anchor.getBoundingClientRect();
+                    top = Math.max(safeTop, r.bottom + 6);
+                    availableBelow = Math.max(0, safeBottom - top);
+                    availableAbove = Math.max(0, r.top - 6 - safeTop);
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(function () { window.dpPlace(anchor, pop, false); });
+                    }
+                }
+                var above = availableBelow < naturalHeight && availableAbove > availableBelow;
+                var available = Math.min(safeHeight, above ? availableAbove : availableBelow);
+                // اگر در لپ‌تاپِ کوچک هر دو طرف کم‌جا هستند و صفحه هم نمی‌تواند حرکت کند،
+                // تقویم را در کل فضای امن باز کن؛ فقط در صورت نیاز بخشی از فیلد را می‌پوشاند.
+                if (Math.max(availableBelow, availableAbove) < naturalHeight &&
+                    (safeHeight >= naturalHeight || Math.max(availableBelow, availableAbove) < 180 ||
+                     safeHeight < 280 && safeHeight - Math.max(availableBelow, availableAbove) <= r.bottom - r.top + 12)) {
+                    available = Math.max(available, Math.min(naturalHeight, safeHeight));
+                }
+                if (above) top = r.top - 6 - Math.min(naturalHeight, available);
+                top = Math.max(safeTop, Math.min(top, safeBottom - Math.min(naturalHeight, available)));
+                if (!pop.style.maxHeight || Math.abs(parseFloat(pop.style.maxHeight) - available) > .1) pop.style.maxHeight = available + 'px';
                 // راست‌چین با همان فیلد و محدود به فضای قابل دید، نه اندازهٔ صفحهٔ پشت صفحه‌کلید.
                 var left = r.right - pw;
                 if (left < vl + m) left = Math.max(vl + m, Math.min(r.left, vr - pw - m));
                 if (left + pw > vr - m) left = Math.max(vl + m, vr - pw - m);
+                pop._dpLeft = left;
+                // اگر یک جد transform/filter دارد، position:fixed نسبت به آن است نه viewport.
+                var origin = (window.fixedOrigin && window.fixedOrigin(pop)) || { left: 0, top: 0 };
+                if (!window.fixedOrigin && window.getComputedStyle && pop.parentElement) {
+                    for (var node = pop.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+                        var cs = window.getComputedStyle(node);
+                        if ((cs.transform && cs.transform !== 'none') || (cs.perspective && cs.perspective !== 'none') ||
+                            (cs.filter && cs.filter !== 'none') || (cs.backdropFilter && cs.backdropFilter !== 'none') ||
+                            (cs.webkitBackdropFilter && cs.webkitBackdropFilter !== 'none') || /paint|layout|strict|content/.test(cs.contain || '') ||
+                            /transform|filter|perspective/.test(cs.willChange || '')) {
+                            var cr = node.getBoundingClientRect();
+                            origin = { left: cr.left + (node.clientLeft || 0), top: cr.top + (node.clientTop || 0) };
+                            break;
+                        }
+                    }
+                }
+                left -= origin.left; top -= origin.top;
                 pop.style.position = 'fixed';
                 pop.style.top = Math.round(top) + 'px';
                 pop.style.left = Math.round(left) + 'px';
                 pop.style.right = 'auto';
-                pop._dpLeft = left;
+                if (keepScroll && pop.scrollTop !== keepScroll) pop.scrollTop = keepScroll;
                 pop.style.visibility = 'visible';
                 pop._dpAnchor = anchor;
                 return true;
@@ -381,22 +458,27 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (open && _needPlace)
+        if (open)
         {
+            var allowScroll = _needPlace;
             _needPlace = false;
             try
             {
                 // نسخهٔ اسکریپت هم بررسی می‌شود تا منطقِ قدیمیِ باقی‌مانده در window
                 // (بدون رفرش کامل صفحه) با نسخهٔ تازه جایگزین شود.
-                var has = await JS.InvokeAsync<bool>("eval", "window.dpPlaceV === 2 && typeof window.dpPlace === 'function'");
+                var has = await JS.InvokeAsync<bool>("eval", "window.dpPlaceV === 5 && typeof window.dpPlace === 'function'");
                 if (!has) await JS.InvokeVoidAsync("eval", DpJs);
-                await JS.InvokeVoidAsync("dpPlace", _inputGroup, _pop);
+                if (allowScroll) await JS.InvokeVoidAsync("dpPlace", _inputGroup, _pop);
+                else await JS.InvokeVoidAsync("dpPlace", _inputGroup, _pop, false);
             }
             catch
             {
                 // اگر جاوااسکریپت در دسترس نبود، حداقل با موقعیت پیش‌فرض CSS دیده شود
-                _popStyle = "";
-                StateHasChanged();
+                if (_popStyle.Length > 0)
+                {
+                    _popStyle = "";
+                    StateHasChanged();
+                }
             }
         }
     }
