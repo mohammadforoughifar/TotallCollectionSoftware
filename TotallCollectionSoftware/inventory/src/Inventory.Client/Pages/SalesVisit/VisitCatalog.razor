@@ -207,7 +207,8 @@
                     {
                         <button class="catord-cart-clear" @onclick="ClearCart" title="خالی کردن سبد"><i class="bi bi-trash"></i></button>
                     }
-                    <button class="catord-cart-close d-lg-none" @onclick="() => cartOpen = false"><i class="bi bi-x-lg"></i></button>
+                    <button type="button" class="catord-cart-close d-xl-none" title="بستن سبد" aria-label="بستن سبد"
+                            @onclick="() => cartOpen = false"><i class="bi bi-x-lg"></i></button>
                 </div>
 
                 <div class="catord-cart-meta">

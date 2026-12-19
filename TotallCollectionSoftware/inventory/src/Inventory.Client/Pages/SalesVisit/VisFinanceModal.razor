@@ -304,8 +304,8 @@
 
                         @if (installments.Count > 0)
                         {
-                            <div class="table-responsive">
-                                <table class="table table-sm align-middle mb-1">
+                            <div class="table-responsive vis-installments">
+                                <table class="table table-sm align-middle mb-1" role="table">
                                     <thead>
                                         <tr>
                                             <th>قسط</th><th>سررسید</th><th class="text-start">مبلغ (ریال)</th>
@@ -316,17 +316,17 @@
                                         @for (var i = 0; i < installments.Count; i++)
                                         {
                                             var idx = i;
-                                            <tr data-fin-inst-row="@idx">
-                                                <td class="num">قسط @Fa.Digits(idx + 1)</td>
-                                                <td style="max-width:170px"><DatePicker @bind-Value="instDates[idx]" /></td>
-                                                <td class="text-start">
+                                            <tr data-fin-inst-row="@idx" role="row">
+                                                <td class="num" role="cell">قسط @Fa.Digits(idx + 1)</td>
+                                                <td class="vis-inst-date" data-label="سررسید" role="cell"><DatePicker @bind-Value="instDates[idx]" /></td>
+                                                <td class="text-start vis-inst-amount" data-label="مبلغ (ریال)" role="cell">
                                                     <input class="form-control form-control-sm num" value="@instAmounts[idx]"
                                                            @oninput="e => instAmounts[idx] = Fa.FormatTyping(e.Value?.ToString())"
                                                            inputmode="numeric" dir="ltr" />
                                                 </td>
-                                                <td class="text-start"><b class="num text-primary" data-fin-rem-inst="@idx">@Fa.Money(RemainingAfterInstallment(idx))</b></td>
-                                                <td>
-                                                    <button type="button" class="btn btn-sm btn-light" data-fin-remove-inst="@idx" @onclick="() => RemoveInstallment(idx)">
+                                                <td class="text-start vis-inst-remaining" data-label="باقی‌مانده" role="cell"><b class="num text-primary" data-fin-rem-inst="@idx">@Fa.Money(RemainingAfterInstallment(idx))</b></td>
+                                                <td class="vis-inst-actions" role="cell">
+                                                    <button type="button" class="btn btn-sm btn-light" title="حذف قسط" aria-label="حذف قسط" data-fin-remove-inst="@idx" @onclick="() => RemoveInstallment(idx)">
                                                         <i class="bi bi-x-lg text-danger"></i>
                                                     </button>
                                                 </td>

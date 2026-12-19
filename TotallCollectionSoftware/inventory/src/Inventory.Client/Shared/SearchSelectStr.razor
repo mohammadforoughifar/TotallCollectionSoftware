@@ -11,6 +11,7 @@
            placeholder="@Placeholder"
            @ref="_input"
            @onfocus="OnFocus"
+           @onclick="OnClick"
            @oninput="OnInput"
            @onkeydown="OnKeyDown"
            @onfocusout="OnBlur" />
@@ -61,7 +62,7 @@
     [Parameter] public bool AdvanceOnEnter { get; set; }
     [Parameter] public bool ShowAllOnFocus { get; set; }
     [Parameter] public bool ConstrainToModal { get; set; }
-    private bool showAll, focused;
+    private bool showAll, focused, opening;
     protected override void OnParametersSet()
     {
         if (!focused) query = Value ?? "";
@@ -100,17 +101,12 @@
         }
     }
 
+    // انتخاب با mousedown فوکوس را نگه می‌دارد؛ کلیک دوباره باید منوی بسته را باز کند.
+    private Task OnClick() => !open && !opening ? OnFocus() : Task.CompletedTask;
+
     private async Task OnFocus()
     {
         focused = true;
-        try
-        {
-            var r = await JS.InvokeAsync<UiRect>("uiRect", _input);
-            (_mTop, _mLeft, _mWidth) = Popover.Below(r);
-        }
-        catch (JSException) { }
-        if (!focused) return;
-        open = true;
         showAll = ShowAllOnFocus;
         highlightIndex = 0;
         if (!string.IsNullOrEmpty(Value))
@@ -119,6 +115,22 @@
             var idx = filtered.IndexOf(Value);
             if (idx >= 0) highlightIndex = idx;
         }
+        await OpenMenu();
+        if (!focused) open = false;
+    }
+
+    private async Task OpenMenu()
+    {
+        if (open || opening) return;
+        opening = true;
+        try
+        {
+            var r = await JS.InvokeAsync<UiRect>("uiRect", _input);
+            (_mTop, _mLeft, _mWidth) = Popover.Below(r);
+            open = true;
+        }
+        catch (JSException) { open = true; }
+        finally { opening = false; }
     }
 
     private void CloseMenu() => open = false;
@@ -133,16 +145,7 @@
             await ValueChanged.InvokeAsync(query);
         }
         highlightIndex = 0;
-        if (!open)
-        {
-            try
-            {
-                var r = await JS.InvokeAsync<UiRect>("uiRect", _input);
-                (_mTop, _mLeft, _mWidth) = Popover.Below(r);
-            }
-            catch (JSException) { }
-            open = true;
-        }
+        if (!open) await OpenMenu();
     }
 
     private async Task OnKeyDown(KeyboardEventArgs e)

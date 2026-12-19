@@ -227,6 +227,7 @@ else
                                                 <input class="form-control form-control-sm vis-combo-input"
                                                        value="@ComboText(l)" placeholder="جستجوی کالا…" autocomplete="off"
                                                        @onfocus="@(() => OpenCombo(l))"
+                                                       @onclick="@(() => OnComboClick(l))"
                                                        @oninput="e => OnComboInput(l, e.Value?.ToString())"
                                                        @onkeydown="e => OnComboKey(l, e)" />
                                                 @if (IsComboOpen(l))
@@ -470,14 +471,14 @@ else
                                 <label class="form-label fs-8">نوع دریافت نقدی</label>
                                 <SearchSelect Items="CashTypeLookup" Value="@((int)CashKind + 1)"
                                               ValueChanged="OnCashTypePicked" AllowClear="false"
-                                              ConstrainToModal="true" />
+                                              ShowAllOnFocus="true" ConstrainToModal="true" />
                             </div>
                             <div class="col-12 col-md-4">
                                 <label class="form-label fs-8">صندوق/بانک/کارتخوان</label>
                                 <div class="vis-pay-account" data-vis-cash-account>
                                     <SearchSelect Items="@CashAccountLookup" Value="@(trsAccountId ?? 0)"
                                                   ValueChanged="OnCashAccountPicked" Placeholder="انتخاب صندوق/بانک/کارتخوان…"
-                                                  ConstrainToModal="true" />
+                                                  ShowAllOnFocus="true" ConstrainToModal="true" />
                                     <button type="button" class="btn btn-outline-primary"
                                             title="تعریف صندوق/بانک جدید" aria-label="تعریف صندوق/بانک جدید"
                                             @onclick="() => OpenQuickBank(CashKind == CashType.Cash ? TreasuryAccountKind.Cash : TreasuryAccountKind.Bank)">
@@ -526,7 +527,7 @@ else
                                         <SearchSelectStr Items="@ChequeBankNames" Value="@(cheques[i].BankName ?? "")"
                                                          ValueChanged="@(name => cheques[i].BankName = name)"
                                                          Placeholder="نام بانک…" AllowCustomValue="true"
-                                                         ConstrainToModal="true" />
+                                                         ShowAllOnFocus="true" ConstrainToModal="true" />
                                         <button type="button" class="btn btn-outline-primary" title="افزودن بانک"
                                                 aria-label="افزودن بانک" @onclick="() => OpenChequeBank(i)">
                                             <i class="bi bi-plus-lg"></i>
@@ -602,8 +603,8 @@ else
                         </div>
                         @if (installments.Count > 0)
                         {
-                            <div class="vis-inst-table">
-                                <table class="table table-sm align-middle mb-1">
+                            <div class="vis-inst-table vis-installments">
+                                <table class="table table-sm align-middle mb-1" role="table">
                                     <thead>
                                         <tr>
                                             <th>قسط</th><th>سررسید</th><th class="text-start">مبلغ (ریال)</th>
@@ -614,19 +615,19 @@ else
                                         @for (var ii = 0; ii < installments.Count; ii++)
                                         {
                                             var i = ii;
-                                            <tr data-vis-inst-row="@i">
-                                                <td class="num">قسط @Fa.Digits(i + 1)</td>
-                                                <td style="max-width:170px"><DatePicker @bind-Value="instDates[i]" /></td>
-                                                <td class="text-start">
+                                            <tr data-vis-inst-row="@i" role="row">
+                                                <td class="num" role="cell">قسط @Fa.Digits(i + 1)</td>
+                                                <td class="vis-inst-date" data-label="سررسید" role="cell"><DatePicker @bind-Value="instDates[i]" /></td>
+                                                <td class="text-start vis-inst-amount" data-label="مبلغ (ریال)" role="cell">
                                                     <input class="form-control form-control-sm num" value="@instAmounts[i]"
                                                            @oninput="e => instAmounts[i] = Fa.FormatTyping(e.Value?.ToString())"
                                                            inputmode="numeric" dir="ltr" />
                                                 </td>
-                                                <td class="text-start">
+                                                <td class="text-start vis-inst-remaining" data-label="باقی‌مانده" role="cell">
                                                     <b class="num text-primary" data-vis-rem-inst="@i">@Fa.Money(Math.Abs(RemainingAfterInstallment(i)))</b>
                                                 </td>
-                                                <td>
-                                                    <button type="button" class="btn btn-sm btn-light"
+                                                <td class="vis-inst-actions" role="cell">
+                                                    <button type="button" class="btn btn-sm btn-light" title="حذف قسط" aria-label="حذف قسط"
                                                             data-vis-remove-inst="@i" @onclick="() => RemoveInstallment(i)">
                                                         <i class="bi bi-x-lg text-danger"></i>
                                                     </button>
@@ -1754,8 +1755,12 @@ else
 
     private List<LookupItem> ComboMatches() => productLookup;
 
+    // پس از انتخاب، فوکوس روی ورودی می‌ماند؛ کلیک دوباره باید منوی بسته را باز کند.
+    private Task OnComboClick(VisOrderLineDto l) => IsComboOpen(l) ? Task.CompletedTask : OpenCombo(l);
+
     private async Task OpenCombo(VisOrderLineDto l)
     {
+        if (IsComboOpen(l)) return;
         comboLine = l;
         comboQuery = "";
         _comboDebounce?.Cancel();

@@ -13,6 +13,7 @@
            placeholder="@Placeholder"
            @ref="_input"
            @onfocus="OnFocus"
+           @onclick="OnClick"
            @oninput="OnInput"
            @onkeydown="OnKeyDown"
            @onfocusout="OnBlur" />
@@ -227,14 +228,15 @@
         RebuildMatches();
     }
 
-    private bool focused;
+    private bool focused, opening;
+
+    // انتخاب با mousedown فوکوس را نگه می‌دارد؛ کلیک دوباره باید منوی بسته را باز کند.
+    private Task OnClick() => !open && !opening ? OnFocus() : Task.CompletedTask;
 
     private async Task OnFocus()
     {
         focused = true;
         showAll = ShowAllOnFocus;
-        await OpenMenu();
-        if (!focused) { open = false; return; }
         highlightIndex = 0;
         if (Value > 0)
         {
@@ -252,19 +254,24 @@
             RebuildMatches(); // منوی خالی: فهرست کامل (محدود به MaxVisible)
         }
 
+        await OpenMenu();
+        if (!focused) { open = false; return; }
         if (string.IsNullOrWhiteSpace(query) && SearchChanged.HasDelegate)
             await SearchChanged.InvokeAsync(query);
     }
 
     private async Task OpenMenu()
     {
+        if (open || opening) return;
+        opening = true;
         try
         {
             var r = await JS.InvokeAsync<UiRect>("uiRect", _input);
             (_mTop, _mLeft, _mWidth) = Popover.Below(r);
+            open = true;
         }
-        catch (JSException) { }
-        open = true;
+        catch (JSException) { open = true; }
+        finally { opening = false; }
     }
 
     /// <summary>
@@ -300,8 +307,7 @@
         {
             if (e.Key is "ArrowDown" or "ArrowUp")
             {
-                await OpenMenu();
-                highlightIndex = 0;
+                await OnFocus();
                 return;
             }
             return;
