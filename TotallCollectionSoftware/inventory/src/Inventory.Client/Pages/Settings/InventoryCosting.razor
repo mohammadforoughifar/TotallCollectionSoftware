@@ -1,0 +1,46 @@
+@page "/settings/inventory-costing"
+@inject IApiClient Api
+@inject IToastService Toast
+@inject LayoutState Layout
+
+<PageTitle>تنظیمات انبار و کالا</PageTitle>
+<div class="page-head"><div><h1>تنظیمات انبار و کالا</h1><p class="lead">روش بهایابی مشترک فروشگاه</p></div></div>
+@if (loading)
+{
+    <p>در حال دریافت تنظیمات...</p>
+}
+else if (model is not null)
+{
+    <div class="card"><div class="card-body">
+        <label class="form-label" for="inventory-costing-method">روش بهای تمام‌شده</label>
+        <select id="inventory-costing-method" class="form-select" @bind="model.Method" disabled="@(model.Locked || saving)">
+            <option value="Average">میانگین موزون</option>
+            <option value="FIFO">اولین صادره از اولین وارده (FIFO)</option>
+            <option value="LIFO">اولین صادره از آخرین وارده (LIFO)</option>
+        </select>
+        <p class="text-muted mt-2">@(model.Locked ? "پس از ثبت نخستین گردش عملیاتی، روش بهایابی قابل تغییر نیست." : "موجودی اولیه روش را قفل نمی‌کند؛ پس از نخستین گردش عملیاتی تغییر روش ممکن نیست.")</p>
+        <button class="btn btn-primary" @onclick="Save" disabled="@(model.Locked || saving)">ذخیره</button>
+    </div></div>
+}
+@code {
+    private Inventory.Shared.Dtos.ShopCostingMethodDto? model;
+    private bool loading = true, saving;
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle("تنظیمات انبار و کالا");
+        try { model = await Api.GetAsync<Inventory.Shared.Dtos.ShopCostingMethodDto>("api/settings/inventory-costing"); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+    private async Task Save()
+    {
+        saving = true;
+        try
+        {
+            model = await Api.PutAsync<Inventory.Shared.Dtos.ShopCostingMethodDto>("api/settings/inventory-costing", model);
+            Toast.Success("روش بهایابی ذخیره شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { saving = false; }
+    }
+}

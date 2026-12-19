@@ -64,7 +64,7 @@ public static class ShopSections
         new("Sale",            "فروش (فاکتور فروش)",                       "bi-cart3",          true,
             Array.Empty<string>(), ["orders/sale"]),
 
-        new("Scrap", "ضایعات", "bi-trash3", true, Array.Empty<string>(), ["shop/scrap"]),
+        new("Scrap", "ضایعات", "bi-trash3", true, Array.Empty<string>(), ["shop/scrap", "operations/reports/scrap"]),
 
         new("GoodsIssue",      "بیجک (حوالهٔ تحویل کالا)",                 "bi-box-seam",       true,
             Array.Empty<string>(), ["goods-issues"]),
@@ -135,7 +135,7 @@ public static class ShopSections
         All.ToDictionary(s => s.Key, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>همهٔ اکشن‌های ماژول <c>Shop</c> — برای همگام‌سازی جدول Permissions.</summary>
-    public static string[] AllActions => All.SelectMany(s => s.Actions).ToArray();
+    public static string[] AllActions => All.SelectMany(s => s.Actions).Append("Costing.Manage").ToArray();
 
     public static ShopSection? ByKey(string? key) =>
         key is not null && ByKeyMap.TryGetValue(key, out var s) ? s : null;

@@ -4,23 +4,52 @@
 @inject IToastService Toast
 @inject LayoutState Layout
 @inject IJSRuntime JS
+@inject ICompanyProfileService ProfileSvc
 
 <PageTitle>ضایعات</PageTitle>
 <div class="page-head">
     <div><h1>ضایعات</h1><p class="lead">ثبت کالای غیرقابل استفاده و کاهش موجودی انبار</p></div>
-    @if (CanManage) { <button class="btn btn-primary me-auto" @onclick="OpenNew"><i class="bi bi-plus-lg"></i> سند ضایعات جدید</button> }
+    @if (CanManage && !showReport) { <button class="btn btn-primary me-auto" @onclick="OpenNew"><i class="bi bi-plus-lg"></i> پیش‌نویس ضایعات جدید</button> }
 </div>
+<div class="d-flex gap-2 flex-wrap mb-3" role="tablist" aria-label="بخش‌های ضایعات">
+    <button type="button" role="tab" aria-selected="@(!showReport)" class="btn @(showReport ? "btn-outline-primary" : "btn-primary")" @onclick="() => showReport = false">اسناد ضایعات</button>
+    <button type="button" role="tab" aria-selected="@showReport" class="btn @(showReport ? "btn-primary" : "btn-outline-primary")" @onclick="() => showReport = true">گزارش ضایعات</button>
+</div>
+@if (showReport)
+{
+    <ScrapReportPanel />
+}
+else
+{
+<div class="card mb-3"><div class="card-header"><strong>پیش‌نویس‌های ضایعات</strong><span class="badge badge-soft-primary me-auto">@draftTotal.Num() پیش‌نویس</span></div><div class="card-body">
+@if (draftLoading) { <div class="text-center py-3">در حال دریافت…</div> }
+else if (drafts.Count == 0) { <div class="text-muted">پیش‌نویسی ثبت نشده است.</div> }
+else {
+    @foreach (var draft in drafts) {
+        <div class="border rounded p-3 mb-2 d-flex flex-wrap align-items-center gap-2">
+            <div><strong>پیش‌نویس @draft.Id.Num()</strong><div class="text-muted">@draft.Date.ToFa() · @draft.Lines.Count.Num() ردیف</div></div>
+            @if (CanManage) { <div class="d-flex flex-wrap gap-2 me-auto">
+                <button type="button" class="btn btn-sm btn-light" disabled="@draftAction" @onclick="() => EditDraft(draft)">ویرایش</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@draftAction" @onclick="() => DeleteDraft(draft)">حذف</button>
+                <button type="button" class="btn btn-sm btn-primary" disabled="@draftAction" @onclick="() => ConfirmDraft(draft)">تأیید و کسر موجودی</button>
+            </div> }
+        </div>
+    }
+    <Pager Page="draftPage" PageCount="DraftPageCount" OnPageChanged="OnDraftPage" />
+}
+</div></div>
 <div class="card"><div class="card-header"><strong>اسناد ضایعات</strong><span class="badge badge-soft-primary me-auto">@total.Num() سند</span></div><div class="card-body">
 @if (loading) { <div class="text-center py-4">در حال دریافت…</div> }
 else if (items.Count == 0) { <div class="empty-state"><i class="bi bi-trash3"></i><h5>سند ضایعاتی ثبت نشده است</h5></div> }
 else {
-<div class="table-responsive grid-desktop"><table class="table align-middle"><thead><tr><th>شماره سند</th><th>تاریخ</th><th>انبار</th><th>کالا</th><th>مقدار</th><th>شرح</th><th>عملیات</th></tr></thead><tbody>
-@foreach (var item in items) { <tr><td>@item.Number</td><td>@item.Date.ToFa()</td><td>@item.WarehouseName</td><td>@item.ProductName</td><td>@item.Quantity.Qty() @item.Unit</td><td>@item.Description</td><td class="text-nowrap"><button type="button" class="btn btn-sm btn-light" @onclick="() => View(item)" title="مشاهده سند"><i class="bi bi-eye"></i> مشاهده</button> <button type="button" class="btn btn-sm btn-light text-primary" @onclick="() => Print(item)" disabled="@printing" title="چاپ سند"><i class="bi bi-printer"></i> چاپ</button></td></tr> }
+<div class="table-responsive grid-desktop"><table class="table align-middle"><thead><tr><th>شماره سند</th><th>تاریخ</th><th>انبار</th><th>کالا</th><th>مقدار</th><th>علت</th><th>شرح</th><th>عملیات</th></tr></thead><tbody>
+@foreach (var item in items) { <tr><td>@item.Number</td><td>@item.Date.ToFa()</td><td>@item.WarehouseName</td><td>@SummaryProduct(item)</td><td>@SummaryQuantity(item)</td><td>@SummaryReason(item)</td><td>@item.Description</td><td class="text-nowrap">@if (CanManage) { <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => OpenReturn(item)">برگشت</button> } <button type="button" class="btn btn-sm btn-light" @onclick="() => View(item)" title="مشاهده سند"><i class="bi bi-eye"></i> مشاهده</button> <button type="button" class="btn btn-sm btn-light text-primary" @onclick="() => Print(item)" disabled="@printing" title="چاپ سند"><i class="bi bi-printer"></i> چاپ</button></td></tr> }
 </tbody></table></div>
-<div class="d-lg-none">@foreach (var item in items) { <div class="border rounded p-3 mb-2"><strong>@item.Number · @item.ProductName</strong><div>@item.Date.ToFa() · @item.WarehouseName</div><div>مقدار: @item.Quantity.Qty() @item.Unit</div><div class="text-muted">@item.Description</div><div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-light btn-sm" @onclick="() => View(item)"><i class="bi bi-eye"></i> مشاهده</button><button type="button" class="btn btn-light btn-sm text-primary" disabled="@printing" @onclick="() => Print(item)"><i class="bi bi-printer"></i> چاپ</button></div></div> }</div>
+<div class="d-lg-none">@foreach (var item in items) { <div class="border rounded p-3 mb-2"><strong>@item.Number · @SummaryProduct(item)</strong><div>@item.Date.ToFa() · @item.WarehouseName</div><div>مقدار: @SummaryQuantity(item)</div><div>علت: @SummaryReason(item)</div><div class="text-muted">@item.Description</div><div class="d-flex gap-2 mt-2">@if (CanManage) { <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => OpenReturn(item)">برگشت</button> } <button type="button" class="btn btn-light btn-sm" @onclick="() => View(item)"><i class="bi bi-eye"></i> مشاهده</button><button type="button" class="btn btn-light btn-sm text-primary" disabled="@printing" @onclick="() => Print(item)"><i class="bi bi-printer"></i> چاپ</button></div></div> }</div>
 <Pager Page="page" PageCount="PageCount" OnPageChanged="OnPage" />
 }
 </div></div>
+}
 <Modal Visible="viewing is not null" Title="سند ضایعات" OnClose="CloseView">
     <ChildContent>
         @if (viewing is not null)
@@ -29,24 +58,57 @@ else {
                 <div class="col-6"><span class="text-muted">شماره سند</span><div class="fw-bold">@viewing.Number</div></div>
                 <div class="col-6"><span class="text-muted">تاریخ</span><div>@viewing.Date.ToFa()</div></div>
                 <div class="col-6"><span class="text-muted">انبار</span><div>@viewing.WarehouseName</div></div>
-                <div class="col-6"><span class="text-muted">کالا</span><div>@viewing.ProductName</div></div>
-                <div class="col-12"><span class="text-muted">مقدار ضایعات</span><div class="fw-bold">@viewing.Quantity.Qty() @viewing.Unit</div></div>
+                <div class="col-12"><span class="text-muted">اقلام ضایعات</span>
+                    <div class="table-responsive"><table class="table"><thead><tr><th>کالا</th><th>مقدار</th><th>برگشت‌شده</th><th>خالص</th><th>علت</th></tr></thead><tbody>
+                    @foreach (var line in DocumentLines(viewing)) { <tr><td>@line.ProductName</td><td>@line.Quantity.Qty() @line.Unit</td><td>@line.ReturnedQuantity.Qty()</td><td>@line.RemainingQuantity.Qty()</td><td>@(line.Reason ?? "—")</td></tr> }
+                    </tbody></table></div>
+                </div>
                 <div class="col-12"><span class="text-muted">شرح</span><div>@(string.IsNullOrWhiteSpace(viewing.Description) ? "—" : viewing.Description)</div></div>
+                @if (viewing.Returns.Count > 0)
+                {
+                    <div class="col-12"><strong>سابقه برگشت‌ها</strong>
+                        @foreach (var returned in viewing.Returns)
+                        {
+                            <div class="border rounded p-2 mt-2"><div><strong>@returned.Number</strong> · @returned.Date.ToFa()</div>
+                                @foreach (var line in returned.Lines) { <div>@line.ProductName · @line.Quantity.Qty() @line.Unit</div> }
+                                <button type="button" class="btn btn-sm btn-light text-primary mt-1" disabled="@printing" @onclick="() => Print(returned)"><i class="bi bi-printer"></i> چاپ برگشت</button>
+                            </div>
+                        }
+                    </div>
+                }
             </div>
         }
     </ChildContent>
     <Footer><button type="button" class="btn btn-light" @onclick="CloseView">بستن</button>@if (viewing is not null) { <button type="button" class="btn btn-outline-primary" disabled="@printing" @onclick="() => Print(viewing)"><i class="bi bi-printer"></i> چاپ سند</button> }</Footer>
 </Modal>
-<Modal Visible="showForm" Title="ثبت سند ضایعات" OnClose="Close">
+<Modal Visible="returning is not null" Title="برگشت ضایعات" OnClose="CloseReturn">
+<ChildContent>
+    @if (returning is not null)
+    {
+        <p>سند مبدأ: <strong>@returning.Number</strong> · @returning.WarehouseName</p>
+        @if (returnPending is not null) { <div class="alert alert-warning">نتیجه درخواست قبلی نامشخص است؛ برای جلوگیری از ثبت تکراری، همان درخواست را دوباره ارسال کنید.</div> }
+        <fieldset disabled="@(returnBusy || returnPending is not null)">
+            <label class="form-label">تاریخ برگشت</label><DatePicker @bind-Value="returnDate" />
+            <div class="table-responsive mt-3"><table class="table"><thead><tr><th>کالا</th><th>مقدار قابل برگشت</th><th>مقدار برگشت</th></tr></thead><tbody>
+                @foreach (var row in returnRows) { <tr><td>@row.Line.ProductName</td><td>@row.Line.RemainingQuantity.Qty() @row.Line.Unit</td><td><input type="number" class="form-control" min="0" max="@row.Line.RemainingQuantity" step="0.01" @bind="row.Quantity" /></td></tr> }
+            </tbody></table></div>
+        </fieldset>
+    }
+</ChildContent>
+<Footer><button type="button" class="btn btn-light" disabled="@returnBusy" @onclick="CloseReturn">بستن</button><button type="button" class="btn btn-primary" disabled="@returnBusy" @onclick="SubmitReturn">@(returnBusy ? "در حال ثبت…" : returnPending is null ? "ثبت برگشت" : "تلاش مجدد")</button></Footer>
+</Modal>
+<Modal Visible="showForm" Title="پیش‌نویس ضایعات" OnClose="Close">
 <ChildContent>
     <fieldset disabled="@saving">
+    <div class="mb-3"><span class="badge badge-soft-primary">روش قیمت‌گذاری: @CostingMethodTitle</span></div>
+    <div class="card mb-3"><div class="card-header"><strong>اطلاعات سند ضایعات</strong></div><div class="card-body">
     <div class="row g-3">
-        <div class="col-12 col-md-6"><label class="form-label">انبار</label><select class="form-select" value="@form.WarehouseId" @onchange="WarehouseChanged"><option value="0">انتخاب انبار</option>@foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }</select></div>
+        <div class="col-12 col-md-6"><label class="form-label">انبار</label><select class="form-select" value="@form.WarehouseId" @onchange="WarehouseChanged" disabled="@(draftLines.Count > 0)"><option value="0">انتخاب انبار</option>@foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }</select></div>
         <div class="col-12 col-md-6"><label class="form-label">تاریخ سند</label><DatePicker @bind-Value="docDate" /></div>
         <div class="col-12"><label class="form-label">کالا</label>
             @if (form.WarehouseId > 0)
             {
-                <SearchSelect @ref="productCombo" Items="productResults" Value="form.ProductId" ValueChanged="v => form.ProductId = v"
+                <SearchSelect @key="productComboKey" @ref="productCombo" Items="productResults" Value="form.ProductId" ValueChanged="v => form.ProductId = v"
                               SearchChanged="OnProductSearch" RemoteSearch="true" ShowAllOnFocus="true" ConstrainToModal="true"
                               Placeholder="جست‌وجوی کالا با نام یا کد…" />
                 @if (productsLoading) { <div class="form-text">در حال دریافت کالاهای انبار…</div> }
@@ -60,29 +122,63 @@ else {
             @* قاعدهٔ فیلدهای عددی (InvoiceRateInput): صفر «0» نمایش داده می‌شود، با کلیک/فوکوس پاک می‌شود، با خروج خالی به «0» برمی‌گردد *@
             <input class="form-control" inputmode="decimal" dir="ltr" placeholder="0" value="@qtyText"
                    @onfocus="OnQtyFocus" @oninput="OnQtyInput" @onblur="OnQtyBlur" /></div>
+        <div class="col-12"><label class="form-label" for="scrap-reason">علت ضایعات</label>
+            <select id="scrap-reason" class="form-select" @bind="form.ReasonId"><option value="">انتخاب علت</option>@foreach (var reason in reasons) { <option value="@reason.Id">@reason.Name</option> }</select>
+            <div class="input-group mt-2"><input class="form-control" maxlength="120" placeholder="عنوان علت جدید" @bind="newReason" aria-label="عنوان علت جدید" />
+                <button type="button" class="btn btn-outline-primary" disabled="@addingReason" @onclick="AddReason">@(addingReason ? "در حال افزودن…" : "افزودن علت")</button></div>
+        </div>
+        <div class="col-12"><button type="button" class="btn btn-outline-primary" @onclick="AddDraftLine">افزودن ردیف</button></div>
+        <div class="col-12"><div class="table-responsive"><table class="table"><thead><tr><th>کالا</th><th>مقدار</th><th>علت</th><th></th></tr></thead><tbody>
+            @foreach (var line in draftLines) { <tr><td>@line.ProductName</td><td>@line.Quantity.Qty()</td><td>@line.ReasonName</td><td><button type="button" class="btn btn-sm btn-light text-danger" @onclick="() => RemoveDraftLine(line)">حذف</button></td></tr> }
+        </tbody></table></div></div>
         <div class="col-12"><label class="form-label">شرح (اختیاری)</label><textarea class="form-control" maxlength="300" @bind="form.Description"></textarea></div>
-    </div>
-    <p class="text-muted small mt-3 mb-0">پس از ثبت، مقدار ضایعات از موجودی انبار کسر می‌شود.</p>
+    </div></div></div>
+    <p class="text-muted small mt-3 mb-0">ذخیره پیش‌نویس موجودی را تغییر نمی‌دهد؛ پس از بررسی، آن را جداگانه تأیید کنید.</p>
     </fieldset>
 </ChildContent>
-<Footer><button class="btn btn-light" disabled="@saving" @onclick="Close">انصراف</button><button class="btn btn-primary" disabled="@saving" @onclick="Save">@(saving ? "در حال ثبت…" : "ثبت سند")</button></Footer>
+<Footer><button class="btn btn-light" disabled="@(saving || addingReason)" @onclick="Close">انصراف</button><button class="btn btn-primary" disabled="@(saving || addingReason)" @onclick="Save">@(saving ? "در حال ذخیره…" : "ذخیره پیش‌نویس")</button></Footer>
 </Modal>
 
 @code {
     private List<ScrapDocument> items = new();
-    private List<LookupItem> warehouses = new(), productResults = new();
+    private List<ScrapDraftDto> drafts = new();
+    private List<ScrapDraftLineInput> draftLines = new();
+    private readonly Dictionary<int, Guid> confirmationOperations = new();
+    private int? editingDraftId;
+    private string? editingDraftVersion;
+    private int draftPage = 1, draftTotal;
+    private bool draftLoading, draftAction, showReport;
+    private int DraftPageCount => Math.Max(1, (draftTotal + 19) / 20);
+    private List<LookupItem> warehouses = new(), productResults = new(), reasons = new();
+    private string newReason = "";
+    private bool addingReason;
     private ScrapCommand form = new();
     private ScrapDocument? viewing;
+    private ScrapDocument? returning;
+    private sealed class ReturnRow { public ScrapLineDocument Line { get; set; } = new(); public decimal Quantity { get; set; } }
+    private List<ReturnRow> returnRows = new();
+    private ScrapReturnInput? returnPending;
+    private DateTime? returnDate;
+    private bool returnBusy;
     private SearchSelect? productCombo;
+    private int productComboKey;
     private CancellationTokenSource? productSearchCts;
     private string? loadedProductTerm;
     private string qtyText = "0";
+    private string? costingMethod;
+    private string CostingMethodTitle => costingMethod switch
+    {
+        "Average" => "میانگین موزون",
+        "FIFO" => "FIFO",
+        "LIFO" => "LIFO",
+        _ => "در دسترس نیست"
+    };
     private DateTime? docDate = DateTime.Today;
     private int page = 1, total;
     private bool loading, saving, productsLoading, showForm, printing, pendingProductOpen;
     private bool CanManage => Auth.IsAdmin || Auth.HasDirect("Shop.Scrap.Manage");
     private int PageCount => Math.Max(1, (total + 19) / 20);
-    protected override async Task OnInitializedAsync() { Layout.SetTitle("ضایعات"); await Load(); }
+    protected override async Task OnInitializedAsync() { Layout.SetTitle("ضایعات"); await Load(); await LoadDrafts(); }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         // کمبو باکس کالا بلافاصله پس از انتخاب انبار باز می‌شود تا کالاهای همان انبار دیده شوند
@@ -100,18 +196,85 @@ else {
         finally { loading = false; }
     }
     private async Task OnPage(int p) { page = p; await Load(); }
+    private async Task LoadDrafts()
+    {
+        draftLoading = true;
+        try
+        {
+            var result = await Api.GetAsync<PagedResult<ScrapDraftDto>>($"api/shop/scrap/drafts?page={draftPage}&pageSize=20");
+            drafts = result.Items; draftTotal = result.TotalCount;
+            if (draftPage > DraftPageCount) { draftPage = DraftPageCount; await LoadDrafts(); }
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { draftLoading = false; }
+    }
+    private async Task OnDraftPage(int p) { draftPage = p; await LoadDrafts(); }
+    private async Task EditDraft(ScrapDraftDto draft)
+    {
+        if (draftAction) return;
+        draftAction = true;
+        try
+        {
+            var current = await Api.GetAsync<ScrapDraftDto>($"api/shop/scrap/drafts/{draft.Id}");
+            if (current.PostedTransactionId.HasValue) { Toast.Warning("این پیش‌نویس تأیید شده است."); await LoadDrafts(); return; }
+            await OpenNew();
+            if (!showForm) return;
+            editingDraftId = current.Id; editingDraftVersion = current.Version;
+            form.WarehouseId = current.WarehouseId; form.Description = current.Description;
+            docDate = current.Date; draftLines = current.Lines;
+            await LoadProductsAsync("", CancellationToken.None);
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { draftAction = false; }
+    }
+    private async Task DeleteDraft(ScrapDraftDto draft)
+    {
+        if (draftAction || !await JS.InvokeAsync<bool>("confirm", "این پیش‌نویس حذف شود؟")) return;
+        draftAction = true;
+        try
+        {
+            await Api.DeleteAsync($"api/shop/scrap/drafts/{draft.Id}?version={Uri.EscapeDataString(draft.Version ?? "")}");
+            confirmationOperations.Remove(draft.Id);
+            Toast.Success("پیش‌نویس حذف شد."); await LoadDrafts();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { draftAction = false; }
+    }
+    private async Task ConfirmDraft(ScrapDraftDto draft)
+    {
+        if (draftAction || !await JS.InvokeAsync<bool>("confirm", "پیش‌نویس تأیید و موجودی اقلام آن کسر شود؟")) return;
+        draftAction = true;
+        if (!confirmationOperations.TryGetValue(draft.Id, out var operation))
+            confirmationOperations[draft.Id] = operation = Guid.NewGuid();
+        try
+        {
+            var result = await Api.PostAsync<ConfirmScrapDraftResult>($"api/shop/scrap/drafts/{draft.Id}/confirm",
+                new ConfirmScrapDraftInput { Version = draft.Version ?? "", OperationId = operation });
+            confirmationOperations.Remove(draft.Id);
+            Toast.Success($"سند {result.Number} تأیید شد."); page = 1;
+            await LoadDrafts(); await Load();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { draftAction = false; }
+    }
     private async Task OpenNew()
     {
         try
         {
             warehouses = await Api.GetAsync<List<LookupItem>>("api/shop/scrap/warehouses");
-            form = new(); qtyText = "0"; docDate = DateTime.Today; productResults.Clear(); loadedProductTerm = null; pendingProductOpen = false;
+            reasons = await Api.GetAsync<List<LookupItem>>("api/shop/scrap/reasons");
+            newReason = "";
+            costingMethod = null;
+            try { costingMethod = (await Api.GetAsync<ShopCostingMethodDto>("api/shop/scrap/costing-method")).Method; }
+            catch { /* Failure to load the label must not fabricate a method. */ }
+            form = new(); editingDraftId = null; editingDraftVersion = null; draftLines = new();
+            qtyText = "0"; docDate = DateTime.Today; productResults.Clear(); loadedProductTerm = null; pendingProductOpen = false;
             productSearchCts?.Cancel(); productSearchCts = null;
             showForm = true;
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
     }
-    private void Close() { if (!saving) showForm = false; }
+    private void Close() { if (!saving && !addingReason) showForm = false; }
     private async Task WarehouseChanged(ChangeEventArgs e)
     {
         int.TryParse(e.Value?.ToString(), out var id);
@@ -155,6 +318,36 @@ else {
         catch (Exception ex) { Toast.Error(ex.Message); return false; }
         finally { productsLoading = false; }
     }
+    private async Task AddReason()
+    {
+        var name = newReason.Trim();
+        if (addingReason) return;
+        if (name.Length == 0 || name.Length > 120) { Toast.Warning("عنوان علت را وارد کنید."); return; }
+        addingReason = true;
+        try
+        {
+            var reason = await Api.PostAsync<LookupItem>("api/shop/scrap/reasons", new ScrapReasonInput { Name = name });
+            reasons.Add(reason);
+            reasons = reasons.OrderBy(r => r.Name).ToList();
+            form.ReasonId = reason.Id;
+            newReason = "";
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { addingReason = false; }
+    }
+    private void AddDraftLine()
+    {
+        var product = productResults.FirstOrDefault(p => p.Id == form.ProductId);
+        var reason = reasons.FirstOrDefault(r => r.Id == form.ReasonId);
+        if (draftLines.Count >= 100) { Toast.Warning("حداکثر ۱۰۰ ردیف قابل ثبت است."); return; }
+        if (product is null || reason is null || form.Quantity <= 0)
+        { Toast.Warning("کالا، مقدار و علت معتبر را برای ردیف انتخاب کنید."); return; }
+        draftLines.Add(new ScrapDraftLineInput { ProductId = product.Id, ProductName = product.Name,
+            Quantity = form.Quantity, ReasonId = reason.Id, ReasonName = reason.Name });
+        form.ProductId = 0; form.Quantity = 0; form.ReasonId = null; qtyText = "0";
+        productComboKey++;
+    }
+    private void RemoveDraftLine(ScrapDraftLineInput line) => draftLines.Remove(line);
     private void OnQtyFocus() => qtyText = InvoiceRateInput.Focused(form.Quantity);
     private void OnQtyInput(ChangeEventArgs e)
     {
@@ -162,22 +355,115 @@ else {
         form.Quantity = InvoiceRateInput.Value(qtyText);
     }
     private void OnQtyBlur() => qtyText = InvoiceRateInput.AfterBlur(qtyText, form.Quantity);
+    private static string SummaryProduct(ScrapDocument document) => document.Lines.Count > 1 ? $"{document.Lines.Count.Num()} ردیف کالا" : document.ProductName;
+    private static string SummaryQuantity(ScrapDocument document) => document.Lines.Count > 1 ? "جزئیات در مشاهده سند" : $"{document.Quantity.Qty()} {document.Unit}";
+    private static string SummaryReason(ScrapDocument document) => document.Lines.Count > 1 ? "چند علت" : document.Reason ?? "—";
+    private static IEnumerable<ScrapLineDocument> DocumentLines(ScrapDocument document) => document.Lines.Count > 0
+        ? document.Lines
+        : new[] { new ScrapLineDocument { ProductName = document.ProductName, Quantity = document.Quantity, Unit = document.Unit, Reason = document.Reason } };
     private void View(ScrapDocument document) => viewing = document;
     private void CloseView() => viewing = null;
+    private static string ReturnStorageKey(int id) => $"scrap-return-operation:{id}";
+    private async Task OpenReturn(ScrapDocument document)
+    {
+        if (returnBusy) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", ReturnStorageKey(document.Id));
+            var pending = string.IsNullOrWhiteSpace(saved) ? null : System.Text.Json.JsonSerializer.Deserialize<ScrapReturnInput>(saved);
+            if (pending is null && !DocumentLines(document).Any(l => l.RemainingQuantity > 0))
+            { Toast.Warning("مقدار قابل برگشتی برای این سند باقی نمانده است."); return; }
+            returning = document; returnPending = pending; returnDate = pending?.Date ?? DateTime.Today;
+            returnRows = DocumentLines(document).Select(l => new ReturnRow { Line = l,
+                Quantity = pending?.Lines.FirstOrDefault(p => p.OriginalLineId == l.Id)?.Quantity ?? 0 }).ToList();
+        }
+        catch (Exception ex) { Toast.Error("بازیابی درخواست برگشت ممکن نیست: " + ex.Message); }
+    }
+    private void CloseReturn() { if (!returnBusy) returning = null; }
+    private async Task SubmitReturn()
+    {
+        if (returnBusy || returning is null) return;
+        returnBusy = true;
+        if (returnPending is null)
+        {
+            if (returnDate is null || returnRows.Any(r => r.Quantity < 0 || r.Quantity > r.Line.RemainingQuantity) ||
+                !returnRows.Any(r => r.Quantity > 0))
+            { Toast.Warning("تاریخ و مقدار برگشت معتبر را وارد کنید."); returnBusy = false; return; }
+            try
+            {
+                if (!await JS.InvokeAsync<bool>("confirm", "برگشت ثبت و مقدار انتخاب‌شده به موجودی انبار اضافه شود؟")) { returnBusy = false; return; }
+            }
+            catch (Exception ex) { Toast.Error(ex.Message); returnBusy = false; return; }
+            var input = new ScrapReturnInput { OperationId = Guid.NewGuid(), Date = returnDate.Value.Date,
+                Lines = returnRows.Where(r => r.Quantity > 0).Select(r => new ScrapReturnLineInput
+                { OriginalLineId = r.Line.Id, Quantity = r.Quantity }).ToList() };
+            try
+            {
+                // Persist before sending; a lost response or page refresh must reuse this exact operation.
+                await JS.InvokeVoidAsync("localStorage.setItem", ReturnStorageKey(returning.Id), System.Text.Json.JsonSerializer.Serialize(input));
+                returnPending = input;
+            }
+            catch (Exception ex) { Toast.Error("ذخیره شناسه برگشت ممکن نیست؛ درخواستی ارسال نشد: " + ex.Message); returnBusy = false; return; }
+        }
+        try
+        {
+            var result = await Api.PostAsync<ScrapReturnResult>($"api/shop/scrap/{returning.Id}/returns", returnPending);
+            // If clearing storage fails, retry remains safe because the operation is idempotent.
+            await JS.InvokeVoidAsync("localStorage.removeItem", ReturnStorageKey(returning.Id));
+            returnPending = null; returning = null;
+            Toast.Success($"برگشت {result.Number} ثبت شد.");
+            await Load();
+        }
+        catch (ApiException ex) when (ex.RequestRejected)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("localStorage.removeItem", ReturnStorageKey(returning.Id));
+                returnPending = null; returning = null; await Load();
+            }
+            catch { /* Keep the saved operation until it can be resolved safely. */ }
+            Toast.Error(ex.Message);
+        }
+        catch (Exception ex) { Toast.Error("نتیجه برگشت نامشخص است؛ همان درخواست را دوباره امتحان کنید. " + ex.Message); }
+        finally { returnBusy = false; }
+    }
     private async Task Print(ScrapDocument document)
     {
         if (printing) return;
         printing = true;
-        try { if (!await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", ScrapPrint.Build(document))) Toast.Error("پیش‌نمایش چاپ باز نشد."); }
+        try
+        {
+            var paper = await JS.InvokeAsync<string?>("shopPrintPreview.choosePaper");
+            if (paper is null) return;
+            CompanyProfileDto? profile = null;
+            try { profile = await ProfileSvc.GetAsync(); } catch { /* سند بدون اطلاعات شرکت نیز قابل چاپ است. */ }
+            if (!await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", ScrapPrint.Build(document, profile, paper)))
+                Toast.Error("پیش‌نمایش چاپ باز نشد.");
+        }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { printing = false; }
     }
     private async Task Save()
     {
         if (saving) return;
-        if (form.WarehouseId <= 0 || form.ProductId <= 0 || form.Quantity <= 0 || docDate is null) { Toast.Warning("انبار، کالا، تاریخ و مقدار معتبر را وارد کنید."); return; }
-        saving = true; form.Date = docDate.Value.Date;
-        try { var doc = await Api.PostAsync<ScrapDocument>("api/shop/scrap", form); showForm = false; viewing = doc; Toast.Success($"سند {doc.Number} ثبت شد."); page = 1; await Load(); }
+        if (form.WarehouseId <= 0 || docDate is null || draftLines.Count == 0)
+        { Toast.Warning("انبار، تاریخ و دست‌کم یک ردیف معتبر را وارد کنید."); return; }
+        if (form.ProductId > 0 || form.Quantity > 0 || form.ReasonId is > 0)
+        { Toast.Warning("ابتدا ردیف در حال ورود را اضافه یا پاک کنید."); return; }
+        saving = true;
+        try
+        {
+            var input = new ScrapDraftInput { WarehouseId = form.WarehouseId, Date = docDate.Value.Date,
+                Description = form.Description, Version = editingDraftVersion, Lines = draftLines };
+            if (editingDraftId.HasValue)
+            {
+                await Api.PutAsync<ScrapDraftDto>($"api/shop/scrap/drafts/{editingDraftId.Value}", input);
+                confirmationOperations.Remove(editingDraftId.Value);
+            }
+            else await Api.PostAsync<ScrapDraftDto>("api/shop/scrap/drafts", input);
+            showForm = false; Toast.Success("پیش‌نویس ذخیره شد؛ موجودی تغییری نکرد.");
+            draftPage = 1; await LoadDrafts();
+        }
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { saving = false; }
     }

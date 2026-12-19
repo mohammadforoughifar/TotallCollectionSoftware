@@ -10,7 +10,7 @@
 <div class="page-head">
     <div>
         <h1>مدیریت گروه کالا</h1>
-        <p class="lead">ساختار درختی گروه‌ها به همراه روش قیمت‌گذاری هر گروه</p>
+        <p class="lead">ساختار درختی گروه‌ها؛ روش بهایابی در همهٔ کالاها مشترک است.</p>
     </div>
     <div class="ms-auto d-flex gap-2">
         <button class="btn btn-outline-primary" @onclick="ExpandAll" title="باز کردن همه">
@@ -177,14 +177,8 @@
                                 <td class="fw-bold text-primary font-monospace">@(string.IsNullOrWhiteSpace(selected.HierarchyCode) ? (selected.Code ?? "—") : selected.HierarchyCode.FaDigits())</td>
                             </tr>
                             <tr>
-                                <td class="text-muted">روش قیمت‌گذاری</td>
-                                <td>
-                                    <span class="badge badge-soft-primary">@MethodTitle(selected.EffectiveValuation)</span>
-                                    @if (selected.Valuation is null)
-                                    {
-                                        <span class="fs-8 text-muted ms-1">(ارث‌بری از والد / تنظیمات)</span>
-                                    }
-                                </td>
+                                <td class="text-muted">روش قیمت‌گذاری مشترک</td>
+                                <td><span class="badge badge-soft-primary">@MethodTitle(selected.EffectiveValuation)</span></td>
                             </tr>
                             <tr>
                                 <td class="text-muted">تعداد زیرگروه</td>
@@ -289,20 +283,8 @@
                 <input type="number" class="form-control num" @bind="form.SortOrder" />
             </div>
             <div class="col-md-6">
-                <label class="form-label fw-600">نوع قیمت‌گذاری گروه کالا <span class="text-danger">*</span></label>
-                <select class="form-select" @bind="valuationStr">
-                    @if (form.ParentId is not null && form.ParentId > 0)
-                    {
-                        <option value="">— ارث‌بری از گروه والد —</option>
-                    }
-                    <option value="0">میانگین موزون</option>
-                    <option value="1">اولین صادره از اولین وارده (FIFO)</option>
-                    <option value="2">اولین صادره از آخرین وارده (LIFO)</option>
-                </select>
-                <div class="fs-8 text-muted mt-1">
-                    <i class="bi bi-info-circle"></i>
-                    اولویت سیستم: ۱) تعریف کالا ← ۲) گروه کالا ← ۳) انبار ← ۴) تنظیمات کلی
-                </div>
+                <label class="form-label fw-600">روش قیمت‌گذاری مشترک</label>
+                <div class="form-control-plaintext text-muted">روش در تنظیمات انبار و کالا تغییر می‌کند.</div>
             </div>
             <div class="col-md-6">
                 <label class="form-label d-block">وضعیت</label>

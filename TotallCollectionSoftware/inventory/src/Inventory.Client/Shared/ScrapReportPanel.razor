@@ -1,0 +1,80 @@
+@inject IApiClient Api
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+<div class="scrap-report" dir="rtl" @ref="printRoot">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div><h2 class="h5 mb-1">گزارش ضایعات</h2><div class="text-muted small">گردش ضایعات و برگشت در بازه انتخاب‌شده</div></div>
+        <button type="button" class="btn btn-outline-secondary d-print-none" @onclick="Print" disabled="@(loading || report is null)"><i class="bi bi-printer"></i> پیش‌نمایش چاپ</button>
+    </div>
+    <div class="card mb-3 d-print-none"><div class="card-body"><div class="row g-2 align-items-end">
+        <div class="col-12 col-md-3"><label class="form-label">انبار</label><select class="form-select" @bind="warehouseId"><option value="0">همه انبارها</option>@foreach (var w in warehouses) { <option value="@w.Id">@w.Name</option> }</select></div>
+        <div class="col-6 col-md-3"><label class="form-label">از تاریخ</label><DatePicker @bind-Value="from" AllowClear="true" /></div>
+        <div class="col-6 col-md-3"><label class="form-label">تا تاریخ</label><DatePicker @bind-Value="to" AllowClear="true" /></div>
+        <div class="col-12 col-md-3"><button type="button" class="btn btn-primary w-100" disabled="@loading" @onclick="Load">اعمال فیلتر</button></div>
+    </div></div></div>
+    @if (loading) { <div class="text-center p-4" role="status">در حال دریافت گزارش…</div> }
+    else if (report is not null)
+    {
+        <div class="small text-muted mb-2">انبار: @appliedWarehouse · از @appliedFrom تا @appliedTo</div>
+        <p class="small text-muted">برگشت‌ها در تاریخ ثبت خود محاسبه می‌شوند؛ به همین دلیل خالص یک بازه ممکن است منفی باشد.</p>
+        @if (report.MissingCostLines > 0) { <div class="alert alert-warning">بهای تاریخی @report.MissingCostLines.Num() ردیف موجود نیست؛ ارزش‌های نامشخص با «—» نمایش داده می‌شوند.</div> }
+        <div class="row g-2 mb-3">
+            <div class="col-12 col-md-4"><div class="card h-100"><div class="card-body"><span class="text-muted">ارزش ضایعات · ریال</span><div class="fs-5 fw-bold">@Value(report.ScrapValue)</div></div></div></div>
+            <div class="col-12 col-md-4"><div class="card h-100"><div class="card-body"><span class="text-muted">ارزش برگشت · ریال</span><div class="fs-5 fw-bold">@Value(report.ReturnValue)</div></div></div></div>
+            <div class="col-12 col-md-4"><div class="card h-100"><div class="card-body"><span class="text-muted">ارزش خالص · ریال</span><div class="fs-5 fw-bold text-primary">@Value(report.NetValue)</div></div></div></div>
+        </div>
+        <div class="card"><div class="card-header"><strong>تفکیک انبار، کالا و علت</strong></div>
+        @if (report.Rows.Count == 0) { <div class="card-body text-muted">گردشی در این بازه یافت نشد.</div> }
+        else { <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>انبار</th><th>کالا</th><th>علت</th><th>ضایعات</th><th>برگشت</th><th>خالص</th><th>ارزش ضایعات</th><th>ارزش برگشت</th><th>ارزش خالص</th></tr></thead><tbody>
+            @foreach (var row in report.Rows) { <tr><td>@row.WarehouseName</td><td>@row.ProductName</td><td>@(row.Reason ?? "—")</td><td>@row.ScrapQuantity.Qty() @row.Unit</td><td>@row.ReturnQuantity.Qty() @row.Unit</td><td>@row.NetQuantity.Qty() @row.Unit</td><td>@Value(row.ScrapValue)</td><td>@Value(row.ReturnValue)</td><td>@Value(row.NetValue)</td></tr> }
+        </tbody></table></div> }
+        </div>
+    }
+</div>
+
+@code {
+    private List<LookupItem> warehouses = new();
+    private ScrapReportDto? report;
+    private int warehouseId;
+    private DateTime? from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? to = DateTime.Today;
+    private string appliedWarehouse = "همه", appliedFrom = "ابتدای سوابق", appliedTo = "پایان سوابق";
+    private bool loading;
+    private ElementReference printRoot;
+    private static string Value(decimal? amount) => amount.HasValue ? amount.Value.MoneyExact() : "—";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { warehouses = await Api.GetAsync<List<LookupItem>>("api/shop/scrap/report/warehouses"); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        if (DateRangeFilter.IsInvalid(from, to)) { Toast.Error(DateRangeFilter.InvalidMessage); return; }
+        loading = true;
+        try
+        {
+            var selectedFrom = from; var selectedTo = to; var selectedWarehouse = warehouseId;
+            var parts = new List<string>();
+            if (selectedFrom.HasValue) parts.Add("from=" + selectedFrom.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            if (selectedTo.HasValue) parts.Add("to=" + selectedTo.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            if (selectedWarehouse > 0) parts.Add($"warehouseId={selectedWarehouse}");
+            var url = "api/shop/scrap/report" + (parts.Count > 0 ? "?" + string.Join("&", parts) : "");
+            var result = await Api.GetAsync<ScrapReportDto>(url);
+            report = result;
+            appliedWarehouse = selectedWarehouse > 0 ? warehouses.FirstOrDefault(w => w.Id == selectedWarehouse)?.Name ?? "—" : "همه";
+            appliedFrom = selectedFrom?.ToFa() ?? "ابتدای سوابق";
+            appliedTo = selectedTo?.ToFa() ?? "پایان سوابق";
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+    private async Task Print()
+    {
+        try { if (!await JS.InvokeAsync<bool>("shopPrintPreview.openElement", printRoot, "گزارش ضایعات")) Toast.Error("پیش‌نمایش چاپ باز نشد."); }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
+}

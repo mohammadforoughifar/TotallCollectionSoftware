@@ -91,7 +91,8 @@ public static class SaleCostLayers
                     break;
 
                 case TransactionType.SaleReturn:
-                    // برگشت با بهای ثبت‌شدهٔ همان فروش برمی‌گردد، نه با قیمت فروش.
+                case TransactionType.ScrapReturn:
+                    // برگشت با بهای ثبت‌شدهٔ سند مبدأ برمی‌گردد، نه با قیمت روز.
                     if (qty <= 0) { estimated = true; break; }
                     if (!m.UnitCostSnapshot.HasValue || m.UnitCostSnapshot.Value < 0)
                     {

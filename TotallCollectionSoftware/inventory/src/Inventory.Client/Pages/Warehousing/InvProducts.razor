@@ -473,20 +473,8 @@
                     </div>
                 }
                 <div class="col-md-4">
-                    <label class="form-label">روش قیمت‌گذاری کالا</label>
-                    <select class="form-select" @bind="valuationStr" @bind:after="UpdateEffectiveValuation">
-                        <option value="">— ارث‌بری (گروه کالا ← انبار ← تنظیمات) —</option>
-                        <option value="0">میانگین موزون</option>
-                        <option value="1">اولین صادره از اولین وارده (FIFO)</option>
-                        <option value="2">اولین صادره از آخرین وارده (LIFO)</option>
-                    </select>
-                    <div class="fs-8 text-muted mt-1">
-                        <i class="bi bi-info-circle"></i> روش موثر فعلی: <b>@MethodTitle(form.EffectiveValuation)</b>
-                        @if (!string.IsNullOrWhiteSpace(form.ValuationSource))
-                        {
-                            <span class="text-primary me-1">— منبع: @form.ValuationSource</span>
-                        }
-                    </div>
+                    <label class="form-label">روش قیمت‌گذاری مشترک</label>
+                    <div class="form-control-plaintext"><b>@MethodTitle(form.EffectiveValuation)</b> <span class="text-muted">— فقط از تنظیمات انبار و کالا تغییر می‌کند.</span></div>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">محل قفسه / آدرس انبارش</label>
