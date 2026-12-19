@@ -261,13 +261,15 @@ public interface IExpenseService
     Task DeleteCategoryAsync(int id);
 
     Task<PagedResult<ExpenseDto>> GetExpensesAsync(string? search, int? categoryId, DateTime? from, DateTime? to, int page, int pageSize);
-    Task<ExpenseReportDto> GetReportAsync(int? categoryId, DateTime? from, DateTime? to);
+    Task<ExpenseDto?> GetExpenseAsync(int id);
+    Task<ExpenseReportDto> GetReportAsync(int? categoryId, DateTime? from, DateTime? to, string? payment = null);
     Task<List<TrsAccount>> GetChequeBanksAsync();
     Task<List<TrsAccount>> GetExpenseReplacementAccountsAsync();
     Task SettleReturnedExpenseAsync(int id, ExpenseReplacementPaymentCommand command);
     Task<List<ShopChequeItem>> GetAvailableReceivedChequesAsync();
     Task<ExpenseChequeCreatedResult> CreateChequeExpenseAsync(ExpenseChequeCreateCommand command);
     Task ChangeChequeStatusAsync(int id, ExpenseChequeKind kind, ExpenseChequeStatusCommand command);
+    Task<List<string>> SuggestExpensePayeesAsync(string term);
     Task<ExpenseDto> SaveExpenseAsync(ExpenseDto expense);
     Task DeleteExpenseAsync(int id);
 }

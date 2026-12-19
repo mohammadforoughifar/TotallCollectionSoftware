@@ -50,3 +50,36 @@
         font-size: .7rem;
     }
 }
+
+/* پیشنهادها را خودمان نمایش می‌دهیم: datalist مرورگر دوباره فیلتر می‌کند و
+   پیشنهادهای دارای ی/ي یا ک/ك متفاوت را پنهان می‌کرد. */
+.expense-payee-wrap { position:relative; }
+.expense-payee-options { position:absolute; z-index:20; inset-inline:0; top:100%; max-height:13rem; overflow-y:auto; background:#fff; border:1px solid #d8d3e2; box-shadow:0 4px 10px #0002; }
+.expense-payee-option { display:block; width:100%; min-height:40px; padding:.45rem .7rem; text-align:right; border:0; background:#fff; color:inherit; }
+.expense-payee-option.selected, .expense-payee-option:focus-visible { background:#efecf6; outline:2px solid #655391; outline-offset:-2px; }
+
+/* فرم هزینه فقط در همین صفحه: چیدمان فشرده، بدون تغییر مودال‌های مشترک. */
+.expense-entry-modal ::deep .expense-entry-dialog { max-width:760px; width:calc(100% - 30px); }
+.expense-entry-modal ::deep .expense-entry-dialog .modal-content { border:1px solid #e1e0e8; border-radius:5px; }
+.expense-entry-modal ::deep .expense-entry-dialog .modal-header,
+.expense-entry-modal ::deep .expense-entry-dialog .modal-footer { padding:12px 20px; border-color:#eeedf2; }
+.expense-entry-modal ::deep .expense-entry-dialog .modal-title { color:#302a3d; font-size:1rem; font-weight:700; }
+.expense-entry-modal ::deep .expense-entry-dialog .modal-body { padding:18px 20px; }
+.expense-entry-modal ::deep .expense-entry-dialog .form-label { color:#5f6a7b; font-size:.8rem; margin-bottom:6px; }
+.expense-entry-modal ::deep .expense-entry-dialog .form-control,
+.expense-entry-modal ::deep .expense-entry-dialog .form-select { min-width:0; min-height:40px; }
+.expense-entry-modal ::deep .expense-entry-dialog .input-group { flex-wrap:nowrap; }
+.expense-entry-modal ::deep .expense-entry-dialog .input-group .btn { flex-shrink:0; }
+.expense-entry-modal ::deep .expense-entry-dialog .btn-primary { background:#655391; border-color:#655391; box-shadow:none; }
+.expense-entry-modal ::deep .expense-entry-dialog .modal-footer .btn { min-height:44px; }
+.expense-entry-modal ::deep .expense-entry-dialog .expense-receipt-upload { padding:10px; background:#faf9fb; border:1px dashed #c9c4d1; border-radius:5px; }
+.expense-entry-modal ::deep .expense-entry-dialog .expense-receipt-upload .form-control { min-height:0; padding:4px; border:0; background:transparent; }
+.expense-entry-modal ::deep .expense-entry-dialog .expense-payee-option:focus-visible,
+.expense-entry-modal ::deep .expense-entry-dialog .btn:focus-visible { outline:2px solid #8978b6; outline-offset:2px; }
+@media (max-width:575.98px) {
+    .expense-entry-modal ::deep .expense-entry-dialog { width:100%; max-width:100%; }
+    .expense-entry-modal ::deep .expense-entry-dialog .modal-content { border-radius:8px 8px 0 0; }
+    .expense-entry-modal ::deep .expense-entry-dialog .modal-body { padding:18px 20px; }
+    .expense-entry-modal ::deep .expense-entry-dialog .modal-footer .btn { flex:0 1 auto; }
+    .expense-entry-modal ::deep .expense-entry-dialog .expense-receipt-upload .form-control { width:100%; }
+}
