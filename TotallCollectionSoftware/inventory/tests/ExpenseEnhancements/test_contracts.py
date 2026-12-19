@@ -20,10 +20,13 @@ class ExpenseContracts(unittest.TestCase):
         self.assertIn('MaxBytes = 5 * 1024 * 1024', controller)
         self.assertIn('"expense-receipts"', controller)
 
-    def test_receipt_permissions_are_update(self):
+    def test_receipt_write_permissions_accept_create_or_update(self):
         permissions = read('Inventory.Api/Infrastructure/ModulePermissionFilter.cs')
         self.assertIn('["ExpenseReceipts.Upload"] = new("Expenses", "Update")', permissions)
         self.assertIn('["ExpenseReceipts.Delete"] = new("Expenses", "Update")', permissions)
+        self.assertIn('descriptor.ControllerName == "ExpenseReceipts"', permissions)
+        self.assertIn('descriptor.ActionName is "Upload" or "Delete"', permissions)
+        self.assertIn('permissions, "Expenses", "Create"', permissions)
 
     def test_export_uses_applied_filters_and_server_report(self):
         report = read('Inventory.Client/Pages/Operations/ExpenseReport.razor')
