@@ -4632,6 +4632,42 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
     .cat-ic { width: 27px; height: 27px; font-size: .84rem; }
 }
 
+/* انیمیشنِ صفحات فروش فقط opacity است؛ transform در بازهٔ ورود، مودال و
+   منوهای fixed را نسبت به صفحهٔ درحال‌اسکرول جای‌گذاری می‌کند. */
+.vis-form.fade-in, .stripe-dashboard.fade-in, .vmo.fade-in, .sales-finance-queue.fade-in {
+    animation: salesVisitFadeIn .25s ease-in-out;
+}
+@keyframes salesVisitFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* دفترچهٔ اقساط در فرم سطری و مودال مالی: در صفحهٔ باریک کارت می‌شود تا
+   سررسید و حذفِ قسط زیر لبهٔ RTL نروند و تقویم در همان فیلد باز شود. */
+.vis-installments .vis-inst-date { width: 170px; max-width: 170px; }
+.vis-installments .vis-inst-date .date-picker { min-width: 0; }
+@media (max-width: 767.98px) {
+    .vis-installments { overflow: visible; }
+    .vis-installments table, .vis-installments tbody { display: block; width: 100%; }
+    .vis-installments thead {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    .vis-installments tbody { display: grid; gap: .5rem; }
+    .vis-installments tbody tr {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem .5rem;
+        padding: .5rem; border: 1px solid var(--border); border-radius: 10px; background: #fff;
+    }
+    .vis-installments tbody td { display: block; min-width: 0; padding: 0; border: 0; white-space: normal; }
+    .vis-installments tbody td:first-child { align-self: center; font-weight: 700; }
+    .vis-installments .vis-inst-actions { grid-column: 2; grid-row: 1; text-align: end; }
+    .vis-installments .vis-inst-date { grid-column: 1 / -1; grid-row: 2; width: auto; max-width: none; }
+    .vis-installments .vis-inst-amount { grid-column: 1; grid-row: 3; }
+    .vis-installments .vis-inst-remaining { grid-column: 2; grid-row: 3; }
+    .vis-installments td[data-label]::before {
+        content: attr(data-label); display: block; margin-bottom: .2rem;
+        color: var(--text-muted); font-size: .72rem; font-weight: 600;
+    }
+    .vis-installments .vis-inst-amount .form-control { width: 100%; min-width: 0; }
+}
+
 /* ============================================================
    سفارش‌گیری عکسی (کاتالوگ) — VisitCatalog.razor
    ============================================================ */
@@ -5020,7 +5056,7 @@ button.nav-toggle.nav-sub-toggle.open > span:first-child { color: #7dd3fc; }
     .catord-cart-body { min-height: 0; }
     .catord-cart .dp-popover { overflow-y: auto; overscroll-behavior: contain; }
     .catord-mobilebar { display: flex; }
-    .catord-cart.is-open ~ .catord-mobilebar { display: none; }
+    .catord:has(.catord-cart.is-open) .catord-mobilebar { display: none; }
     .catord { padding-bottom: 4.5rem; }
     /* در پوستهٔ اندروید (app-mobile) نوار پایینِ سامانه ۶۲ پیکسل ارتفاع دارد */
     .app-shell.app-mobile .catord-mobilebar { bottom: calc(.6rem + 62px + env(safe-area-inset-bottom, 0px)); }

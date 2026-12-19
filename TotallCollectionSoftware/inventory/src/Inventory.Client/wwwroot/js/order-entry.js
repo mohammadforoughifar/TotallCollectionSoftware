@@ -76,11 +76,25 @@
         const modal = anchor.closest('.modal-content') || (menu.closest && menu.closest('.modal-content'));
         const box = modal ? modal.getBoundingClientRect() : { left, top, right, bottom };
         const margin = 8;
+        let safeTop = Math.max(top + margin, box.top + margin);
+        let safeBottom = Math.min(bottom - margin, box.bottom - margin);
+        if (!modal && document.querySelector) {
+            const tabbar = document.querySelector('.tabbar');
+            if (tabbar && tabbar.getClientRects().length) {
+                const r = tabbar.getBoundingClientRect();
+                if (r.top <= top + 70 && r.bottom > top) safeTop = Math.max(safeTop, r.bottom + margin);
+            }
+            const nav = document.querySelector('.app-bottom-nav');
+            if (nav && nav.getClientRects().length) {
+                const r = nav.getBoundingClientRect();
+                if (r.bottom >= bottom - 1 && r.top < bottom) safeBottom = Math.min(safeBottom, r.top - margin);
+            }
+        }
         return {
             left: Math.max(left + margin, box.left + margin),
             right: Math.min(right - margin, box.right - margin),
-            top: Math.max(top + margin, box.top + margin),
-            bottom: Math.min(bottom - margin, box.bottom - margin)
+            top: safeTop,
+            bottom: safeBottom
         };
     }
 
