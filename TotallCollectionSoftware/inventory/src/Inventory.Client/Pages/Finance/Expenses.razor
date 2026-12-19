@@ -206,7 +206,8 @@
 </div>
 
 @* ---------------- فرم سند هزینه ---------------- *@
-<Modal Visible="showForm" Title="@(replacement ? $"پرداخت جایگزین برای {form.Number}" : form.Id == 0 ? "هزینه جدید" : $"ویرایش سند {form.Number}")" OnClose="CloseExpenseForm">
+<div class="expense-entry-modal" dir="rtl">
+<Modal Size="modal-lg expense-entry-dialog" Visible="showForm" Title="@(replacement ? $"پرداخت جایگزین برای {form.Number}" : form.Id == 0 ? "هزینه جدید" : $"ویرایش سند {form.Number}")" OnClose="CloseExpenseForm">
     <ChildContent>
         <div class="row g-3">
             <div class="col-md-6">
@@ -347,9 +348,9 @@
             </div>
             @if (!replacement)
             {
-                <div class="col-12">
+                <div class="col-md-6 expense-receipt-field">
                     <label class="form-label" for="expense-receipt">پیوست رسید (اختیاری)</label>
-                    <InputFile @key="receiptInputVersion" id="expense-receipt" class="form-control" accept="image/jpeg,image/png,image/webp" OnChange="SelectReceipt" disabled="@(saving || receiptLoading)" />
+                    <div class="expense-receipt-upload"><InputFile @key="receiptInputVersion" id="expense-receipt" class="form-control" accept="image/jpeg,image/png,image/webp" OnChange="SelectReceipt" disabled="@(saving || receiptLoading)" /></div>
                     <div class="form-text">تصویر JPG، PNG یا WEBP؛ حداکثر ۵ مگابایت.</div>
                     @if (receiptLoading) { <span class="form-text" role="status">در حال دریافت رسید…</span> }
                     @if (!string.IsNullOrEmpty(receiptError)) { <div class="text-danger fs-8" role="alert">@receiptError</div> }
@@ -368,10 +369,11 @@
         <button class="btn btn-light" @onclick="CloseExpenseForm" disabled="@(saving || receiptLoading)">انصراف (Esc)</button>
         <button class="btn btn-primary" data-hotkey="f1" @onclick="Save" disabled="@(saving || receiptLoading)">
             @if (saving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
-            ذخیره (F1)
+            @(replacement ? "ثبت پرداخت (F1)" : form.Id == 0 ? "ثبت هزینه (F1)" : "ذخیره تغییرات (F1)")
         </button>
     </Footer>
 </Modal>
+</div>
 
 <Modal Visible="chequeDetail is not null" Title="سند هزینه و سابقه چک‌ها" Size="modal-lg" OnClose="CloseChequeDetail">
     <ChildContent>
