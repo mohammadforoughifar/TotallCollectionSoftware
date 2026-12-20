@@ -1,0 +1,196 @@
+@page "/operations/returns"
+@using Inventory.Shared
+@using Inventory.Shared.Dtos
+@inject IOrderService OrderSvc
+@inject IAuthState Auth
+@inject IToastService Toast
+@inject LayoutState Layout
+@inject NavigationManager Nav
+
+<PageTitle>برگشت فاکتور</PageTitle>
+
+@if (!ShopAccess.CanSeeAny(Auth, "Purchase", "Sale"))
+{
+    <div class="alert alert-warning">برای مشاهدهٔ برگشت فاکتور، دسترسی خرید یا فروش لازم است.</div>
+}
+else
+{
+    <div class="page-head returns-head">
+        <div>
+            <div class="text-muted fs-8 mb-1">فروشگاهی کایر / عملیات</div>
+            <h1>برگشت فاکتور</h1>
+            <p class="lead">فهرست یکپارچهٔ برگشت‌های خرید و فروش</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2 ms-auto">
+            @if (CanCreatePurchase)
+            {
+                <button class="btn btn-outline-warning" @onclick="() => StartReturn(false)"><i class="bi bi-arrow-return-right"></i> برگشت از خرید</button>
+            }
+            @if (CanCreateSale)
+            {
+                <button class="btn btn-outline-success" @onclick="() => StartReturn(true)"><i class="bi bi-arrow-return-left"></i> برگشت از فروش</button>
+            }
+        </div>
+    </div>
+
+    <div class="returns-kpis">
+        <article><span>کل برگشت‌ها</span><b>@(purchaseTotal + saleTotal).Num()</b></article>
+        <article><span>برگشت از خرید</span><b>@purchaseTotal.Num()</b></article>
+        <article><span>برگشت از فروش</span><b>@saleTotal.Num()</b></article>
+        <article><span>بارگذاری‌شده</span><b>@allRows.Count.Num() <small>سند</small></b></article>
+    </div>
+
+    <div class="card mb-3 returns-filters">
+        <div class="card-body d-flex flex-wrap align-items-center gap-2">
+            <div class="input-group returns-search">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input class="form-control" placeholder="جست‌وجو بر اساس شماره سند یا طرف حساب" @bind="search" @bind:event="oninput" />
+            </div>
+            <div class="btn-group flex-wrap" role="group" aria-label="فیلتر نوع برگشت">
+                <button class="btn @(filterKind == ReturnFilter.All ? "btn-primary" : "btn-outline-secondary")" @onclick="() => SetFilter(ReturnFilter.All)">همه</button>
+                @if (CanSeePurchase) { <button class="btn @(filterKind == ReturnFilter.Purchase ? "btn-primary" : "btn-outline-secondary")" @onclick="() => SetFilter(ReturnFilter.Purchase)">برگشت از خرید</button> }
+                @if (CanSeeSale) { <button class="btn @(filterKind == ReturnFilter.Sale ? "btn-primary" : "btn-outline-secondary")" @onclick="() => SetFilter(ReturnFilter.Sale)">برگشت از فروش</button> }
+            </div>
+            <button class="btn btn-light ms-auto" title="بازخوانی" disabled="@loading" @onclick="Load"><i class="bi bi-arrow-clockwise"></i></button>
+        </div>
+    </div>
+
+    <div class="card returns-list-card">
+        <div class="card-header d-flex align-items-center gap-2">
+            <i class="bi bi-arrow-counterclockwise text-primary"></i><b>اسناد برگشت ثبت‌شده</b>
+            <span class="badge badge-soft-primary ms-auto">@FilteredRows.Count.Num() سند</span>
+        </div>
+        @if (loading)
+        {
+            <div class="text-center py-5"><span class="spinner-border text-primary" role="status"></span></div>
+        }
+        else if (FilteredRows.Count == 0)
+        {
+            <div class="text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>برگشتی با این فیلتر پیدا نشد.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>شماره سند / تاریخ</th><th>نوع برگشت</th><th>طرف حساب</th><th>اقلام</th><th class="text-start">مبلغ برگشت (ریال)</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var row in FilteredRows)
+                        {
+                            <tr>
+                                <td><b class="num">@row.Number</b><small class="d-block text-muted">@row.Date.ToFa()</small></td>
+                                <td>@ReturnTypeBadge(row.Type)</td>
+                                <td><b>@(string.IsNullOrWhiteSpace(row.PartyName) ? "—" : row.PartyName)</b></td>
+                                <td>@row.Lines.Count.Num() ردیف <small class="d-block text-muted">@row.Lines.Sum(x => x.Quantity).Qty() واحد</small></td>
+                                <td class="text-start num fw-600">@row.TotalAmount.MoneyExact()</td>
+                                <td class="text-end"><button class="btn btn-sm btn-light text-primary" @onclick="() => selected = row"><i class="bi bi-eye"></i> جزئیات</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (allRows.Count < purchaseTotal + saleTotal)
+            {
+                <div class="card-footer text-center"><button class="btn btn-light" disabled="@loading" @onclick="LoadOlder">بارگذاری برگشت‌های قدیمی‌تر</button></div>
+            }
+        }
+    </div>
+}
+
+<Modal Visible="selected is not null" Title="@(selected is null ? "" : $"جزئیات برگشت {selected.Number}")" Size="modal-lg" OnClose="() => selected = null">
+    <ChildContent>
+        @if (selected is not null)
+        {
+            <div class="d-flex flex-wrap gap-3 mb-3"><span>طرف حساب: <b>@selected.PartyName</b></span><span>تاریخ: <b>@selected.Date.ToFa()</b></span><span>@ReturnTypeBadge(selected.Type)</span></div>
+            <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>کالا</th><th>مقدار</th><th class="text-start">قیمت واحد</th><th class="text-start">جمع</th></tr></thead><tbody>
+                @foreach (var line in selected.Lines)
+                {
+                    <tr><td>@line.ProductName<small class="d-block text-muted">@line.ProductCode</small></td><td>@line.Quantity.Qty() @line.Unit</td><td class="text-start num">@line.Price.MoneyExact()</td><td class="text-start num">@line.Total.MoneyExact()</td></tr>
+                }
+            </tbody></table></div>
+            <div class="text-end fw-bold">جمع برگشت: @selected.TotalAmount.MoneyExact() ریال</div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-light" @onclick="() => selected = null">بستن</button></Footer>
+</Modal>
+
+<style>
+.returns-head{align-items:flex-start}.returns-head h1{font-size:1.5rem;font-weight:700}.returns-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}.returns-kpis article{background:#fff;border:1px solid #e5ebf2;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:7px}.returns-kpis span{font-size:.78rem;color:#75839a}.returns-kpis b{font-size:1.1rem}.returns-kpis small{font-size:.7rem;color:#75839a;font-weight:400}.returns-search{max-width:410px}.returns-list-card .card-header{padding:14px 16px}@media(max-width:700px){.returns-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.returns-search{max-width:none;flex-basis:100%}.returns-head{gap:14px}.returns-head .ms-auto{margin-left:0!important}}
+</style>
+
+@code {
+    private enum ReturnFilter { All, Purchase, Sale }
+    private bool loading;
+    private string search = "";
+    private ReturnFilter filterKind;
+    private const int ReturnPageSize = 100;
+    private int purchaseTotal, saleTotal, purchasePage, salePage;
+    private List<Order> allRows = new();
+    private Order? selected;
+
+    private bool CanSeePurchase => ShopAccess.CanSee(Auth, "Purchase");
+    private bool CanSeeSale => ShopAccess.CanSee(Auth, "Sale");
+    private bool CanCreatePurchase => ShopAccess.CanManage(Auth, "Purchase");
+    private bool CanCreateSale => ShopAccess.CanManage(Auth, "Sale");
+
+    private List<Order> FilteredRows
+    {
+        get
+        {
+            var q = search.Trim();
+            return allRows.Where(o =>
+                    (filterKind == ReturnFilter.All || (filterKind == ReturnFilter.Purchase && o.Type == TransactionType.PurchaseReturn) ||
+                     (filterKind == ReturnFilter.Sale && o.Type == TransactionType.SaleReturn)) &&
+                    (q.Length == 0 || PersianSearch.Matches(q, o.Number, o.PartyName, o.Description)))
+                .OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Layout.SetTitle("برگشت فاکتور");
+        await Load();
+    }
+
+    private async Task Load() => await LoadPage(append: false);
+
+    private async Task LoadOlder() => await LoadPage(append: true);
+
+    private async Task LoadPage(bool append)
+    {
+        if (loading) return;
+        loading = true;
+        if (!append)
+        {
+            purchasePage = salePage = 0;
+            purchaseTotal = saleTotal = 0;
+            allRows.Clear();
+        }
+        try
+        {
+            var purchaseRequest = CanSeePurchase
+                ? OrderSvc.GetOrdersAsync(TransactionType.PurchaseReturn, page: purchasePage + 1, pageSize: ReturnPageSize)
+                : Task.FromResult(new PagedResult<Order>());
+            var saleRequest = CanSeeSale
+                ? OrderSvc.GetOrdersAsync(TransactionType.SaleReturn, page: salePage + 1, pageSize: ReturnPageSize)
+                : Task.FromResult(new PagedResult<Order>());
+            var results = await Task.WhenAll(purchaseRequest, saleRequest);
+            var purchase = results[0];
+            var sale = results[1];
+            if (CanSeePurchase) { purchaseTotal = purchase.TotalCount; if (purchase.Items.Count > 0) purchasePage++; }
+            if (CanSeeSale) { saleTotal = sale.TotalCount; if (sale.Items.Count > 0) salePage++; }
+            allRows = allRows.Concat(purchase.Items).Concat(sale.Items)
+                .DistinctBy(o => o.Id).OrderByDescending(o => o.Date).ThenByDescending(o => o.Id).ToList();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); if (!append) allRows.Clear(); }
+        finally { loading = false; }
+    }
+
+    private void StartReturn(bool sale) => Nav.NavigateTo(sale ? "/orders/sale?return=1" : "/orders/purchase?return=1");
+    private void SetFilter(ReturnFilter value) => filterKind = value;
+
+    private static RenderFragment ReturnTypeBadge(TransactionType type) => type switch
+    {
+        TransactionType.PurchaseReturn => @<span class="badge bg-warning-subtle text-warning-emphasis"><i class="bi bi-arrow-return-right"></i> برگشت از خرید</span>,
+        _ => @<span class="badge bg-success-subtle text-success"><i class="bi bi-arrow-return-left"></i> برگشت از فروش</span>
+    };
+}

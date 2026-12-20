@@ -2,135 +2,144 @@
 @inject IAuthState Auth
 @inject IToastService Toast
 
-<Modal Visible="visible" Title="@($"پیدا کردن فاکتور {Kind}")" Size="modal-xl" OnClose="Close">
+<Modal Visible="visible" Title="@(IsSale ? "برگشت از فروش" : "برگشت از خرید")" Size="modal-xl" OnClose="Close">
     <ChildContent>
         <div class="purchase-finder" dir="rtl">
-            @if (selectedProduct is null)
-            {
-                <form @onsubmit="FindProducts" @onsubmit:preventDefault="true">
-                    <label for="purchase-finder-product" class="form-label fw-bold">کدام کالا را پس می‌دهید؟</label>
-                    <div class="input-group mb-3">
-                        <input id="purchase-finder-product" type="search" class="form-control" placeholder="نام، کد کالا یا بارکد را وارد کنید" @bind="productSearch" />
-                        <button class="btn btn-primary" type="submit" disabled="@loading"><i class="bi bi-search"></i> جست‌وجو</button>
-                    </div>
-                </form>
-                @if (productsSearched)
-                {
-                    @if (products.Count == 0) { <p class="text-muted">کالایی پیدا نشد.</p> }
-                    else
-                    {
-                        <div class="list-group mb-2">@foreach (var product in products) {
-                            <button type="button" class="list-group-item list-group-item-action text-end" disabled="@loading" @onclick="() => ChooseProduct(product)"><strong>@product.Name</strong> <small>@product.Code · @product.Barcode</small></button>
-                        }</div>
-                        <div class="d-flex justify-content-between align-items-center mb-3"><button type="button" class="btn btn-light btn-sm" disabled="@(productPage <= 1 || loading)" @onclick="PreviousProducts">قبلی</button><small>صفحه @productPage.Num() از @ProductPageCount.Num()</small><button type="button" class="btn btn-light btn-sm" disabled="@(productPage >= ProductPageCount || loading)" @onclick="NextProducts">بعدی</button></div>
-                    }
-                }
-            }
-            else
-            {
-            <div class="border rounded p-3 mb-3 d-flex justify-content-between align-items-center gap-2"><div><small>کالای انتخاب‌شده</small><br /><strong>@selectedProduct.Name</strong> <small>@selectedProduct.Code · @selectedProduct.Barcode</small></div><button type="button" class="btn btn-outline-secondary btn-sm" disabled="@loading" @onclick="ChangeProduct">تغییر کالا</button></div>
-            <form @onsubmit="Search" @onsubmit:preventDefault="true">
-                <div class="row g-2 align-items-end">
-                    <div class="col-12 col-md-3"><label class="form-label">شماره فاکتور</label><input class="form-control" placeholder="تمام یا بخشی از شماره" @bind="query.InvoiceNumber" /></div>
-                    <div class="col-12 col-md-3"><label class="form-label">@PartyLabel</label><SearchSelect Items="Parties" Value="partyId" ValueChanged="v => partyId = v" Placeholder="@(IsSale ? "همه مشتریان" : "همه تأمین‌کنندگان")" ConstrainToModal="true" /></div>
-                    <div class="col-12 col-md-3"><label class="form-label">روش پرداخت</label><select class="form-select" @bind="payment"><option value="">همه روش‌ها</option><option value="0">نقدی</option><option value="1">نسیه</option><option value="2">چک</option><option value="3">اقساطی</option><option value="4">ترکیبی</option></select></div>
-                    <div class="col-12 col-md-3"><label class="form-label">انبار</label><SearchSelect Items="Warehouses" Value="warehouseId" ValueChanged="v => warehouseId = v" Placeholder="همه انبارها" ConstrainToModal="true" /></div>
-                    <div class="col-12 col-md-3"><label class="form-label">از تاریخ</label><DatePicker @bind-Value="query.From" AllowClear="true" /></div>
-                    <div class="col-12 col-md-3"><label class="form-label">تا تاریخ</label><DatePicker @bind-Value="query.To" AllowClear="true" /></div>
-                    <div class="col-12 col-md-4"><label class="form-check"><input class="form-check-input" type="checkbox" @bind="query.IncludeFullyReturned" /> <span class="form-check-label">نمایش موارد کاملاً برگشتی</span></label></div>
-                    <div class="col-12 col-md-2"><button class="btn btn-outline-primary w-100" type="submit" disabled="@loading">اعمال فیلتر</button></div>
+            <div class="alert alert-light border d-flex align-items-start gap-2 py-2 mb-3">
+                <i class="bi bi-info-circle text-primary mt-1"></i>
+                <span>ابتدا طرف‌حساب را انتخاب کنید؛ سپس کالای خریداری‌شده از او را جست‌وجو و برای برگشت انتخاب کنید.</span>
+            </div>
+            <div class="row g-2 align-items-end mb-3">
+                <div class="col-12 col-md-5">
+                    <label class="form-label fw-bold">@(IsSale ? "مشتری" : "تأمین‌کننده")</label>
+                    <SearchSelect Items="Parties" Value="partyId" ValueChanged="OnPartyChanged"
+                                  Placeholder="@(IsSale ? "جست‌وجوی مشتری…" : "جست‌وجوی تأمین‌کننده…")"
+                                  ConstrainToModal="true" ShowAllOnFocus="true" />
                 </div>
-            </form>
-            <hr />
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><div><h3 class="h6 mb-1">فاکتورهای @(Kind) @if (searched) { <span class="badge bg-light text-dark">@total.Num()</span> }</h3><small class="text-muted">جدیدترین @(Kind) اول · جست‌وجو در کل سابقه</small></div></div>
-            @if (loading) { <div class="text-center py-4" role="status">در حال جست‌وجو…</div> }
-            else if (!searched) { <div class="text-center text-muted py-4">برای یافتن فاکتور، نام، کد یا بارکد کالا را جست‌وجو کنید.</div> }
-            else if (items.Count == 0) { <div class="text-center text-muted py-4">فاکتوری با این مشخصات پیدا نشد.</div> }
+                <div class="col-12 col-md-5">
+                    <label class="form-label">جست‌وجوی کالا</label>
+                    <input class="form-control" type="search" placeholder="نام، کد یا بارکد کالا…"
+                           @bind="productSearch" @bind:event="oninput" @onkeydown="OnSearchKey" disabled="@(partyId <= 0 || loading)" />
+                </div>
+                <div class="col-12 col-md-2">
+                    <button class="btn btn-primary w-100" type="button" @onclick="Search" disabled="@(partyId <= 0 || loading)">
+                        @if (loading) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+                        جست‌وجو
+                    </button>
+                </div>
+            </div>
+            @if (partyId <= 0)
+            {
+                <div class="text-center text-muted py-4">برای دیدن کالاهای قابل برگشت، ابتدا طرف‌حساب را انتخاب کنید.</div>
+            }
+            else if (!searched)
+            {
+                <div class="text-center text-muted py-4">عبارت جست‌وجوی کالا را وارد کنید تا اقلام قابل برگشت این طرف‌حساب نمایش داده شوند.</div>
+            }
+            else if (loading)
+            {
+                <div class="text-center py-4" role="status">در حال جست‌وجو…</div>
+            }
+            else if (items.Count == 0)
+            {
+                <div class="text-center text-muted py-4">برای این طرف‌حساب کالای قابل برگشتی با این جست‌وجو پیدا نشد.</div>
+            }
             else
             {
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <strong>کالاهای قابل برگشت</strong><span class="badge bg-light text-dark">@total.Num() مورد</span>
+                </div>
                 <div class="table-responsive grid-desktop"><table class="table table-hover align-middle">
-                    <thead><tr><th>فاکتور / تاریخ</th><th>@PartyLabel / پرداخت</th><th>کالا / قیمت واحد (ریال)</th><th>@(Kind) / قبلاً برگشتی</th><th>قابل برگشت</th><th>عملیات</th></tr></thead>
-                    <tbody>@foreach (var row in items) { <tr>
-                        <td><strong>@row.OrderNumber</strong><br /><small>@row.OrderDate.ToFa() · @row.WarehouseName</small></td>
-                        <td>@row.PartyName<br /><small>@PaymentLabel(row.PaymentMethod)</small></td>
-                        <td><strong>@row.ProductName</strong><br /><small>@row.ProductCode · @row.Price.MoneyExact()</small></td>
-                        <td>@row.Quantity.Qty() / @row.ReturnedQuantity.Qty() @row.Unit</td>
-                        <td class="fw-bold">@row.RemainingQuantity.Qty() @row.Unit</td>
-                        <td><button type="button" class="btn btn-sm btn-outline-primary" disabled="@(row.RemainingQuantity <= 0 || !CanReturn)" @onclick="() => Select(row)">برگشت</button></td>
-                    </tr> }</tbody></table></div>
-                <div class="d-lg-none">@foreach (var row in items) { <article class="border rounded p-3 mb-2">
-                    <div class="d-flex justify-content-between gap-2"><strong>@row.ProductName</strong><strong>@row.OrderNumber</strong></div>
-                    <div class="text-muted small">@row.ProductCode · @row.OrderDate.ToFa() · @row.WarehouseName</div>
-                    <div>@row.PartyName · @PaymentLabel(row.PaymentMethod)</div>
-                    <div>قیمت واحد: @row.Price.MoneyExact() ریال</div>
-                    <div>@(Kind): @row.Quantity.Qty() · قبلاً برگشتی: @row.ReturnedQuantity.Qty()</div>
-                    <div class="d-flex justify-content-between align-items-center mt-2"><strong>قابل برگشت: @row.RemainingQuantity.Qty() @row.Unit</strong><button type="button" class="btn btn-sm btn-outline-primary" disabled="@(row.RemainingQuantity <= 0 || !CanReturn)" @onclick="() => Select(row)">برگشت</button></div>
-                </article> }</div>
-                <div class="d-flex justify-content-between align-items-center"><button type="button" class="btn btn-light" disabled="@(query.Page <= 1)" @onclick="Previous">قبلی</button><span>صفحه @query.Page.Num() از @PageCount.Num()</span><button type="button" class="btn btn-light" disabled="@(query.Page >= PageCount)" @onclick="Next">بعدی</button></div>
+                    <thead><tr><th>کالا</th><th>آخرین فاکتور / تاریخ</th><th>مقدار خریداری‌شده</th><th>قبلاً برگشتی</th><th>قابل برگشت</th><th>قیمت فاکتور</th><th></th></tr></thead>
+                    <tbody>@foreach (var row in items)
+                    {
+                        <tr>
+                            <td><b>@row.ProductName</b><small class="d-block text-muted">@row.ProductCode · @row.Unit</small></td>
+                            <td><b>@row.OrderNumber</b><small class="d-block text-muted">@row.OrderDate.ToFa()</small></td>
+                            <td>@row.Quantity.Qty()</td><td>@row.ReturnedQuantity.Qty()</td>
+                            <td class="fw-bold text-primary">@row.RemainingQuantity.Qty() @row.Unit</td>
+                            <td class="num">@row.Price.MoneyExact() ریال</td>
+                            <td><button class="btn btn-sm btn-outline-primary" disabled="@(!CanReturn || row.RemainingQuantity <= 0)" @onclick="() => Select(row)">انتخاب</button></td>
+                        </tr>
+                    }</tbody>
+                </table></div>
+                <div class="d-flex justify-content-between align-items-center mt-2">
+                    <button class="btn btn-light btn-sm" disabled="@(query.Page <= 1 || loading)" @onclick="Previous">قبلی</button>
+                    <small>صفحه @query.Page.Num() از @PageCount.Num()</small>
+                    <button class="btn btn-light btn-sm" disabled="@(query.Page >= PageCount || loading)" @onclick="Next">بعدی</button>
+                </div>
             }
-            <div class="text-end mt-2"><button type="button" class="btn btn-link btn-sm" disabled="@loading" @onclick="ClearFilters">پاک‌کردن فیلترها</button></div>
             @if (!CanReturn) { <p class="text-muted small mt-2">مجوز ثبت برگشت ندارید.</p> }
-            }
         </div>
     </ChildContent>
-    <Footer><small class="text-muted me-auto">انتخاب فاکتور به معنی ثبت برگشت نیست.</small><button type="button" class="btn btn-light" @onclick="Close">انصراف</button></Footer>
+    <Footer>
+        <small class="text-muted me-auto">پس از انتخاب کالا، مقادیر برگشتی در پنجرهٔ ثبت برگشت قابل تنظیم‌اند.</small>
+        <button type="button" class="btn btn-light" @onclick="Close">انصراف</button>
+    </Footer>
 </Modal>
 
 @code {
     [Parameter] public bool IsSale { get; set; }
-    private string Kind => IsSale ? "فروش" : "خرید";
-    private string PartyLabel => IsSale ? "مشتری" : "تأمین‌کننده";
     [Parameter] public List<LookupItem> Parties { get; set; } = new();
     [Parameter] public List<LookupItem> Warehouses { get; set; } = new();
     [Parameter] public EventCallback<PurchaseReturnLineCandidateDto> OnSelect { get; set; }
     private PurchaseReturnLineQuery query = new() { PageSize = 20 };
     private List<PurchaseReturnLineCandidateDto> items = new();
-    private int partyId, warehouseId, total;
-    private string payment = "", productSearch = "";
-    private PurchaseReturnProductDto? selectedProduct;
-    private List<PurchaseReturnProductDto> products = new();
-    private int productPage = 1, productTotal;
-    private bool visible, loading, searched, productsSearched;
-    private int ProductPageCount => Math.Max(1, (productTotal + 19) / 20);
+    private int partyId, total;
+    private string productSearch = "";
+    private bool visible, loading, searched;
     private bool CanReturn => Auth.IsAdmin || Auth.HasDirect("Orders.Update") || Auth.HasDirect(IsSale ? "Shop.Sale.Manage" : "Shop.Purchase.Manage");
     private int PageCount => Math.Max(1, (total + query.PageSize - 1) / query.PageSize);
-    public async Task OpenAsync() { visible = true; if (searched) await Load(); }
-    private void Close() { visible = false; }
-    private async Task FindProducts() { productPage = 1; await LoadProducts(); }
-    private async Task LoadProducts()
+
+    public async Task OpenAsync()
     {
-        if (string.IsNullOrWhiteSpace(productSearch)) { productsSearched = false; Toast.Warning("نام، کد یا بارکد کالا را وارد کنید."); return; }
-        loading = true;
-        try { var result = await OrderSvc.SearchPurchaseReturnProductsAsync(productSearch, productPage, IsSale); products = result.Items; productTotal = result.TotalCount; productsSearched = true; }
-        catch (Exception ex) { productsSearched = false; Toast.Error(ex.Message); }
-        finally { loading = false; }
+        visible = true;
+        if (partyId > 0 && searched) await Load();
     }
-    private async Task PreviousProducts() { if (productPage > 1) { productPage--; await LoadProducts(); } }
-    private async Task NextProducts() { if (productPage < ProductPageCount) { productPage++; await LoadProducts(); } }
-    private async Task ChooseProduct(PurchaseReturnProductDto product) { selectedProduct = product; query.ProductId = product.Id; query.Page = 1; await Load(); }
-    private void ChangeProduct() { selectedProduct = null; query.ProductId = null; searched = false; items.Clear(); }
-    private async Task ClearFilters()
+
+    private void Close() => visible = false;
+
+    private void OnPartyChanged(int id)
     {
-        partyId = warehouseId = 0; payment = ""; query.From = query.To = null;
-        query.InvoiceNumber = null; query.IncludeFullyReturned = false; query.Page = 1;
+        partyId = id;
+        productSearch = "";
+        items.Clear();
+        total = 0;
+        query.Page = 1;
+        searched = false;
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Search();
+    }
+
+    private async Task Search()
+    {
+        if (partyId <= 0) { Toast.Warning("ابتدا طرف‌حساب را انتخاب کنید."); return; }
+        if (string.IsNullOrWhiteSpace(productSearch)) { Toast.Warning("نام، کد یا بارکد کالا را وارد کنید."); return; }
+        query.Page = 1;
         await Load();
     }
-    private async Task Search() { query.Page = 1; await Load(); }
+
     private async Task Load()
     {
-        if (query.ProductId is not > 0) return;
-        if (query.From.HasValue && query.To.HasValue && query.From.Value.Date > query.To.Value.Date) { Toast.Error("تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد."); return; }
         query.IsSale = IsSale;
-        query.PartyId = partyId > 0 ? partyId : null;
-        query.WarehouseId = warehouseId > 0 ? warehouseId : null;
-        query.PaymentMethod = int.TryParse(payment, out var method) ? (PaymentMethod)method : null;
+        query.PartyId = partyId;
+        query.Search = productSearch.Trim();
         loading = true;
-        try { var result = await OrderSvc.SearchPurchaseReturnLinesAsync(query); items = result.Items; total = result.TotalCount; searched = true; }
+        try
+        {
+            var result = await OrderSvc.SearchPurchaseReturnLinesAsync(query);
+            items = result.Items;
+            total = result.TotalCount;
+            searched = true;
+        }
         catch (Exception ex) { items.Clear(); searched = false; Toast.Error(ex.Message); }
         finally { loading = false; }
     }
+
     private async Task Previous() { if (query.Page > 1) { query.Page--; await Load(); } }
     private async Task Next() { if (query.Page < PageCount) { query.Page++; await Load(); } }
     private async Task Select(PurchaseReturnLineCandidateDto row) { visible = false; await OnSelect.InvokeAsync(row); }
-    private static string PaymentLabel(PaymentMethod value) => value switch { PaymentMethod.Cash => "نقدی", PaymentMethod.Credit => "نسیه", PaymentMethod.Cheque => "چک", PaymentMethod.Installment => "اقساطی", PaymentMethod.Mixed => "ترکیبی", _ => "—" };
 }
