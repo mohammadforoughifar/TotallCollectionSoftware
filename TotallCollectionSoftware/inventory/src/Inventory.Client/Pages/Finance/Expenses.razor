@@ -5,6 +5,7 @@
 @inject ITrsAccountService AccountSvc
 @inject IToastService Toast
 @inject LayoutState Layout
+@inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject IApiClient Api
 
@@ -638,22 +639,36 @@
     protected override async Task OnInitializedAsync()
     {
         Layout.SetTitle("هزینه‌ها");
+        // لینک گزارش فقط یک بار مصرف می‌شود؛ رفرش نباید همان سند یا فرم جدید را باز کند.
+        var documentNumber = DocumentNumber;
+        var documentId = DocumentId;
+        var newExpense = NewExpense;
+        if (documentId.HasValue || documentNumber is not null || newExpense)
+        {
+            var cleanUri = Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+            {
+                ["document"] = null,
+                ["documentId"] = null,
+                ["newExpense"] = null
+            });
+            Nav.NavigateTo(cleanUri, replace: true);
+        }
         await LoadCats();
         try { bankAccounts = await AccountSvc.GetAllAsync(true); } catch { }
-        if (!string.IsNullOrWhiteSpace(DocumentNumber)) search = DocumentNumber;
+        if (!string.IsNullOrWhiteSpace(documentNumber)) search = documentNumber;
         await Load();
-        if (DocumentId is > 0 || !string.IsNullOrWhiteSpace(DocumentNumber))
+        if (documentId is > 0 || !string.IsNullOrWhiteSpace(documentNumber))
         {
             try
             {
-                var document = DocumentId is > 0 ? await ExpenseSvc.GetExpenseAsync(DocumentId.Value) : items.FirstOrDefault(x => x.Number == DocumentNumber);
+                var document = documentId is > 0 ? await ExpenseSvc.GetExpenseAsync(documentId.Value) : items.FirstOrDefault(x => x.Number == documentNumber);
                 if (document is null) Toast.Error("سند هزینه یافت نشد.");
                 else if (document.Cheques.Count > 0) await OpenChequeDetail(document);
                 else await OpenEdit(document);
             }
             catch (Exception ex) { Toast.Error("باز کردن سند انجام نشد: " + ex.Message); }
         }
-        else if (NewExpense) OpenNew();
+        else if (newExpense) OpenNew();
     }
 
     private List<TrsAccount> AccountsForPayType() => form.PayType switch

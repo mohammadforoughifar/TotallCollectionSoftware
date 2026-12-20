@@ -7,6 +7,19 @@ def read(path):
     return (ROOT / 'src' / path).read_text(encoding='utf-8')
 
 class ExpenseContracts(unittest.TestCase):
+    def test_report_deep_link_is_consumed_once_without_losing_initial_values(self):
+        page = read('Inventory.Client/Pages/Finance/Expenses.razor')
+        init = page.split('protected override async Task OnInitializedAsync()', 1)[1].split('private List<TrsAccount> AccountsForPayType()', 1)[0]
+        for name in ('DocumentNumber', 'DocumentId', 'NewExpense'):
+            self.assertIn('= ' + name + ';', init)
+        for key in ('document', 'documentId', 'newExpense'):
+            self.assertIn('["' + key + '"] = null', init)
+        self.assertLess(init.index('var documentId = DocumentId;'), init.index('Nav.NavigateTo(cleanUri, replace: true);'))
+        self.assertIn('GetUriWithQueryParameters', init)
+        self.assertIn('ExpenseSvc.GetExpenseAsync(documentId.Value)', init)
+        self.assertIn('search = documentNumber;', init)
+        self.assertIn('else if (newExpense) OpenNew();', init)
+
     def test_receipt_is_not_served_by_static_files(self):
         program = read('Inventory.Api/Program.cs')
         guard = program.index('path.StartsWithSegments("/uploads/expense-receipts"')
@@ -97,7 +110,7 @@ class ExpenseContracts(unittest.TestCase):
         report = read('Inventory.Client/Pages/Operations/ExpenseReport.razor')
         page = read('Inventory.Client/Pages/Finance/Expenses.razor')
         self.assertIn('&documentId={row.Id}', report)
-        self.assertIn('await ExpenseSvc.GetExpenseAsync(DocumentId.Value)', page)
+        self.assertIn('await ExpenseSvc.GetExpenseAsync(documentId.Value)', page)
 
 if __name__ == '__main__':
     unittest.main()
