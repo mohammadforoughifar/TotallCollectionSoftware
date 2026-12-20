@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Inventory.Api.Services;
 using Inventory.Shared;
 using Microsoft.Data.SqlClient;
@@ -28,6 +28,8 @@ public static class DbInitializer
                     db.Database.EnsureCreated(); // حالت توسعه/تست: بدون مایگریشن
                 else
                     MigrateSqlServer(db);
+
+                await CostingLockSchemaV1.EnsureAsync(db);
 
                 // Login accounts live in Users, independently of SystemUsers. Repair before
                 // seeders, background jobs or authentication can materialize a full User.
@@ -278,6 +280,8 @@ public static class DbInitializer
                 await PushDeliverySchema.EnsureAsync(db);
                 // مدت نمایش اعلان‌ها/پیام‌ها (سراسری، مدیر سامانه) — ستون‌های AppSettings
                 await AppSettingsSchemaV1.EnsureAsync(db);
+                await ScrapReasonSchemaV1.EnsureAsync(db);
+                await ScrapDraftSchemaV1.EnsureAsync(db);
                 await MeetingMinutesSchemaV1.EnsureAsync(db);
                 await CompanyAccessSchemaV1.EnsureAsync(db);
                 await AiSchemaV1.EnsureAsync(db);
@@ -406,6 +410,13 @@ public static class DbInitializer
                 await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                 await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
                 await SalesProformaSchemaV1.EnsureAsync(db);
+
+                // Backfill existing operational history before requests can delete or unconfirm it.
+                var costingLocked = await ShopCostingGuard.HasOperationalMovementAsync(db);
+                var costingSetting = await db.AppSettings.FirstOrDefaultAsync();
+                if (costingSetting is null) { costingSetting = new AppSetting(); db.AppSettings.Add(costingSetting); }
+                if (costingLocked) costingSetting.CostingMethodLocked = true;
+                await db.SaveChangesAsync();
 
                 // حذف نرم فاکتور (قاعدهٔ سهمیهٔ لایسنس: حذف توسط کاربر مصرف را برنمی‌گرداند)
                 await InvoiceSoftDeleteSchemaV1.EnsureAsync(db);

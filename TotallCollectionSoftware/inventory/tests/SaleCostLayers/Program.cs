@@ -117,4 +117,23 @@ Check(SaleCostLayers.NormalizeMethod(null) == SaleCostLayers.Average, "missing m
 Check(SaleCostLayers.NormalizeMethod(" lifo ") == SaleCostLayers.Lifo, "method is normalised");
 Check(SaleCostLayers.MethodTitle("FIFO").Contains("FIFO"), "method title is shown to the user");
 
+// Net scrap is based on movement dates, retaining historical cost and unknown values.
+var scrapReport = ScrapReportProjection.Build(new[] {
+    new ScrapReportMovement(1, "انبار", 1, "کالا", "عدد", "خرابی", false, 4m, 100_000m),
+    new ScrapReportMovement(1, "انبار", 1, "کالا", "عدد", "خرابی", true, 1m, 100_000m)
+}, null, null);
+Check(scrapReport.Rows.Single().NetQuantity == 3m && scrapReport.NetValue == 300_000m &&
+      scrapReport.ScrapValue == 400_000m && scrapReport.ReturnValue == 100_000m,
+    "scrap report reconciles four units, one return and 300000 net");
+var onlyReturn = ScrapReportProjection.Build(new[] {
+    new ScrapReportMovement(1, "انبار", 1, "کالا", "عدد", "خرابی", true, 1m, 100_000m)
+}, null, null);
+Check(onlyReturn.Rows.Single().NetQuantity == -1m && onlyReturn.NetValue == -100_000m,
+    "a return in a later period is negative without pulling its out-of-period source");
+var unknownCost = ScrapReportProjection.Build(new[] {
+    new ScrapReportMovement(1, "انبار", 1, "کالا", "عدد", "خرابی", false, 1m, null)
+}, null, null);
+Check(unknownCost.MissingCostLines == 1 && unknownCost.NetValue is null && unknownCost.Rows.Single().NetValue is null,
+    "missing historical cost remains unknown instead of being treated as zero");
+
 Console.WriteLine("ALL SALE-COST LAYER CHECKS PASSED");

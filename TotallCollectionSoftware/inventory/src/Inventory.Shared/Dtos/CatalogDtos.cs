@@ -6,6 +6,8 @@ public class AppSettings
     public int ProformaValidityDays { get; set; } = 7;
     /// <summary>روش قیمت‌گذاری خروج انبار: Average | FIFO | LIFO</summary>
     public string CostingMethod { get; set; } = "Average";
+    /// <summary>وجود گردش عملیاتی مانع تغییر روش می‌شود.</summary>
+    public bool CostingMethodLocked { get; set; }
 
     /// <summary>اجازه منفی شدن موجودی (پیش‌فرض: غیرمجاز)</summary>
     public bool AllowNegativeStock { get; set; } = false;

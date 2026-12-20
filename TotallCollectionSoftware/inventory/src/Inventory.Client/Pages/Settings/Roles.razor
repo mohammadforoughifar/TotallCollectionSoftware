@@ -910,6 +910,7 @@
     /// </summary>
     static Roles()
     {
+        ModuleActionNames["Shop.Costing.Manage"] = "تنظیمات انبار و کالا — تغییر روش بهایابی پیش از اولین گردش";
         foreach (var shopSection in ShopSections.All)
         {
             ModuleActionNames[$"{ShopSections.Module}.{shopSection.Key}.View"] =

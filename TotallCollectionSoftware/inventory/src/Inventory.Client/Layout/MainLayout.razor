@@ -1,4 +1,4 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 @using Microsoft.AspNetCore.SignalR.Client
 @inject LayoutState Layout
 @inject IReportService ReportSvc
@@ -1652,6 +1652,13 @@ else
         {
             var allowed = Auth.Has("PersonalSettings.ManageLetterGroups") || Auth.Has("InnerLetters.Create");
             if (!allowed) deniedTitle = "گروه‌های گیرندگان نامه";
+            return allowed;
+        }
+
+        if (p == "settings/inventory-costing")
+        {
+            var allowed = Auth.IsAdmin || Auth.HasDirect("Shop.Costing.Manage");
+            if (!allowed) deniedTitle = "تنظیمات بهایابی انبار و کالا";
             return allowed;
         }
 

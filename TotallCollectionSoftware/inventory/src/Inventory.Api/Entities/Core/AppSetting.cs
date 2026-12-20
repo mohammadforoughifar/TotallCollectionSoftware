@@ -6,6 +6,8 @@ public class AppSetting
     public int Id { get; set; }
     public int ProformaValidityDays { get; set; } = 7;
     [MaxLength(20)] public string CostingMethod { get; set; } = "Average";
+    /// <summary>پس از نخستین گردش عملیاتی هرگز به شکل خودکار باز نمی‌شود.</summary>
+    public bool CostingMethodLocked { get; set; }
     public bool AllowNegativeStock { get; set; }
 
     /// <summary>آدرس سرور مرکزی درخواست‌های IT — خالی یعنی همین سرور، مرکزی است</summary>

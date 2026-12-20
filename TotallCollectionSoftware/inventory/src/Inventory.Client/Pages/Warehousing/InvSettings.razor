@@ -194,12 +194,8 @@ else
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label fw-600">روش قیمت‌گذاری پیش‌فرض انبارداری</label>
-                            <select class="form-select" @bind="settings.CostingMethod">
-                                <option value="Average">میانگین موزون (Average)</option>
-                                <option value="FIFO">اولین صادره از اولین وارده (FIFO)</option>
-                                <option value="LIFO">اولین صادره از آخرین وارده (LIFO)</option>
-                            </select>
-                            <div class="fs-8 text-muted mt-1">روش پایه محاسبه بهای تمام شده خروج انبار</div>
+                            <input class="form-control" readonly value="@(Inventory.Shared.SaleCostLayers.MethodTitle(settings.CostingMethod))" />
+                            <div class="fs-8 text-muted mt-1">روش مشترک است؛ تغییر آن فقط در تنظیمات انبار و کالا توسط مدیر انجام می‌شود.</div>
                         </div>
                         <div class="col-md-6 d-flex align-items-center">
                             <div class="form-check form-switch mt-2">

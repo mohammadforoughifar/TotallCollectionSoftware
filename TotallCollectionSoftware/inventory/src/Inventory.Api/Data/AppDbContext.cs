@@ -121,8 +121,44 @@ public partial class AppDbContext : DbContext
         }
     }
 
+    // Lock is persisted in the same EF save/transaction as the first posting, so
+    // later deletion, cancellation or reversal cannot reopen the costing method.
+    private async Task MarkCostingLockAsync(CancellationToken cancellationToken)
+    {
+        ChangeTracker.DetectChanges();
+        foreach (var entry in ChangeTracker.Entries<AppSetting>().Where(e => e.State == EntityState.Modified))
+        {
+            if (entry.Property(x => x.CostingMethod).IsModified && entry.Property(x => x.CostingMethodLocked).OriginalValue)
+                throw new InvalidOperationException("پس از ثبت گردش عملیاتی تغییر روش بهایابی مجاز نیست.");
+            if (entry.Property(x => x.CostingMethodLocked).OriginalValue && !entry.Entity.CostingMethodLocked)
+                throw new InvalidOperationException("قفل روش بهایابی قابل بازگشایی نیست.");
+        }
+        var shopMovement = ChangeTracker.Entries<Transaction>().Any(e => e.State == EntityState.Added &&
+            e.Entity.Type != Inventory.Shared.TransactionType.Initial &&
+            !(e.Entity.Description?.StartsWith("[OPENING:", StringComparison.Ordinal) ?? false));
+        var confirmed = ChangeTracker.Entries<InvDoc>().Where(e =>
+            (e.State == EntityState.Added || (e.State == EntityState.Modified && e.Property(x => x.Status).IsModified)) &&
+            e.Entity.Status == Inventory.Shared.InvDocStatus.Confirmed).Select(e => e.Entity.DocTypeId).Distinct().ToList();
+        if (!shopMovement && confirmed.Count > 0)
+        {
+            var openingIds = await InvDocTypes.AsNoTracking().Where(t => confirmed.Contains(t.Id) &&
+                (t.Code == "RC-OPEN" || (t.Nature == Inventory.Shared.StockNature.Increase && t.NumberPrefix == "RCO")))
+                .Select(t => t.Id).ToListAsync(cancellationToken);
+            shopMovement = confirmed.Any(id => !openingIds.Contains(id));
+        }
+        if (!shopMovement) return;
+        var setting = ChangeTracker.Entries<AppSetting>().Where(e => e.State != EntityState.Deleted).Select(e => e.Entity).FirstOrDefault()
+            ?? await AppSettings.FirstOrDefaultAsync(cancellationToken);
+        if (setting is null) { setting = new AppSetting(); AppSettings.Add(setting); }
+        var settingEntry = Entry(setting);
+        if (settingEntry.State == EntityState.Modified && settingEntry.Property(x => x.CostingMethod).IsModified)
+            throw new InvalidOperationException("تغییر روش بهایابی و ثبت گردش نمی‌توانند هم‌زمان انجام شوند.");
+        setting.CostingMethodLocked = true;
+    }
+
     public override int SaveChanges()
     {
+        MarkCostingLockAsync(CancellationToken.None).GetAwaiter().GetResult();
         ApplyCompanyScopeOnSave();
         var notify = HasShopDashboardChanges();
         var saved = base.SaveChanges();
@@ -132,6 +168,7 @@ public partial class AppDbContext : DbContext
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        MarkCostingLockAsync(CancellationToken.None).GetAwaiter().GetResult();
         NormalizeAttachmentSizes();
         ApplyCompanyScopeOnSave();
         var notify = HasShopDashboardChanges();
@@ -157,6 +194,7 @@ public partial class AppDbContext : DbContext
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        await MarkCostingLockAsync(cancellationToken);
         NormalizeAttachmentSizes();
         ApplyCompanyScopeOnSave();
         var notify = HasShopDashboardChanges();
@@ -167,6 +205,7 @@ public partial class AppDbContext : DbContext
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        await MarkCostingLockAsync(cancellationToken);
         NormalizeAttachmentSizes();
         ApplyCompanyScopeOnSave();
         var notify = HasShopDashboardChanges();
@@ -208,6 +247,9 @@ public partial class AppDbContext : DbContext
     public DbSet<Stock> Stocks => Set<Stock>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<TransactionLine> TransactionLines => Set<TransactionLine>();
+    public DbSet<ScrapReason> ScrapReasons => Set<ScrapReason>();
+    public DbSet<ScrapDraft> ScrapDrafts => Set<ScrapDraft>();
+    public DbSet<ScrapDraftLine> ScrapDraftLines => Set<ScrapDraftLine>();
     public DbSet<SaleChequeCharge> SaleChequeCharges => Set<SaleChequeCharge>();
     public DbSet<PurchaseChequeInterest> PurchaseChequeInterests => Set<PurchaseChequeInterest>();
     public DbSet<SaleChequeChargeEvent> SaleChequeChargeEvents => Set<SaleChequeChargeEvent>();
@@ -685,6 +727,8 @@ public partial class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder mb)
     {
         base.OnModelCreating(mb);
+        mb.Entity<AppSetting>().Property(x => x.CostingMethodLocked).IsConcurrencyToken();
+        mb.Entity<AppSetting>().Property(x => x.CostingMethod).IsConcurrencyToken();
         // کلید منبع اکسل در محدودهٔ هر خدمات‌دهنده یکتا است؛ null برای فاکتورهای دستی.
         mb.Entity<Invoice>().Property(i => i.ImportReference).HasMaxLength(128);
         mb.Entity<Invoice>().HasIndex(i => new { i.CpInfo, i.ImportReference }).IsUnique()
@@ -2051,6 +2095,14 @@ public partial class AppDbContext : DbContext
         mb.Entity<ShopWarrantyItem>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopWarrantyDevice>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ExpenseCategory>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapReason>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapReason>().HasIndex(x => new { x.CompanyId, x.Name }).IsUnique();
+        mb.Entity<ScrapDraft>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapDraft>().Property(x => x.Version).IsConcurrencyToken();
+        mb.Entity<ScrapDraftLine>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<ScrapDraftLine>().HasOne(x => x.ScrapDraft).WithMany(x => x.Lines)
+            .HasForeignKey(x => x.ScrapDraftId).OnDelete(DeleteBehavior.Cascade);
+        mb.Entity<ScrapDraftLine>().Property(x => x.Quantity).HasPrecision(18, 2);
         mb.Entity<ShopOrderCreditReceipt>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopOrderCashEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopCommissionEntry>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);

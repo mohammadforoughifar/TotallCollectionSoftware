@@ -537,6 +537,12 @@
                                         <i class="bi bi-currency-exchange"></i><span>کاردکس ریالی کالاها</span>
                                     </NavLink>
                                 }
+                                @if (ShopAccess.CanSee(Auth, "Scrap"))
+                                {
+                                    <NavLink class="nav-link" href="operations/reports/scrap" @onclick="NotifyClose">
+                                        <i class="bi bi-trash3"></i><span>گزارش ضایعات</span>
+                                    </NavLink>
+                                }
                                 @if (ShopAccess.CanSee(Auth, "OrderReports"))
                                 {
                                     <NavLink class="nav-link" href="operations/reports/orders/purchase" @onclick="NotifyClose">
@@ -993,6 +999,12 @@
                         <i class="bi bi-clipboard-data"></i><span>لاگ عملیات</span>
                     </NavLink>
                 }
+                @if (Auth.HasDirect("Shop.Costing.Manage") && !Auth.IsAdmin)
+                {
+                    <NavLink class="nav-link" href="settings/inventory-costing" @onclick="NotifyClose">
+                        <i class="bi bi-calculator"></i><span>تنظیمات بهایابی انبار و کالا</span>
+                    </NavLink>
+                }
                 @if (CanSeeSmsSettings)
                 {
                     <NavLink class="nav-link" href="settings/sms-service" @onclick="NotifyClose">
@@ -1119,7 +1131,7 @@
     private bool ShowOpsDashSub => Auth.Has("Dashboards.Financial") || ShopAccess.CanSee(Auth, "Dashboard");
     // «گزارش تجمیع سفارش‌ها» هم داخل همین زیرمنو است؛ پس دارندهٔ فقط SalesVisit.Approve/Export
     // هم باید زیرمنو را ببیند، وگرنه آیتمش بی‌مسیر می‌ماند.
-    private bool ShowOpsReportsSub => ShopAccess.CanSeeAny(Auth, "Kardex", "OrderReports", "PartyStatements", "Expenses", "Repairs")
+    private bool ShowOpsReportsSub => ShopAccess.CanSeeAny(Auth, "Kardex", "OrderReports", "PartyStatements", "Expenses", "Repairs", "Scrap")
                                       || Auth.Has("SalesVisit.View") || Auth.Has("SalesVisit.Create") || Auth.Has("SalesVisit.Approve") || Auth.Has("SalesVisit.FinanceView") || Auth.Has("SalesVisit.Export");
     /// <summary>
     /// گروه «فروش و ویزیتوری» با مجوز بخش فروشگاه (<c>Shop.SalesVisit.View/Manage</c>)
@@ -1144,7 +1156,7 @@
     // کالاها/گروه/واحد/انبار/طرف‌حساب/معرف‌ها به زیرمنوی «اطلاعات پایه» داخل «فروشگاهی کایر» رفتند.
     private bool ShowBaseGroup => ModuleAccess.CanSeeAny(Auth, "ReferrerWallets",
                                                          "SystemCompanies", "SystemDepartments");
-    private bool ShowSysGroup => CanSeeSettings || CanSeeSmsSettings || Auth.CanSee("SystemUsers");
+    private bool ShowSysGroup => CanSeeSettings || CanSeeSmsSettings || Auth.HasDirect("Shop.Costing.Manage") || Auth.CanSee("SystemUsers");
 
     /// <summary>ورود به بخش تنظیمات — فقط مدیر و با مجوز مشاهدهٔ ماژول تنظیمات.</summary>
     private bool CanSeeSettings => Auth.IsAdmin && Auth.CanSee("Settings");

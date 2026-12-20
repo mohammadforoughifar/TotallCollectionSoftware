@@ -62,6 +62,8 @@
                     <i class="bi bi-calculator"></i>
                     <div><b>روش قیمت‌گذاری خروج انبار</b><small>مبنای محاسبهٔ بهای تمام‌شده و سود فروش</small></div>
                 </div>
+                @if (model.CostingMethodLocked) { <div class="alert alert-warning">پس از ثبت گردش عملیاتی، تغییر روش بهایابی مجاز نیست. موجودی اولیه به‌تنهایی باعث قفل نمی‌شود.</div> }
+                <fieldset disabled="@model.CostingMethodLocked">
                 <div class="st-opts st-opts-3">
                     <label class="st-opt @(model.CostingMethod == "Average" ? "on" : "")">
                         <input class="form-check-input" type="radio" name="costing"
@@ -85,6 +87,7 @@
                         <small>فروش از جدیدترین خریدها قیمت می‌گیرد</small>
                     </label>
                 </div>
+                </fieldset>
             </section>
 
             <section class="st-sec">
