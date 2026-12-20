@@ -47,6 +47,8 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
             ["Referrers.GetPayments"] = new("ReferrerWallets", "Read"),
             ["Referrers.AddPayment"] = new("ReferrerWallets", "Update"),
             ["Referrers.DeletePayment"] = new("ReferrerWallets", "Update"),
+            ["ExpenseReceipts.Upload"] = new("Expenses", "Update"),
+            ["ExpenseReceipts.Delete"] = new("Expenses", "Update"),
             ["Expenses.IssuedChequeStatus"] = new("Expenses", "Update"),
             ["Expenses.ReceivedChequeStatus"] = new("Expenses", "Update"),
             ["ShopWarranty.FinalizeWarranty"] = new("Repairs", "Update"),
@@ -104,9 +106,20 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
         }
 
         var user = context.HttpContext.User;
-        var allowed = user.Identity?.IsAuthenticated == true
-                      && (await _permissions.IsLegacyAdminAsync(user)
-                          || await ShopPermissionAuthorizer.AllowsAsync(_db, context, await _permissions.GetAsync(user), target.Module, target.Action));
+        var allowed = false;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            allowed = await _permissions.IsLegacyAdminAsync(user);
+            if (!allowed)
+            {
+                var permissions = await _permissions.GetAsync(user);
+                allowed = await ShopPermissionAuthorizer.AllowsAsync(_db, context, permissions, target.Module, target.Action)
+                    // ثبت‌کنندهٔ هزینه نیز باید بتواند رسید را بارگذاری، جایگزین یا حذف کند.
+                    || (descriptor.ControllerName == "ExpenseReceipts" &&
+                        (descriptor.ActionName is "Upload" or "Delete") &&
+                        await ShopPermissionAuthorizer.AllowsAsync(_db, context, permissions, "Expenses", "Create"));
+            }
+        }
         if (!allowed)
         {
             context.Result = Denied("شما مجوز لازم برای این عملیات را ندارید.");

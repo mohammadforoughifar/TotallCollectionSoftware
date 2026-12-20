@@ -1058,6 +1058,7 @@ app.Use(async (ctx, next) =>
 
     if (path.StartsWithSegments("/SecureFiles", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWithSegments("/uploads/projects", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWithSegments("/uploads/expense-receipts", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWithSegments("/uploads/hrm/selfies", StringComparison.OrdinalIgnoreCase))
     {
         ctx.Response.StatusCode = StatusCodes.Status404NotFound;

@@ -82,9 +82,10 @@ public static class ShopPermissionAuthorizer
             {
                 var known = controller switch
                 {
-                    "Expenses" => operation is "GetAll" or "Report" or "ChequeBanks" or "AvailableReceivedCheques" or
+                    "Expenses" => operation is "GetAll" or "Get" or "Report" or "ExportReport" or "Payees" or "ChequeBanks" or "AvailableReceivedCheques" or
                         "CreateIssuedCheque" or "CreateReceivedCheque" or "IssuedChequeStatus" or "ReceivedChequeStatus" or "Save" or "Delete",
                     "ExpenseCategories" => operation is "GetAll" or "Save" or "Delete",
+                    "ExpenseReceipts" => operation is "Get" or "Upload" or "Delete",
                     _ => false
                 };
                 return known && Section(permissions, "Expenses", writeShop);

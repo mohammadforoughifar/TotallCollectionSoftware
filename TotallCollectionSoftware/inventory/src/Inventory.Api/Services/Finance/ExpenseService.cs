@@ -124,6 +124,22 @@ public class ExpenseService : IExpenseService
         return new PagedResult<ExpenseDto> { Items = mapped, TotalCount = total };
     }
 
+    public async Task<ExpenseDto?> GetExpenseAsync(int id)
+    {
+        var entity = await _db.Expenses.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id);
+        if (entity is null) return null;
+        var categoryName = await _db.ExpenseCategories.AsNoTracking().Where(c => c.Id == entity.CategoryId).Select(c => c.Name).FirstOrDefaultAsync();
+        var dto = new ExpenseDto
+        {
+            Id = entity.Id, Number = entity.Number, CategoryId = entity.CategoryId, CategoryName = categoryName,
+            Amount = entity.Amount, Date = entity.Date, PayType = entity.PayType, TrsAccountId = entity.TrsAccountId,
+            TrsAccountName = entity.TrsAccountName, ReplacementVoucherId = entity.ReplacementVoucherId,
+            Payee = entity.Payee, Description = entity.Description, CreatedAt = entity.CreatedAt
+        };
+        await AttachChequeHistoryAsync(new List<ExpenseDto> { dto });
+        return dto;
+    }
+
     private async Task AttachChequeHistoryAsync(List<ExpenseDto> rows)
     {
         var ids = rows.Select(r => r.Id).ToList();
@@ -142,7 +158,7 @@ public class ExpenseService : IExpenseService
         }).ToList();
     }
 
-    public async Task<ExpenseReportDto> GetReportAsync(int? categoryId, DateTime? from, DateTime? to)
+    public async Task<ExpenseReportDto> GetReportAsync(int? categoryId, DateTime? from, DateTime? to, string? payment = null)
     {
         DateRangeFilter.EnsureValid(from, to);
         if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
@@ -168,6 +184,8 @@ public class ExpenseService : IExpenseService
         foreach (var row in rows)
             row.CategoryName = names.TryGetValue(row.CategoryId, out var name) ? name : "—";
         await AttachChequeHistoryAsync(rows);
+        if (!string.IsNullOrEmpty(payment))
+            rows = rows.Where(r => ExpensePaymentFilter.Matches(r, payment)).ToList();
         return new ExpenseReportDto
         {
             Count = rows.Count, TotalAmount = rows.Sum(r => r.Amount), Items = rows,
@@ -178,6 +196,19 @@ public class ExpenseService : IExpenseService
             }).OrderByDescending(c => c.Amount).ThenBy(c => c.Name).ToList()
         };
     }
+
+    public async Task<List<string>> SuggestPayeesAsync(string term)
+    {
+        var key = NormalizePayee(term);
+        if (key.Length == 0) return new();
+        var names = await _db.Expenses.AsNoTracking().Where(e => e.Payee != null && e.Payee != "")
+            .OrderByDescending(e => e.Id).Select(e => e.Payee!).Distinct().ToListAsync();
+        return names.Where(n => NormalizePayee(n).Contains(key, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(NormalizePayee, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).Take(8).ToList();
+    }
+
+    private static string NormalizePayee(string value) => string.Join(" ", value.Replace('ي', 'ی').Replace('ك', 'ک')
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     public async Task<ExpenseDto> SaveExpenseAsync(ExpenseDto dto)
     {
