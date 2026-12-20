@@ -68,8 +68,9 @@ public class WarehousingService : IWarehousingService
             if (!byParent.TryGetValue(parentKey, out var children)) return;
             foreach (var c in children)
             {
-                var eff = c.Valuation ?? inherited;
-                var isInherited = c.Valuation is null;
+                // Valuation is retained only as a legacy database column; the store uses one global method.
+                var eff = settingsMethod;
+                var isInherited = true;
                 var full = string.IsNullOrEmpty(path) ? c.Name : $"{path} ← {c.Name}";
                 var vat = vatStats.TryGetValue(c.Id, out var vs) ? (vs.HasVat, vs.Rate > 0 ? vs.Rate : 10m) : (true, 10m);
 
@@ -96,7 +97,7 @@ public class WarehousingService : IWarehousingService
                     Description = c.Description,
                     IsActive = c.IsActive,
                     SortOrder = c.SortOrder,
-                    Valuation = c.Valuation,
+                    Valuation = null,
                     IsVatIncluded = vat.Item1,
                     VatRate = vat.Item2,
                     EffectiveValuation = eff,
@@ -181,7 +182,7 @@ public class WarehousingService : IWarehousingService
         entity.Description = NullIfEmpty(dto.Description);
         entity.IsActive = dto.IsActive;
         entity.SortOrder = dto.SortOrder;
-        entity.Valuation = dto.Valuation;
+        entity.Valuation = null;
         entity.IsVatIncluded = dto.IsVatIncluded;
         entity.VatRate = dto.VatRate;
 
@@ -548,7 +549,7 @@ public class WarehousingService : IWarehousingService
             IsVatIncluded = true,
             CategoryId = categoryId is > 0 ? categoryId : null,
             EffectiveValuation = settingsMethod,
-            ValuationSource = "تنظیمات کلی"
+            ValuationSource = "روش مشترک تنظیمات انبار و کالا"
         };
 
         InvCategory? cat = null;
@@ -560,8 +561,8 @@ public class WarehousingService : IWarehousingService
             {
                 dto.CategoryName = cat.Name;
                 dto.CategoryPath = cat.FullPath;
-                dto.EffectiveValuation = cat.EffectiveValuation;
-                dto.ValuationSource = $"گروه کالا: {cat.Name}";
+                dto.EffectiveValuation = settingsMethod;
+                dto.ValuationSource = "روش مشترک تنظیمات انبار و کالا";
                 if (cat.IsVatIncluded.HasValue)
                 {
                     dto.IsVatIncluded = cat.IsVatIncluded.Value;
@@ -676,7 +677,7 @@ public class WarehousingService : IWarehousingService
             entity.CountryOfOrigin = NullIfEmpty(dto.CountryOfOrigin);
 
             entity.WarehouseId = dto.IsService ? null : dto.WarehouseId;
-            entity.Valuation = dto.Valuation;
+            entity.Valuation = null;
             entity.ReorderPoint = dto.ReorderPoint;
             entity.MaxStock = dto.MaxStock;
             entity.MinOrderQty = dto.MinOrderQty;
@@ -860,30 +861,9 @@ public class WarehousingService : IWarehousingService
         (string Name, ValuationMethod? Valuation) whInfo = default;
         var hasWh = p.WarehouseId is > 0 && whMap.TryGetValue(p.WarehouseId.Value, out whInfo);
 
-        // اولویت قیمت‌گذاری: ۱) کالا ← ۲) گروه کالا ← ۳) انبار ← ۴) تنظیمات کلی سیستم
-        ValuationMethod eff;
-        string src;
-
-        if (p.Valuation is not null)
-        {
-            eff = p.Valuation.Value;
-            src = "کالا (اولویت ۱)";
-        }
-        else if (cat is not null && (cat.Valuation is not null || !cat.ValuationInherited))
-        {
-            eff = cat.EffectiveValuation;
-            src = cat.Valuation is not null ? $"گروه کالا: {cat.Name} (اولویت ۲)" : "گروه کالای والد (اولویت ۲)";
-        }
-        else if (hasWh && whInfo.Valuation is not null)
-        {
-            eff = whInfo.Valuation.Value;
-            src = $"انبار: {whInfo.Name} (اولویت ۳)";
-        }
-        else
-        {
-            eff = cat?.EffectiveValuation ?? settingsMethod;
-            src = "تنظیمات کلی سیستم (پیش‌فرض)";
-        }
+        // روش قیمت‌گذاری سراسری است؛ مقادیر قدیمی کالا/گروه/انبار فقط برای سازگاری schema می‌مانند.
+        var eff = settingsMethod;
+        const string src = "روش مشترک تنظیمات انبار و کالا";
 
         string prefix = cat?.HierarchyCode ?? "";
         string suffix = p.Code ?? "";
@@ -928,7 +908,7 @@ public class WarehousingService : IWarehousingService
 
             WarehouseId = p.WarehouseId,
             WarehouseName = hasWh ? whInfo.Name : null,
-            Valuation = p.Valuation,
+            Valuation = null,
             EffectiveValuation = eff,
             ValuationSource = src,
             ReorderPoint = p.ReorderPoint,
@@ -1059,7 +1039,10 @@ public class WarehousingService : IWarehousingService
             s = new Db.AppSetting();
             _db.AppSettings.Add(s);
         }
-        if (!string.IsNullOrWhiteSpace(dto.CostingMethod)) s.CostingMethod = dto.CostingMethod;
+        // روش بهایابی فقط از تنظیمات سراسری مدیر قابل تغییر است، نه از این مسیر.
+        if (!string.IsNullOrWhiteSpace(dto.CostingMethod) &&
+            !string.Equals(dto.CostingMethod.Trim(), s.CostingMethod ?? "Average", StringComparison.Ordinal))
+            throw new InvalidOperationException("تغییر روش بهایابی فقط از تنظیمات انبار و کالا توسط مدیر مجاز است.");
         s.AllowNegativeStock = dto.AllowNegativeStock;
         s.DefaultVatRate = dto.DefaultVatRate;
         s.DefaultDutyRate = dto.DefaultDutyRate;
@@ -1096,7 +1079,7 @@ public class WarehousingService : IWarehousingService
                 Code = w.Code,
                 Name = w.Name,
                 Kind = w.Kind,
-                Valuation = w.Valuation,
+                Valuation = null,
                 Address = w.Address,
                 Phone = w.Phone,
                 KeeperName = w.KeeperName,
@@ -1140,7 +1123,7 @@ public class WarehousingService : IWarehousingService
         entity.Name = name;
         entity.Code = code;
         entity.Kind = dto.Kind;
-        entity.Valuation = dto.Valuation;
+        entity.Valuation = null;
         entity.Address = NullIfEmpty(dto.Address);
         entity.Phone = NullIfEmpty(dto.Phone);
         entity.KeeperName = NullIfEmpty(dto.KeeperName);
@@ -1495,6 +1478,7 @@ public class WarehousingService : IWarehousingService
 
     public async Task<InvDoc> ConfirmDocAsync(int id, string? user)
     {
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var entity = await _db.InvDocs.Include(d => d.Lines).FirstOrDefaultAsync(d => d.Id == id)
                      ?? throw new InvalidOperationException("سند یافت نشد.");
 
@@ -1505,26 +1489,24 @@ public class WarehousingService : IWarehousingService
         if (entity.Lines.Count == 0)
             throw new InvalidOperationException("سند بدون سطر کالا قابل قطعی‌سازی نیست.");
 
-        entity.Status = InvDocStatus.Confirmed;
-        entity.ConfirmedBy = user;
-        entity.ConfirmedAt = DateTime.Now;
-        await _db.SaveChangesAsync();
-
         try
         {
+            entity.Status = InvDocStatus.Confirmed;
+            entity.ConfirmedBy = user;
+            entity.ConfirmedAt = DateTime.Now;
+            await _db.SaveChangesAsync();
             await ValidateStockAsync(entity);
             await RebuildManyAsync(await CollectAffectedAsync(entity));
+            await transaction.CommitAsync();
         }
         catch
         {
-            entity.Status = InvDocStatus.Draft;
-            entity.ConfirmedBy = null;
-            entity.ConfirmedAt = null;
-            await _db.SaveChangesAsync();
+            await transaction.RollbackAsync();
+            _db.ChangeTracker.Clear();
             throw;
         }
 
-        return (await GetDocAsync(entity.Id))!;
+        return (await GetDocAsync(id))!;
     }
 
     public async Task<InvDoc> UnconfirmDocAsync(int id, string? user)
@@ -1904,36 +1886,9 @@ public class WarehousingService : IWarehousingService
         return value;
     }
 
-    /// <summary>روش قیمت‌گذاری موثر: ۱) کالا ← ۲) گروه کالا (و والدها) ← ۳) انبار ← ۴) تنظیمات کلی.</summary>
-    private async Task<ValuationMethod> GetEffectiveMethodAsync(int productId, int? warehouseId = null)
-    {
-        var product = await _db.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == productId);
-        // اولویت ۱: کالا
-        if (product?.Valuation is not null) return product.Valuation.Value;
-
-        // اولویت ۲: گروه کالا
-        if (product?.CategoryId is > 0)
-        {
-            var chain = await CategoryChainAsync(product.CategoryId.Value);
-            var cats = await _db.ProductCategories.AsNoTracking()
-                .Where(c => chain.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
-            foreach (var id in chain)
-                if (cats.TryGetValue(id, out var c) && c.Valuation is not null)
-                    return c.Valuation.Value;
-        }
-
-        // اولویت ۳: انبار
-        var whId = warehouseId ?? product?.WarehouseId;
-        if (whId is > 0)
-        {
-            var wh = await _db.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.Id == whId.Value);
-            if (wh?.Valuation is not null)
-                return wh.Valuation.Value;
-        }
-
-        // اولویت ۴: تنظیمات کلی
-        return await GetSettingsMethodAsync();
-    }
+    /// <summary>همهٔ کالاها و انبارها از یک روش قیمت‌گذاری سراسری استفاده می‌کنند.</summary>
+    private Task<ValuationMethod> GetEffectiveMethodAsync(int productId, int? warehouseId = null)
+        => GetSettingsMethodAsync();
 
     private async Task<ValuationMethod> GetSettingsMethodAsync()
     {
@@ -2031,7 +1986,7 @@ public class WarehousingService : IWarehousingService
                 qty = t.Type switch
                 {
                     TransactionType.Purchase => qty + l.Quantity,
-                    TransactionType.SaleReturn => qty + l.Quantity,
+                    TransactionType.SaleReturn or TransactionType.ScrapReturn => qty + l.Quantity,
                     TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => qty - l.Quantity,
                     _ => l.Quantity
                 };
@@ -2177,6 +2132,7 @@ public class WarehousingService : IWarehousingService
                 {
                     case TransactionType.Purchase:
                     case TransactionType.SaleReturn:
+                    case TransactionType.ScrapReturn:
                         ev.Nature = StockNature.Increase;
                         ev.InQty = l.Quantity;
                         ev.InValue = l.Quantity * unitCost;
@@ -2373,6 +2329,7 @@ public class WarehousingService : IWarehousingService
         TransactionType.PurchaseReturn => "برگشت از خرید",
         TransactionType.WarrantyOut => "خروج گارانتی",
         TransactionType.Scrap => "ضایعات",
+        TransactionType.ScrapReturn => "برگشت ضایعات",
         TransactionType.Adjustment => "تعدیل موجودی",
         _ => "سند انبار"
     };

@@ -1,0 +1,9 @@
+@page "/operations/reports/scrap"
+@inject LayoutState Layout
+
+<PageTitle>گزارش ضایعات</PageTitle>
+<ScrapReportPanel />
+
+@code {
+    protected override void OnInitialized() => Layout.SetTitle("گزارش ضایعات");
+}

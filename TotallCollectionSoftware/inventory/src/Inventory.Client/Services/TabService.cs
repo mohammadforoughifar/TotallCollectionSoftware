@@ -244,6 +244,7 @@ public sealed class TabService
         ("operations/reports/warranty",          "گزارش گارانتی",            "bi-shield-check"),
         ("operations/reports/dashboard",         "داشبورد عملیاتی",          "bi-bar-chart-line"),
         ("operations/reports/expenses",          "گزارش هزینه‌ها",           "bi-cash-coin"),
+        ("operations/reports/scrap",             "گزارش ضایعات",            "bi-trash3"),
         ("operations/reports/party-statements",  "گزارش طلب و بدهی اشخاص",   "bi-journal-check"),
         ("operations/reports/cheque-income",     "گزارش چک‌های دریافتی",     "bi-journal-check"),
         ("operations/reports/orders",            "گزارش خرید و فروش",        "bi-graph-up-arrow"),

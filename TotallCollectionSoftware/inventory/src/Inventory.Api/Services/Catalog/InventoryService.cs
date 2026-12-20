@@ -34,9 +34,10 @@ public partial class InventoryService : IInventoryService
     public async Task<AppSettings> GetSettingsAsync()
     {
         var s = await _db.AppSettings.FirstOrDefaultAsync();
+        var locked = await ShopCostingGuard.HasOperationalMovementAsync(_db);
         return s is null
-            ? new AppSettings()
-            : new AppSettings { ProformaValidityDays = s.ProformaValidityDays, CostingMethod = s.CostingMethod, AllowNegativeStock = s.AllowNegativeStock, ItServerUrl = s.ItServerUrl, ItCompanyName = s.ItCompanyName, BaleBotToken = s.BaleBotToken, BaleSafirApiAccessKey = s.BaleSafirApiAccessKey, BaleSafirBotId = s.BaleSafirBotId, EitaaToken = s.EitaaToken, MessengerSenderNumber = s.MessengerSenderNumber, NotifyBannerMs = s.NotifyBannerMs, NotifyToastMs = s.NotifyToastMs,
+            ? new AppSettings { CostingMethodLocked = locked }
+            : new AppSettings { ProformaValidityDays = s.ProformaValidityDays, CostingMethod = s.CostingMethod, CostingMethodLocked = locked, AllowNegativeStock = s.AllowNegativeStock, ItServerUrl = s.ItServerUrl, ItCompanyName = s.ItCompanyName, BaleBotToken = s.BaleBotToken, BaleSafirApiAccessKey = s.BaleSafirApiAccessKey, BaleSafirBotId = s.BaleSafirBotId, EitaaToken = s.EitaaToken, MessengerSenderNumber = s.MessengerSenderNumber, NotifyBannerMs = s.NotifyBannerMs, NotifyToastMs = s.NotifyToastMs,
                 // کلید پیامک هرگز بیرون نمی‌رود؛ فقط نشانهٔ کوتاه آن تا مدیر بداند ذخیره شده است.
                 KavenegarApiKey = null, KavenegarApiKeyHint = MaskKey(s.KavenegarApiKey),
                 KavenegarSender = s.KavenegarSender, KavenegarSdkSendEnabled = s.KavenegarSdkSendEnabled };
@@ -48,7 +49,12 @@ public partial class InventoryService : IInventoryService
         if (method is not ("Average" or "FIFO" or "LIFO"))
             throw new InvalidOperationException("روش قیمت‌گذاری باید یکی از مقادیر Average، FIFO یا LIFO باشد.");
 
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var s = await _db.AppSettings.FirstOrDefaultAsync();
+        var currentMethod = s?.CostingMethod ?? "Average";
+        if (!string.Equals(currentMethod, method, StringComparison.Ordinal) &&
+            await ShopCostingGuard.HasOperationalMovementAsync(_db))
+            throw new InvalidOperationException("پس از ثبت گردش عملیاتی تغییر روش بهایابی مجاز نیست.");
         if (s is null)
         {
             s = new Db.AppSetting();
@@ -81,13 +87,28 @@ public partial class InventoryService : IInventoryService
         s.KavenegarSender = string.IsNullOrWhiteSpace(dto.KavenegarSender) ? null : dto.KavenegarSender.Trim();
         s.KavenegarSdkSendEnabled = dto.KavenegarSdkSendEnabled;
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
         return await GetSettingsAsync();
     }
 
-    /// <summary>
-    /// نشانهٔ کوتاه کلید ذخیره‌شده: فقط چهار نویسهٔ پایانی دیده می‌شود تا مدیر بتواند
-    /// کلید را تشخیص دهد بدون آنکه مقدار واقعی از سرور بیرون برود.
-    /// </summary>
+    /// <summary>تغییر مستقل روش بدون دسترسی به سایر تنظیمات حساس.</summary>
+    public async Task<ShopCostingMethodDto> SaveCostingMethodAsync(string? method)
+    {
+        method = method?.Trim();
+        if (method is not ("Average" or "FIFO" or "LIFO"))
+            throw new InvalidOperationException("روش قیمت‌گذاری باید یکی از مقادیر Average، FIFO یا LIFO باشد.");
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var setting = await _db.AppSettings.FirstOrDefaultAsync();
+        if (!string.Equals(setting?.CostingMethod ?? "Average", method, StringComparison.Ordinal) &&
+            await ShopCostingGuard.HasOperationalMovementAsync(_db))
+            throw new InvalidOperationException("پس از ثبت گردش عملیاتی تغییر روش بهایابی مجاز نیست.");
+        if (setting is null) { setting = new Db.AppSetting(); _db.AppSettings.Add(setting); }
+        setting.CostingMethod = method;
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return new ShopCostingMethodDto { Method = setting.CostingMethod, Locked = await ShopCostingGuard.HasOperationalMovementAsync(_db) };
+    }
+
     private static string? MaskKey(string? key)
     {
         var trimmed = key?.Trim();
@@ -482,13 +503,19 @@ public partial class InventoryService : IInventoryService
             if (product.IsService) continue;
             var unpricedLines = group.Where(l => !l.UnitCostSnapshot.HasValue).ToList();
             if (unpricedLines.Count == 0) continue;
-            // The legacy sales cost calculator does not merge the separate warehouse ledger.
-            // Never freeze a guessed cost when the product uses that ledger; an eventual return
-            // must reject these rows until a reliable unified valuation is available.
-            if (await _db.InvStocks.AnyAsync(s => s.ProductId == group.Key && s.WarehouseId == sale.WarehouseId) ||
-                await _db.InvLedger.AnyAsync(e => e.ProductId == group.Key && e.WarehouseId == sale.WarehouseId))
+            // Combine legacy shop movements with the separate warehouse ledger; never
+            // estimate from catalogue price when the unified history is incomplete.
+            var mixedLedger = await _db.InvStocks.AnyAsync(s => s.ProductId == group.Key && s.WarehouseId == sale.WarehouseId) ||
+                              await _db.InvLedger.AnyAsync(e => e.ProductId == group.Key && e.WarehouseId == sale.WarehouseId);
+            if (mixedLedger)
             {
-                foreach (var line in unpricedLines) line.UnitCostSnapshot = null;
+                foreach (var line in unpricedLines)
+                {
+                    var cost = await ComputeUnifiedShopCostAsync(sale, group.Key, line.Id, costingMethod, product.PurchasePrice);
+                    if (cost < 0 || cost > 9999999999999999.99m)
+                        throw new InvalidOperationException("بهای تمام‌شده کالا در کاردکس یکپارچه قابل تعیین نیست.");
+                    line.UnitCostSnapshot = decimal.Round(cost, 2);
+                }
                 continue;
             }
             var txns = await _db.Transactions.Include(t => t.Lines)
@@ -521,6 +548,7 @@ public partial class InventoryService : IInventoryService
     {
         var reliable = true;
         var available = 0m;
+        var hasMovement = false;
         var result = new HashSet<int>();
         foreach (var txn in ordered)
         {
@@ -529,11 +557,19 @@ public partial class InventoryService : IInventoryService
                 if (line.Quantity <= 0) reliable = false;
                 switch (txn.Type)
                 {
+                    case TransactionType.Initial:
+                        // Only a priced opening before all other movements is an
+                        // unambiguous layer. Later openings/adjustments can reset
+                        // history and must not be treated as a reliable cost.
+                        if (hasMovement || line.Price <= 0) reliable = false;
+                        available = line.Quantity;
+                        break;
                     case TransactionType.Purchase:
                         if (line.Price < 0) reliable = false;
                         available += line.Quantity;
                         break;
                     case TransactionType.SaleReturn:
+                    case TransactionType.ScrapReturn:
                         if (!line.UnitCostSnapshot.HasValue || line.UnitCostSnapshot.Value < 0) reliable = false;
                         available += line.Quantity;
                         break;
@@ -550,6 +586,7 @@ public partial class InventoryService : IInventoryService
                         available = line.Quantity;
                         break;
                 }
+                hasMovement = true;
             }
         }
         return result;
@@ -2451,11 +2488,7 @@ public partial class InventoryService : IInventoryService
     /// <see cref="SaleCostLayers"/> بهای تمام‌شده را می‌سازد و سطر «در حال فروش» خودش را به
     /// انتهای صف اضافه می‌کند. تاریخ سند مبناست: خرید بعد از آن، بهای فروش امروز را عوض نمی‌کند.
     /// </para>
-    /// <para>
-    /// اسناد دارای اثر انبارداری جداگانه (InvStocks/InvLedger) عمداً برنگردانده می‌شوند:
-    /// بهای آن‌ها در دفتر انبارداری محاسبه می‌شود و حدس‌زدنش در این لایه مجاز نیست
-    /// (همان قاعدهٔ FreezeChargedSaleCostsAsync).
-    /// </para>
+    /// <para>در صورت وجود دفتر انبارداری جداگانه، گردش‌های آن هم در همان ترتیب زمانی به پیش‌نمایش افزوده می‌شوند.</para>
     /// </summary>
     public async Task<SaleCostHistoryDto> GetSaleCostHistoryAsync(int productId, int warehouseId, DateTime asOf)
     {
@@ -2478,16 +2511,15 @@ public partial class InventoryService : IInventoryService
             DefaultCost = product.PurchasePrice
         };
 
-        if (warehouseId <= 0 ||
-            await _db.InvStocks.AnyAsync(s => s.ProductId == productId && s.WarehouseId == warehouseId) ||
+        if (warehouseId <= 0) return dto;
+        var end = day.AddDays(1); // همهٔ حرکات همان روز سند هم باید دیده شوند
+        if (await _db.InvStocks.AnyAsync(s => s.ProductId == productId && s.WarehouseId == warehouseId) ||
             await _db.InvLedger.AnyAsync(e => e.ProductId == productId && e.WarehouseId == warehouseId))
         {
-            // بهای این کالا از دفتر انبارداری می‌آید، نه از تاریخچهٔ فاکتورها.
-            dto.MethodTitle += " — بهای انبارداری";
+            dto.MethodTitle += " — کاردکس یکپارچهٔ انبار و فروشگاه";
+            dto.Moves = await GetUnifiedSaleCostMovesAsync(productId, warehouseId, end);
             return dto;
         }
-
-        var end = day.AddDays(1); // همهٔ حرکات همان روز سند هم باید دیده شوند
         // ترتیب دقیقاً همان ترتیب محاسبهٔ ثبت سند است: (تاریخ، شناسهٔ سند، شناسهٔ سطر).
         var txns = await _db.Transactions.AsNoTracking()
             .Include(t => t.Lines)
@@ -2520,7 +2552,7 @@ public partial class InventoryService : IInventoryService
         public decimal Next(decimal balance, decimal warehouseBalance) => ShopType switch
         {
             TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap => balance - Quantity,
-            null or TransactionType.Purchase or TransactionType.SaleReturn => balance + Quantity,
+            null or TransactionType.Purchase or TransactionType.SaleReturn or TransactionType.ScrapReturn => balance + Quantity,
             _ => warehouseBalance + Quantity // Initial/Adjustment resets the shop balance only
         };
     }
@@ -2778,8 +2810,8 @@ public partial class InventoryService : IInventoryService
                 throw new InvalidOperationException("برگشت کالا فقط از گردش ویژه فاکتور قابل ثبت است.");
             if (cmd.Type == TransactionType.WarrantyOut)
                 throw new InvalidOperationException("خروج گارانتی فقط از پذیرش گارانتی قابل ثبت است.");
-            if (cmd.Type == TransactionType.Scrap)
-                throw new InvalidOperationException("ضایعات فقط از بخش ضایعات قابل ثبت است.");
+            if (cmd.Type is TransactionType.Scrap or TransactionType.ScrapReturn)
+                throw new InvalidOperationException("ضایعات و برگشت آن فقط از بخش ضایعات قابل ثبت است.");
             if (cmd.ChequeCharge is not null && cmd.Type != TransactionType.Sale)
                 throw new InvalidOperationException("تاخیر تادیه چک فقط برای فاکتور فروش مجاز است.");
             if (cmd.PurchaseChequeInterest is not null && cmd.Type != TransactionType.Purchase)
@@ -4138,7 +4170,7 @@ public partial class InventoryService : IInventoryService
 
             if (!allowUntrackedRollback)
                 throw new InvalidOperationException("حذف اسناد مالی (فاکتورهای خرید و فروش) در ماژول فروشگاهی مجاز نیست.");
-            if (t.Type is TransactionType.WarrantyOut or TransactionType.Scrap)
+            if (t.Type is TransactionType.WarrantyOut or TransactionType.Scrap or TransactionType.ScrapReturn)
                 throw new InvalidOperationException("این سند خروج انبار از مسیر فاکتور قابل حذف نیست.");
             await RejectLinkedWarrantyInvoiceMutationAsync(t.Id);
             await RejectUnimplementedChequeChargeMutationAsync(t.Id);
@@ -4440,14 +4472,14 @@ public partial class InventoryService : IInventoryService
         var first = selected[0];
         var preceding = chronological.Where(r => r.SortDate < first.SortDate || (r.SortDate == first.SortDate &&
             (r.TransactionId < first.TransactionId || (r.TransactionId == first.TransactionId && r.LineId < first.LineId))));
-        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Scrap && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn)
+        var reset = await preceding.Where(r => r.Type != TransactionType.Sale && r.Type != TransactionType.WarrantyOut && r.Type != TransactionType.Scrap && r.Type != TransactionType.PurchaseReturn && r.Type != TransactionType.Purchase && r.Type != TransactionType.SaleReturn && r.Type != TransactionType.ScrapReturn)
             .OrderByDescending(r => r.SortDate).ThenByDescending(r => r.TransactionId).ThenByDescending(r => r.LineId)
             .FirstOrDefaultAsync();
         decimal balance = reset?.Quantity ?? 0;
         if (reset != null)
             preceding = preceding.Where(r => r.SortDate > reset.SortDate || (r.SortDate == reset.SortDate &&
                 (r.TransactionId > reset.TransactionId || (r.TransactionId == reset.TransactionId && r.LineId > reset.LineId))));
-        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn)
+        var deltas = preceding.Where(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn || r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn || r.Type == TransactionType.ScrapReturn)
             .Select(r => r.Type == TransactionType.Sale || r.Type == TransactionType.WarrantyOut || r.Type == TransactionType.Scrap || r.Type == TransactionType.PurchaseReturn ? -r.Quantity : r.Quantity);
         balance += _db.Database.IsSqlite()
             ? (decimal)Math.Round(await deltas.SumAsync(q => (double?)q) ?? 0, 3)
@@ -4460,7 +4492,7 @@ public partial class InventoryService : IInventoryService
         {
             decimal inQty = 0, outQty = 0;
             if (r.Type is TransactionType.Sale or TransactionType.PurchaseReturn or TransactionType.WarrantyOut or TransactionType.Scrap) { outQty = r.Quantity; balance -= r.Quantity; }
-            else if (r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn) { inQty = r.Quantity; balance += r.Quantity; }
+            else if (r.Type == TransactionType.Purchase || r.Type == TransactionType.SaleReturn || r.Type == TransactionType.ScrapReturn) { inQty = r.Quantity; balance += r.Quantity; }
             else
             {
                 var delta = r.Quantity - balance;
@@ -4472,7 +4504,7 @@ public partial class InventoryService : IInventoryService
                 Date = r.DisplayDate, Type = r.Type, DocumentNo = r.Number,
                 PartyName = r.PartyId.HasValue && parties.TryGetValue(r.PartyId.Value, out var name) ? name : "",
                 Description = r.Description ?? "", InQty = inQty, OutQty = outQty,
-                Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn or TransactionType.Scrap ? (r.UnitCostSnapshot ?? r.Price) : r.Price
+                Balance = balance, UnitPrice = r.Type is TransactionType.WarrantyOut or TransactionType.SaleReturn or TransactionType.Scrap or TransactionType.ScrapReturn ? (r.UnitCostSnapshot ?? r.Price) : r.Price
             });
         }
         return rows;
@@ -5750,6 +5782,7 @@ public partial class InventoryService : IInventoryService
                         qty -= l.Quantity;
                         break;
                     case TransactionType.SaleReturn:
+                    case TransactionType.ScrapReturn:
                         if (!l.UnitCostSnapshot.HasValue || l.UnitCostSnapshot.Value < 0)
                             throw new InvalidOperationException("بهای ثبت‌شده کالای برگشتی معتبر نیست.");
                         var returnedQty = qty + l.Quantity;

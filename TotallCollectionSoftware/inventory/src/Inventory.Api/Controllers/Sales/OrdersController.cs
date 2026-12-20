@@ -34,6 +34,14 @@ public class OrdersController : ApiControllerBase
     [HttpGet("pricing-access")]
     public async Task<ActionResult<bool>> PricingAccess() => Ok(await CanManagePricingAsync());
 
+    /// <summary>روش عمومی بهایابی برای نمایش خواندنی در فرم فروش؛ بدون افشای تنظیمات دیگر.</summary>
+    [HttpGet("costing-method")]
+    public async Task<ActionResult<ShopCostingMethodDto>> CostingMethod()
+    {
+        var settings = await _service.GetSettingsAsync();
+        return Ok(new ShopCostingMethodDto { Method = settings.CostingMethod });
+    }
+
     [HttpGet("dated-sale-price")]
     public async Task<ActionResult<DatedSalePriceDto>> DatedSalePrice([FromQuery] int productId, [FromQuery] DateTime date,
         [FromServices] ShopPricingService pricing) => Ok(await pricing.GetPriceAsync(productId, date));

@@ -434,6 +434,7 @@ public static class SaleChequeReturnService
                         qty -= l.Quantity;
                         break;
                     case TransactionType.SaleReturn:
+                    case TransactionType.ScrapReturn:
                         if (!l.UnitCostSnapshot.HasValue || l.UnitCostSnapshot.Value < 0)
                             throw new InvalidOperationException("بهای ثبت‌شده کالای برگشتی معتبر نیست.");
                         var returnedQty = qty + l.Quantity;
