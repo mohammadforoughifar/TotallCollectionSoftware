@@ -972,8 +972,30 @@ else
     }
     private string? loadedTypeKey;
 
+    private bool pendingReturnFinderOpen;
+    private bool HasReturnLaunchQuery()
+    {
+        try
+        {
+            var query = new Uri(Nav.Uri).Query.TrimStart('?');
+            return query.Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Any(part => part.Equals("return=1", StringComparison.OrdinalIgnoreCase));
+        }
+        catch { return false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!pendingReturnFinderOpen || purchaseReturnFinder is null) return;
+        pendingReturnFinderOpen = false;
+        await purchaseReturnFinder.OpenAsync();
+        StateHasChanged();
+        Nav.NavigateTo($"/orders/{(isPurchase ? "purchase" : "sale")}", replace: true);
+    }
+
     protected override async Task OnParametersSetAsync()
     {
+        if (HasReturnLaunchQuery()) pendingReturnFinderOpen = true;
         // این صفحه پس از هر رندر مجدد (مثلاً بازگشت به تب) دوباره اجرا می‌شود؛
         // شمارهٔ صفحه باید حفظ شود و فقط تغییر نوع سند (خرید/فروش) به صفحهٔ اول برگردد.
         var typeKey = txnType.ToString();
