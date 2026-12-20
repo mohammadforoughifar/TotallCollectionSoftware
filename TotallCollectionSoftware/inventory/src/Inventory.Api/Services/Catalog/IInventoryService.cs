@@ -162,6 +162,7 @@ public interface IInventoryService
     Task<List<ReferrerProductItem>> GetReferrerProductsAsync(int referrerId, string? search, bool bypassFlag = false, Paging.Request? pagination = null);
     Task<PagedResult<Order>> GetOrdersAsync(TransactionType type, DateTime? from, DateTime? to, int? partyId, int? warehouseId, int page, int pageSize, bool? hasChequeIncome = null, bool openingOnly = false);
     Task<ScrapDocument> CreateScrapAsync(ScrapCommand command);
+    Task<ScrapPostResult> PostScrapAsync(ScrapPostInput input);
     Task<PagedResult<ScrapDocument>> GetScrapAsync(int page, int pageSize);
     Task<ScrapDraftDto> SaveScrapDraftAsync(int? id, ScrapDraftInput input);
     Task<ScrapDraftDto?> GetScrapDraftAsync(int id);

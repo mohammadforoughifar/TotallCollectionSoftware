@@ -47,42 +47,6 @@ public class ScrapController : ApiControllerBase
         catch (ScrapReturnRejectedException ex) { return BadRequest(new { message = ex.Message, requestRejected = true }); }
     }
 
-    [HttpGet("drafts")]
-    [RequirePermission("Shop", "Scrap.View")]
-    public async Task<ActionResult<PagedResult<ScrapDraftDto>>> Drafts([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
-        => Ok(await _service.GetScrapDraftsAsync(page, pageSize));
-
-    [HttpGet("drafts/{id:int}")]
-    [RequirePermission("Shop", "Scrap.View")]
-    public async Task<ActionResult<ScrapDraftDto>> Draft(int id)
-    {
-        var draft = await _service.GetScrapDraftAsync(id);
-        return draft is null ? NotFound() : Ok(draft);
-    }
-
-    [HttpPost("drafts")]
-    [RequirePermission("Shop", "Scrap.Manage")]
-    public async Task<ActionResult<ScrapDraftDto>> CreateDraft([FromBody] ScrapDraftInput input)
-        => Ok(await _service.SaveScrapDraftAsync(null, input));
-
-    [HttpPut("drafts/{id:int}")]
-    [RequirePermission("Shop", "Scrap.Manage")]
-    public async Task<ActionResult<ScrapDraftDto>> UpdateDraft(int id, [FromBody] ScrapDraftInput input)
-        => Ok(await _service.SaveScrapDraftAsync(id, input));
-
-    [HttpPost("drafts/{id:int}/confirm")]
-    [RequirePermission("Shop", "Scrap.Manage")]
-    public async Task<ActionResult<ConfirmScrapDraftResult>> ConfirmDraft(int id, [FromBody] ConfirmScrapDraftInput input)
-        => Ok(await _service.ConfirmScrapDraftAsync(id, input));
-
-    [HttpDelete("drafts/{id:int}")]
-    [RequirePermission("Shop", "Scrap.Manage")]
-    public async Task<IActionResult> DeleteDraft(int id, [FromQuery] string version)
-    {
-        await _service.DeleteScrapDraftAsync(id, version);
-        return NoContent();
-    }
-
     [HttpGet("reasons")]
     [RequirePermission("Shop", "Scrap.View")]
     public async Task<ActionResult<List<LookupItem>>> Reasons() => Ok(await _db.ScrapReasons.AsNoTracking()
@@ -126,9 +90,17 @@ public class ScrapController : ApiControllerBase
         return Ok(products);
     }
 
-    // مسیر قدیمی ثبت فوری نباید امکان دور زدن پیش‌نویس و تأیید را بدهد.
+    // ثبت مستقیم: کنترل موجودی، بهای تاریخی و ذخیره سند در یک تراکنش انجام می‌شود.
     [HttpPost]
     [RequirePermission("Shop", "Scrap.Manage")]
-    public IActionResult Create([FromBody] ScrapCommand command)
-        => StatusCode(StatusCodes.Status410Gone, new { message = "ابتدا پیش‌نویس ضایعات را ذخیره و سپس تأیید کنید." });
+    public async Task<ActionResult<ScrapPostResult>> Create([FromBody] ScrapPostInput input)
+    {
+        try { return Ok(await _service.PostScrapAsync(input)); }
+        catch (InvalidOperationException ex)
+        {
+            // Service validation failures roll back before returning; tell clients this operation
+            // is definitively rejected so they can discard its pending idempotency key.
+            return BadRequest(new { message = ex.Message, requestRejected = true });
+        }
+    }
 }
