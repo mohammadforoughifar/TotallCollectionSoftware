@@ -1,3 +1,4 @@
+@implements IDisposable
 @inject IOrderService OrderSvc
 @inject IAuthState Auth
 @inject IToastService Toast
@@ -7,7 +8,7 @@
         <div class="purchase-finder" dir="rtl">
             <div class="alert alert-light border d-flex align-items-start gap-2 py-2 mb-3">
                 <i class="bi bi-info-circle text-primary mt-1"></i>
-                <span>ابتدا طرف‌حساب را انتخاب کنید؛ سپس کالای خریداری‌شده از او را جست‌وجو و برای برگشت انتخاب کنید.</span>
+                <span>@(IsSale ? "ابتدا مشتری را انتخاب کنید؛ سپس کالای فروخته‌شده به او را از فهرست انتخاب کنید." : "ابتدا تأمین‌کننده را انتخاب کنید؛ سپس کالای خریداری‌شده از او را از فهرست انتخاب کنید.")</span>
             </div>
             <div class="row g-2 align-items-end mb-3">
                 <div class="col-12 col-md-5">
@@ -16,35 +17,77 @@
                                   Placeholder="@(IsSale ? "جست‌وجوی مشتری…" : "جست‌وجوی تأمین‌کننده…")"
                                   ConstrainToModal="true" ShowAllOnFocus="true" />
                 </div>
-                <div class="col-12 col-md-5">
-                    <label class="form-label">جست‌وجوی کالا</label>
-                    <input class="form-control" type="search" placeholder="نام، کد یا بارکد کالا…"
-                           @bind="productSearch" @bind:event="oninput" @onkeydown="OnSearchKey" disabled="@(partyId <= 0 || loading)" />
-                </div>
-                <div class="col-12 col-md-2">
-                    <button class="btn btn-primary w-100" type="button" @onclick="Search" disabled="@(partyId <= 0 || loading)">
-                        @if (loading) { <span class="spinner-border spinner-border-sm ms-1"></span> }
-                        جست‌وجو
-                    </button>
+                <div class="col-12 col-md-7">
+                    <label class="form-label fw-bold">@(IsSale ? "کالای فروخته‌شده" : "کالای خریداری‌شده")</label>
+                    @if (partyId > 0)
+                    {
+                        <div class="purchase-finder-combo">
+                            <SearchSelect @key="productComboKey" @ref="productCombo"
+                                          Items="productOptions"
+                                          Value="selectedProductId"
+                                          ValueChanged="OnProductSelected"
+                                          SearchChanged="OnProductSearchChanged"
+                                          RemoteSearch="@hasMoreProducts"
+                                          ShowAllOnFocus="true"
+                                          ConstrainToModal="true"
+                                          MaxVisible="@ProductPageSize"
+                                          Placeholder="@ProductPlaceholder" />
+                            @if (selectedProductId <= 0)
+                            {
+                                <i class="bi bi-chevron-down purchase-finder-chevron" aria-hidden="true"></i>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="form-control text-muted">ابتدا @(IsSale ? "مشتری" : "تأمین‌کننده") را انتخاب کنید.</div>
+                    }
                 </div>
             </div>
             @if (partyId <= 0)
             {
-                <div class="text-center text-muted py-4">برای دیدن کالاهای قابل برگشت، ابتدا طرف‌حساب را انتخاب کنید.</div>
+                <div class="text-center text-muted py-4">برای دیدن کالاهای قابل برگشت، ابتدا @(IsSale ? "مشتری" : "تأمین‌کننده") را انتخاب کنید.</div>
             }
-            else if (!searched)
+            else if (productsLoading && !productsLoaded)
             {
-                <div class="text-center text-muted py-4">عبارت جست‌وجوی کالا را وارد کنید تا اقلام قابل برگشت این طرف‌حساب نمایش داده شوند.</div>
+                <div class="text-center py-4" role="status">
+                    <span class="spinner-border spinner-border-sm ms-2"></span>
+                    در حال دریافت فهرست کالاهای @(IsSale ? "فروخته‌شده به این مشتری" : "خریداری‌شده از این تأمین‌کننده")…
+                </div>
+            }
+            else if (!string.IsNullOrEmpty(productsError) && !productsLoaded)
+            {
+                <div class="text-center py-4">
+                    <p class="text-danger mb-2">@productsError</p>
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => LoadSupplierProductsAsync(openAfterLoad: false)">تلاش مجدد</button>
+                </div>
+            }
+            else if (productsLoaded && productOptions.Count == 0 && string.IsNullOrEmpty(loadedProductTerm) && selectedProductId <= 0)
+            {
+                <div class="text-center text-muted py-4">برای این @(IsSale ? "مشتری" : "تأمین‌کننده") کالای قابل برگشتی ثبت نشده است.</div>
+            }
+            else if (selectedProductId <= 0)
+            {
+                <div class="text-center text-muted py-4">
+                    روی باکس «@(IsSale ? "کالای فروخته‌شده" : "کالای خریداری‌شده")» کلیک کنید تا فهرست کالاها نمایش داده شود؛ همچنین می‌توانید با نام، کد یا بارکد جست‌وجو کنید.
+                    @if (productTotal > productOptions.Count)
+                    {
+                        <div class="small mt-1">@productTotal.Num() کالای قابل برگشت ثبت شده؛ @productOptions.Count.Num() مورد اول در فهرست است — برای یافتن بقیه نام، کد یا بارکد را تایپ کنید.</div>
+                    }
+                </div>
             }
             else if (loading)
             {
-                <div class="text-center py-4" role="status">در حال جست‌وجو…</div>
+                <div class="text-center py-4" role="status">
+                    <span class="spinner-border spinner-border-sm ms-2"></span>
+                    در حال دریافت فاکتورهای قابل برگشت…
+                </div>
             }
-            else if (items.Count == 0)
+            else if (searched && items.Count == 0)
             {
-                <div class="text-center text-muted py-4">برای این طرف‌حساب کالای قابل برگشتی با این جست‌وجو پیدا نشد.</div>
+                <div class="text-center text-muted py-4">برای این @(IsSale ? "مشتری" : "تأمین‌کننده") و کالای انتخاب‌شده، ردیف قابل برگشتی پیدا نشد.</div>
             }
-            else
+            else if (items.Count > 0)
             {
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <strong>کالاهای قابل برگشت</strong><span class="badge bg-light text-dark">@total.Num() مورد</span>
@@ -79,67 +122,249 @@
 </Modal>
 
 @code {
+    private const int ProductPageSize = 100;
+
     [Parameter] public bool IsSale { get; set; }
     [Parameter] public List<LookupItem> Parties { get; set; } = new();
     [Parameter] public List<LookupItem> Warehouses { get; set; } = new();
     [Parameter] public EventCallback<PurchaseReturnLineCandidateDto> OnSelect { get; set; }
     private PurchaseReturnLineQuery query = new() { PageSize = 20 };
     private List<PurchaseReturnLineCandidateDto> items = new();
-    private int partyId, total;
-    private string productSearch = "";
-    private bool visible, loading, searched;
+    private List<LookupItem> productOptions = new();
+    private SearchSelect? productCombo;
+    private int partyId, selectedProductId, total, productTotal, productComboKey, productsVersion, linesVersion;
+    private string? loadedProductTerm, loadingProductTerm, productsError;
+    private CancellationTokenSource? productSearchCts;
+    private bool visible, loading, searched, productsLoading, productsLoaded, pendingProductOpen, hasMoreProducts;
     private bool CanReturn => Auth.IsAdmin || Auth.HasDirect("Orders.Update") || Auth.HasDirect(IsSale ? "Shop.Sale.Manage" : "Shop.Purchase.Manage");
     private int PageCount => Math.Max(1, (total + query.PageSize - 1) / query.PageSize);
+    private string ProductPlaceholder => productsLoading && !productsLoaded
+        ? "در حال دریافت کالاها…"
+        : productsLoaded && string.IsNullOrEmpty(loadedProductTerm) && productOptions.Count == 0
+            ? "کالای قابل برگشتی ثبت نشده است"
+            : IsSale
+                ? "انتخاب یا جست‌وجوی کالا (نام، کد یا بارکد)…"
+                : "انتخاب یا جست‌وجوی کالای خریداری‌شده (نام، کد یا بارکد)…";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (pendingProductOpen && visible && partyId > 0 && productCombo is not null)
+        {
+            pendingProductOpen = false;
+            await productCombo.OpenAsync();
+        }
+    }
 
     public async Task OpenAsync()
     {
         visible = true;
-        if (partyId > 0 && searched) await Load();
+        if (partyId > 0 && selectedProductId > 0 && searched) await Load();
+        else if (partyId > 0 && !productsLoaded && !productsLoading) await LoadSupplierProductsAsync(openAfterLoad: false);
     }
 
-    private void Close() => visible = false;
+    private void Close()
+    {
+        visible = false;
+        pendingProductOpen = false;
+        productsVersion++;
+        linesVersion++;
+        var cts = productSearchCts;
+        productSearchCts = null;
+        cts?.Cancel();
+        productsLoading = false;
+        loadingProductTerm = null;
+        loading = false;
+    }
 
-    private void OnPartyChanged(int id)
+    private async Task OnPartyChanged(int id)
     {
         partyId = id;
-        productSearch = "";
+        selectedProductId = 0;
+        productOptions = new();
+        productTotal = 0;
+        loadedProductTerm = null;
+        loadingProductTerm = null;
+        productsLoaded = false;
+        hasMoreProducts = false;
+        productsError = null;
+        pendingProductOpen = false;
         items.Clear();
         total = 0;
         query.Page = 1;
         searched = false;
+        loading = false;
+        linesVersion++;
+        productComboKey++;
+        productsVersion++;
+        var cts = productSearchCts;
+        productSearchCts = null;
+        cts?.Cancel();
+        productsLoading = false;
+        if (partyId > 0) await LoadSupplierProductsAsync(openAfterLoad: true);
     }
 
-    private async Task OnSearchKey(KeyboardEventArgs e)
+    private async Task LoadSupplierProductsAsync(bool openAfterLoad)
     {
-        if (e.Key == "Enter") await Search();
+        if (partyId <= 0) return;
+        var prev = productSearchCts;
+        productSearchCts = null;
+        prev?.Cancel();
+        var cts = new CancellationTokenSource();
+        productSearchCts = cts;
+        try
+        {
+            await LoadProductsAsync("", openAfterLoad, cts.Token);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(productSearchCts, cts)) productSearchCts = null;
+            cts.Dispose();
+        }
     }
 
-    private async Task Search()
+    private async Task OnProductSearchChanged(string search)
     {
-        if (partyId <= 0) { Toast.Warning("ابتدا طرف‌حساب را انتخاب کنید."); return; }
-        if (string.IsNullOrWhiteSpace(productSearch)) { Toast.Warning("نام، کد یا بارکد کالا را وارد کنید."); return; }
+        if (partyId <= 0 || !hasMoreProducts) return;
+        var term = (search ?? "").Trim();
+        if ((term == loadedProductTerm && !productsLoading) || (term == loadingProductTerm && productsLoading)) return;
+        var prev = productSearchCts;
+        productSearchCts = null;
+        prev?.Cancel();
+        var cts = new CancellationTokenSource();
+        productSearchCts = cts;
+        try
+        {
+            await Task.Delay(250, cts.Token);
+            await LoadProductsAsync(term, openAfterLoad: false, cts.Token);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(productSearchCts, cts)) productSearchCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private async Task LoadProductsAsync(string term, bool openAfterLoad, CancellationToken cancellationToken)
+    {
+        var requestPartyId = partyId;
+        var version = ++productsVersion;
+        productsLoading = true;
+        loadingProductTerm = term;
+        productsError = null;
+        try
+        {
+            var result = await OrderSvc.SearchPurchaseReturnProductsAsync(
+                term, page: 1, isSale: IsSale, partyId: requestPartyId, pageSize: ProductPageSize, cancellationToken: cancellationToken);
+            if (version != productsVersion || partyId != requestPartyId) return;
+            productTotal = result.TotalCount;
+            if (string.IsNullOrEmpty(term)) hasMoreProducts = result.TotalCount > result.Items.Count;
+            productOptions = result.Items.Select(p => new LookupItem
+            {
+                Id = p.Id,
+                Name = p.Name,
+                InfoText = FormatProductInfo(p),
+                SearchText = FormatProductSearch(p)
+            }).ToList();
+            loadedProductTerm = term;
+            productsLoaded = true;
+            if (openAfterLoad && visible && productOptions.Count > 0) pendingProductOpen = true;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (version != productsVersion || partyId != requestPartyId) return;
+            productOptions = new();
+            productTotal = 0;
+            loadedProductTerm = null;
+            productsLoaded = false;
+            productsError = ex.Message;
+            Toast.Error(ex.Message);
+        }
+        finally
+        {
+            if (version == productsVersion)
+            {
+                productsLoading = false;
+                loadingProductTerm = null;
+            }
+        }
+    }
+
+    private async Task OnProductSelected(int id)
+    {
+        selectedProductId = id;
+        items.Clear();
+        total = 0;
         query.Page = 1;
-        await Load();
+        searched = false;
+        linesVersion++;
+        loading = false;
+        if (id > 0)
+        {
+            await Load();
+        }
+        else if (partyId > 0 && !string.IsNullOrEmpty(loadedProductTerm))
+        {
+            await LoadSupplierProductsAsync(openAfterLoad: false);
+        }
     }
 
     private async Task Load()
     {
+        if (partyId <= 0 || selectedProductId <= 0) return;
+        var version = ++linesVersion;
+        var requestPartyId = partyId;
+        var requestProductId = selectedProductId;
         query.IsSale = IsSale;
-        query.PartyId = partyId;
-        query.Search = productSearch.Trim();
+        query.PartyId = requestPartyId;
+        query.ProductId = requestProductId;
+        query.Search = null;
         loading = true;
         try
         {
             var result = await OrderSvc.SearchPurchaseReturnLinesAsync(query);
+            if (version != linesVersion || partyId != requestPartyId || selectedProductId != requestProductId) return;
             items = result.Items;
             total = result.TotalCount;
             searched = true;
         }
-        catch (Exception ex) { items.Clear(); searched = false; Toast.Error(ex.Message); }
-        finally { loading = false; }
+        catch (Exception ex)
+        {
+            if (version != linesVersion || partyId != requestPartyId || selectedProductId != requestProductId) return;
+            items.Clear();
+            searched = false;
+            Toast.Error(ex.Message);
+        }
+        finally
+        {
+            if (version == linesVersion) loading = false;
+        }
     }
 
     private async Task Previous() { if (query.Page > 1) { query.Page--; await Load(); } }
     private async Task Next() { if (query.Page < PageCount) { query.Page++; await Load(); } }
-    private async Task Select(PurchaseReturnLineCandidateDto row) { visible = false; await OnSelect.InvokeAsync(row); }
+    private async Task Select(PurchaseReturnLineCandidateDto row) { Close(); await OnSelect.InvokeAsync(row); }
+
+    private static string? FormatProductInfo(PurchaseReturnProductDto p)
+    {
+        var parts = new[] { p.Code, p.Unit }.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
+        return parts.Length == 0 ? null : string.Join(" · ", parts);
+    }
+
+    private static string? FormatProductSearch(PurchaseReturnProductDto p)
+    {
+        var parts = new[] { p.Code, p.Barcode }.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
+        return parts.Length == 0 ? null : string.Join(" ", parts);
+    }
+
+    public void Dispose()
+    {
+        productsVersion++;
+        linesVersion++;
+        var cts = productSearchCts;
+        productSearchCts = null;
+        cts?.Cancel();
+    }
 }
