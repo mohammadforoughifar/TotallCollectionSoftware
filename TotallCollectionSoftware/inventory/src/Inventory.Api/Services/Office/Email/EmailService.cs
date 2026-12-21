@@ -27,7 +27,7 @@ public interface IEmailService
     Task<List<EmailAccountDto>> GetDabirkhaneAccountsAsync(Paging.Request? pagination = null);
     Task<int> SaveAccountAsync(SaveEmailAccountDto dto, int userId, bool isDabirkhaneAdmin);
     Task DeleteAccountAsync(int emailId, int userId);
-    Task<EmailTestResultDto> TestAccountAsync(SaveEmailAccountDto dto);
+    Task<EmailTestResultDto> TestAccountAsync(SaveEmailAccountDto dto, int userId = 0, bool isDabirkhaneAdmin = false);
 
     // ---------- ارسال ----------
     Task<EmailDeliveryResultDto> SendAsync(EmailComposeDto dto, int userId, bool isDabirkhaneAdmin, (string Name, string ContentType, byte[] Data)[] attachments);
@@ -364,9 +364,35 @@ public partial class EmailService : IEmailService
     }
 
     /// <summary>تست اتصال SMTP و IMAP — قبل از ذخیره، مقادیر پیشنهادی فرم را تست می‌کند</summary>
-    public async Task<EmailTestResultDto> TestAccountAsync(SaveEmailAccountDto dto)
+    public async Task<EmailTestResultDto> TestAccountAsync(SaveEmailAccountDto dto, int userId = 0, bool isDabirkhaneAdmin = false)
     {
         var result = new EmailTestResultDto();
+
+        // ویرایشِ حسابِ موجود: فرم رمزِ ذخیره‌شده را ندارد (به کلاینت هم داده
+        // نمی‌شود)، پس خالی‌بودنِ رمز یعنی «با همان رمزِ ذخیره‌شده تست کن» —
+        // نه اینکه رمز الزامی باشد. فقط مالکِ حساب (یا مدیرِ دبیرخانه برای
+        // حساب‌های رسمی) می‌تواند از رمزِ ذخیره‌شده استفاده کند.
+        var password = dto.Password;
+        if (string.IsNullOrWhiteSpace(password) && dto.EmailId > 0)
+        {
+            var stored = await _db.OtoEmails.AsNoTracking()
+                .FirstOrDefaultAsync(e => e.EmailId == dto.EmailId);
+            if (stored != null)
+            {
+                var isOwner = userId > 0 && stored.UserId == userId;
+                var isDabirkhaneManager = isDabirkhaneAdmin && stored.IsDabirkhane;
+                if (isOwner || isDabirkhaneManager)
+                    password = stored.Password;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            result.Message = dto.EmailId > 0
+                ? "برای این حساب رمزِ ذخیره‌شده‌ای یافت نشد؛ رمز عبور (App Password) را وارد کنید."
+                : "رمز عبور (App Password) الزامی است.";
+            return result;
+        }
+
         var smtpHost = dto.Smtp?.Trim();
         var imapHost = dto.Imap?.Trim();
 
@@ -382,7 +408,7 @@ public partial class EmailService : IEmailService
             using var client = new SmtpClient { Timeout = 15000 };
             await client.ConnectAsync(smtpHost, dto.SmtpPort > 0 ? dto.SmtpPort : 587, SmtpOptions(dto.SmtpPort, dto.SmtpSsl));
             smtpStage = "authenticate";
-            await client.AuthenticateAsync(dto.EmailAddress.Trim(), dto.Password);
+            await client.AuthenticateAsync(dto.EmailAddress.Trim(), password);
             await client.DisconnectAsync(true);
             result.SmtpOk = true;
         }
@@ -400,7 +426,7 @@ public partial class EmailService : IEmailService
                 using var client = new ImapClient { Timeout = 15000 };
                 await client.ConnectAsync(imapHost, dto.ImapPort > 0 ? dto.ImapPort : 993,
                     dto.ImapSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None);
-                await client.AuthenticateAsync(dto.EmailAddress.Trim(), dto.Password);
+                await client.AuthenticateAsync(dto.EmailAddress.Trim(), password);
                 await client.DisconnectAsync(true);
                 result.ImapOk = true;
             }

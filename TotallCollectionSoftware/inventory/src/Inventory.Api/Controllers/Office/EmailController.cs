@@ -97,7 +97,9 @@ public class EmailController : RbacControllerBase
     public async Task<IActionResult> Test([FromBody] SaveEmailAccountDto dto)
     {
         if (await ForbiddenUnlessAsync(Module, "Create") is { } forbid) return forbid;
-        return Ok(await _email.TestAccountAsync(dto));
+        // userId/isDabirkhaneAdmin برای تستِ ویرایش بدون واردکردنِ دوبارهٔ رمز:
+        // رمزِ ذخیره‌شده فقط برای مالکِ حساب یا مدیرِ دبیرخانه خوانده می‌شود.
+        return Ok(await _email.TestAccountAsync(dto, MyUserId, await IsDabirkhaneAsync()));
     }
 
     // ==================== ارسال و دریافت ====================

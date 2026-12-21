@@ -54,7 +54,14 @@ public class SaveEmailAccountDto
     [EmailAddress(ErrorMessage = "آدرس ایمیل معتبر نیست")]
     public string EmailAddress { get; set; } = "";
 
-    [Required(ErrorMessage = "رمز عبور (App Password) الزامی است")]
+    /// <summary>
+    /// رمز عبور (App Password). عمداً [Required] ندارد: در ویرایشِ حسابِ موجود
+    /// (EmailId &gt; 0) خالی‌بودن یعنی «رمزِ ذخیره‌شده بدون تغییر بماند» — فرم هم
+    /// رمزِ ذخیره‌شده را به کلاینت برنمی‌گرداند تا کاربر مجبور به واردکردنِ
+    /// دوبارهٔ آن نباشد. الزامی‌بودنِ رمز فقط برای حسابِ جدید در سرویس
+    /// (SaveAccountAsync) بررسی می‌شود و «تست اتصال» هم در ویرایش، رمزِ
+    /// ذخیره‌شدهٔ همان حساب را از بانک می‌خواند.
+    /// </summary>
     public string Password { get; set; } = "";
 
     /// <summary>Gmail / Yahoo / Outlook / Webmail / Custom</summary>
