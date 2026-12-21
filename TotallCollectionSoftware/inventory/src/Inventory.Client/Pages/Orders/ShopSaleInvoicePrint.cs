@@ -14,12 +14,30 @@ public static class ShopSaleInvoicePrint
     {
         return BuildDocument(order, profile, paperSize, settings, false, false);
     }
+
+    /// <summary>Shop invoice layout with item descriptions sourced from the linked repair order.</summary>
+    public static string BuildRepair(Order order, CompanyProfileDto? profile, string? paperSize, ShopPrintSettingsDto? settings, RepairOrderDto repair)
+    {
+        var candidates = repair.Items.Where(i => i.CustomerUnitPrice > 0).OrderBy(i => i.Id).ToList();
+        var descriptions = new Dictionary<int, string>();
+        foreach (var line in order.Lines.OrderBy(l => l.Id))
+        {
+            var index = candidates.FindIndex(item => item.ProductId is > 0
+                ? item.ProductId == line.ProductId && item.Quantity == line.Quantity && item.Price == line.Price
+                : (item.Quantity == line.Quantity && item.Price == line.Price) || (line.Quantity == 1 && line.Price == item.Price * item.Quantity));
+            if (index < 0) continue;
+            var item = candidates[index];
+            candidates.RemoveAt(index);
+            if (!string.IsNullOrWhiteSpace(item.Description)) descriptions[line.Id] = item.Description;
+        }
+        return BuildDocument(order, profile, paperSize, settings, false, false, lineDescriptions: descriptions);
+    }
     public static string BuildProforma(Order order, CompanyProfileDto? profile, string? paperSize = null, ShopPrintSettingsDto? settings = null, DateTime? validUntil = null)
         => BuildDocument(order, profile, paperSize, settings, false, true, validUntil);
     internal static string BuildPurchase(Order order, CompanyProfileDto? profile, string? paperSize)
         => BuildDocument(order, profile, paperSize, null, true, false);
 
-    private static string BuildDocument(Order order, CompanyProfileDto? profile, string? paperSize, ShopPrintSettingsDto? settings, bool purchase, bool proforma, DateTime? validUntil = null)
+    private static string BuildDocument(Order order, CompanyProfileDto? profile, string? paperSize, ShopPrintSettingsDto? settings, bool purchase, bool proforma, DateTime? validUntil = null, IReadOnlyDictionary<int, string>? lineDescriptions = null)
     {
         if (purchase ? !order.IsPurchase : !order.IsSale) throw new ArgumentException("نوع سند با قالب چاپ مطابقت ندارد.", nameof(order));
         var a5 = string.Equals(paperSize, "A5", StringComparison.OrdinalIgnoreCase);
@@ -28,7 +46,9 @@ public static class ShopSaleInvoicePrint
         var items = new StringBuilder();
         foreach (var (line, index) in lines.Select((line, index) => (line, index)))
         {
-            items.Append("<tr><td>").Append((index + 1).Num()).Append("</td><td>").Append(Text(line.ProductName));
+            var productName = lineDescriptions is not null && lineDescriptions.TryGetValue(line.Id, out var repairDescription)
+                ? repairDescription : line.ProductName;
+            items.Append("<tr><td>").Append((index + 1).Num()).Append("</td><td>").Append(Text(productName));
             if (line.IsService) items.Append("<small class=\"item-note\">خدمت</small>");
             if (line.ReturnedQuantity > 0) items.Append("<small class=\"item-note\">مقدار برگشتی: ").Append(line.ReturnedQuantity.Qty()).Append("</small>");
             items.Append("</td><td>").Append(line.Quantity.Qty()).Append("</td>");
