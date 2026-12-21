@@ -319,13 +319,13 @@ else
                     {
                         <tr><td>@q.Number</td><td>@q.Document.Date.ToFa()</td><td>@(q.Document.ValidUntil?.ToFa() ?? "—")</td><td>@q.PartyName</td>
                             <td class="num">@q.Document.Lines.Sum(l => l.Total).MoneyExact()</td>
-                            <td>@ProformaStatus(q)</td>
+                            <td><span class="badge rounded-pill @ProformaStatusClass(q)">@ProformaStatus(q)</span></td>
                             <td>
                                 <div class="proforma-actions">
                                     <button type="button" class="btn btn-sm btn-light" @onclick="() => viewingProforma = q" title="مشاهده جزئیات" aria-label="مشاهده جزئیات پیش‌فاکتور @q.Number"><i class="bi bi-eye text-primary" aria-hidden="true"></i></button>
                                     <button type="button" class="btn btn-sm btn-light" @onclick="() => PrintProforma(q)" title="چاپ" aria-label="چاپ پیش‌فاکتور @q.Number"><i class="bi bi-printer text-primary" aria-hidden="true"></i></button>
                                     @if (q.SaleOrderId is not > 0 && !q.Document.IsCancelled && Auth.Has("Orders.Create"))
-                                    { <button type="button" class="btn btn-sm btn-light text-warning" @onclick="() => ConvertProforma(q)" title="تبدیل به فروش" aria-label="تبدیل پیش‌فاکتور @q.Number به فروش"><i class="bi bi-arrow-return-left" aria-hidden="true"></i></button> }
+                                    { <button type="button" class="btn btn-sm btn-light text-warning" @onclick="() => ConvertProforma(q)" title="تبدیل به فروش" aria-label="تبدیل پیش‌فاکتور @q.Number به فروش"><i class="bi bi-arrow-left-right" aria-hidden="true"></i></button> }
                                     @if ((q.SaleOrderId is > 0 || q.Document.IsCancelled) && Auth.Has("Orders.Create"))
                                     {
                                         <button type="button" class="btn btn-sm btn-light" @onclick="() => CopyProforma(q)" title="کپی پیش‌فاکتور" aria-label="کپی پیش‌فاکتور @q.Number"><i class="bi bi-copy text-primary" aria-hidden="true"></i></button>
@@ -333,7 +333,7 @@ else
                                     @if (q.SaleOrderId is not > 0 && !q.Document.IsCancelled && Auth.Has("Orders.Update"))
                                     {
                                         <button type="button" class="btn btn-sm btn-light" @onclick="() => EditProforma(q)" title="ویرایش" aria-label="ویرایش پیش‌فاکتور @q.Number"><i class="bi bi-pencil text-primary" aria-hidden="true"></i></button>
-                                        <button type="button" class="btn btn-sm btn-light text-warning" @onclick="() => CancelProforma(q)" title="لغو پیش‌فاکتور" aria-label="لغو پیش‌فاکتور @q.Number"><i class="bi bi-arrow-return-left" aria-hidden="true"></i></button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => CancelProforma(q)" title="لغو پیش‌فاکتور" aria-label="لغو پیش‌فاکتور @q.Number"><i class="bi bi-x-circle" aria-hidden="true"></i></button>
                                     }
                                     @if (q.SaleOrderId is not > 0 && Auth.Has("Orders.Delete"))
                                     {
@@ -365,7 +365,7 @@ else
                 <div><div class="text-muted">مشتری</div><strong>@quote.PartyName</strong></div>
                 <div><div class="text-muted">انبار</div><strong>@quote.WarehouseName</strong></div>
                 <div><div class="text-muted">معرف</div><strong>@(quote.Document.ReferrerId is > 0 ? quote.ReferrerName ?? "نامشخص" : "ندارد")</strong></div>
-                <div><div class="text-muted">وضعیت</div><strong>@ProformaStatus(quote)</strong></div>
+                <div><div class="text-muted">وضعیت</div><span class="badge rounded-pill @ProformaStatusClass(quote)">@ProformaStatus(quote)</span></div>
                 @if (quote.Document.LastEditedAtUtc is { } editedAt)
                 {
                     <div><div class="text-muted">آخرین ویرایش</div><strong>@editedAt.ToLocalTime().ToFa() @editedAt.ToLocalTime().ToString("HH:mm").FaDigits() — @(quote.Document.LastEditedBy ?? "نامشخص")</strong></div>
@@ -1125,6 +1125,7 @@ else
     }
 
     private static string ProformaStatus(SalesProformaDto quote) => quote.SaleOrderId is > 0 ? "تبدیل‌شده به فاکتور" : quote.Document.IsCancelled ? "لغوشده" : IsExpired(quote) ? "منقضی" : "باز";
+    private static string ProformaStatusClass(SalesProformaDto quote) => quote.SaleOrderId is > 0 ? "bg-success-subtle text-success-emphasis" : quote.Document.IsCancelled ? "bg-danger-subtle text-danger-emphasis" : IsExpired(quote) ? "bg-warning-subtle text-warning-emphasis" : "bg-primary-subtle text-primary-emphasis";
 
     private static Order ProformaOrder(SalesProformaDto quote)
     {
