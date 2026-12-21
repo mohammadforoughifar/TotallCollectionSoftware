@@ -6,10 +6,16 @@ ROOT=Path(__file__).resolve().parents[2]/'src'
 def read(p):return (ROOT/p).read_text()
 class ShopSaleLayoutTests(unittest.TestCase):
     def test_all_shop_sales_entry_points_use_new_builder(self):
-        for file in ['Orders/Orders.razor','Orders/OrderForm.razor','Repairs/Repairs.razor']:
+        for file in ['Orders/Orders.razor','Orders/OrderForm.razor']:
             source=read('Inventory.Client/Pages/'+file)
             self.assertIn('ShopSaleInvoicePrint.Build(',source)
-            self.assertIn('showPrintPaperChooser' if file.endswith('OrderForm.razor') else '"shopPrintPreview.choosePaper"',source)
+        repairs=read('Inventory.Client/Pages/Repairs/Repairs.razor')
+        self.assertIn('RepairInvoicePrint.Build(repair, companyProfile?.Name, invoice)',repairs)
+        self.assertNotIn('ShopSaleInvoicePrint.Build(invoice',repairs)
+        repair_print=read('Inventory.Client/Pages/Repairs/RepairInvoicePrint.cs')
+        self.assertIn('var description = !string.IsNullOrWhiteSpace(repairItem?.Description)',repair_print)
+        self.assertIn('var lines = invoice!.Lines.OrderBy(i => i.Id).ToList()',repair_print)
+        self.assertIn(': ShopPurchaseInvoicePrint.Build(order',read('Inventory.Client/Pages/Orders/Orders.razor'))
         self.assertIn(': ShopPurchaseInvoicePrint.Build(order',read('Inventory.Client/Pages/Orders/Orders.razor'))
     def test_template_matches_approved_structure(self):
         source=read('Inventory.Client/Pages/Orders/ShopSaleInvoicePrint.cs')

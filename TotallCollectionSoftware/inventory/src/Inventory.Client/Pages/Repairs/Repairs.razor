@@ -2492,11 +2492,10 @@ else
                 return;
             }
 
-            var selectedPaper = await JS.InvokeAsync<string?>("shopPrintPreview.choosePaper");
-            if (selectedPaper is null) return;
             companyProfile = await ProfileSvc.GetAsync();
-            var bankSettings = await PrintSettingsClient.GetAsync();
-            var html = ShopSaleInvoicePrint.Build(invoice, companyProfile, selectedPaper, bankSettings);
+            // Shop invoice lines may be consolidated into a generic "اجرت تعمیرات" service
+            // row. The repair print renderer maps invoice lines back to the detailed repair items.
+            var html = RepairInvoicePrint.Build(repair, companyProfile?.Name, invoice);
             var opened = await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", html);
             if (!opened) Toast.Error("پیش‌نمایش چاپ باز نشد.");
         }
