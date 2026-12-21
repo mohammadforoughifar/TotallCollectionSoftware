@@ -316,8 +316,14 @@ public class OrderService : IOrderService
         return _api.GetAsync<PagedResult<InvoiceStockItem>>(q);
     }
 
-    public Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string search, int page = 1, bool isSale = false)
-        => _api.GetAsync<PagedResult<PurchaseReturnProductDto>>($"api/orders/purchase-return-products?isSale={isSale}&search={Uri.EscapeDataString(search.Trim())}&page={page}&pageSize=20");
+    public Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string search, int page = 1, bool isSale = false, int? partyId = null, int pageSize = 20, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/orders/purchase-return-products?isSale={isSale}&search={Uri.EscapeDataString((search ?? "").Trim())}&page={page}&pageSize={pageSize}";
+        if (partyId is > 0) url += $"&partyId={partyId.Value}";
+        return cancellationToken.CanBeCanceled
+            ? _api.GetAsync<PagedResult<PurchaseReturnProductDto>>(url, cancellationToken)
+            : _api.GetAsync<PagedResult<PurchaseReturnProductDto>>(url);
+    }
 
     public Task<PagedResult<PurchaseReturnLineCandidateDto>> SearchPurchaseReturnLinesAsync(PurchaseReturnLineQuery query)
     {

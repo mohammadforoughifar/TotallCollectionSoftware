@@ -120,11 +120,13 @@ public class OrdersController : ApiControllerBase
     }
 
     /// <summary>
-    /// جستجوی کالا برای انتخاب در فرایند برگشت از خرید، بدون اطلاعات هزینه.
+    /// جستجوی کالا برای انتخاب در فرایند برگشت از خرید/فروش، بدون اطلاعات هزینه.
+    /// با ارسال partyId، فقط کالاهای دارای ماندهٔ قابل برگشت از همان طرف‌حساب برگردانده می‌شوند.
     /// </summary>
     [HttpGet("purchase-return-products")]
-    public async Task<ActionResult<PagedResult<PurchaseReturnProductDto>>> PurchaseReturnProducts([FromQuery] string? search, [FromQuery] bool isSale = false, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
-        => Ok(await _service.SearchPurchaseReturnProductsAsync(search, page, pageSize));
+    public async Task<ActionResult<PagedResult<PurchaseReturnProductDto>>> PurchaseReturnProducts(
+        [FromQuery] string? search, [FromQuery] bool isSale = false, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] int? partyId = null)
+        => Ok(await _service.SearchPurchaseReturnProductsAsync(search, page, pageSize, isSale, partyId));
 
     /// <summary>فهرست ردیف‌های خرید نامزد برگشت؛ ثبت فقط از مسیر عادی برگشت انجام می‌شود.</summary>
     [HttpGet("purchase-return-lines")]

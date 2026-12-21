@@ -1,4 +1,16 @@
 .purchase-finder { max-height: 70vh; overflow-y: auto; overflow-x: hidden; }
 .purchase-finder .form-label { font-size: .85rem; }
-.purchase-finder small { color: #64748b; }
+.purchase-finder small:not(.ss-item-info) { color: #64748b; }
+.purchase-finder-combo { position: relative; }
+.purchase-finder-combo ::deep .form-control { padding-left: 2.1rem; }
+.purchase-finder-chevron {
+    position: absolute;
+    left: .75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #64748b;
+    font-size: .8rem;
+    pointer-events: none;
+    z-index: 4;
+}
 @media (max-width: 767px) { .purchase-finder { max-height: 68vh; } }

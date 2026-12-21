@@ -187,7 +187,7 @@ public interface IInventoryService
     /// فهرست ردیف‌های خرید حاوی کالا/عبارت جستجو به ترتیب جدیدترین فاکتور، همراه با ماندهٔ
     /// «قابل برگشت» هر ردیف. صرفاً فهرست نامزد است؛ ثبت برگشت از مسیر عادی دیالوگ انجام می‌شود.
     /// </summary>
-    Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string? search, int page, int pageSize);
+    Task<PagedResult<PurchaseReturnProductDto>> SearchPurchaseReturnProductsAsync(string? search, int page, int pageSize, bool isSale = false, int? partyId = null);
     Task<PagedResult<PurchaseReturnLineCandidateDto>> SearchPurchaseReturnLinesAsync(PurchaseReturnLineQuery query);
 
     // ---------------- گزارش‌ها ----------------
