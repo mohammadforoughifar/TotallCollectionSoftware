@@ -51,7 +51,7 @@ class Program {
     var freeRepair = new Inventory.Shared.Dtos.RepairOrderDto { Number = "RP-1", DeviceType = "دستگاه", ReceivedAt = DateTime.Today,
       TotalPrice = 0, QuotedPrice = 5000000, Items = new() { accepted } };
     var deliveryPrint = Inventory.Client.Pages.RepairDeliveryReceiptPrint.Build(freeRepair, "فروشگاه");
-    var settlement = deliveryPrint.Substring(deliveryPrint.IndexOf("<section class=\"settlement-box\">"));
+    var settlement = deliveryPrint.Substring(deliveryPrint.IndexOf("<section class=\"grand-total\">"));
     Check(!settlement.Contains("۵,۰۰۰,۰۰۰") && settlement.Contains("۰ <small>ریال</small>"),
       "free warranty print does not substitute the initial estimate as a customer charge");
     var repairPrint = Inventory.Client.Pages.RepairInvoicePrint.Build(freeRepair, "فروشگاه");
