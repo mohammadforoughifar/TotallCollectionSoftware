@@ -32,8 +32,7 @@ class SalesFollowupTests(unittest.TestCase):
         self.assertIn('ShowPurchasePriceHistory(priceHistoryProductId)', callback)
 
     def test_manual_calculator_has_no_optional_rescheduling_section(self):
-        optional = FORM.split('شرایط اختیاری تعدیل سررسید',1)[0]
-        self.assertIn('@if (!calcInterestOnly)', optional[-230:])
+        self.assertNotIn('شرایط اختیاری تعدیل سررسید', FORM)
         # Existing financial snapshots/defaults are preserved, not deleted as part of a UI cleanup.
         self.assertIn('calcAdjustmentDays = saleChequeCharge.AdjustmentPeriodDays', FORM)
         self.assertIn('calculation.CreateSaleChequeCharge(goodsTotal, adjustmentRate, calcAdjustmentDays)', FORM)

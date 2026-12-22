@@ -1811,7 +1811,7 @@ public class TreasuryService : ITreasuryService
     }
 
     /// <summary>
-    /// اجرای یک عملیات روی چک (واگذاری، وصول، برگشت، خرج، ابطال) به‌همراه سند حسابداری آن.
+    /// اجرای یک عملیات روی چک (واگذاری، وصول، برگشت، خرج، ابطال).
     /// </summary>
     public async Task<TrsCheque> RunChequeActionAsync(TrsChequeCommand cmd, string? user)
     {
@@ -1819,9 +1819,6 @@ public class TreasuryService : ITreasuryService
                 ?? throw new InvalidOperationException("چک یافت نشد.");
 
         EnsureTransition(e.Kind, e.Status, cmd.Status);
-
-        var rule = await _db.TrsRules.FirstOrDefaultAsync(
-            r => r.Kind == (e.Kind == ChequeKind.Received ? TreasuryKind.Receipt : TreasuryKind.Payment));
 
         var needsBank = cmd.Status is ChequeStatus.InCollection
                         || (cmd.Status == ChequeStatus.Cleared && e.Kind == ChequeKind.Received);
@@ -1831,10 +1828,6 @@ public class TreasuryService : ITreasuryService
 
         var bankId = cmd.TrsAccountId is > 0 ? cmd.TrsAccountId : e.TrsAccountId;
         await ValidateVisibleReferencesAsync(bankId is > 0 ? new[] { bankId.Value } : Array.Empty<int>(), e.PartyId);
-
-        int? accVoucherId = null;
-        if (rule is not null && rule.IsActive && rule.AutoVoucher)
-            accVoucherId = await PostChequeActionAsync(e, cmd, rule, bankId, user);
 
         e.Status = cmd.Status;
         e.StatusDate = cmd.Date.Date;
@@ -1847,7 +1840,6 @@ public class TreasuryService : ITreasuryService
             Date = cmd.Date.Date,
             TrsAccountId = bankId,
             Description = Trim(cmd.Description),
-            VoucherId = accVoucherId,
             CreatedBy = user,
             CreatedAt = DateTime.Now
         });
@@ -1887,145 +1879,6 @@ public class TreasuryService : ITreasuryService
 
         if (!allowed.Contains(target))
             throw new InvalidOperationException("این تغییر وضعیت برای چک مجاز نیست.");
-    }
-
-    /// <summary>
-    /// واگذاری (دریافتی): در جریان وصول بدهکار | اسناد دریافتنی بستانکار
-    /// وصول   (دریافتی): بانک بدهکار | در جریان وصول (یا اسناد دریافتنی) بستانکار
-    /// وصول   (صادره)  : اسناد پرداختنی بدهکار | بانک بستانکار
-    /// برگشت  (دریافتی): دریافتنی طرف حساب بدهکار | در جریان وصول/اسناد دریافتنی بستانکار
-    /// برگشت  (صادره)  : اسناد پرداختنی بدهکار | پرداختنی طرف حساب بستانکار
-    /// واگذاری مجددِ چک برگشتی: دریافتنی طرف حساب بستانکار | در جریان وصول بدهکار
-    /// خرج    (دریافتی): پرداختنی طرف حساب بدهکار | اسناد دریافتنی بستانکار
-    /// ابطال            : عکس ثبت اولیه؛ ابطالِ چک برگشتی اثر مالی تازه ندارد
-    /// </summary>
-    private async Task<int?> PostChequeActionAsync(Db.TrsCheque e, TrsChequeCommand cmd, Db.TrsRule rule,
-        int? bankId, string? user)
-    {
-        if (rule.ChequeAccountId is not > 0)
-            throw new InvalidOperationException("حساب اسناد دریافتنی/پرداختنی در تنظیمات خزانه تعیین نشده است.");
-
-        var chequeAcc = rule.ChequeAccountId.Value;
-        var collectionAcc = rule.CollectionAccountId ?? chequeAcc;
-        var received = e.Kind == ChequeKind.Received;
-
-        var title = $"{(received ? "چک دریافتی" : "چک پرداختی")} شماره {e.Number}";
-        var actionTitle = cmd.Status switch
-        {
-            ChequeStatus.InCollection => "واگذاری به بانک",
-            ChequeStatus.Cleared => received ? "وصول" : "پاس شدن",
-            ChequeStatus.Bounced => "برگشت",
-            ChequeStatus.Endorsed => "خرج چک",
-            ChequeStatus.Cancelled => "ابطال",
-            _ => "برگشت به صندوق"
-        };
-        var full = $"{actionTitle} — {title}";
-
-        // A bounced cheque already reopened the party balance; cancelling it afterwards is only a status close.
-        if (cmd.Status == ChequeStatus.Cancelled && e.Status == ChequeStatus.Bounced)
-            return null;
-
-        var voucher = await NewAccVoucherAsync(cmd.Date, full, e.Number, user);
-        var row = 1;
-
-        // حساب بانکی حسابداریِ عملیات
-        async Task<int> BankAccAsync()
-        {
-            var id = await AccountOfAsync(bankId);
-            if (id is not > 0)
-                throw new InvalidOperationException("برای بانک انتخاب‌شده، حساب حسابداری متناظر تعیین نشده است.");
-            return id.Value;
-        }
-
-        int PartyAcc()
-        {
-            if (rule.PartyAccountId is not > 0)
-                throw new InvalidOperationException("حساب طرف حساب در تنظیمات خزانه تعیین نشده است.");
-            return rule.PartyAccountId.Value;
-        }
-
-        switch (cmd.Status)
-        {
-            case ChequeStatus.InCollection when received && e.Status == ChequeStatus.Bounced:
-                // Re-lodging a bounced customer cheque restores the party settlement and moves it to collection.
-                voucher.Lines.Add(Line(row++, collectionAcc, e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, PartyAcc(), 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-
-            case ChequeStatus.InCollection:
-                voucher.Lines.Add(Line(row++, collectionAcc, e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, chequeAcc, 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-
-            case ChequeStatus.Cleared when received && e.Status == ChequeStatus.Bounced:
-            {
-                // Direct re-clear after a bounce: restore the party settlement against the bank.
-                voucher.Lines.Add(Line(row++, await BankAccAsync(), e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, PartyAcc(), 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-            }
-
-            case ChequeStatus.Cleared when received:
-            {
-                var source = e.Status == ChequeStatus.InCollection ? collectionAcc : chequeAcc;
-                voucher.Lines.Add(Line(row++, await BankAccAsync(), e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, source, 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-            }
-
-            case ChequeStatus.Cleared when !received && e.Status == ChequeStatus.Bounced:
-                // Direct re-clear after a returned issued cheque settles the reopened payable against the bank.
-                voucher.Lines.Add(Line(row++, PartyAcc(), e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, await BankAccAsync(), 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-
-            case ChequeStatus.Cleared: // چک صادره پاس شد
-                voucher.Lines.Add(Line(row++, chequeAcc, e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, await BankAccAsync(), 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-
-            case ChequeStatus.Bounced when received:
-            {
-                var source = e.Status == ChequeStatus.InCollection ? collectionAcc : chequeAcc;
-                voucher.Lines.Add(Line(row++, PartyAcc(), e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, source, 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-            }
-
-            case ChequeStatus.Bounced: // چک صادره برگشت خورد — بدهی دوباره برقرار می‌شود
-                voucher.Lines.Add(Line(row++, chequeAcc, e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, PartyAcc(), 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-
-            case ChequeStatus.Endorsed:
-                voucher.Lines.Add(Line(row++, PartyAcc(), e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, chequeAcc, 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-
-            case ChequeStatus.Cancelled:
-            {
-                var source = e.Status == ChequeStatus.InCollection ? collectionAcc : chequeAcc;
-                if (received)
-                {
-                    voucher.Lines.Add(Line(row++, PartyAcc(), e.Amount, 0, full, e.Number, e.PartyId));
-                    voucher.Lines.Add(Line(row, source, 0, e.Amount, full, e.Number, e.PartyId));
-                }
-                else
-                {
-                    voucher.Lines.Add(Line(row++, source, e.Amount, 0, full, e.Number, e.PartyId));
-                    voucher.Lines.Add(Line(row, PartyAcc(), 0, e.Amount, full, e.Number, e.PartyId));
-                }
-                break;
-            }
-
-            case ChequeStatus.InHand: // برگشت از جریان وصول به صندوق
-                voucher.Lines.Add(Line(row++, chequeAcc, e.Amount, 0, full, e.Number, e.PartyId));
-                voucher.Lines.Add(Line(row, collectionAcc, 0, e.Amount, full, e.Number, e.PartyId));
-                break;
-        }
-
-        if (voucher.Lines.Count < 2) return null;
-        return await SaveAccVoucherAsync(voucher);
     }
 
     public async Task DeleteChequeAsync(int id)

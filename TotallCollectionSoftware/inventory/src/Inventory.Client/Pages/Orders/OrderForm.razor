@@ -1193,9 +1193,6 @@
 
             @if (calcForCheque && Type == TransactionType.Sale)
             {
-                <div class="col-12 fs-8 text-muted">
-                    سود همین محاسبه، یک‌بار به بدهی مشتری و درآمد فروشگاه اضافه می‌شود؛ به خود سود ارزش افزوده تعلق نمی‌گیرد.
-                </div>
                 @if (IsEdit && EditOrder?.HasChequeCharge != true)
                 {
                     <div class="col-12"><div class="alert alert-warning py-2 mb-0 fs-8">افزودن سود به فاکتور ثبت‌شده‌ای که ردیف تاخیر تادیه ندارد، در ویرایش پشتیبانی نمی‌شود؛ برای فروش جدید از همین ماشین‌حساب استفاده کنید.</div></div>
@@ -1207,26 +1204,6 @@
                 else if (IsEdit && EditOrder?.HasChequeCharge == true)
                 {
                     <div class="col-12"><div class="alert alert-warning py-2 mb-0 fs-8">فاکتور دارای گردش بعدی قابل ویرایش مستقیم نیست؛ برای آن از برگشت کالا، تغییر سررسید یا تعویض چک استفاده کنید. سابقه کامل هنگام ثبت در سرور کنترل می‌شود.</div></div>
-                }
-                @if (!calcInterestOnly)
-                {
-                <div class="col-12">
-                    <details class="fs-8">
-                        <summary class="text-secondary">شرایط اختیاری تعدیل سررسید (پیش‌فرض: نرخ ماهانه، هر ۳۰ روز)</summary>
-                        <div class="row g-2 mt-1">
-                            <div class="col-6">
-                                <label class="form-label">نرخ تعدیل هر بازه (٪)</label>
-                                <input class="form-control form-control-sm num" value="@calcAdjustmentRateText"
-                                       @oninput="@(e => calcAdjustmentRateText = e.Value?.ToString() ?? "")"
-                                       placeholder="همان نرخ ماهانه" inputmode="decimal" dir="ltr" />
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label">بازه تعدیل (روز)</label>
-                                <input class="form-control form-control-sm num" type="number" min="1" @bind="calcAdjustmentDays" @bind:event="oninput" dir="ltr" />
-                            </div>
-                        </div>
-                    </details>
-                </div>
                 }
             }
             @if (calcInterestOnly)
@@ -1244,11 +1221,6 @@
             }
             else
             {
-                @if (calcForCheque && cheques.Count > 0)
-                {
-                    <div class="col-12 fs-8 text-muted">با ساخت ردیف‌ها، ردیف‌های چک فعلی جایگزین می‌شوند؛ شماره و بانک چک‌های جدید را تکمیل کنید.</div>
-                }
-                <div class="col-12 fs-8 text-muted">ردیف‌ها تا ۱۰٬۰۰۰ ریال رند می‌شوند؛ اختلاف کمتر از این واحد در ردیف آخر می‌ماند و جمع و سود تغییر نمی‌کنند.</div>
                 @if (calcForCheque && Type == TransactionType.Purchase)
                 {
                     <div class="col-12"><div class="alert alert-warning py-2 mb-0 fs-8" data-purchase-cheque-interest-note>

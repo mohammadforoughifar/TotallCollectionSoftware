@@ -406,11 +406,6 @@
                 <input class="form-control" @bind="cmd.Description" />
             </div>
 
-            <div class="col-12">
-                <div class="alert alert-info mb-0 fs-8">
-                    <i class="bi bi-info-circle"></i> @EffectHint(current.Kind, cmd.Status)
-                </div>
-            </div>
         </div>
     }
     </ChildContent>
@@ -1217,28 +1212,6 @@
         ChequeStatus.Cancelled => "bi-slash-circle",
         _ => "bi-arrow-counterclockwise"
     };
-
-    private static string EffectHint(ChequeKind kind, ChequeStatus s)
-    {
-        if (kind == ChequeKind.Received)
-            return s switch
-            {
-                ChequeStatus.InCollection => "اسناد در جریان وصول بدهکار | اسناد دریافتنی بستانکار",
-                ChequeStatus.Cleared => "بانک بدهکار | اسناد در جریان وصول (یا اسناد دریافتنی) بستانکار — پول وارد حساب می‌شود.",
-                ChequeStatus.Bounced => "حساب‌های دریافتنی بدهکار | اسناد در جریان وصول بستانکار — طلب دوباره روی طرف حساب می‌نشیند.",
-                ChequeStatus.Endorsed => "حساب‌های پرداختنی بدهکار | اسناد دریافتنی بستانکار",
-                ChequeStatus.Cancelled => "حساب‌های دریافتنی بدهکار | اسناد دریافتنی بستانکار",
-                _ => "اسناد دریافتنی بدهکار | اسناد در جریان وصول بستانکار"
-            };
-
-        return s switch
-        {
-            ChequeStatus.Cleared => "اسناد پرداختنی بدهکار | بانک بستانکار — پول از حساب خارج می‌شود.",
-            ChequeStatus.Bounced => "اسناد پرداختنی بدهکار | حساب‌های پرداختنی بستانکار — بدهی دوباره برقرار می‌شود.",
-            ChequeStatus.Cancelled => "اسناد پرداختنی بدهکار | حساب‌های پرداختنی بستانکار",
-            _ => "—"
-        };
-    }
 
     private static string StatusBadge(ChequeStatus s) => s switch
     {

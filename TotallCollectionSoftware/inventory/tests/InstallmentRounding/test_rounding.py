@@ -141,7 +141,7 @@ class RoundingIntegrationContracts(unittest.TestCase):
         self.assertIn('if (!refreshed)', pay)
         self.assertIn('chequeAmounts[i] = ""', pay.split('if (!refreshed)', 1)[1])
         self.assertIn('KnownLaterChequeActivity', form)
-        self.assertIn('ردیف‌های چک فعلی جایگزین می‌شوند', form)
+        self.assertNotIn('ردیف‌های چک فعلی جایگزین می‌شوند', form)
 
     def test_preview_and_downstream_displays_show_exact_amounts(self):
         form = read('Inventory.Client/Pages/Orders/OrderForm.razor')
