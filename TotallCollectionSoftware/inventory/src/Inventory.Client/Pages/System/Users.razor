@@ -352,6 +352,27 @@ else
                 </div>
             </div>
         </div>
+        <div class="border rounded-3 p-3 mb-3 bg-light-subtle">
+            <label class="form-label small fw-800 mb-1"><i class="bi bi-award"></i> مهر کاربر (اختیاری)</label>
+            <div class="d-flex align-items-center gap-3">
+                <div class="signature-checkerboard border rounded p-2" style="width:110px;height:110px;display:flex;align-items:center;justify-content:center">
+                    @if (luStampPreview != null) { <img src="@luStampPreview" alt="پیش‌نمایش مهر جدید" style="max-width:100px;max-height:100px;object-fit:contain" /> }
+                    else if (luStoredStampPreview != null) { <img src="@luStoredStampPreview" alt="مهر ثبت‌شدهٔ کاربر" style="max-width:100px;max-height:100px;object-fit:contain" /> }
+                    else if (stampPreviewLoading) { <span class="text-muted small">در حال دریافت مهر…</span> }
+                    else if (form.Id > 0 && !string.IsNullOrWhiteSpace(form.StampPath)) { <span class="text-muted small">پیش‌نمایش مهر در دسترس نیست</span> }
+                    else { <span class="text-muted small">بدون مهر</span> }
+                </div>
+                <div class="d-flex flex-column gap-1">
+                    <label class="btn btn-sm btn-outline-primary mb-0" style="max-width:220px">
+                        <i class="bi bi-cloud-arrow-up-fill"></i> @(string.IsNullOrWhiteSpace(form.StampPath) ? "ثبت مهر" : "تغییر مهر")
+                        <InputFile OnChange="OnUserStampPicked" Accept="image/png" class="visually-hidden" />
+                    </label>
+                    <span class="text-muted fs-8">فقط PNG — زمینهٔ سفید حذف و اندازه هنگام ذخیره بهینه می‌شود</span>
+                    <span class="text-muted fs-8">هنگام امضای نامهٔ صادره، کاربر امضا، مهر یا هر دو را انتخاب می‌کند</span>
+                    @if (luStampPreview != null) { <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="ClearUserStamp">حذف انتخاب جدید</button> }
+                </div>
+            </div>
+        </div>
         <div class="row g-3">
             <div class="col-md-6">
                 <label class="form-label">نام کاربری <span class="text-danger">*</span></label>
@@ -709,6 +730,10 @@ else
     private string? luSignaturePreview;
     private string? luStoredSignaturePreview;
     private bool signaturePreviewLoading;
+    private byte[]? luStampBytes;
+    private string? luStampPreview;
+    private string? luStoredStampPreview;
+    private bool stampPreviewLoading;
 
     private async Task LoadStoredSignaturePreviewAsync(int userId)
     {
@@ -731,6 +756,31 @@ else
         finally
         {
             signaturePreviewLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadStoredStampPreviewAsync(int userId)
+    {
+        stampPreviewLoading = true;
+        try
+        {
+            EnsureAuthHeader();
+            using var response = await Http.GetAsync($"/api/auth/users/stamp/{userId}");
+            if (response.IsSuccessStatusCode)
+            {
+                var bytes = await response.Content.ReadAsByteArrayAsync();
+                if (bytes.Length > 0)
+                    luStoredStampPreview = "data:image/png;base64," + Convert.ToBase64String(bytes);
+            }
+        }
+        catch
+        {
+            // نبودِ مهر نباید ویرایش کاربر را متوقف کند.
+        }
+        finally
+        {
+            stampPreviewLoading = false;
             StateHasChanged();
         }
     }
@@ -762,6 +812,22 @@ else
     }
 
     private void ClearUserSignature() { luSignatureBytes = null; luSignaturePreview = null; StateHasChanged(); }
+
+    private async Task OnUserStampPicked(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null || file.Size == 0) return;
+        if (file.Size > 10 * 1024 * 1024) { saveError = "حداکثر حجم مهر ۱۰ مگابایت است."; return; }
+        if (file.ContentType != "image/png" || !Path.GetExtension(file.Name).Equals(".png", StringComparison.OrdinalIgnoreCase))
+        { saveError = "فقط فایل PNG مجاز است."; return; }
+        luStampBytes = new byte[file.Size];
+        await using (var stampStream = file.OpenReadStream(10 * 1024 * 1024))
+            await stampStream.ReadExactlyAsync(luStampBytes);
+        luStampPreview = "data:" + file.ContentType + ";base64," + Convert.ToBase64String(luStampBytes);
+        StateHasChanged();
+    }
+
+    private void ClearUserStamp() { luStampBytes = null; luStampPreview = null; StateHasChanged(); }
 
     private void ClearLoginUserPhoto()
     {
@@ -1098,6 +1164,7 @@ else
         saveError = "";
         luPhotoBytes = null; luPhotoPreview = null; luSignatureBytes = null; luSignaturePreview = null;
         luStoredSignaturePreview = null; signaturePreviewLoading = false;
+        luStampBytes = null; luStampPreview = null; luStoredStampPreview = null; stampPreviewLoading = false;
         showModal = true;
     }
 
@@ -1115,6 +1182,7 @@ else
             BaleChatId = u.BaleChatId,
             EitaaChatId = u.EitaaChatId,
             SignaturePath = u.SignaturePath,
+            StampPath = u.StampPath,
             RoleIds = u.RoleIds is null ? null : new List<int>(u.RoleIds),
             ReferrerId = u.ReferrerId,
             IsActive = u.IsActive,
@@ -1132,11 +1200,14 @@ else
         _ = LoadWoAllowed(u.Id);
         luPhotoBytes = null; luPhotoPreview = null; luSignatureBytes = null; luSignaturePreview = null;
         luStoredSignaturePreview = null;
+        luStampBytes = null; luStampPreview = null; luStoredStampPreview = null; stampPreviewLoading = false;
         showModal = true;
         var companyTask = LoadCompanyAccess(u.Id);
         StateHasChanged();
         if (form.Id > 0 && !string.IsNullOrWhiteSpace(form.SignaturePath))
             await LoadStoredSignaturePreviewAsync(form.Id);
+        if (form.Id > 0 && !string.IsNullOrWhiteSpace(form.StampPath))
+            await LoadStoredStampPreviewAsync(form.Id);
         await companyTask;
     }
 
@@ -1226,7 +1297,22 @@ else
                 }
                 catch { Toast.Error("خطا در آپلود امضای کاربر."); }
             }
+            if (luStampBytes != null)
+            {
+                try
+                {
+                    using var stf = new MultipartFormDataContent();
+                    var stc = new ByteArrayContent(luStampBytes);
+                    stc.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                    stf.Add(stc, "file", "stamp.png");
+                    var str = await Http.PostAsync($"/api/auth/users/stamp/{saved.Id}", stf);
+                    if (!str.IsSuccessStatusCode) Toast.Error("کاربر ذخیره شد ولی مهر ذخیره نشد.");
+                    else form.StampPath = $"/api/auth/users/stamp/{saved.Id}";
+                }
+                catch { Toast.Error("خطا در آپلود مهر کاربر."); }
+            }
             luPhotoBytes = null; luPhotoPreview = null; luSignatureBytes = null; luSignaturePreview = null;
+            luStampBytes = null; luStampPreview = null;
             photoBust++;
             if (Auth.IsAdmin && editing) await SaveWoAllowed(saved.Id);
             Toast.Success(editing ? "کاربر ویرایش شد." : "کاربر ثبت شد.");

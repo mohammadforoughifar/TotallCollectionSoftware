@@ -239,7 +239,7 @@ public class OutgoingLettersController : RbacControllerBase
         if (!isSigner && await ForbiddenUnlessAsync(Module, "Sign") is { } forbid) return forbid;
         if (!isSigner) return BadRequest(new { message = "شما جزو امضا کنندگان این نامه نیستید." });
 
-        await _letters.SignAsync(id, MyUserId, dto?.SignNote);
+        await _letters.SignAsync(id, MyUserId, dto?.SignNote, dto?.SignMode);
         return Ok(new { message = "نامه با موفقیت امضا شد و شماره صادره تخصیص یافت." });
     }
 

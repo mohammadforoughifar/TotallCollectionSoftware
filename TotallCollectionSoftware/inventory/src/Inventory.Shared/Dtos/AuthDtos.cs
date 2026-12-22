@@ -82,6 +82,9 @@ public class UserDto
     public int? ReferrerId { get; set; }
     public string? ReferrerName { get; set; }
     public string? SignaturePath { get; set; }
+
+    /// <summary>مسیر نسبی تصویر مهر کاربر (uploads/UserStamps/{id}/)</summary>
+    public string? StampPath { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
 

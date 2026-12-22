@@ -136,12 +136,28 @@ public class OutgoingSignerDto
     public bool IsSigned { get; set; }
     public DateTime? DateSigned { get; set; }
     public string? SignNote { get; set; }
+
+    /// <summary>۱ = امضا · ۲ = مهر · ۳ = امضا و مهر</summary>
+    public int SignMode { get; set; } = 1;
+
+    /// <summary>آیا این کاربر تصویر امضای ثبت‌شده دارد (برای فعال/غیرفعال کردن گزینه‌ها)</summary>
+    public bool HasSignature { get; set; }
+
+    /// <summary>آیا این کاربر تصویر مهر ثبت‌شده دارد</summary>
+    public bool HasStamp { get; set; }
 }
 
 /// <summary>درخواست امضا</summary>
 public class SignOutgoingLetterDto
 {
     public string? SignNote { get; set; }
+
+    /// <summary>
+    /// حالت امضا که کاربر هنگام امضا انتخاب می‌کند:
+    /// ۱ = فقط امضا (پیش‌فرض) · ۲ = فقط مهر · ۳ = امضا و مهر.
+    /// null یعنی پیش‌فرض (امضا).
+    /// </summary>
+    public int? SignMode { get; set; }
 }
 
 /// <summary>سطر لیست کارتابل نامه صادره</summary>

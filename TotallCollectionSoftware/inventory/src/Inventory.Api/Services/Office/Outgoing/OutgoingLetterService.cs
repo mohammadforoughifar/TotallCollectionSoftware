@@ -36,7 +36,7 @@ public interface IOutgoingLetterService
     Task EditAsync(int letterId, EditOutgoingLetterDto dto, int userId, bool isAdmin);
     Task UpdateStatusAsync(int letterId, int newStatus, int userId, bool isAdmin);
     Task<List<OutgoingSignerDto>> GetSignersAsync(int letterId, Paging.Request? pagination = null);
-    Task SignAsync(int letterId, int userId, string? signNote);
+    Task SignAsync(int letterId, int userId, string? signNote, int? signMode = null);
     Task<bool> ToggleLetterNeshanAsync(int letterId, int userId);
     Task<List<LetterReciverDto>> GetAvailableSignersAsync(string? search, Paging.Request? pagination = null);
 
@@ -1042,7 +1042,10 @@ public partial class OutgoingLetterService : IOutgoingLetterService
                 Order = mySigner.Order,
                 IsSigned = mySigner.IsSigned,
                 DateSigned = mySigner.DateSigned,
-                SignNote = mySigner.SignNote
+                SignNote = mySigner.SignNote,
+                SignMode = mySigner.SignMode <= 0 ? 1 : mySigner.SignMode,
+                HasSignature = !string.IsNullOrWhiteSpace(mySigner.User?.SignaturePath),
+                HasStamp = !string.IsNullOrWhiteSpace(mySigner.User?.StampPath)
             };
         }
 
@@ -1397,7 +1400,7 @@ public partial class OutgoingLetterService : IOutgoingLetterService
             }).ToPageListAsync(pagination);
     }
 
-    public async Task SignAsync(int letterId, int userId, string? signNote)
+    public async Task SignAsync(int letterId, int userId, string? signNote, int? signMode = null)
     {
         var letter = await _db.OutgoingLetters.FirstOrDefaultAsync(l => l.Id == letterId && !l.IsDelete)
             ?? throw new Exception("نامه پیدا نشد.");
@@ -1408,9 +1411,19 @@ public partial class OutgoingLetterService : IOutgoingLetterService
         if (signer.IsSigned)
             throw new Exception("این نامه قبلا توسط شما امضا شده است.");
 
+        // ۱ = امضا · ۲ = مهر · ۳ = امضا و مهر — کاربر هنگام امضا انتخاب می‌کند.
+        var mode = signMode is 2 or 3 ? signMode.Value : 1;
+        var userInk = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.SignaturePath, u.StampPath })
+            .FirstOrDefaultAsync();
+        if ((mode is 2 or 3) && string.IsNullOrWhiteSpace(userInk?.StampPath))
+            throw new Exception("برای درج مهر، ابتدا تصویر مهر خود را در تنظیمات سیستم ← کاربران ثبت کنید.");
+
         signer.IsSigned = true;
         signer.DateSigned = DateTime.Now;
         signer.SignNote = signNote?.Trim();
+        signer.SignMode = mode;
 
         // بررسی اینکه همه امضا کرده‌اند یا حداقل یک امضا کافی است؟
         // طبق نیاز: وقتی امضا شد SadereNumber مقدار می‌گیرد — اگر چند امضا کننده دارد، بعد از آخرین امضا

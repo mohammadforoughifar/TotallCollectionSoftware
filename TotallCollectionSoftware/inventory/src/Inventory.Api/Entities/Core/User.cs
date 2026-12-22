@@ -64,6 +64,10 @@ public class User
     [MaxLength(300)]
     public string? SignaturePath { get; set; }
 
+    /// <summary>مسیر نسبی تصویر مهر کاربر در uploads/UserStamps/{id}/</summary>
+    [MaxLength(300)]
+    public string? StampPath { get; set; }
+
     /// <summary>
     /// واحد سازمانیِ کاربر (جدول Organizations) — برای جزء «واحد» در شمارهٔ نامه.
     /// ستون به‌صورت خودتعمیر (DbInitializer) به دیتابیس‌های موجود اضافه می‌شود؛

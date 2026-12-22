@@ -83,6 +83,18 @@ public class AuthController : ControllerBase
         return File(CropSignatureToAlphaBounds(bytes), "image/png", enableRangeProcessing: true);
     }
 
+    /// <summary>دریافت مهر ثبت‌شدهٔ کاربر (PNG با زمینهٔ شفاف) برای درج در نامهٔ صادره.</summary>
+    [HttpGet("users/stamp/{id:int}")]
+    [Authorize]
+    public async Task<IActionResult> UserStamp(int id)
+    {
+        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.IsActive);
+        if (user == null || string.IsNullOrWhiteSpace(user.StampPath)) return NotFound(new { message = "مهر کاربر ثبت نشده است." });
+        var bytes = _store.ReadBytes(user.StampPath);
+        if (bytes is null) return NotFound(new { message = "فایل مهر کاربر یافت نشد." });
+        return File(CropSignatureToAlphaBounds(bytes), "image/png", enableRangeProcessing: true);
+    }
+
     private static byte[] CropSignatureToAlphaBounds(byte[] pngBytes)
     {
         try
@@ -144,16 +156,45 @@ public class AuthController : ControllerBase
         if (inputBytes.Length < pngSignature.Length || !inputBytes.AsSpan(0, pngSignature.Length).SequenceEqual(pngSignature))
             return BadRequest(new { message = "فقط فایل PNG معتبر مجاز است." });
 
+        var (processedPng, error) = await TryProcessInkPngAsync(inputBytes, "امضا", 1200, 480);
+        if (error != null || processedPng == null) return BadRequest(new { message = error });
+
+        var originalFileName = $"user_{id}_signature_original_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}.png";
+        using (var originalUpload = new MemoryStream(inputBytes, writable: false))
+            await _store.SaveNamedAsync("UserSignatures", id, originalUpload, originalFileName, "originals");
+
+        using var output = new MemoryStream(processedPng!, writable: false);
+        var previousPath = user.SignaturePath;
+        var path = await _store.SaveNamedAsync("UserSignatures", id, output, $"user_{id}_signature.png");
+        static string NormalizeSignaturePath(string value) => value.Replace('\\', '/').TrimStart('/');
+        if (!string.IsNullOrWhiteSpace(previousPath)
+            && !string.Equals(NormalizeSignaturePath(previousPath), NormalizeSignaturePath(path), StringComparison.OrdinalIgnoreCase))
+            _store.Delete(previousPath);
+        user.SignaturePath = path;
+        await _db.SaveChangesAsync();
+        return Ok(new { signaturePath = path, url = $"/api/auth/users/signature/{id}" });
+    }
+
+    /// <summary>
+    /// اعتبارسنجی و آماده‌سازی مشترک تصویر «امضا» و «مهر»:
+    /// حذف زمینهٔ سفید با حفظ لبه‌های anti-alias، شفاف‌سازی، برش و محدودسازی ابعاد.
+    /// </summary>
+    /// <param name="inputBytes">بایت‌های فایل PNG آپلودشده</param>
+    /// <param name="label">برچسب فارسی برای متن خطا («امضا» یا «مهر»)</param>
+    /// <param name="maxWidth">سقف عرض پس از پردازش</param>
+    /// <param name="maxHeight">سقف ارتفاع پس از پردازش</param>
+    private static async Task<(byte[]? Png, string? Error)> TryProcessInkPngAsync(byte[] inputBytes, string label, int maxWidth, int maxHeight)
+    {
         byte[] processedPng;
         try
         {
             var info = Image.Identify(inputBytes);
             if (info == null || info.Width <= 0 || info.Height <= 0 || (long)info.Width * info.Height > 40_000_000)
-                return BadRequest(new { message = "ابعاد تصویر امضا معتبر نیست یا بیش از حد مجاز است." });
+                return (null, $"ابعاد تصویر {label} معتبر نیست یا بیش از حد مجاز است.");
 
             using var image = Image.Load<Rgba32>(inputBytes); // decode کامل، نه صرفاً بررسی header
             if (image.Width != info.Width || image.Height != info.Height)
-                return BadRequest(new { message = "تصویر PNG قابل رمزگشایی نیست." });
+                return (null, "تصویر PNG قابل رمزگشایی نیست.");
 
             image.ProcessPixelRows(accessor =>
             {
@@ -204,18 +245,18 @@ public class AuthController : ControllerBase
                 }
             });
             if (right < left || bottom < top)
-                return BadRequest(new { message = "تصویر امضا پس از حذف زمینه، هیچ پیکسل قابل‌مشاهده‌ای ندارد." });
+                return (null, $"تصویر {label} پس از حذف زمینه، هیچ پیکسل قابل‌مشاهده‌ای ندارد.");
 
             var crop = new Rectangle(left, top, right - left + 1, bottom - top + 1);
             using var trimmed = image.Clone(ctx => ctx
                 .Crop(crop)
                 .Pad(crop.Width + 8, crop.Height + 8, new Rgba32(0, 0, 0, 0)));
             // Keep the stored signature compact without touching its transparent alpha channel.
-            if (trimmed.Width > 1200 || trimmed.Height > 480)
+            if (trimmed.Width > maxWidth || trimmed.Height > maxHeight)
                 trimmed.Mutate(ctx => ctx.Resize(new ResizeOptions
                 {
                     Mode = ResizeMode.Max,
-                    Size = new Size(1200, 480),
+                    Size = new Size(maxWidth, maxHeight),
                     Sampler = KnownResamplers.Lanczos3
                 }));
             await using var png = new MemoryStream();
@@ -224,23 +265,48 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return BadRequest(new { message = "فایل انتخاب‌شده PNG معتبر یا قابل رمزگشایی نیست." });
+            return (null, "فایل انتخاب‌شده PNG معتبر یا قابل رمزگشایی نیست.");
         }
+        return (processedPng, null);
+    }
 
-        var originalFileName = $"user_{id}_signature_original_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}.png";
+    /// <summary>ثبت/جایگزینی تصویر مهر کاربر — همان قواعد امضا: فقط PNG، شفاف‌سازی، بهینه‌سازی ابعاد.</summary>
+    [HttpPost("users/stamp/{id:int}")]
+    [Authorize(Roles = "Admin")]
+    [RequestSizeLimit(11 * 1024 * 1024)]
+    public async Task<IActionResult> UploadUserStamp(int id, IFormFile file)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(x => x.Id == id);
+        if (user == null) return NotFound(new { message = "کاربر پیدا نشد." });
+        if (file == null || file.Length == 0) return BadRequest(new { message = "فایل مهر انتخاب نشده است." });
+        const int maxBytes = 10 * 1024 * 1024;
+        if (file.Length > maxBytes) return BadRequest(new { message = "حجم فایل مهر نباید بیشتر از ۱۰ مگابایت باشد." });
+
+        // اعتبارسنجی بر اساس بایت‌های واقعی فایل است؛ پسوند و Content-Type قابل جعل هستند.
+        using var upload = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(upload);
+        var inputBytes = upload.ToArray();
+        byte[] pngStamp = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        if (inputBytes.Length < pngStamp.Length || !inputBytes.AsSpan(0, pngStamp.Length).SequenceEqual(pngStamp))
+            return BadRequest(new { message = "فقط فایل PNG معتبر مجاز است." });
+
+        var (processedPng, error) = await TryProcessInkPngAsync(inputBytes, "مهر", 1000, 1000);
+        if (error != null || processedPng == null) return BadRequest(new { message = error });
+
+        var originalFileName = $"user_{id}_stamp_original_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}.png";
         using (var originalUpload = new MemoryStream(inputBytes, writable: false))
-            await _store.SaveNamedAsync("UserSignatures", id, originalUpload, originalFileName, "originals");
+            await _store.SaveNamedAsync("UserStamps", id, originalUpload, originalFileName, "originals");
 
-        using var output = new MemoryStream(processedPng, writable: false);
-        var previousPath = user.SignaturePath;
-        var path = await _store.SaveNamedAsync("UserSignatures", id, output, $"user_{id}_signature.png");
-        static string NormalizeSignaturePath(string value) => value.Replace('\\', '/').TrimStart('/');
+        using var output = new MemoryStream(processedPng!, writable: false);
+        var previousPath = user.StampPath;
+        var path = await _store.SaveNamedAsync("UserStamps", id, output, $"user_{id}_stamp.png");
+        static string NormalizeStampPath(string value) => value.Replace('\\', '/').TrimStart('/');
         if (!string.IsNullOrWhiteSpace(previousPath)
-            && !string.Equals(NormalizeSignaturePath(previousPath), NormalizeSignaturePath(path), StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(NormalizeStampPath(previousPath), NormalizeStampPath(path), StringComparison.OrdinalIgnoreCase))
             _store.Delete(previousPath);
-        user.SignaturePath = path;
+        user.StampPath = path;
         await _db.SaveChangesAsync();
-        return Ok(new { signaturePath = path, url = $"/api/auth/users/signature/{id}" });
+        return Ok(new { stampPath = path, url = $"/api/auth/users/stamp/{id}" });
     }
 
         /// <summary>تغییر عکس کاربر لاگین — فقط ادمین.</summary>
