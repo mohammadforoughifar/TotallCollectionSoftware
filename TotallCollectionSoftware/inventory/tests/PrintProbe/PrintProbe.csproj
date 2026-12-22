@@ -20,6 +20,7 @@
     <Compile Include="../../src/Inventory.Client/Pages/Orders/SaleInvoicePrint.cs" Link="Print/SaleInvoicePrint.cs" />
     <Compile Include="../../src/Inventory.Client/Pages/Operations/CustomerStatementPrint.cs" Link="Print/CustomerStatementPrint.cs" />
     <Compile Include="../../src/Inventory.Client/Pages/Invoicing/FacInvoicePrint.cs" Link="Print/FacInvoicePrint.cs" />
+    <Compile Include="../../src/Inventory.Client/Pages/Repairs/RepairInvoicePrint.cs" Link="Print/RepairInvoicePrint.cs" />
     <Compile Include="../../src/Inventory.Client/Pages/Repairs/RepairDeliveryReceiptPrint.cs" Link="Print/RepairDeliveryReceiptPrint.cs" />
   </ItemGroup>
 
