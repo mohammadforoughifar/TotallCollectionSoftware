@@ -261,6 +261,11 @@
 .ltx .copt.on .chk { background:var(--p); border-color:var(--p); color:#fff; }
 .ltx .copt .mini { width:24px; height:24px; border-radius:99px; background:#e0e7ff; color:var(--p2); display:inline-flex;
                    align-items:center; justify-content:center; font-size:13px; }
+/* پیشنهاد «سازمان مقصد» در نامه صادره: گزینهٔ فعال با جهت‌نما و حذف از فهرست شخصی */
+.ltx .copt.hl { background:#e0e7ff; }
+.ltx .copt-del { margin-inline-start:auto; flex-shrink:0; width:28px; height:28px; border:0; border-radius:8px; background:transparent;
+                 color:var(--sub); font-size:11px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+.ltx .copt-del:hover { background:#fee2e2; color:var(--bad); }
 .ltx .cempty { text-align:center; color:var(--sub); font-size:11px; padding:12px; }
 
 .ltx .selpills { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
@@ -610,6 +615,7 @@
     /* دکمه‌ها و سطرهای لمسی بزرگ‌تر */
     .ltx .lbtn { padding:10px 16px; font-size:12.5px; }
     .ltx .icb { width:38px; height:38px; }
+    .ltx .copt-del { width:38px; height:38px; }
     .ltx .tn-fold, .ltx .tn-leaf { min-height:42px; padding:9px 10px; }
     .ltx .tn-dd { opacity:1; } /* در لمسی hover نداریم — سه‌نقطه همیشه پیدا */
     .ltx .rd-scroll { grid-template-columns:1fr; }

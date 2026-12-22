@@ -315,6 +315,19 @@ public class OutgoingPishnevisDto
     public bool IsNeshan { get; set; }
 }
 
+/// <summary>یک ردیف از فهرست شخصی سازمان‌های مقصد کاربر در فرم نامه صادره</summary>
+public class OutgoingReceiverOrgDto
+{
+    public int Id { get; set; }
+    public string Title { get; set; } = "";
+}
+
+/// <summary>افزودن یک سازمان مقصد به فهرست کاربر جاری</summary>
+public class AddOutgoingReceiverOrgDto
+{
+    public string Title { get; set; } = "";
+}
+
 /// <summary>آمار کارتابل نامه صادره</summary>
 public class OutgoingLetterCartableStatsDto
 {

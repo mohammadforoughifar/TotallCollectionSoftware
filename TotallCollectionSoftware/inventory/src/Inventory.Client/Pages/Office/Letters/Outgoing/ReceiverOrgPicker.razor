@@ -1,0 +1,182 @@
+@inject IOutgoingLetterService OutgoingSvc
+@inject IToastService Toast
+@inject IJSRuntime JS
+
+@* ============================================================
+   فیلد «سازمان مقصد» — مشترک بین فرم نامه صادره و فرم پیش‌نویس آن
+   • نوشتن نام آزاد است؛ هم‌زمان از فهرست شخصی همین کاربر پیشنهاد داده می‌شود.
+   • «افزودن سازمان» نام تازه را در فهرست کاربر ذخیره و در نامه انتخاب می‌کند.
+   • با × سازمان از فهرست پیشنهادها حذف می‌شود؛ نامه‌های ثبت‌شده تغییری نمی‌کنند.
+   ============================================================ *@
+
+<div class="fhd">
+    <label>@ChildContent</label>
+    <button type="button" class="lbtn ghost" style="padding:4px 10px;font-size:12px"
+            title="ذخیره در فهرست شخصی شما برای نامه‌های بعدی" @onclick="ToggleAdd">
+        <i class="bi bi-plus-lg"></i> افزودن سازمان
+    </button>
+</div>
+
+@* کلاس‌های ss و ss-menu قرارداد index.html است: تا گزینه‌ای با جهت‌نما انتخاب شده، Enter همان را
+   برمی‌گزیند؛ در غیر این صورت مثل بقیهٔ فیلدها به فیلد بعدی می‌رود. *@
+<div class="combo ss">
+    <input class="tin" placeholder="نام سازمان/شرکت مقصد…" autocomplete="off"
+           @bind:get="Value" @bind:set="OnTypedAsync" @bind:event="oninput"
+           @onfocus="ShowAll" @onclick="ShowAll" @onblur="Close" @onkeydown="OnKeyAsync" />
+    @if (open && matches.Count > 0)
+    {
+        <div class="cpanel @(active >= 0 ? "ss-menu" : "")" @onmousedown="() => { }" @onmousedown:preventDefault="true">
+            @for (var i = 0; i < matches.Count; i++)
+            {
+                var org = matches[i];
+                <div class="copt @(i == active ? "hl" : "")" id="@OptionId(org)" @key="org.Id" @onclick="() => PickAsync(org)">
+                    <i class="bi bi-building" style="color:var(--p2)"></i>
+                    <span>@org.Title</span>
+                    <button type="button" class="copt-del" title="حذف از فهرست من" aria-label="@($"حذف «{org.Title}» از فهرست من")"
+                            @onclick="() => RemoveAsync(org)" @onclick:stopPropagation="true"><i class="bi bi-x-lg"></i></button>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@if (adding)
+{
+    <div class="amal-new">
+        <input class="tin" placeholder="نام سازمان جدید…" maxlength="250" autocomplete="off" @ref="newInput"
+               @bind="newTitle" @bind:event="oninput" @onkeydown="OnNewKeyAsync" />
+        <button type="button" class="amal-ok" disabled="@busy" @onclick="AddAsync">
+            @if (busy) { <span class="spinner-border spinner-border-sm"></span> }
+            <i class="bi bi-plus-lg"></i> افزودن
+        </button>
+        <button type="button" class="amal-x" title="انصراف" @onclick="ToggleAdd"><i class="bi bi-x-lg"></i></button>
+    </div>
+}
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>عنوان فیلد — در فرم نامه الزامی و در فرم پیش‌نویس اختیاری است.</summary>
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    private List<OutgoingReceiverOrgDto> orgs = new();      // فهرست کامل کاربر
+    private List<OutgoingReceiverOrgDto> matches = new();   // پیشنهادهای در حال نمایش
+    private string filter = "";                             // کلید جست‌وجو؛ خالی یعنی همهٔ فهرست
+    private bool open;
+    private int active = -1;                                // گزینهٔ انتخاب‌شده با جهت‌نما
+    private string? scrollTo;                               // گزینه‌ای که پس از رندر باید در دید بیاید
+
+    private bool adding, busy, focusNew;
+    private string newTitle = "";
+    private ElementReference newInput;
+
+    protected override async Task OnInitializedAsync()
+    {
+        orgs = await OutgoingSvc.GetReceiverOrgsAsync();
+        if (open) Show(filter);   // کاربر پیش از رسیدن فهرست وارد فیلد شده است
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusNew) { focusNew = false; await newInput.FocusAsync(); }
+        if (scrollTo is { } id) { scrollTo = null; await JS.InvokeVoidAsync("scrollIntoViewById", id); }
+    }
+
+    // ---------- پیشنهاد و انتخاب ----------
+
+    /// <summary>با ورود به فیلد همهٔ فهرست دیده می‌شود، حتی اگر سازمانی از قبل انتخاب شده باشد.</summary>
+    private void ShowAll()
+    {
+        if (!open) Show("");
+    }
+
+    private void Show(string key)
+    {
+        filter = key;
+        matches = orgs.Where(o => Fa.SearchKey(o.Title).Contains(key)).ToList();
+        active = -1;
+        open = true;
+    }
+
+    private void Close() => open = false;
+
+    private Task OnTypedAsync(string? text)
+    {
+        Show(Fa.SearchKey(text));
+        return ValueChanged.InvokeAsync(text ?? "");
+    }
+
+    private Task PickAsync(OutgoingReceiverOrgDto org)
+    {
+        Close();
+        return ValueChanged.InvokeAsync(org.Title);
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") Close();
+        else if (e.Key is "ArrowDown" or "ArrowUp")
+        {
+            ShowAll();
+            if (matches.Count == 0) return;
+            active = e.Key == "ArrowDown" ? (active + 1) % matches.Count : active <= 0 ? matches.Count - 1 : active - 1;
+            scrollTo = OptionId(matches[active]);
+        }
+        else if (e.Key == "Enter" && open && active >= 0) await PickAsync(matches[active]);
+    }
+
+    private static string OptionId(OutgoingReceiverOrgDto org) => $"receiver-org-{org.Id}";
+
+    // ---------- فهرست شخصی ----------
+
+    private void ToggleAdd()
+    {
+        adding = focusNew = !adding;
+        // نامی که در خود فیلد نوشته شده و هنوز در فهرست نیست، دوباره نوشته نشود
+        var key = Fa.SearchKey(Value);
+        newTitle = adding && orgs.All(o => Fa.SearchKey(o.Title) != key) ? Value?.Trim() ?? "" : "";
+    }
+
+    private async Task OnNewKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await AddAsync();
+        else if (e.Key == "Escape") ToggleAdd();
+    }
+
+    private async Task AddAsync()
+    {
+        if (busy) return;
+        if (string.IsNullOrWhiteSpace(newTitle)) { Toast.Error("نام سازمان مقصد را وارد کنید."); return; }
+        busy = true;
+        try
+        {
+            var saved = await OutgoingSvc.AddReceiverOrgAsync(newTitle);
+            var isNew = orgs.All(o => o.Id != saved.Id);
+            if (isNew) orgs.Insert(0, saved);
+            adding = false;
+            await ValueChanged.InvokeAsync(saved.Title);
+            Toast.Success(isNew
+                ? $"سازمان «{saved.Title}» به فهرست شما اضافه شد."
+                : $"سازمان «{saved.Title}» از قبل در فهرست شما بود و انتخاب شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task RemoveAsync(OutgoingReceiverOrgDto org)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            await OutgoingSvc.DeleteReceiverOrgAsync(org.Id);
+            orgs.Remove(org);
+            matches.Remove(org);
+            active = -1;
+            Toast.Success($"سازمان «{org.Title}» از فهرست شما حذف شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+}

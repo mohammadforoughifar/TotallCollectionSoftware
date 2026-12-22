@@ -26,8 +26,7 @@
 
             @* ---------- گیرنده بیرونی ---------- *@
             <div class="fcard @(errReceiverOrg ? "err" : "")">
-                <label>سازمان مقصد <span class="req">* — نامه صادره</span></label>
-                <input class="tin" placeholder="نام سازمان/شرکت مقصد…" @bind="receiverOrg" @bind:event="oninput" />
+                <ReceiverOrgPicker @bind-Value="receiverOrg">سازمان مقصد <span class="req">* — نامه صادره</span></ReceiverOrgPicker>
                 @if (errReceiverOrg)
                 {
                     <div class="ferr"><i class="bi bi-exclamation-circle"></i> نام سازمان مقصد الزامی است</div>

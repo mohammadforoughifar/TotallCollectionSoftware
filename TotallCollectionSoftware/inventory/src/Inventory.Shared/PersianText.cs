@@ -48,6 +48,28 @@ public static class Fa
         return new string(chars);
     }
 
+    /// <summary>
+    /// کلید مقایسه و جست‌وجوی متن: «ي/ك» عربی، همزه و مد (تأمین/تامین)، اعراب (ادارهٔ/اداره)، ارقام فارسی،
+    /// نیم‌فاصله، فاصلهٔ اضافه و بزرگی حروف تفاوتی ایجاد نمی‌کنند. فقط برای مقایسه است، نه نمایش یا ذخیره.
+    /// </summary>
+    public static string SearchKey(string? input)
+    {
+        var chars = ToEn(input)
+            .Select(c => c switch
+            {
+                'ي' or 'ى' or 'ئ' => 'ی',
+                'ك' => 'ک',
+                'أ' or 'إ' or 'آ' => 'ا',
+                'ؤ' => 'و',
+                'ة' or 'ۀ' => 'ه',
+                '\u200c' => ' ',
+                _ => char.ToLowerInvariant(c)
+            })
+            // اعراب، و نویسه‌های نامرئیِ جهت متن که با کپی از Word می‌آیند
+            .Where(c => char.GetUnicodeCategory(c) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.Format));
+        return string.Join(' ', string.Concat(chars).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     /// <summary>تبدیل امن رشته به decimal (با پشتیبانی از ارقام فارسی).</summary>
     public static decimal ParseDecimal(string? input)
     {

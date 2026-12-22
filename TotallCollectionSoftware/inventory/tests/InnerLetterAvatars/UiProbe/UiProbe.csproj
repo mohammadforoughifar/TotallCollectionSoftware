@@ -28,6 +28,7 @@
     <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Guides/OfficeGuide*.razor" Link="Pages/Office/Guides/%(Filename)%(Extension)" />
     <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/*.razor" Link="Pages/Office/Letters/%(Filename)%(Extension)" />
     <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/Outgoing/ComposeOutgoingModal.razor" Link="Pages/Office/Letters/Outgoing/ComposeOutgoingModal.razor" />
+    <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/Outgoing/ReceiverOrgPicker.razor" Link="Pages/Office/Letters/Outgoing/ReceiverOrgPicker.razor" />
     <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/Outgoing/OutgoingErjaSheet.razor" Link="Pages/Office/Letters/Outgoing/OutgoingErjaSheet.razor" />
     <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/Incoming/IncomingErjaSheet.razor" Link="Pages/Office/Letters/Incoming/IncomingErjaSheet.razor" />
     <RazorComponent Include="../../../src/Inventory.Client/Pages/Office/Letters/Incoming/ComposeIncomingModal.razor" Link="Pages/Office/Letters/Incoming/ComposeIncomingModal.razor" />

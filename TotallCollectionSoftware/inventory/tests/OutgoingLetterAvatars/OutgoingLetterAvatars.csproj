@@ -20,7 +20,7 @@
     <RazorComponent Include="../../src/Inventory.Client/Pages/Office/Guides/OutgoingLetterGuide.razor" Link="Pages/Office/Guides/OutgoingLetterGuide.razor" />
     <RazorComponent Include="../../src/Inventory.Client/Pages/Office/Guides/DabirkhaneGuide.razor" Link="Pages/Office/Guides/DabirkhaneGuide.razor" />
     <RazorComponent Include="../../src/Inventory.Client/Pages/Office/Letters/Outgoing/*.razor"
-                    Exclude="../../src/Inventory.Client/Pages/Office/Letters/Outgoing/ComposeOutgoingModal.razor;../../src/Inventory.Client/Pages/Office/Letters/Outgoing/OutgoingErjaSheet.razor"
+                    Exclude="../../src/Inventory.Client/Pages/Office/Letters/Outgoing/ComposeOutgoingModal.razor;../../src/Inventory.Client/Pages/Office/Letters/Outgoing/ReceiverOrgPicker.razor;../../src/Inventory.Client/Pages/Office/Letters/Outgoing/OutgoingErjaSheet.razor"
                     Link="Pages/Office/Letters/Outgoing/%(Filename)%(Extension)" />
     <RazorComponent Include="../../src/Inventory.Client/Pages/Office/Letters/Incoming/IntegratedIncomingPanel.razor" Link="Pages/Office/Letters/Incoming/IntegratedIncomingPanel.razor" />
     <RazorComponent Include="../../src/Inventory.Client/Pages/Office/Letters/Incoming/IncomingLetterViewModal.razor" Link="Pages/Office/Letters/Incoming/IncomingLetterViewModal.razor" />

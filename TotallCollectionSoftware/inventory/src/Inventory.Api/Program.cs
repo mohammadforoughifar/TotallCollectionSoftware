@@ -335,6 +335,8 @@ builder.Services.AddScoped<Inventory.Api.Services.Office.Email.EmailDispatchCoor
 builder.Services.AddScoped<Inventory.Api.Services.Office.Email.IEmailService, Inventory.Api.Services.Office.Email.EmailService>();
 // بانک ایمیل مخاطبین دبیرخانه — پیشنهاد و ذخیرهٔ آدرس‌های استفاده‌شده در ارسال نامه صادره
 builder.Services.AddScoped<Inventory.Api.Services.Office.Email.IEmailBankService, Inventory.Api.Services.Office.Email.EmailBankService>();
+// فهرست شخصی سازمان‌های مقصد هر کاربر — پیشنهاد در فرم نامه صادره
+builder.Services.AddScoped<Inventory.Api.Services.Office.Outgoing.IOutgoingReceiverOrgService, Inventory.Api.Services.Office.Outgoing.OutgoingReceiverOrgService>();
 
 // ---------- فرم‌های متفرقه — صورتجلسه (بندها، تصمیمات، امضا، چاپ با سربرگ) ----------
 builder.Services.AddScoped<Inventory.Api.Services.Office.IMeetingMinutesService, Inventory.Api.Services.Office.MeetingMinutesService>();

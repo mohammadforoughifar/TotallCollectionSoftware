@@ -28,8 +28,7 @@
                     </div>
 
                     <div class="fcard" style="box-shadow:none;margin-bottom:10px">
-                        <label>سازمان گیرنده (اختیاری)</label>
-                        <input class="tin" placeholder="نام سازمان یا شرکت مقصد…" @bind="receiverOrg" @bind:event="oninput" />
+                        <ReceiverOrgPicker @bind-Value="receiverOrg">سازمان گیرنده (اختیاری)</ReceiverOrgPicker>
                     </div>
 
                     <div class="fcard" style="box-shadow:none">

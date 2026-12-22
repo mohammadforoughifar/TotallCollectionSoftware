@@ -40,6 +40,13 @@ public interface IOutgoingLetterService
     Task<OutgoingPishnevisDto> GetPishnevisAsync(int id);
     Task<int> SavePishnevisAsync(OutgoingPishnevisDto dto);
     Task DeletePishnevisAsync(int id);
+
+    /// <summary>فهرست شخصی سازمان‌های مقصد — فقط سازمان‌هایی که خود کاربر وارد کرده است</summary>
+    Task<List<OutgoingReceiverOrgDto>> GetReceiverOrgsAsync();
+
+    /// <summary>افزودن سازمان به فهرست کاربر؛ اگر تکراری باشد همان ردیف قبلی برمی‌گردد.</summary>
+    Task<OutgoingReceiverOrgDto> AddReceiverOrgAsync(string title);
+    Task DeleteReceiverOrgAsync(int id);
     Task<List<LetterReciverDto>> GetReciversAsync();
     Task EditAsync(int letterId, EditOutgoingLetterDto dto);
     Task<List<LetterGroupDto>> GetGroupsAsync();
@@ -235,6 +242,14 @@ public class OutgoingLetterService : IOutgoingLetterService
         (await _api.PostAsync<IdResponse>("api/outgoing-letters/pishnevis", dto)).Id;
 
     public Task DeletePishnevisAsync(int id) => _api.DeleteAsync($"api/outgoing-letters/pishnevis/{id}");
+
+    public Task<List<OutgoingReceiverOrgDto>> GetReceiverOrgsAsync() =>
+        ListOrPaged.GetAsync<OutgoingReceiverOrgDto>(_api, "api/outgoing-letters/receiver-orgs");
+
+    public Task<OutgoingReceiverOrgDto> AddReceiverOrgAsync(string title) =>
+        _api.PostAsync<OutgoingReceiverOrgDto>("api/outgoing-letters/receiver-orgs", new AddOutgoingReceiverOrgDto { Title = title });
+
+    public Task DeleteReceiverOrgAsync(int id) => _api.DeleteAsync($"api/outgoing-letters/receiver-orgs/{id}");
 
     public Task<List<LetterReciverDto>> GetReciversAsync() =>
         ListOrPaged.GetAsync<LetterReciverDto>(_api, "api/outgoing-letters/recivers");

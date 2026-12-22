@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.1" />
+    <ProjectReference Include="../../src/Inventory.Shared/Inventory.Shared.csproj" />
+    <!-- Production service, entity and schema; only the DbContext is reduced. -->
+    <Compile Include="../../src/Inventory.Api/Services/Office/Outgoing/OutgoingReceiverOrgService.cs" Link="Production/OutgoingReceiverOrgService.cs" />
+    <Compile Include="../../src/Inventory.Api/Entities/Office/OutgoingReceiverOrg.cs" Link="Production/OutgoingReceiverOrg.cs" />
+    <Compile Include="../../src/Inventory.Api/Data/OutgoingReceiverOrgSchemaV1.cs" Link="Production/OutgoingReceiverOrgSchemaV1.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/Paging.cs" Link="Production/Paging.cs" />
+    <Compile Include="../../src/Inventory.Api/Services/DatabasePaging.cs" Link="Production/DatabasePaging.cs" />
+  </ItemGroup>
+</Project>

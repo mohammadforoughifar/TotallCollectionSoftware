@@ -317,6 +317,8 @@ public static class DbInitializer
                 // رونوشت‌گیرندگان نامه صادره — این Schema قبلاً تعریف شده بود اما در
                 // راه‌اندازی فراخوانی نمی‌شد و ثبت نامه دارای رونوشت با 400 شکست می‌خورد.
                 await OutgoingCopyToSchemaV1.EnsureAsync(db);
+                // فهرست شخصی سازمان‌های مقصد هر کاربر (پیشنهاد در فرم نامه صادره)
+                await OutgoingReceiverOrgSchemaV1.EnsureAsync(db);
                 await OutgoingSignerReadSchemaV1.EnsureAsync(db);
                 // Append-only reply history: preserve the available legacy answers
                 // before any new response can update the compatibility snapshot.
