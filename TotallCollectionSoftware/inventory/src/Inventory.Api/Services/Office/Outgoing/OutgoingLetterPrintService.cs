@@ -131,6 +131,9 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     // معادل ~۴۱۵ DPI می‌شود — بالاتر از کیفیت چاپ ۳۰۰ DPI و نصفِ سقف قبلی (۱۲۰۰×۴۸۰ ≈ ۸۳۱ DPI).
     private const int SignatureMaxWidth = 600;
     private const int SignatureMaxHeight = 240;
+    // مهر مربع/گرد است؛ سقف جداگانه لازم دارد وگرنه با نسبت ۶۰۰×۲۴۰ بی‌جهت کوچک می‌شود.
+    private const int StampMaxWidth = 600;
+    private const int StampMaxHeight = 600;
 
     /// <summary>
     /// رندرِ مشترکِ درخواست‌های هم‌زمان. عمداً به‌جای <c>Lazy&lt;Task&lt;T&gt;&gt;</c> نوشته شده است:
@@ -1515,8 +1518,11 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         foreach (var signer in signers)
         {
             var name = FullName(signer.User);
-            if (!signer.IsSigned || string.IsNullOrWhiteSpace(signer.User?.SignaturePath) ||
-                GetCachedSignatureSvg(signer.User.SignaturePath) == null)
+            // داشتن «امضا» یا «مهر» کافی است؛ کاربری که فقط مهر ثبت کرده هم باید بتواند
+            // نامه را امضا و چاپ کند. فقط نبودِ هر دو، چاپ را متوقف می‌کند.
+            if (!signer.IsSigned ||
+                (GetCachedSignatureSvg(signer.User?.SignaturePath) == null &&
+                 GetCachedStampSvg(signer.User?.StampPath) == null))
                 missingSignatures.Add(string.IsNullOrWhiteSpace(name) ? $"کاربر {signer.UserId}" : name);
         }
         MarkStage("signature-read-decode-cache");
@@ -1524,7 +1530,7 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         {
             if (requireSignatures)
                 throw new OutgoingSignaturePrintException(
-                    $"چاپ امکان‌پذیر نیست؛ امضای این امضاکننده ثبت نشده یا تصویر امضای او وجود ندارد: {string.Join("، ", missingSignatures)}. " +
+                    $"چاپ امکان‌پذیر نیست؛ تصویر امضا یا مهر این امضاکننده ثبت نشده است: {string.Join("، ", missingSignatures)}. " +
                     "این محدودیت مربوط به وضعیت امضای نامه است (نه دسترسی شما)؛ پس از تکمیل امضاها چاپ روی سربرگ انجام می‌شود.");
 
             // ایجادکننده/دریافت‌کنندهٔ نامه (کاربران غیر دبیرخانه) هم باید بتوانند نسخهٔ چاپی بگیرند؛
@@ -1726,11 +1732,17 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     }
 
     private SignatureSvgData? GetCachedSignatureSvg(string? relativePath)
+        => GetCachedInkSvg(relativePath, "signature", SignatureMaxWidth, SignatureMaxHeight);
+
+    private SignatureSvgData? GetCachedStampSvg(string? relativePath)
+        => GetCachedInkSvg(relativePath, "stamp", StampMaxWidth, StampMaxHeight);
+
+    private SignatureSvgData? GetCachedInkSvg(string? relativePath, string kind, int maxWidth, int maxHeight)
     {
         var path = ResolveSignaturePath(relativePath);
         if (path == null) return null;
         var info = new FileInfo(path);
-        var key = $"outgoing-signature-svg:{path}:{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+        var key = $"outgoing-{kind}-svg:{path}:{maxWidth}x{maxHeight}:{info.Length}:{info.LastWriteTimeUtc.Ticks}";
         var cacheTimer = Stopwatch.StartNew();
         var cacheHit = _cache.TryGetValue(key, out CachedSignature? cached);
         if (!cacheHit)
@@ -1739,7 +1751,7 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12);
                 entry.Size = Math.Max(info.Length, 1);
-                return new CachedSignature(TryReadSignatureSvg(TryReadSignature(relativePath)));
+                return new CachedSignature(TryReadSignatureSvg(TryReadSignature(relativePath), maxWidth, maxHeight));
             });
         }
 
@@ -1754,7 +1766,7 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     /// تبدیل امضا به مسیرهای SVG بدون پس‌زمینه. این مسیر چاپی عمداً PNG را به‌عنوان
     /// Image XObject در PDF نمی‌گذارد تا مشکل SMask/alpha در PDFsharp و درایور چاپگر حذف شود.
     /// </summary>
-    private static SignatureSvgData? TryReadSignatureSvg(byte[]? pngBytes)
+    private static SignatureSvgData? TryReadSignatureSvg(byte[]? pngBytes, int maxWidth = SignatureMaxWidth, int maxHeight = SignatureMaxHeight)
     {
         if (pngBytes is not { Length: > 0 }) return null;
         try
@@ -1793,11 +1805,11 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
             // جای امضا در چیدمان ۱۰۴×۵۲ پوینت (۱٫۴۴ اینچ) است؛ سقف قبلی ۱۲۰۰×۴۸۰ یعنی ۸۳۱ DPI،
             // نزدیک سه برابر کیفیت چاپ ۳۰۰ DPI. سقف ۶۰۰×۲۴۰ هنوز ۴۱۵ DPI می‌دهد (بالاتر از
             // نیاز چاپ) ولی تعداد مسیرها و حجم محتوای PDF را نصف می‌کند.
-            if (image.Width > SignatureMaxWidth || image.Height > SignatureMaxHeight)
+            if (image.Width > maxWidth || image.Height > maxHeight)
                 image.Mutate(x => x.Resize(new ResizeOptions
                 {
                     Mode = SixLabors.ImageSharp.Processing.ResizeMode.Max,
-                    Size = new SixLabors.ImageSharp.Size(SignatureMaxWidth, SignatureMaxHeight),
+                    Size = new SixLabors.ImageSharp.Size(maxWidth, maxHeight),
                     Sampler = KnownResamplers.Lanczos3
                 }));
 
@@ -1876,6 +1888,57 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// انتخاب تصویری که در جای امضای این امضاکننده چاپ می‌شود، بر اساس همان گزینه‌ای که
+    /// خودِ کاربر هنگام امضا زده است: ۱ = امضا · ۲ = مهر · ۳ = امضا و مهر.
+    /// اگر تصویر انتخاب‌شده موجود نباشد، تصویر دیگر چاپ می‌شود تا جای امضا خالی نماند
+    /// (کاربری که فقط مهر ثبت کرده هم باید بتواند نامه را امضا کند).
+    /// </summary>
+    private static SignatureSvgData? ComposeSignerInk(SignatureSvgData? signature, SignatureSvgData? stamp, int signMode)
+    {
+        var mode = signMode is 2 or 3 ? signMode : 1;
+        if (mode == 2) return stamp ?? signature;
+        if (mode == 3 && signature != null && stamp != null) return OverlayStampOnSignature(signature, stamp);
+        return signature ?? stamp;
+    }
+
+    /// <summary>
+    /// درج مهر روی امضا با هم‌پوشانی: مهر وسط‌چین و با حفظ نسبت تصویر، روی همان بومِ امضا
+    /// سوار می‌شود. خروجی یک SVG واحد است تا چیدمان چاپ دست‌نخورده بماند و فقط یک تصویر
+    /// در جای امضا درج شود.
+    /// </summary>
+    private static SignatureSvgData OverlayStampOnSignature(SignatureSvgData signature, SignatureSvgData stamp)
+    {
+        const double share = 0.68; // سهم مهر از عرض و ارتفاع امضا
+        var targetWidth = Math.Max(1.0, signature.Width * share);
+        var targetHeight = Math.Max(1.0, signature.Height * share);
+        var scale = Math.Min(targetWidth / Math.Max(1, stamp.Width), targetHeight / Math.Max(1, stamp.Height));
+        var stampWidth = stamp.Width * scale;
+        var stampHeight = stamp.Height * scale;
+        var offsetX = (signature.Width - stampWidth) / 2.0;
+        var offsetY = (signature.Height - stampHeight) / 2.0;
+
+        static string Inner(string svg)
+        {
+            var open = svg.IndexOf('>');
+            var close = svg.LastIndexOf("</svg>", StringComparison.OrdinalIgnoreCase);
+            return open >= 0 && close > open ? svg[(open + 1)..close] : string.Empty;
+        }
+
+        static string F(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+        var builder = new StringBuilder(signature.Svg.Length + stamp.Svg.Length + 128);
+        builder.Append("<svg xmlns='http://www.w3.org/2000/svg' width='").Append(signature.Width)
+            .Append("px' height='").Append(signature.Height).Append("px' viewBox='0 0 ")
+            .Append(signature.Width).Append(' ').Append(signature.Height).Append("'>");
+        builder.Append(Inner(signature.Svg));
+        builder.Append("<g transform='translate(").Append(F(offsetX)).Append(' ').Append(F(offsetY))
+            .Append(") scale(").Append(F(scale)).Append(")'>");
+        builder.Append(Inner(stamp.Svg));
+        builder.Append("</g></svg>");
+        return new SignatureSvgData(builder.ToString(), signature.Width, signature.Height);
     }
 
     /// <summary>
@@ -2138,7 +2201,12 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
             return (
                 Name: ToPersianDigits(FullName(s.User)),
                 Role: ToPersianDigits(role),
-                Signature: s.IsSigned ? GetCachedSignatureSvg(s.User?.SignaturePath) : null);
+                Signature: s.IsSigned
+                    ? ComposeSignerInk(
+                        GetCachedSignatureSvg(s.User?.SignaturePath),
+                        GetCachedStampSvg(s.User?.StampPath),
+                        s.SignMode)
+                    : null);
         }).ToList();
 
         // ────────────────────────────────────────────────────────────────────

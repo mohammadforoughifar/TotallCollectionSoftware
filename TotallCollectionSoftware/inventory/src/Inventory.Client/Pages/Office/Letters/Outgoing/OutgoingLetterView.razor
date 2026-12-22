@@ -66,9 +66,46 @@
                 </span>
                 @if (letter.CanSign)
                 {
-                    <button class="lbtn grn" @onclick="SignAsync"><i class="bi bi-pen"></i> امضای نامه</button>
+                    <button class="lbtn grn" @onclick="() => signPanelOpen = !signPanelOpen"><i class="bi bi-pen"></i> امضای نامه</button>
                 }
             </div>
+
+            @if (letter.CanSign && signPanelOpen)
+            {
+                <div class="fcard" style="margin-bottom:12px;border:1px solid #bbf7d0;border-radius:10px;padding:12px;background:#f0fdf4">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                        <i class="bi bi-pen-fill" style="color:#16a34a"></i>
+                        <b>امضای نامه — نوع درج در نامه</b>
+                    </div>
+                    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px">
+                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;opacity:@(HasMySignature ? "1" : ".45")">
+                            <input type="radio" name="vsignmode" value="1" checked="@(signMode == 1)"
+                                   disabled="@(!HasMySignature)" @onchange="@(() => signMode = 1)" />
+                            <span>فقط امضا</span>
+                        </label>
+                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;opacity:@(HasMyStamp ? "1" : ".45")">
+                            <input type="radio" name="vsignmode" value="2" checked="@(signMode == 2)"
+                                   disabled="@(!HasMyStamp)" @onchange="@(() => signMode = 2)" />
+                            <span>فقط مهر</span>
+                        </label>
+                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;opacity:@(HasMySignature && HasMyStamp ? "1" : ".45")">
+                            <input type="radio" name="vsignmode" value="3" checked="@(signMode == 3)"
+                                   disabled="@(!(HasMySignature && HasMyStamp))" @onchange="@(() => signMode = 3)" />
+                            <span>امضا و مهر</span>
+                        </label>
+                    </div>
+                    @if (!HasMySignature && !HasMyStamp)
+                    {
+                        <div style="margin-top:8px;font-size:12px;color:#b91c1c">
+                            تصویر امضا و مهر شما ثبت نشده است؛ از «تنظیمات سیستم ← کاربران» ثبت کنید.
+                        </div>
+                    }
+                    <div style="display:flex;gap:8px;margin-top:10px">
+                        <button class="lbtn grn" disabled="@busy" @onclick="SignAsync"><i class="bi bi-check2-circle"></i> تأیید و امضا</button>
+                        <button class="lbtn ghost" @onclick="() => signPanelOpen = false">انصراف</button>
+                    </div>
+                </div>
+            }
 
             @if (printDiagnostics is { } diag)
             {
@@ -265,6 +302,12 @@
     private bool loading => detailLoad.IsLoading;
     public OutgoingLetterView() => detailLoad = new LetterDetailLoad(() => InvokeAsync(StateHasChanged));
     private bool printing, printMenuOpen;
+    private bool signPanelOpen = false;
+    private bool busy = false;
+    /// <summary>۱ = فقط امضا · ۲ = فقط مهر · ۳ = امضا و مهر</summary>
+    private int signMode = 1;
+    private bool HasMySignature => letter.MySigner?.HasSignature == true;
+    private bool HasMyStamp => letter.MySigner?.HasStamp == true;
     private bool printWithLetterhead = true;
     private OutgoingGardeshModal? gardesh;
 
@@ -411,13 +454,16 @@
 
     private async Task SignAsync()
     {
+        busy = true;
         try
         {
-            await OutgoingSvc.SignAsync(LetterId);
+            await OutgoingSvc.SignAsync(LetterId, null, signMode);
             Toast.Success("نامه با موفقیت امضا شد.");
+            signPanelOpen = false;
             await LoadAsync();
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
     }
 
     private static string AvatarText(string name)

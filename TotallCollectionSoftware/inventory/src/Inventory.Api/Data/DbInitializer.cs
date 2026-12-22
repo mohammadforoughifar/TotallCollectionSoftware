@@ -102,6 +102,8 @@ public static class DbInitializer
                     // EnsureCreated ستون‌های جدید را به دیتابیسِ موجود اضافه نمی‌کند؛ اینجا خودتعمیر می‌کنیم
                     EnsureSqliteWorkCalendarSchema(db);
                     EnsureSqliteUserSignatureColumn(db);
+                    EnsureSqliteUserStampColumn(db);
+                    EnsureSqliteOutgoingSignerModeColumn(db);
                     // امکانات امنیتی آرشیو: لاگ دانلود/مشاهده، تایید رمز برای دانلود، دسترسی گروهی
                     await DocArchiveSecuritySchemaV1.EnsureAsync(db);
                     // موج دوم: واترمارک پیش‌نمایش، درخواست دسترسی، شماره‌گذار خودکار کد مدرک
@@ -195,6 +197,8 @@ public static class DbInitializer
                     await TreasuryCompanyScopeSchemaV1.EnsureAsync(db);
                     EnsureSystemUserPhoneColumn(db);
                     EnsureUserSignatureColumn(db);
+                    EnsureUserStampColumn(db);
+                    EnsureOutgoingSignerModeColumn(db);
                     // ستون‌های تبدیل ویس به متن (رونویسی پیام صوتی) — مایگریشن squash شده این‌ها را نمی‌سازد
                     await ChatTranscriptSchemaV1.EnsureSqlServerAsync(db);
                     // جداول/ستون‌های تقویم کاری و حضور — دیتابیس‌های قدیمی SQL Server این‌ها را ندارند:
@@ -871,6 +875,38 @@ AND (
     private static void EnsureSqliteUserSignatureColumn(AppDbContext db)
     {
         try { db.Database.ExecuteSqlRaw("ALTER TABLE Users ADD COLUMN SignaturePath TEXT NULL;"); } catch { }
+    }
+
+    /// <summary>ستون تصویر مهر کاربر — دیتابیس‌های قدیمی این ستون را ندارند.</summary>
+    private static void EnsureUserStampColumn(AppDbContext db)
+    {
+        try { db.Database.ExecuteSqlRaw(@"IF OBJECT_ID(N'dbo.Users', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Users', N'StampPath') IS NULL ALTER TABLE dbo.Users ADD StampPath nvarchar(300) NULL;"); }
+        catch (Exception ex) { Console.WriteLine($"[DB] هشدار: افزودن ستون StampPath: {ex.Message}"); }
+    }
+
+    private static void EnsureSqliteUserStampColumn(AppDbContext db)
+    {
+        try { db.Database.ExecuteSqlRaw("ALTER TABLE Users ADD COLUMN StampPath TEXT NULL;"); } catch { }
+    }
+
+    /// <summary>
+    /// ستون «حالت امضا» روی امضاکنندگان نامهٔ صادره (۱ امضا · ۲ مهر · ۳ هر دو).
+    /// ردیف‌های موجود با مقدار ۱ پر می‌شوند تا چاپ نامه‌های قدیمی مثل قبل بماند.
+    /// </summary>
+    private static void EnsureOutgoingSignerModeColumn(AppDbContext db)
+    {
+        try
+        {
+            db.Database.ExecuteSqlRaw(@"
+IF OBJECT_ID(N'dbo.OutgoingLetterSigners', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.OutgoingLetterSigners', N'SignMode') IS NULL
+    ALTER TABLE dbo.OutgoingLetterSigners ADD SignMode int NOT NULL CONSTRAINT DF_OutgoingLetterSigners_SignMode DEFAULT(1) WITH VALUES;");
+        }
+        catch (Exception ex) { Console.WriteLine($"[DB] هشدار: افزودن ستون SignMode: {ex.Message}"); }
+    }
+
+    private static void EnsureSqliteOutgoingSignerModeColumn(AppDbContext db)
+    {
+        try { db.Database.ExecuteSqlRaw("ALTER TABLE OutgoingLetterSigners ADD COLUMN SignMode INTEGER NOT NULL DEFAULT 1;"); } catch { }
     }
 
     private static void EnsureSystemUserPhoneColumn(AppDbContext db)

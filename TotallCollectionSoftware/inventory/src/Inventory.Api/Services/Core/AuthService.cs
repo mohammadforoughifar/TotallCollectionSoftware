@@ -243,6 +243,7 @@ public class AuthService : IAuthService
             BaleLinked = !string.IsNullOrWhiteSpace(u.BaleChatId) || u.BalePhoneLinked,
             EitaaChatId = u.EitaaChatId,
             SignaturePath = u.SignaturePath,
+            StampPath = u.StampPath,
             IsActive = u.IsActive,
             CreatedAt = u.CreatedAt,
             Positions = positions.TryGetValue(u.Id, out var p) ? p : new List<string>()

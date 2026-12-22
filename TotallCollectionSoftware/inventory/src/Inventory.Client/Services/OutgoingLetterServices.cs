@@ -45,7 +45,7 @@ public interface IOutgoingLetterService
     Task<List<LetterGroupDto>> GetGroupsAsync();
     Task<PagedResult<OutgoingLetterListItemDto>> GetSigningInboxAsync(string? search = null, bool? unsignedOnly = null, int page = 1, int pageSize = 15);
     Task<List<OutgoingSignerDto>> GetSignersAsync(int letterId);
-    Task SignAsync(int letterId, string? note = null);
+    Task SignAsync(int letterId, string? note = null, int signMode = 1);
     Task<List<LetterReciverDto>> GetAvailableSignersAsync(string? search = null);
     Task<List<LetterAttachmentDto>> GetAttachmentsAsync(int letterId);
     Task UploadAttachmentAsync(int letterId, Stream stream, string fileName, string contentType);
@@ -256,8 +256,9 @@ public class OutgoingLetterService : IOutgoingLetterService
     public Task<List<OutgoingSignerDto>> GetSignersAsync(int letterId) =>
         ListOrPaged.GetAsync<OutgoingSignerDto>(_api, $"api/outgoing-letters/{letterId}/signers");
 
-    public Task SignAsync(int letterId, string? note = null) =>
-        _api.PostAsync<object>($"api/outgoing-letters/{letterId}/sign", new { signNote = note });
+    /// <summary>امضای نامه — <paramref name="signMode"/>: ۱ امضا · ۲ مهر · ۳ امضا و مهر.</summary>
+    public Task SignAsync(int letterId, string? note = null, int signMode = 1) =>
+        _api.PostAsync<object>($"api/outgoing-letters/{letterId}/sign", new { signNote = note, signMode });
 
     public Task<List<LetterReciverDto>> GetAvailableSignersAsync(string? search = null) =>
         ListOrPaged.GetAsync<LetterReciverDto>(_api,

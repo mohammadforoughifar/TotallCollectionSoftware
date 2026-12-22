@@ -185,6 +185,13 @@ public class OutgoingLetterSigner
     /// <summary>توضیح/پاراف امضا کننده (اختیاری)</summary>
     [MaxLength(1000)] public string? SignNote { get; set; }
 
+    /// <summary>
+    /// حالت امضا که خودِ امضاکننده هنگام امضا انتخاب می‌کند:
+    /// ۱ = فقط امضا، ۲ = فقط مهر، ۳ = امضا و مهر هر دو.
+    /// پیش‌فرض ۱ است تا نامه‌های قدیمی (که ستون ندارند) مثل قبل فقط با امضا چاپ شوند.
+    /// </summary>
+    public int SignMode { get; set; } = 1;
+
     public bool IsDelete { get; set; }
 
     [ForeignKey(nameof(SourceId))] public LetterSource Source { get; set; } = null!;
