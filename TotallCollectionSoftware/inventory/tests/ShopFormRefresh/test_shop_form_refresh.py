@@ -134,8 +134,8 @@ class PriceAndDeclutterContracts(unittest.TestCase):
         self.assertIn('aria-label="روش‌های پرداخت"', FORM)
         self.assertIn('مبلغ ردیف‌های خالی را دوباره وارد کنید', FORM)
         self.assertIn('فاکتور دارای گردش بعدی', FORM)
-        self.assertIn('سود همین محاسبه، یک‌بار', FORM)
-        self.assertIn('۱۰٬۰۰۰ ریال', FORM)
+        self.assertNotIn('سود همین محاسبه، یک‌بار', FORM)
+        self.assertNotIn('ردیف‌ها تا ۱۰٬۰۰۰ ریال رند می‌شوند', FORM)
         # فرم کالا: طبق درخواست کاربر، متن‌های راهنمای اضافی حذف و فرم بازطراحی شده است؛
         # در عوض ساختار تازه (قاب عکس، تعریف درجای گروه/واحد) تضمین می‌شود.
         self.assertNotIn('بالاتر از ۱۰۰ مبلغ ریالی است', products)

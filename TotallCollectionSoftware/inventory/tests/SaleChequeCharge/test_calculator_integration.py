@@ -103,10 +103,10 @@ class CalculatorIntegration(unittest.TestCase):
         self.assertIn('جزئیات مبنا و نرخ اولیه در سابقه این فاکتور موجود نیست', form)
         self.assertIn('saleChequeIncome = o.ChequeIncomeAmount;', form)
         self.assertIn('IsEdit && EditOrder?.HasChequeCharge == true && saleChequeCharge is null', form)
-        self.assertIn('ردیف‌های چک فعلی جایگزین می‌شوند', form)
-        self.assertIn('پیش‌فرض: نرخ ماهانه، هر ۳۰ روز', form)
+        self.assertNotIn('ردیف‌های چک فعلی جایگزین می‌شوند', form)
+        self.assertNotIn('پیش‌فرض: نرخ ماهانه، هر ۳۰ روز', form)
         self.assertIn('!TryCalculatorPercent(calcRateText', form)
-        for field in ('calcMonths', 'calcIntervalDays', 'calcAdjustmentDays'):
+        for field in ('calcMonths', 'calcIntervalDays'):
             self.assertIn(f'@bind="{field}" @bind:event="oninput"', form)
         formatting = read('Inventory.Shared/PersianText.cs')
         self.assertIn('.Replace("٫", ".")', formatting)
