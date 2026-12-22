@@ -1583,7 +1583,7 @@ public class WorkOrdersController : ControllerBase
         foreach (var ancestor in ancestors)
             Log(ancestor.Id, "SubReply", $"پاسخ زیر-دستور {wo.Number} «{wo.Title}» — {MyUsername}: {ancestorResult}{ancestorNote}");
         await _db.SaveChangesAsync();
-        // SMS goes only to this order's owner, including when they themselves are the
+        // SMS goes only to this order's owner; the queue skips it when the owner is the
         // respondent. Ancestor owners retain their existing in-app notifications only.
         var smsStaged = await TryStageSmsAsync(tx, wo, replyLog, new[] { wo.OwnerUserId }, WorkOrderSmsEventType.Reply);
         await tx.CommitAsync();

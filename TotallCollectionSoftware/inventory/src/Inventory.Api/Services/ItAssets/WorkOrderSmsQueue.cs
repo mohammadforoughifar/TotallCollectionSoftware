@@ -58,7 +58,9 @@ public static class WorkOrderSmsQueue
         foreach (var user in users)
         {
             // Filter before phone grouping so a non-actor sharing this phone is still eligible.
-            if (!selfSmsEnabled && log.ActorUserId == user.Id) continue;
+            // An issuer replying to their own order never needs a reply SMS; the company
+            // preference only governs registration and referral of one's own actions.
+            if (log.ActorUserId == user.Id && (kind == WorkOrderSmsEventType.Reply || !selfSmsEnabled)) continue;
             var mobile = KavenegarSmsValidation.NormalizeMobile(user.Mobile);
             var access = user.IsActive && await WorkOrderSmsCompanyAccess.HasAccessAsync(db, user, order.CompanyId.Value, ct);
             var status = WorkOrderSmsPolicy.InitialStatus(user.Mobile, access, revision.HasValue, gateway.IsEnabled,
@@ -183,7 +185,8 @@ public sealed class WorkOrderSmsDispatcher(AppDbContext db, IKavenegarSmsGateway
         else if (!await WorkOrderSmsCompanyAccess.HasAccessAsync(db, user, job.CompanyId, ct))
             state = WorkOrderSmsStatus.NoCompanyAccess;
         else if (eventLog?.ActorUserId == job.RecipientUserId &&
-            !await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, job.CompanyId, ct))
+            (job.EventType == WorkOrderSmsEventType.Reply ||
+             !await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, job.CompanyId, ct)))
             state = WorkOrderSmsStatus.Cancelled;
         else if (!await CompanySmsServicePolicy.IsEnabledForRevisionAsync(db, job.CompanyId, SmsModuleCatalog.WorkOrders, job.PermissionRevision, ct))
             state = WorkOrderSmsStatus.ModuleDisabled;
