@@ -277,7 +277,10 @@ static class Program
         var self=Order(db,4,1,1,due,1);var selfReply=Log(db,self,"Reply");
         await WorkOrderSmsQueue.StageAsync(db,gateway,options,self,selfReply,new[]{1},WorkOrderSmsEventType.Reply); Ids(db);
         await dispatcher.ProcessOneAsync();
-        Check(gateway.Recipient=="09123456789","owner receives their own reply event when owner is also recipient");
+        Check(gateway.Recipient=="09123456789","an unknown actor's reply keeps the owner notification");
+        var ownLog=Log(db,self,"Reply");ownLog.ActorUserId=1;
+        await WorkOrderSmsQueue.StageAsync(db,gateway,options,self,ownLog,new[]{1},WorkOrderSmsEventType.Reply); Ids(db);
+        Check(!db.WorkOrderSmsNotifications.Any(n=>n.EventLogId==ownLog.Id),"owner replying to their own order gets no reply SMS");
 
         var otherCompany=Order(db,5,2,6,due,6);var otherLog=Log(db,otherCompany,"Created");
         await WorkOrderSmsQueue.StageAsync(db,gateway,options,otherCompany,otherLog,new[]{6},WorkOrderSmsEventType.Registration); Ids(db);
@@ -611,8 +614,24 @@ static class Program
             (Action: "Created", Kind: WorkOrderSmsEventType.Registration),
             (Action: "Edited", Kind: WorkOrderSmsEventType.Referral),
             (Action: "AssigneesAdded", Kind: WorkOrderSmsEventType.Referral),
-            (Action: "Reply", Kind: WorkOrderSmsEventType.Reply)
         };
+        setting.SelfWorkOrderSms = true;
+        var selfReplyLog = Log(db, order, "Reply"); selfReplyLog.ActorUserId = 1;
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, selfReplyLog, new[] { 1 }, WorkOrderSmsEventType.Reply); Ids(db);
+        Check(!db.WorkOrderSmsNotifications.Any(n => n.EventLogId == selfReplyLog.Id), "ON still stages no SMS for one's own reply");
+        var otherReplyLog = Log(db, order, "Reply"); otherReplyLog.ActorUserId = 2;
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, otherReplyLog, new[] { 1 }, WorkOrderSmsEventType.Reply); Ids(db);
+        var otherReplyJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == otherReplyLog.Id);
+        await dispatcher.ProcessOneAsync();
+        Check(otherReplyJob.Status == WorkOrderSmsStatus.Accepted, "another user's reply still notifies the owner");
+        var queuedReplyLog = Log(db, order, "Reply"); queuedReplyLog.ActorUserId = 2;
+        await WorkOrderSmsQueue.StageAsync(db, gateway, options, order, queuedReplyLog, new[] { 1 }, WorkOrderSmsEventType.Reply); Ids(db);
+        var queuedReplyJob = db.WorkOrderSmsNotifications.Single(n => n.EventLogId == queuedReplyLog.Id);
+        queuedReplyLog.ActorUserId = 1;
+        var callsBeforeOwnReply = gateway.Calls;
+        await dispatcher.ProcessOneAsync();
+        Check(queuedReplyJob.Status == WorkOrderSmsStatus.Cancelled && queuedReplyJob.Recipient is null &&
+            gateway.Calls == callsBeforeOwnReply, "a self reply queued before this rule is cancelled at dispatch");
         foreach (var evt in events)
         {
             setting.SelfWorkOrderSms = true;

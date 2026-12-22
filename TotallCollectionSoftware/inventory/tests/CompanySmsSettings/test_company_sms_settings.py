@@ -185,7 +185,7 @@ class CompanySmsSourceContracts(unittest.TestCase):
         self.assertIn('WorkOrderSelfSms = await CompanySmsServicePolicy.IsWorkOrderSelfSmsEnabledAsync(db, companyId, ct)', controller)
         self.assertIn('s.CompanyId == companyId && s.ModuleKey == SmsModuleCatalog.WorkOrders', policy)
         self.assertIn('Select(s => (bool?)s.SelfWorkOrderSms).SingleOrDefaultAsync(ct) ?? true', policy)
-        self.assertLess(queue.index('if (!selfSmsEnabled && log.ActorUserId == user.Id) continue;'), queue.index('candidates.GroupBy'))
+        self.assertLess(queue.index('if (log.ActorUserId == user.Id && (kind == WorkOrderSmsEventType.Reply || !selfSmsEnabled)) continue;'), queue.index('candidates.GroupBy'))
         self.assertIn('new { l.Action, l.ActorUserId }', queue)
         worker = queue.split('public sealed class WorkOrderSmsDispatcher', 1)[1]
         self.assertEqual(worker.count('eventLog?.ActorUserId == job.RecipientUserId'), 2)
