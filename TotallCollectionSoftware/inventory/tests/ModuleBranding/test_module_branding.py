@@ -47,7 +47,8 @@ class ModuleBranding(unittest.TestCase):
 
     def test_saved_incoming_letter_source_value_stays_compatible(self):
         text = source('Pages/Office/Letters/Incoming/ComposeIncomingModal.razor')
-        self.assertIn('<option value="اتوماسیون اداری">اتوماسیون اداری توکا</option>', text)
+        # روش ارسال نام عمومی است، نه نام محصول؛ پس «توکا» ندارد.
+        self.assertIn('<option value="اتوماسیون اداری">اتوماسیون اداری</option>', text)
 
     def test_auth_guards_and_routes_are_not_brand_names(self):
         nav = source('Layout/NavMenu.razor')
