@@ -79,8 +79,7 @@ public static class SaleChequeReceiptPosting
             throw new InvalidOperationException("در محیط چندشرکتی، حساب بانکی مقصد باید صریحاً متعلق به شرکت همین فاکتور باشد.");
         await SaleChequeTreasuryGuard.VerifyCompanyOwnershipAsync(db, bank, sale.CompanyId);
         if (charge is null && sale.ShopCashLedgerEnabled) await ShopOrderCashLedger.VerifyCurrentAsync(db, sale);
-        if (charge is null && !sale.ShopCashLedgerEnabled && sale.CashAmount > 0)
-            throw new InvalidOperationException("نقد فاکتور قدیمی ابتدا باید به‌صورت صریح تطبیق شود.");
+        // نقد سند قدیمی «خارج از دفتر» است و وصول چک را قفل نمی‌کند.
         await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(db, sale);
         if (sale.Type == TransactionType.Purchase)
         {

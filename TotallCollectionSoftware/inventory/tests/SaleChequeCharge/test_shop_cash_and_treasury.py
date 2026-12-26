@@ -107,7 +107,18 @@ class ShopCashSchema(unittest.TestCase):
                       'MatchesLegacyVoucher', 'EnsureMatchedVouchersValidAsync'):
             self.assertIn(token, ledger)
         self.assertIn('cash-reconciliation', read('Inventory.Api/Controllers/Sales/OrdersController.cs'))
-        self.assertIn('تطبیق نقد', read('Inventory.Client/Pages/Orders/OrderForm.razor'))
+        # سند قدیمی «خارج از دفتر» است: نه مودال تطبیق دستی، نه گیت مسدودکننده.
+        form = read('Inventory.Client/Pages/Orders/OrderForm.razor')
+        self.assertNotIn('تطبیق', form)
+        self.assertNotIn('showCashReconciliation', form)
+        for path in ('Inventory.Api/Services/Catalog/InventoryService.cs',
+                     'Inventory.Api/Services/Invoicing/SaleChequeReceiptPosting.cs',
+                     'Inventory.Api/Services/Invoicing/SaleChequeInstallmentPosting.cs',
+                     'Inventory.Api/Services/Invoicing/ShopOrderCreditPosting.cs',
+                     'Inventory.Api/Services/Finance/ShopExpenseChequeService.cs'):
+            source = read(path)
+            self.assertNotIn('تطبیق نشده', source, path)
+            self.assertNotIn('تطبیق شود', source, path)
         self.assertIn('["Orders.ReconcileCash"] = new("Orders", "Update")',
                       read('Inventory.Api/Infrastructure/ModulePermissionFilter.cs'))
 

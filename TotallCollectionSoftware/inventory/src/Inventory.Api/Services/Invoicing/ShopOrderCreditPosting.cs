@@ -34,8 +34,7 @@ public static class ShopOrderCreditPosting
     {
         var charge = await db.SaleChequeCharges.AsNoTracking().FirstOrDefaultAsync(c => c.TransactionId == order.Id);
         if (charge is null && order.ShopCashLedgerEnabled) await ShopOrderCashLedger.VerifyCurrentAsync(db, order);
-        if (charge is null && !order.ShopCashLedgerEnabled && order.CashAmount > 0)
-            throw new InvalidOperationException("نقد فاکتور قدیمی ابتدا باید به‌صورت صریح تطبیق شود؛ تاریخ یا حساب آن حدس زده نمی‌شود.");
+        // نقد سند قدیمی «خارج از دفتر» است و ثبت دریافت نسیه را قفل نمی‌کند.
         await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(db, order);
     }
 
