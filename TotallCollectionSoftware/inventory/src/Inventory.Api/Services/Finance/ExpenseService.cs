@@ -1,7 +1,10 @@
+using System.Data;
 using Db = Inventory.Api.Data;
 using Inventory.Shared;
 using Inventory.Shared.Dtos;
 using Inventory.Api.Services.Finance;
+using Inventory.Api.Services.Invoicing;
+using Inventory.Api.Services.Treasury;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Api.Services;
@@ -116,6 +119,7 @@ public class ExpenseService : IExpenseService
                 TrsAccountId = e.TrsAccountId,
                 TrsAccountName = e.TrsAccountName,
                 ReplacementVoucherId = e.ReplacementVoucherId,
+                PaymentVoucherId = e.PaymentVoucherId,
                 Payee = e.Payee,
                 Description = e.Description,
                 CreatedAt = e.CreatedAt
@@ -134,6 +138,7 @@ public class ExpenseService : IExpenseService
             Id = entity.Id, Number = entity.Number, CategoryId = entity.CategoryId, CategoryName = categoryName,
             Amount = entity.Amount, Date = entity.Date, PayType = entity.PayType, TrsAccountId = entity.TrsAccountId,
             TrsAccountName = entity.TrsAccountName, ReplacementVoucherId = entity.ReplacementVoucherId,
+            PaymentVoucherId = entity.PaymentVoucherId,
             Payee = entity.Payee, Description = entity.Description, CreatedAt = entity.CreatedAt
         };
         await AttachChequeHistoryAsync(new List<ExpenseDto> { dto });
@@ -175,7 +180,7 @@ public class ExpenseService : IExpenseService
             {
                 Id = e.Id, Number = e.Number, CategoryId = e.CategoryId, Amount = e.Amount,
                 Date = e.Date, PayType = e.PayType, TrsAccountId = e.TrsAccountId,
-                TrsAccountName = e.TrsAccountName, ReplacementVoucherId = e.ReplacementVoucherId, Payee = e.Payee, Description = e.Description,
+                TrsAccountName = e.TrsAccountName, ReplacementVoucherId = e.ReplacementVoucherId, PaymentVoucherId = e.PaymentVoucherId, Payee = e.Payee, Description = e.Description,
                 CreatedAt = e.CreatedAt
             }).ToListAsync();
         var ids = rows.Select(r => r.CategoryId).Distinct().ToList();
@@ -218,52 +223,144 @@ public class ExpenseService : IExpenseService
             throw new InvalidOperationException("نوع هزینه را انتخاب کنید.");
         if (dto.Amount <= 0)
             throw new InvalidOperationException("مبلغ هزینه باید بزرگ‌تر از صفر باشد.");
-        _ = await _db.ExpenseCategories.FindAsync(dto.CategoryId)
+        var category = await _db.ExpenseCategories.FindAsync(dto.CategoryId)
             ?? throw new InvalidOperationException("دسته هزینه یافت نشد.");
+
+        // هزینهٔ عادی یعنی پول واقعاً پرداخت شده است. قبلاً TrsAccountId فقط نام حساب را
+        // روی سند هزینه می‌نوشت و هیچ سند پرداخت خزانه‌ای ساخته نمی‌شد؛ موجودی صندوق/بانک
+        // فقط از اسناد خزانهٔ قطعی خوانده می‌شود، پس با ثبت هزینه کم نمی‌شد. حالا حساب
+        // اجباری است و سند پرداخت قطعیِ همین هزینه هم‌زمان با آن ثبت می‌شود (دقیقاً مثل
+        // پرداخت جایگزین پس از برگشت چک و پاس‌شدن چک صادره در ShopExpenseChequeService).
+        if (dto.TrsAccountId is not > 0)
+            throw new InvalidOperationException("صندوق/بانک پرداخت را انتخاب کنید؛ مبلغ هزینه از موجودی همان حساب کسر می‌شود.");
+        var account = await _db.TrsAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == dto.TrsAccountId!.Value && a.IsActive)
+            ?? throw new InvalidOperationException("حساب صندوق/بانک انتخاب‌شده فعال نیست یا یافت نشد.");
+        var method = dto.PayType switch
+        {
+            CashType.Cash => PayMethod.Cash,
+            CashType.CardReader or CashType.CardTransfer => PayMethod.Card,
+            _ => throw new InvalidOperationException("نوع پرداخت معتبر نیست.")
+        };
+        var validKind = dto.PayType == CashType.Cash
+            ? account.Kind is TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash
+            : account.Kind is TreasuryAccountKind.Bank or TreasuryAccountKind.Pos;
+        if (!validKind) throw new InvalidOperationException("نوع حساب با روش پرداخت مطابقت ندارد.");
+
+        var date = (dto.Date == default ? DateTime.Now : dto.Date).Date;
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         Db.Expense entity;
         if (dto.Id == 0)
         {
             var count = await _db.Expenses.CountAsync();
-            entity = new Db.Expense { Number = $"EX-{count + 1:0000}", CreatedAt = DateTime.Now };
+            entity = new Db.Expense { Number = $"EX-{count + 1:0000}", CreatedAt = DateTime.Now, CompanyId = category.CompanyId };
             _db.Expenses.Add(entity);
         }
         else
         {
-            entity = await _db.Expenses.FindAsync(dto.Id)
+            entity = await _db.Expenses.Include(e => e.PaymentVoucher).ThenInclude(v => v!.Lines)
+                       .FirstOrDefaultAsync(e => e.Id == dto.Id)
                 ?? throw new InvalidOperationException("سند هزینه یافت نشد.");
+        }
+
+        var companyId = entity.CompanyId ?? category.CompanyId ?? _db.ActiveCompanyId;
+        await SaleChequeTreasuryGuard.VerifyCompanyOwnershipAsync(_db, account, companyId);
+
+        var user = _db.CurrentUserName;
+        var title = $"پرداخت هزینه {entity.Number} — {category.Name}";
+        var voucher = entity.PaymentVoucher;
+        var voucherCreated = false;
+        var paymentChanged = voucher is null
+            || voucher.Date.Date != date
+            || voucher.TotalAmount != dto.Amount
+            || voucher.Lines.Count != 1
+            || voucher.Lines[0].TrsAccountId != account.Id
+            || voucher.Lines[0].Method != method;
+
+        if (voucher is null)
+        {
+            // کنترل موجودی تاریخ‌دار پیش از درج بدهی تازه: ماندهٔ حساب در روز هزینه و در
+            // همهٔ روزهای ثبت‌شدهٔ بعدی نباید منفی شود (همان قاعدهٔ پرداخت جایگزین/چک).
+            await TreasuryBalanceCalculator.EnsureAvailableOnAndAfterAsync(_db, account.Id, date, dto.Amount);
+            var no = (await _db.TrsVouchers.IgnoreQueryFilters().Where(v => v.Kind == TreasuryKind.Payment).Select(v => (int?)v.Number).MaxAsync() ?? 0) + 1;
+            voucher = new Db.TrsVoucher { CompanyId = companyId, Number = no, Kind = TreasuryKind.Payment,
+                Date = date, Description = title, Status = TreasuryStatus.Confirmed, TotalAmount = dto.Amount,
+                CashAmount = dto.Amount, CreatedBy = user, ConfirmedBy = user, CreatedAt = DateTime.Now, ConfirmedAt = DateTime.Now,
+                Lines = new() { new Db.TrsVoucherLine { RowNo = 1, TrsAccountId = account.Id, Amount = dto.Amount, Method = method, Description = title } } };
+            entity.PaymentVoucher = voucher;
+            voucherCreated = true;
+        }
+        else if (paymentChanged)
+        {
+            // سند پرداخت درجا اصلاح می‌شود تا شمارهٔ سند خزانه ثابت بماند؛ اعتبار موجودی
+            // پس از ذخیره با مبلغ صفر سنجیده می‌شود (بدهی تازه همین حالا در تراکنش است).
+            voucher.Date = date;
+            voucher.Description = title;
+            voucher.TotalAmount = dto.Amount;
+            voucher.CashAmount = dto.Amount;
+            voucher.ChequeAmount = 0;
+            if (voucher.Lines.Count == 0)
+            {
+                voucher.Lines.Add(new Db.TrsVoucherLine { RowNo = 1, TrsAccountId = account.Id, Amount = dto.Amount, Method = method, Description = title });
+            }
+            else
+            {
+                voucher.Lines[0].TrsAccountId = account.Id;
+                voucher.Lines[0].Amount = dto.Amount;
+                voucher.Lines[0].Method = method;
+                voucher.Lines[0].Description = title;
+                if (voucher.Lines.Count > 1)
+                    _db.TrsVoucherLines.RemoveRange(voucher.Lines.Skip(1).ToList());
+            }
+        }
+        else
+        {
+            voucher.Description = title;
+            voucher.Lines[0].Description = title;
         }
 
         entity.CategoryId = dto.CategoryId;
         entity.Amount = dto.Amount;
-        entity.Date = dto.Date == default ? DateTime.Now : dto.Date;
+        entity.Date = date;
         entity.PayType = dto.PayType;
-        entity.TrsAccountId = dto.TrsAccountId;
-        entity.TrsAccountName = dto.TrsAccountId is int accId
-            ? (await _db.TrsAccounts.FindAsync(accId))?.Name
-            : null;
+        entity.TrsAccountId = account.Id;
+        entity.TrsAccountName = account.Name;
         entity.Payee = string.IsNullOrWhiteSpace(dto.Payee) ? null : dto.Payee.Trim();
         entity.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
         await _db.SaveChangesAsync();
-        dto.TrsAccountId = entity.TrsAccountId;
-        dto.TrsAccountName = entity.TrsAccountName;
 
-        var cat = await _db.ExpenseCategories.FindAsync(entity.CategoryId);
+        if (!voucherCreated && paymentChanged)
+            await TreasuryBalanceCalculator.EnsureAvailableOnAndAfterAsync(_db, account.Id, date, 0m);
+
+        await transaction.CommitAsync();
         dto.Id = entity.Id;
         dto.Number = entity.Number;
-        dto.CategoryName = cat?.Name;
+        dto.CategoryName = category.Name;
         dto.CreatedAt = entity.CreatedAt;
+        dto.TrsAccountId = entity.TrsAccountId;
+        dto.TrsAccountName = entity.TrsAccountName;
+        dto.PaymentVoucherId = entity.PaymentVoucherId;
         return dto;
     }
 
     public async Task DeleteExpenseAsync(int id)
     {
-        var e = await _db.Expenses.FindAsync(id);
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var e = await _db.Expenses.Include(x => x.PaymentVoucher).ThenInclude(v => v!.Lines)
+            .FirstOrDefaultAsync(x => x.Id == id);
         if (e is null) return;
         if (await _db.ShopExpenseCheques.AnyAsync(c => c.ExpenseId == id))
             throw new InvalidOperationException("هزینه دارای سابقه چک برای حفظ تاریخچه قابل حذف نیست.");
+        // حذف هزینه یعنی برگشت مبلغ به موجودی حساب؛ سند پرداخت خزانهٔ آن هم در همان
+        // تراکنش حذف می‌شود تا موجودی و سند هزینه هیچ‌وقت از هم جدا نمانند.
+        if (e.PaymentVoucher is not null)
+        {
+            _db.TrsVoucherLines.RemoveRange(e.PaymentVoucher.Lines);
+            _db.TrsVouchers.Remove(e.PaymentVoucher);
+        }
         _db.Expenses.Remove(e);
         await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     public async Task<decimal> GetTotalAsync(DateTime from, DateTime to)

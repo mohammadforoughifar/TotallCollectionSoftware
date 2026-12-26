@@ -984,6 +984,8 @@ public partial class AppDbContext : DbContext
         mb.Entity<Expense>().HasIndex(e => e.ReplacementOperationId).IsUnique().HasFilter("[ReplacementOperationId] IS NOT NULL");
         mb.Entity<Expense>().HasIndex(e => e.ReplacementVoucherId).IsUnique().HasFilter("[ReplacementVoucherId] IS NOT NULL");
         mb.Entity<Expense>().HasOne(e => e.ReplacementVoucher).WithMany().HasForeignKey(e => e.ReplacementVoucherId).OnDelete(DeleteBehavior.Restrict);
+        mb.Entity<Expense>().HasIndex(e => e.PaymentVoucherId).IsUnique().HasFilter("[PaymentVoucherId] IS NOT NULL");
+        mb.Entity<Expense>().HasOne(e => e.PaymentVoucher).WithMany().HasForeignKey(e => e.PaymentVoucherId).OnDelete(DeleteBehavior.Restrict);
         mb.Entity<ShopExpenseCheque>().Property(c => c.Amount).HasPrecision(18, 2);
         mb.Entity<ShopExpenseCheque>().HasIndex(c => c.OperationId).IsUnique();
         mb.Entity<ShopExpenseCheque>().HasIndex(c => c.StatusOperationId).IsUnique().HasFilter("[StatusOperationId] IS NOT NULL");

@@ -265,7 +265,7 @@
             @if (paymentMode == "ordinary")
             {
             <div class="col-md-6">
-                <label class="form-label">صندوق / بانک پرداخت</label>
+                <label class="form-label">صندوق / بانک پرداخت <span class="text-danger">*</span></label>
                 <div class="input-group">
                     <select class="form-select" value="@(form.TrsAccountId ?? 0)" @onchange="OnBankChanged">
                         <option value="0">— انتخاب @(form.PayType == CashType.Cash ? "صندوق" : "بانک") —</option>
@@ -279,6 +279,7 @@
                         <i class="bi bi-plus-lg ms-1"></i> تعریف بانک
                     </button>
                 </div>
+                <div class="form-text">مبلغ هزینه از موجودی همین حساب کسر می‌شود.</div>
             </div>
             }
             @if (replacement && paymentMode == "ordinary")
@@ -933,6 +934,7 @@
         {
             Id = e.Id, Number = e.Number, CategoryId = e.CategoryId, Amount = e.Amount,
             Date = e.Date, PayType = e.PayType, TrsAccountId = e.TrsAccountId, TrsAccountName = e.TrsAccountName,
+            PaymentVoucherId = e.PaymentVoucherId,
             Payee = e.Payee, Description = e.Description
         };
         catIdStr = e.CategoryId.ToString();
@@ -966,7 +968,13 @@
                 });
             }
             else if (paymentMode == "ordinary")
+            {
+                // بدون حساب، مبلغ از هیچ موجودی‌ای کسر نمی‌شود؛ پیش از فراخوانی API رد می‌شود
+                // تا به‌جای ثبت خاموشِ هزینه، پیام روشن دیده شود (سرور هم همین را اجبار می‌کند).
+                if (form.TrsAccountId is not > 0)
+                    throw new InvalidOperationException("صندوق/بانک پرداخت را انتخاب کنید؛ مبلغ هزینه از موجودی همان حساب کسر می‌شود.");
                 form = await ExpenseSvc.SaveExpenseAsync(form);
+            }
             else
             {
                 if (string.IsNullOrWhiteSpace(form.Payee) || !handedAt.HasValue)
@@ -997,7 +1005,9 @@
                 try { await SaveReceipt(form.Id); }
                 catch (Exception ex) { Toast.Error("سند هزینه ثبت شد، اما تغییر رسید ذخیره نشد. سند را باز کنید و دوباره تلاش کنید: " + ex.Message); showForm = false; await LoadCats(); await Load(); return; }
             }
-            Toast.Success(replacement ? "پرداخت جایگزین ثبت شد." : "سند هزینه ذخیره شد.");
+            Toast.Success(replacement ? "پرداخت جایگزین ثبت شد."
+                : paymentMode == "ordinary" ? "سند هزینه ثبت شد و مبلغ از موجودی حساب انتخاب‌شده کسر شد."
+                : "سند هزینه ذخیره شد.");
             showForm = false;
             await LoadCats();
             await Load();

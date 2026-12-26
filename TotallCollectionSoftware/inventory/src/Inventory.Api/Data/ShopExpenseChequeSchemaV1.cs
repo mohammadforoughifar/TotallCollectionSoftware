@@ -65,13 +65,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS [IX_ShopExpenseCheques_SettlementVoucherId] ON
             }
             if (!columns.Contains("ReplacementOperationId")) await db.Database.ExecuteSqlRawAsync("ALTER TABLE Expenses ADD COLUMN ReplacementOperationId TEXT NULL");
             if (!columns.Contains("ReplacementVoucherId")) await db.Database.ExecuteSqlRawAsync("ALTER TABLE Expenses ADD COLUMN ReplacementVoucherId INTEGER NULL");
+            if (!columns.Contains("PaymentVoucherId")) await db.Database.ExecuteSqlRawAsync("ALTER TABLE Expenses ADD COLUMN PaymentVoucherId INTEGER NULL");
             await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_Expenses_ReplacementOperationId ON Expenses(ReplacementOperationId) WHERE ReplacementOperationId IS NOT NULL");
             await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_Expenses_ReplacementVoucherId ON Expenses(ReplacementVoucherId) WHERE ReplacementVoucherId IS NOT NULL");
+            await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_Expenses_PaymentVoucherId ON Expenses(PaymentVoucherId) WHERE PaymentVoucherId IS NOT NULL");
         }
         else await db.Database.ExecuteSqlRawAsync(@"
 IF COL_LENGTH('dbo.Expenses','ReplacementOperationId') IS NULL ALTER TABLE dbo.Expenses ADD ReplacementOperationId uniqueidentifier NULL;
 IF COL_LENGTH('dbo.Expenses','ReplacementVoucherId') IS NULL ALTER TABLE dbo.Expenses ADD ReplacementVoucherId int NULL;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Expenses') AND name='IX_Expenses_ReplacementOperationId') EXEC('CREATE UNIQUE INDEX IX_Expenses_ReplacementOperationId ON dbo.Expenses(ReplacementOperationId) WHERE ReplacementOperationId IS NOT NULL');
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Expenses') AND name='IX_Expenses_ReplacementVoucherId') EXEC('CREATE UNIQUE INDEX IX_Expenses_ReplacementVoucherId ON dbo.Expenses(ReplacementVoucherId) WHERE ReplacementVoucherId IS NOT NULL');");
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Expenses') AND name='IX_Expenses_ReplacementVoucherId') EXEC('CREATE UNIQUE INDEX IX_Expenses_ReplacementVoucherId ON dbo.Expenses(ReplacementVoucherId) WHERE ReplacementVoucherId IS NOT NULL');
+IF COL_LENGTH('dbo.Expenses','PaymentVoucherId') IS NULL ALTER TABLE dbo.Expenses ADD PaymentVoucherId int NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Expenses') AND name='IX_Expenses_PaymentVoucherId') EXEC('CREATE UNIQUE INDEX IX_Expenses_PaymentVoucherId ON dbo.Expenses(PaymentVoucherId) WHERE PaymentVoucherId IS NOT NULL');");
     }
 }
