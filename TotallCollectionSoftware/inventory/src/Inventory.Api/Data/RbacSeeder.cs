@@ -39,6 +39,10 @@ public static class RbacSeeder
         ["Customers"] = CrudActions,
         ["Suppliers"] = CrudActions,
         ["Expenses"] = CrudActions,
+        // ================== دلار (ارز) ==================
+        // مجوز مستقل «دلار» تا مدیر بتواند دسترسی ارزی را جدا از ریال به نقش بدهد.
+        // مثل بقیهٔ ماژول‌ها به دیتابیس‌های موجود هم خودکار اضافه می‌شود (SyncMissingPermissions).
+        ["Dollar"] = CrudActions,
         ["Reports"] = CrudActions,
         ["SystemUsers"] = CrudActions,
         ["SystemCompanies"] = CrudActions,   // کمپانی‌ها
