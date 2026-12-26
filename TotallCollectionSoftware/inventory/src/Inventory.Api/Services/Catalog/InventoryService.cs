@@ -3939,6 +3939,7 @@ public partial class InventoryService : IInventoryService
             if (hasCashHistory && (cmd.PartyId != txn.PartyId || (cmd.Date != default && cmd.Date.Date != txn.Date.Date) ||
                 ((cmd.Description?.Contains("افتتاح") == true) != (txn.Description?.Contains("افتتاح") == true))))
                 throw new InvalidOperationException("تغییر طرف حساب، تاریخ یا نوع افتتاحِ فاکتور دارای گردش نقدی مجاز نیست؛ تاریخچه باید حفظ شود.");
+            var oldCash = (txn.CashAmount, txn.CashType, txn.TrsAccountId, txn.CashTrackingNumber, txn.PartyId, txn.Date);
 
             var originalLines = txn.Lines.ToDictionary(l => l.Id);
             var existingLineQuantities = txn.Lines.ToDictionary(l => l.Id, l => (l.ProductId, l.Quantity));
@@ -3984,8 +3985,12 @@ public partial class InventoryService : IInventoryService
                 if (storedBase > goodsOnlyTotal)
                     throw new InvalidOperationException("مبلغ کالا از مبنای محاسبهٔ سود چک کمتر است؛ سود چک را دوباره محاسبه کنید.");
             }
-            // سند قدیمی سابقهٔ نقدی در دفتر فروشگاه ندارد و «خارج از دفتر» پنداشته می‌شود؛
-            // ویرایش پرداخت آن دیگر قفل نمی‌شود و از ماندهٔ صندوق/بانک هم چیزی کسر/اضافه نمی‌شود.
+            if (!txn.ShopCashLedgerEnabled && !IsOpeningDocument(txn.Description) && !IsOpeningDocument(cmd.Description) &&
+                (txn.CashAmount != oldCash.CashAmount || ((oldCash.CashAmount > 0 || txn.CashAmount > 0) &&
+                    (txn.CashType != oldCash.CashType || txn.TrsAccountId != oldCash.TrsAccountId ||
+                     txn.CashTrackingNumber != oldCash.CashTrackingNumber || cmd.PartyId != oldCash.PartyId ||
+                     (cmd.Date != default && cmd.Date.Date != oldCash.Date.Date)))))
+                throw new InvalidOperationException("پرداخت نقدی فاکتور قدیمی تطبیق نشده است؛ برای جلوگیری از ثبت تکراری، ابتدا گردش آن را بررسی و تطبیق کنید.");
 
             var productIds = cmd.Lines.Select(l => l.ProductId).Distinct().ToList();
             var products = await _db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
@@ -4186,8 +4191,8 @@ public partial class InventoryService : IInventoryService
             var previousCash = await ShopOrderCashLedger.VerifyCurrentAsync(_db, t);
             if (await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == t.Id))
                 throw new InvalidOperationException("فاکتور دارای تاریخچه نقدی است؛ حذف مستقیم آن برای حفظ صورت‌حساب دوره‌های قبل مجاز نیست.");
-            // سند قدیمی («خارج از دفتر») ردیف نقدی در دفتر فروشگاه ندارد؛ حذفش با همان
-            // قواعد عمومی بالا سنجیده می‌شود، نه با اجبار تطبیق دستی.
+            if (!t.ShopCashLedgerEnabled && t.CashAmount > 0 && !allowUntrackedRollback && !IsOpeningDocument(t.Description))
+                throw new InvalidOperationException("نقد فاکتور قدیمی تطبیق نشده است؛ حذف آن پیش از بررسی سوابق مالی مجاز نیست.");
             var productIds = t.Lines.Select(l => l.ProductId).Distinct().ToList();
             var wh = t.WarehouseId;
 

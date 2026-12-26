@@ -106,7 +106,8 @@ public static class SaleChequeInstallmentPosting
             ?? throw new InvalidOperationException("حساب مقصد فعال نیست یا یافت نشد.");
         await SaleChequeTreasuryGuard.VerifyCompanyOwnershipAsync(db, trsAccount, sale.CompanyId);
         if (charge is null && sale.ShopCashLedgerEnabled) await ShopOrderCashLedger.VerifyCurrentAsync(db, sale);
-        // نقد سند قدیمی «خارج از دفتر» است و پرداخت قسط را قفل نمی‌کند.
+        if (charge is null && !sale.ShopCashLedgerEnabled && sale.CashAmount > 0)
+            throw new InvalidOperationException("نقد فاکتور قدیمی ابتدا باید به‌صورت صریح تطبیق شود.");
         await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(db, sale);
         if (sale.Type == TransactionType.Purchase)
         {

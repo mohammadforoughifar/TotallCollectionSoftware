@@ -188,7 +188,8 @@ public class ShopExpenseChequeService
             if (await ShopOrderCreditPosting.HasLaterEventsAsync(_db, sale.Id, cmd.HandedAt.Date))
                 throw new InvalidOperationException("تاریخ خرج چک نمی‌تواند پیش از آخرین گردش فاکتور باشد.");
             if (sale.ShopCashLedgerEnabled) await ShopOrderCashLedger.VerifyCurrentAsync(_db, sale);
-            // نقد سند قدیمی «خارج از دفتر» است و خرج چک را قفل نمی‌کند.
+            if (!sale.ShopCashLedgerEnabled && sale.CashAmount > 0 && !await _db.SaleChequeCharges.AnyAsync(c => c.TransactionId == sale.Id))
+                throw new InvalidOperationException("نقد فاکتور قدیمی ابتدا باید تطبیق شود.");
             await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(_db, sale);
             link.SourceChequeId = cheque.Id; link.SourceTransactionId = sale.Id; link.Number = cheque.Number;
             link.BankName = cheque.BankName; link.DueDate = cheque.DueDate.Date;
