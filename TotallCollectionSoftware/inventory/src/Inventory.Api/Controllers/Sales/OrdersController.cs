@@ -31,6 +31,11 @@ public class OrdersController : ApiControllerBase
     private async Task<bool> CanManagePricingAsync() => User.Identity?.IsAuthenticated == true &&
         (await _permissions.IsLegacyAdminAsync(User) || (await _permissions.GetAsync(User)).Contains("Shop.Pricing.Manage"));
 
+    // ویرایش فاکتوری که گردش نقدی دارد (تغییر طرف‌حساب/تاریخ/نوع افتتاح) به مجوز
+    // صریح «Orders.EditCashHistory» یا نقش مدیر نیاز دارد؛ سایر کاربران همچنان مسدود می‌مانند.
+    private async Task<bool> CanOverrideCashHistoryAsync() => User.Identity?.IsAuthenticated == true &&
+        (await _permissions.IsLegacyAdminAsync(User) || (await _permissions.GetAsync(User)).Contains("Orders.EditCashHistory"));
+
     [HttpGet("pricing-access")]
     public async Task<ActionResult<bool>> PricingAccess() => Ok(await CanManagePricingAsync());
 
@@ -509,7 +514,8 @@ public class OrdersController : ApiControllerBase
         var revealProfit = await MayReturnSaleProfitAsync(existing.Type);
         if (existing.Type == TransactionType.Sale)
             foreach (var line in cmd.Lines) line.UnitCostSnapshot = null;
-        var saved = await _service.UpdateOrderAsync(id, cmd, CurrentActor);
+        var allowCashHistoryOverride = await CanOverrideCashHistoryAsync();
+        var saved = await _service.UpdateOrderAsync(id, cmd, CurrentActor, allowCashHistoryOverride);
         return Ok(revealProfit ? saved : RemoveSaleProfit(saved));
     }
 

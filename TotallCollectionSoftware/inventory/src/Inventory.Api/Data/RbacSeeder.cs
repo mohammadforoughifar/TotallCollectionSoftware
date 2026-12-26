@@ -16,7 +16,7 @@ public static class RbacSeeder
         ["Products"] = CrudActions,
         ["Stock"] = CrudActions,
         // فروش: + دسترسی «مشاهده سود» — قابل مدیریت به ازای هر نقش
-        ["Orders"] = new[] { "Create", "Read", "Update", "Delete", "Export", "ViewProfit" },
+        ["Orders"] = new[] { "Create", "Read", "Update", "Delete", "Export", "ViewProfit", "EditCashHistory" },
         // حواله تحویل کالا — سند «فقط مقدار» (بدون قیمت)
         ["GoodsIssues"] = CrudActions,
         ["Repairs"] = CrudActions,
