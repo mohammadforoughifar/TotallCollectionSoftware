@@ -15,6 +15,13 @@ public interface IOutgoingLetterService
     Task<OutgoingLetterDetailDto> GetDetailAsync(int letterId);
     Task<OutgoingLetterDetailDto> GetDetailAsync(int letterId, CancellationToken cancellationToken) => GetDetailAsync(letterId);
     Task<int> SendAsync(AddOutgoingLetterDto dto);
+
+    /// <summary>
+    /// ثبت نامهٔ «پیش‌نمایش چاپ» — بدون شمارهٔ رسمی و بدون هیچ اعلانی.
+    /// خروجی چاپی‌اش دقیقاً مثل نامهٔ واقعی است و پس از ارسال/انصراف حذف می‌شود.
+    /// </summary>
+    Task<int> CreatePreviewAsync(AddOutgoingLetterDto dto);
+    Task DeletePreviewAsync(int letterId);
     Task DeleteAsync(int letterId);
     Task<List<OutgoingLetterPickDto>> PickAsync(string? search = null);
     Task UpdateStatusAsync(int letterId, int status);
@@ -90,6 +97,11 @@ public interface IOutgoingLetterService
     /// withCopy: true = نسخهٔ «با رونوشت»، false = نسخهٔ «بدون رونوشت»
     /// </summary>
     Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// پیش‌نمایش چاپ با تصویر امضا/مهرِ خودِ کاربر (بدون ثبت امضا).
+    /// <paramref name="signMode"/>: ۱ امضا · ۲ مهر · ۳ هر دو.
+    /// </summary>
+    Task<byte[]> GetPreviewPdfAsync(int letterId, string size, bool withLetterhead, int signMode, CancellationToken cancellationToken = default);
     Task<string?> GetUserSignatureDataUrlAsync(int userId);
     /// <summary>دانلود کلی پیوست‌های نامهٔ صادره به‌صورت ZIP — پیاده‌سازی آن در همین سرویس وجود داشت و اعلان اینترفیس جا افتاده بود.</summary>
     Task<byte[]> DownloadAttachmentsZipAsync(int letterId);
@@ -173,6 +185,12 @@ public class OutgoingLetterService : IOutgoingLetterService
 
     public async Task<int> SendAsync(AddOutgoingLetterDto dto) =>
         (await _api.PostAsync<IdResponse>("api/outgoing-letters", dto)).Id;
+
+    public async Task<int> CreatePreviewAsync(AddOutgoingLetterDto dto) =>
+        (await _api.PostAsync<IdResponse>("api/outgoing-letters/preview", dto)).Id;
+
+    public Task DeletePreviewAsync(int letterId) =>
+        _api.DeleteAsync($"api/outgoing-letters/{letterId}/preview");
 
     public Task DeleteAsync(int letterId) => _api.DeleteAsync($"api/outgoing-letters/{letterId}");
 
@@ -453,9 +471,19 @@ public class OutgoingLetterService : IOutgoingLetterService
         return bytes.Length == 0 ? null : $"data:image/png;base64,{Convert.ToBase64String(bytes)}";
     }
 
-    public async Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default)
+    public Task<byte[]> GetPreviewPdfAsync(int letterId, string size, bool withLetterhead, int signMode, CancellationToken cancellationToken = default) =>
+        GetPrintPdfCoreAsync(letterId, size, withCopy: true, withMargin: true, withLetterhead, cancellationToken,
+            previewInkUserId: _auth.UserId, previewSignMode: signMode);
+
+    public Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default) =>
+        GetPrintPdfCoreAsync(letterId, size, withCopy, withMargin, withLetterhead, cancellationToken);
+
+    private async Task<byte[]> GetPrintPdfCoreAsync(int letterId, string size, bool withCopy, bool withMargin,
+        bool withLetterhead, CancellationToken cancellationToken, int previewInkUserId = 0, int previewSignMode = 0)
     {
         var url = $"api/outgoing-letters/{letterId}/print?size={Uri.EscapeDataString(size)}&withCopy={(withCopy ? "true" : "false")}&withMargin={(withMargin ? "true" : "false")}&withLetterhead={(withLetterhead ? "true" : "false")}";
+        if (previewInkUserId > 0)
+            url += $"&previewInkUserId={previewInkUserId}&previewSignMode={previewSignMode}";
         using var req = new HttpRequestMessage(HttpMethod.Get, _api.BuildUrl(url));
         if (!string.IsNullOrWhiteSpace(_auth.Token))
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _auth.Token);

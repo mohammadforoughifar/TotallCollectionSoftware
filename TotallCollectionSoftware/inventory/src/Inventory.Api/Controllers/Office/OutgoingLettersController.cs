@@ -167,6 +167,41 @@ public class OutgoingLettersController : RbacControllerBase
         }
     }
 
+    /// <summary>
+    /// ثبت نامهٔ «پیش‌نمایش چاپ» — دقیقاً همان ساختار نامهٔ واقعی (برای خروجی چاپی یکسان)
+    /// ولی بدون شمارهٔ رسمی، بدون اعلان و بدون حضور در کارتابل/فهرست‌ها.
+    /// </summary>
+    [HttpPost("preview")]
+    public async Task<IActionResult> CreatePreview([FromBody] AddOutgoingLetterDto dto)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Create") is { } forbid) return forbid;
+        try
+        {
+            var id = await _letters.AddOutgoingLetterAsync(dto, MyUserId, await MyDisplayNameAsync(), isPreview: true);
+            return Ok(new { id, message = "پیش‌نمایش نامه آماده شد." });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ثبت پیش‌نمایش نامه صادره ناموفق بود. UserId={UserId}", MyUserId);
+            return BadRequest(new { message = ex.GetBaseException().Message });
+        }
+    }
+
+    /// <summary>حذف نامهٔ پیش‌نمایش (پس از ارسال واقعی یا انصراف کاربر).</summary>
+    [HttpDelete("{id:int}/preview")]
+    public async Task<IActionResult> DeletePreview(int id)
+    {
+        try
+        {
+            await _letters.DeletePreviewAsync(id, MyUserId, await IsAdminAsync());
+            return Ok(new { message = "پیش‌نمایش حذف شد." });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.GetBaseException().Message });
+        }
+    }
+
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Edit(int id, [FromBody] EditOutgoingLetterDto dto)
     {
@@ -503,7 +538,8 @@ public class OutgoingLettersController : RbacControllerBase
     /// </summary>
     [HttpGet("{id:int}/print")]
     public async Task<IActionResult> Print(int id, [FromQuery] string size = "A4", [FromQuery] bool withCopy = true,
-        [FromQuery] bool withMargin = true, [FromQuery] bool withLetterhead = true)
+        [FromQuery] bool withMargin = true, [FromQuery] bool withLetterhead = true,
+        [FromQuery] int previewInkUserId = 0, [FromQuery] int previewSignMode = 0)
     {
         var accessTimer = Stopwatch.StartNew();
         // چه کسانی می‌توانند چاپ بگیرند؟
@@ -512,10 +548,20 @@ public class OutgoingLettersController : RbacControllerBase
         // برای گروه دوم، داشتن مجوز «خواندن» الزامی نیست تا کاربری که نامه را ساخته یا
         // دریافت کرده ولی مجوز کارتابل ندارد هم بتواند نسخهٔ چاپی بگیرد.
         var isAdmin = await IsAdminAsync();
+
+        // نامهٔ «پیش‌نمایش چاپ» نه در کارتابل است نه در گردش؛ فقط سازندهٔ آن (یا مدیر) می‌تواند ببیند.
+        var previewOwnerId = await Db.OutgoingLetters.AsNoTracking()
+            .Where(l => l.Id == id && !l.IsDelete && l.IsPreview)
+            .Select(l => (int?)l.CreatorUserId)
+            .FirstOrDefaultAsync();
+        var isPreviewLetter = previewOwnerId is int;
+        if (isPreviewLetter && !isAdmin && previewOwnerId != MyUserId)
+            return StatusCode(403, new { message = "پیش‌نمایش نامه فقط برای سازندهٔ آن قابل مشاهده است." });
+
         // HasDabirkhaneAsync also checks Admin. We already evaluated that permission above,
         // so avoid repeating the two RBAC database checks for the same request.
         var hasDabirkhane = isAdmin || await HasAsync(Module, "Dabirkhane");
-        if (!hasDabirkhane && !isAdmin && !await InFlowAsync(id))
+        if (!isPreviewLetter && !hasDabirkhane && !isAdmin && !await InFlowAsync(id))
         {
             if (await ForbiddenUnlessAsync(Module, "Read") is { } forbid) return forbid;
             return StatusCode(403, new { message = "چاپ نامه صادره فقط برای دبیرخانه، مدیر، ایجادکننده و دریافت‌کنندگان نامه مجاز است." });
@@ -535,8 +581,11 @@ public class OutgoingLettersController : RbacControllerBase
         {
             // دبیرخانه و مدیر: چاپ فقط با امضای کامل همهٔ امضاکنندگان.
             // ایجادکننده/دریافت‌کننده (کاربران غیر دبیرخانه): چاپ ممکن است و جای امضا با نام و سِمَت پر می‌شود.
+            // پیش‌نمایش: امضا اجباری نیست و کاربر جاری با تصویر امضا/مهر خودش نمایش داده می‌شود.
             pdf = await _print.GeneratePdfAsync(id, size, withCopy, withMargin, withLetterhead,
-                requireSignatures: hasDabirkhane || isAdmin);
+                requireSignatures: !isPreviewLetter && (hasDabirkhane || isAdmin),
+                previewInkUserId: isPreviewLetter ? previewInkUserId : 0,
+                previewSignMode: isPreviewLetter ? previewSignMode : 0);
         }
         catch (RequiredCompanyLetterheadPrintException ex)
         {

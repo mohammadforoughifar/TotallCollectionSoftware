@@ -19,7 +19,9 @@ namespace Inventory.Api.Services.Office.Outgoing;
 
 public interface IOutgoingLetterService
 {
-    Task<int> AddOutgoingLetterAsync(AddOutgoingLetterDto dto, int creatorUserId, string creatorName);
+    Task<int> AddOutgoingLetterAsync(AddOutgoingLetterDto dto, int creatorUserId, string creatorName, bool isPreview = false);
+    /// <summary>حذف نامهٔ «پیش‌نمایش چاپ» — فقط سازنده یا مدیر.</summary>
+    Task DeletePreviewAsync(int letterId, int userId, bool isAdmin);
     Task<PagedResult<OutgoingLetterListItemDto>> GetInboxAsync(int userId, string? search, bool? unreadOnly, int page = 1, int pageSize = 20,
         bool? starredOnly = null, bool? attachOnly = null);
     Task<PagedResult<OutgoingLetterListItemDto>> GetArchiveAsync(int userId, string? search, int page = 1, int pageSize = 20);
@@ -218,7 +220,7 @@ public partial class OutgoingLetterService : IOutgoingLetterService
         return all.Distinct().ToList();
     }
 
-    public async Task<int> AddOutgoingLetterAsync(AddOutgoingLetterDto dto, int creatorUserId, string creatorName)
+    public async Task<int> AddOutgoingLetterAsync(AddOutgoingLetterDto dto, int creatorUserId, string creatorName, bool isPreview = false)
     {
         if (string.IsNullOrWhiteSpace(dto.Title))
             throw new Exception("عنوان نامه الزامی است.");
@@ -290,14 +292,17 @@ public partial class OutgoingLetterService : IOutgoingLetterService
         _db.LetterSources.Add(source);
         await _db.SaveChangesAsync();
 
-        var number = await NextNumberAsync();
+        // پیش‌نمایش چاپ شمارهٔ رسمی مصرف نمی‌کند؛ شماره هنگام ارسال واقعی تخصیص می‌یابد
+        // تا رد شدنِ پیش‌نمایش‌ها باعث پرش در شماره‌گذاری نامه‌ها نشود.
+        var number = isPreview ? 0 : await NextNumberAsync();
         var letter = new OutgoingLetter
         {
             Id = source.Id,
             Number = number,
+            IsPreview = isPreview,
             // جزء «واحد»: اول واحدِ اختصاصی خودِ سازندهٔ نامه، بعد سازمانِ سمتِ پیش‌فرض او
             // و در نهایت واحد پیش‌فرض شرکت فعال (منطق در LetterStratureService).
-            LetterNumber = await BuildLetterNumberAsync(number, now,
+            LetterNumber = isPreview ? null : await BuildLetterNumberAsync(number, now,
                 sematId: await DefaultSematIdAsync(creatorUserId), userId: creatorUserId),
             // هر دو ستون برای سازگاری دیتابیس‌های جدید و قدیمی مقداردهی می‌شوند.
             CreatorUserId = creatorUserId,
@@ -412,6 +417,9 @@ public partial class OutgoingLetterService : IOutgoingLetterService
 
         await tx.CommitAsync();
 
+        // پیش‌نمایش چاپ: نه اعلانی می‌رود، نه کارتابل کسی خبردار می‌شود.
+        if (isPreview) return source.Id;
+
         // نوتیفیکیشن به گیرندگان داخلی + امضا کنندگان
         var allNotified = seen.Union(signerIds).Distinct().ToList();
         if (allNotified.Count > 0)
@@ -425,6 +433,29 @@ public partial class OutgoingLetterService : IOutgoingLetterService
         await _notify.BroadcastChangedAsync("outgoing-letters");
 
         return source.Id;
+    }
+
+    /// <summary>
+    /// حذف نامهٔ «پیش‌نمایش چاپ» و همهٔ ردیف‌های وابستهٔ آن.
+    /// این نامه‌ها شمارهٔ رسمی، اعلان و اثر دیگری ندارند؛ با ارسال واقعی یا انصراف کاربر پاک می‌شوند.
+    /// </summary>
+    public async Task DeletePreviewAsync(int letterId, int userId, bool isAdmin)
+    {
+        var letter = await _db.OutgoingLetters.FirstOrDefaultAsync(l => l.Id == letterId && l.IsPreview);
+        if (letter == null) return;
+        if (!isAdmin && letter.CreatorUserId != userId)
+            throw new Exception("حذف پیش‌نمایش فقط برای سازندهٔ نامه مجاز است.");
+
+        _db.OutgoingLetterSigners.RemoveRange(
+            await _db.OutgoingLetterSigners.Where(s => s.SourceId == letterId).ToListAsync());
+        _db.OutgoingLetterCopyToes.RemoveRange(
+            await _db.OutgoingLetterCopyToes.Where(c => c.OutgoingLetterId == letterId).ToListAsync());
+        _db.RelatedLetters.RemoveRange(
+            await _db.RelatedLetters.Where(r => r.LetterId == letterId).ToListAsync());
+        _db.OutgoingLetters.Remove(letter);
+        var source = await _db.LetterSources.FirstOrDefaultAsync(x => x.Id == letterId);
+        if (source != null) _db.LetterSources.Remove(source);
+        await _db.SaveChangesAsync();
     }
 
     /// <summary>متنِ اختصاصیِ ردیف‌های «دسترسی از طریق دستورکار» — برای کنار گذاشتن خودارجاعی.</summary>
