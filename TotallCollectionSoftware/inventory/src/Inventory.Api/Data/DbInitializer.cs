@@ -104,6 +104,7 @@ public static class DbInitializer
                     EnsureSqliteUserSignatureColumn(db);
                     EnsureSqliteUserStampColumn(db);
                     EnsureSqliteOutgoingSignerModeColumn(db);
+                    EnsureSqliteOutgoingLetterPreviewColumn(db);
                     // امکانات امنیتی آرشیو: لاگ دانلود/مشاهده، تایید رمز برای دانلود، دسترسی گروهی
                     await DocArchiveSecuritySchemaV1.EnsureAsync(db);
                     // موج دوم: واترمارک پیش‌نمایش، درخواست دسترسی، شماره‌گذار خودکار کد مدرک
@@ -199,6 +200,7 @@ public static class DbInitializer
                     EnsureUserSignatureColumn(db);
                     EnsureUserStampColumn(db);
                     EnsureOutgoingSignerModeColumn(db);
+                    EnsureOutgoingLetterPreviewColumn(db);
                     // ستون‌های تبدیل ویس به متن (رونویسی پیام صوتی) — مایگریشن squash شده این‌ها را نمی‌سازد
                     await ChatTranscriptSchemaV1.EnsureSqlServerAsync(db);
                     // جداول/ستون‌های تقویم کاری و حضور — دیتابیس‌های قدیمی SQL Server این‌ها را ندارند:
@@ -909,6 +911,23 @@ IF OBJECT_ID(N'dbo.OutgoingLetterSigners', N'U') IS NOT NULL AND COL_LENGTH(N'db
     private static void EnsureSqliteOutgoingSignerModeColumn(AppDbContext db)
     {
         try { db.Database.ExecuteSqlRaw("ALTER TABLE OutgoingLetterSigners ADD COLUMN SignMode INTEGER NOT NULL DEFAULT 1;"); } catch { }
+    }
+
+    /// <summary>ستون «نامهٔ پیش‌نمایش چاپ» — فقط برای خروجی چاپیِ پیش از ارسال.</summary>
+    private static void EnsureOutgoingLetterPreviewColumn(AppDbContext db)
+    {
+        try
+        {
+            db.Database.ExecuteSqlRaw(@"
+IF OBJECT_ID(N'dbo.OutgoingLetters', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.OutgoingLetters', N'IsPreview') IS NULL
+    ALTER TABLE dbo.OutgoingLetters ADD IsPreview bit NOT NULL CONSTRAINT DF_OutgoingLetters_IsPreview DEFAULT(0) WITH VALUES;");
+        }
+        catch (Exception ex) { Console.WriteLine($"[DB] هشدار: افزودن ستون IsPreview: {ex.Message}"); }
+    }
+
+    private static void EnsureSqliteOutgoingLetterPreviewColumn(AppDbContext db)
+    {
+        try { db.Database.ExecuteSqlRaw("ALTER TABLE OutgoingLetters ADD COLUMN IsPreview INTEGER NOT NULL DEFAULT 0;"); } catch { }
     }
 
     private static void EnsureSystemUserPhoneColumn(AppDbContext db)

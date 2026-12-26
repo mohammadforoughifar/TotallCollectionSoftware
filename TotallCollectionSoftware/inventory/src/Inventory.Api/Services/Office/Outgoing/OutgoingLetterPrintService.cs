@@ -53,7 +53,8 @@ public interface IOutgoingLetterPrintService
     /// وقتی true است (دبیرخانه/مدیر) تا کامل‌شدن امضاها و وجود تصویر امضای همهٔ امضاکنندگان، چاپ انجام نمی‌شود.
     /// برای ایجادکننده/دریافت‌کنندهٔ نامه false است تا آن‌ها بتوانند نسخهٔ چاپی بگیرند (جای امضا فقط نام و سِمَت می‌آید).
     /// </param>
-    Task<byte[]?> GeneratePdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true);
+    Task<byte[]?> GeneratePdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true,
+        int previewInkUserId = 0, int previewSignMode = 0);
 
     /// <summary>
     /// تشخیص مسیر سربرگ/طرح یک نامه (فقط خواندن) — برای پاسخ به «چرا طرح شرکت خوانده نمی‌شود؟».
@@ -1030,12 +1031,14 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     /// در پروندهٔ دبیرخانه باقی می‌ماند.
     /// </summary>
     public async Task<byte[]?> GeneratePdfAsync(int letterId, string size, bool withCopy = true,
-        bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true)
+        bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true,
+        int previewInkUserId = 0, int previewSignMode = 0)
     {
         var printTimer = Stopwatch.StartNew();
         // کلید کش باید «همهٔ» گزینه‌های مؤثر در خروجی را ببیند، وگرنه چاپ با/بدون سربرگ و
         // با/بدون امضا خروجی یکدیگر را از کش برمی‌داشت.
-        var cacheKey = await BuildPrintCacheKeyAsync(letterId, size, withCopy, withMargin, withLetterhead, requireSignatures);
+        var cacheKey = await BuildPrintCacheKeyAsync(letterId, size, withCopy, withMargin, withLetterhead, requireSignatures,
+            previewInkUserId, previewSignMode);
         if (cacheKey == null) return null;
 
         // کش دیسک قبل از هر کاری: اگر همین خروجی قبلاً ساخته شده، چاپ فوری است.
@@ -1060,7 +1063,8 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
 
         try
         {
-            var pdf = await GeneratePdfCoreAsync(letterId, size, withCopy, withMargin, withLetterhead, requireSignatures);
+            var pdf = await GeneratePdfCoreAsync(letterId, size, withCopy, withMargin, withLetterhead, requireSignatures,
+                previewInkUserId, previewSignMode);
             if (pdf == null) RenderedPdfs.TryRemove(new KeyValuePair<string, CachedRender>(cacheKey, cached));
             else WritePrintCache(cacheKey, pdf);
 
@@ -1206,7 +1210,8 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     /// اثر انگشت (hash) دادهٔ مؤثر در چاپ: خود نامه، امضاکنندگان، رونوشت‌ها و پیوست‌ها.
     /// با هر ویرایش نامه/امضا، کلید عوض می‌شود و خروجی کهنه چاپ نمی‌شود.
     /// </summary>
-    private async Task<string?> BuildPrintCacheKeyAsync(int letterId, string size, bool withCopy, bool withMargin, bool withLetterhead, bool requireSignatures)
+    private async Task<string?> BuildPrintCacheKeyAsync(int letterId, string size, bool withCopy, bool withMargin, bool withLetterhead, bool requireSignatures,
+        int previewInkUserId = 0, int previewSignMode = 0)
     {
         var row = await _db.OutgoingLetters.AsNoTracking()
             .Where(l => l.Id == letterId && !l.IsDelete)
@@ -1243,6 +1248,8 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
             letterId.ToString(CultureInfo.InvariantCulture),
             size.ToUpperInvariant(),
             withCopy ? "1" : "0", withMargin ? "1" : "0", withLetterhead ? "1" : "0", requireSignatures ? "1" : "0",
+            // پیش‌نمایش با تصویر امضا/مهرِ خودِ کاربر خروجی دیگری دارد و نباید از کش نسخهٔ عادی بیاید.
+            $"ink{previewInkUserId}-{previewSignMode}",
             row.CompanyId?.ToString(CultureInfo.InvariantCulture) ?? "-",
             withLetterhead ? PrintTemplateCacheStamp(row.CompanyId, size) : "no-letterhead",
             row.SadereNumber, row.LetterNumber,
@@ -1273,7 +1280,8 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     }
 
     /// <summary>رندر واقعی نامه (بدون کش) — همان پیاده‌سازی قبلی GeneratePdfAsync.</summary>
-    private async Task<byte[]?> GeneratePdfCoreAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true)
+    private async Task<byte[]?> GeneratePdfCoreAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true,
+        int previewInkUserId = 0, int previewSignMode = 0)
     {
         var total = Stopwatch.StartNew();
         long lastStageMs = 0;
@@ -1518,9 +1526,11 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         foreach (var signer in signers)
         {
             var name = FullName(signer.User);
+            // در «پیش‌نمایش چاپ» کاربر جاری امضاشده فرض می‌شود تا جای امضا/مهر خود را ببیند.
+            var signedForPrint = signer.IsSigned || (previewInkUserId > 0 && signer.UserId == previewInkUserId);
             // داشتن «امضا» یا «مهر» کافی است؛ کاربری که فقط مهر ثبت کرده هم باید بتواند
             // نامه را امضا و چاپ کند. فقط نبودِ هر دو، چاپ را متوقف می‌کند.
-            if (!signer.IsSigned ||
+            if (!signedForPrint ||
                 (GetCachedSignatureSvg(signer.User?.SignaturePath) == null &&
                  GetCachedStampSvg(signer.User?.StampPath) == null))
                 missingSignatures.Add(string.IsNullOrWhiteSpace(name) ? $"کاربر {signer.UserId}" : name);
@@ -1572,7 +1582,9 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
                 hasLetterhead: letterheadPath != null,
                 letterheadCompanyId: selectedCompanyId,
                 withMargin: withMargin,
-                design: designLayout);
+                design: designLayout,
+                previewInkUserId: previewInkUserId,
+                previewSignMode: previewSignMode);
         }
         finally
         {
@@ -1970,7 +1982,9 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         bool hasLetterhead,
         int? letterheadCompanyId,
         bool withMargin,
-        OutgoingLetterDesignLayout? design)
+        OutgoingLetterDesignLayout? design,
+        int previewInkUserId = 0,
+        int previewSignMode = 0)
     {
         var attempts = new (string Name, bool Compact, bool KeepTail)[]
         {
@@ -1987,7 +2001,8 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
                 return BuildContentPdf(
                     letter, signers, sematTitles, sematTitlesByUser, attachmentCount,
                     isA5, withCopy, copyTos, hasLetterhead, letterheadCompanyId,
-                    withMargin, design, attempt.Compact, attempt.KeepTail);
+                    withMargin, design, attempt.Compact, attempt.KeepTail,
+                    previewInkUserId, previewSignMode);
             }
             // هر نوع خطای موتور چاپ (نه فقط DocumentLayoutException): حتی خطای محدودیت
             // اندازه یا محتوای غیرمنتظره هم نباید نامه را کامل از چاپ بیندازد. لغو درخواست
@@ -2151,7 +2166,9 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         bool withMargin,
         OutgoingLetterDesignLayout? design,
         bool compact = false,          // حالت «فشرده» برای تلاش دوباره پس از شکست چیدمان
-        bool keepTailTogether = true)  // قفل‌کردن امضا با آخرین پاراگراف
+        bool keepTailTogether = true,  // قفل‌کردن امضا با آخرین پاراگراف
+        int previewInkUserId = 0,      // پیش‌نمایش: این کاربر «امضاشده» نمایش داده می‌شود
+        int previewSignMode = 0)       // پیش‌نمایش: ۱ امضا · ۲ مهر · ۳ هر دو
     {
         var hasAttachment = attachmentCount > 0;
         var fontTimer = Stopwatch.StartNew();
@@ -2198,14 +2215,19 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
             var role = s.SematId is int sematId && sematTitles.TryGetValue(sematId, out var sematTitle)
                 ? sematTitle
                 : (sematTitlesByUser.TryGetValue(s.UserId, out var userSematTitle) ? userSematTitle : "سمت ثبت نشده");
+            // در پیش‌نمایش چاپ، امضا/مهرِ خودِ کاربر جاری نشان داده می‌شود تا جای دقیقشان را ببیند
+            // (بدون اینکه امضا واقعاً ثبت شود).
+            var isPreviewInk = previewInkUserId > 0 && s.UserId == previewInkUserId;
+            var showInk = s.IsSigned || isPreviewInk;
+            var mode = (isPreviewInk && (previewSignMode is 2 or 3)) ? previewSignMode : s.SignMode;
             return (
                 Name: ToPersianDigits(FullName(s.User)),
                 Role: ToPersianDigits(role),
-                Signature: s.IsSigned
+                Signature: showInk
                     ? ComposeSignerInk(
                         GetCachedSignatureSvg(s.User?.SignaturePath),
                         GetCachedStampSvg(s.User?.StampPath),
-                        s.SignMode)
+                        mode)
                     : null);
         }).ToList();
 

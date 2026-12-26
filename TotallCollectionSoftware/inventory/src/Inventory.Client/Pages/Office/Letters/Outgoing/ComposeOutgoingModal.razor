@@ -1,6 +1,7 @@
 ﻿@inject IOutgoingLetterService OutgoingSvc
 @inject IJSRuntime JS
 @inject IToastService Toast
+@inject IAuthState Auth
 @inject IJSRuntime JS
 
 @* ============================================================
@@ -256,12 +257,89 @@
                     @if (busy) { <span class="spinner-border spinner-border-sm"></span> }
                     <i class="bi bi-send"></i> ثبت و ارسال صادره
                 </button>
-                <button class="lbtn pri" disabled="@busy" @onclick="SaveDraft"><i class="bi bi-save"></i> ذخیره پیش‌نویس</button>
+                <button class="lbtn pri" disabled="@busy" @onclick="OpenPreviewAsync"><i class="bi bi-eye"></i> پیش‌نمایش چاپ</button>
+                <button class="lbtn ghost" disabled="@busy" @onclick="SaveDraft"><i class="bi bi-save"></i> ذخیره پیش‌نویس</button>
             }
             <span class="spacer"></span>
             <button class="lbtn red" @onclick="Close"><i class="bi bi-x-lg"></i> انصراف</button>
         </div>
     </div>
+
+    @if (previewOpen)
+    {
+        <div class="gov" @onclick="ClosePreview">
+            <div class="gmodal" style="width:min(1020px,97vw);height:94vh;display:flex;flex-direction:column" @onclick:stopPropagation="true">
+                <div class="gm-h">
+                    <div class="ttl">
+                        <b><i class="bi bi-eye-fill" style="color:var(--p2)"></i> پیش‌نمایش چاپ نامه صادره</b>
+                        <small>@(previewWithLetterhead ? "روی سربرگ شرکت" : "بدون سربرگ") — @previewSize</small>
+                    </div>
+                    <button class="x" @onclick="ClosePreview"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="gm-b" style="display:flex;flex-direction:column;gap:10px;flex:1;min-height:0">
+                    <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:12.5px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px">
+                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                            <input type="checkbox" checked="@previewWithLetterhead" @onchange="OnPreviewLetterheadChanged" />
+                            <span>چاپ روی سربرگ شرکت</span>
+                        </label>
+                        <span style="display:flex;align-items:center;gap:8px">
+                            <span>سایز:</span>
+                            <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
+                                <input type="radio" name="pvsize" value="A4" checked="@(previewSize == "A4")" @onchange="SetPreviewSizeA4" /> A4
+                            </label>
+                            <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
+                                <input type="radio" name="pvsize" value="A5" checked="@(previewSize == "A5")" @onchange="SetPreviewSizeA5" /> A5
+                            </label>
+                        </span>
+                        @if (previewSelfIsSigner)
+                        {
+                            <span style="display:flex;align-items:center;gap:8px">
+                                <span>درجِ من:</span>
+                                <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
+                                    <input type="radio" name="pvink" value="1" checked="@(previewSignMode == 1)" @onchange="() => SetPreviewInk(1)" /> امضا
+                                </label>
+                                <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
+                                    <input type="radio" name="pvink" value="2" checked="@(previewSignMode == 2)" @onchange="() => SetPreviewInk(2)" /> مهر
+                                </label>
+                                <label style="display:flex;align-items:center;gap:4px;cursor:pointer">
+                                    <input type="radio" name="pvink" value="3" checked="@(previewSignMode == 3)" @onchange="() => SetPreviewInk(3)" /> هر دو
+                                </label>
+                            </span>
+                        }
+                        else
+                        {
+                            <span style="opacity:.7">شما امضاکنندهٔ این نامه نیستید؛ جای امضا با نام و سمت چاپ می‌شود.</span>
+                        }
+                        <button class="lbtn ghost" style="padding:4px 10px;font-size:12px" disabled="@previewBusy" @onclick="RefreshPreviewPdfAsync">
+                            @if (previewBusy) { <span class="spinner-border spinner-border-sm"></span> }
+                            <i class="bi bi-arrow-clockwise"></i> به‌روزرسانی پیش‌نمایش
+                        </button>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(previewError))
+                    {
+                        <div style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:10px 12px;font-size:13px">
+                            <i class="bi bi-exclamation-triangle-fill"></i> @previewError
+                        </div>
+                    }
+                    @if (previewBusy && string.IsNullOrWhiteSpace(previewUrl))
+                    {
+                        <div style="flex:1;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:13px">
+                            <span class="spinner-border spinner-border-sm" style="margin-left:8px"></span> در حال ساخت پیش‌نمایش…
+                        </div>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(previewUrl))
+                    {
+                        <iframe src="@previewUrl" title="پیش‌نمایش چاپ نامه" style="flex:1;width:100%;min-height:0;border:0;border-radius:10px;background:#fff"></iframe>
+                    }
+                </div>
+                <div class="gm-f">
+                    <button class="lbtn ghost" @onclick="ClosePreview"><i class="bi bi-pencil"></i> ویرایش نامه</button>
+                    <span class="spacer"></span>
+                    <small style="opacity:.65">پیش‌نمایش ذخیره نمی‌شود و شمارهٔ نامه را مصرف نمی‌کند</small>
+                </div>
+            </div>
+        </div>
+    }
 
     @if (relOpen)
     {
@@ -311,6 +389,18 @@
     private bool busy;
     private bool isEditLetter;
     private int editLetterId;
+
+    // ── پیش‌نمایش چاپ قبل از ارسال ──
+    private bool previewOpen;
+    private bool previewBusy;
+    private int previewLetterId;
+    private string? previewUrl;
+    private string? previewError;
+    /// <summary>سربرگ: خودکار بر اساس شرکتِ نامه؛ کاربر می‌تواند خاموش کند تا نسخهٔ بدون سربرگ را ببیند.</summary>
+    private bool previewWithLetterhead = true;
+    private string previewSize = "A4";
+    /// <summary>۱ امضا · ۲ مهر · ۳ هر دو — فقط اگر خودِ کاربر امضاکننده باشد.</summary>
+    private int previewSignMode = 1;
     private int? draftId;
 
     private string title = "";
@@ -538,6 +628,8 @@
         signerSelOptionIds.Clear(); signerSelGroups.Clear(); lastSignerSelOptionIds.Clear(); pendingSignerSelections.Clear(); signerOptionMap.Clear(); signerUsers.Clear();
         pendingFiles.Clear(); savedAtts.Clear();
         related.Clear(); relOpen = false; relSel.Clear();
+        previewOpen = false; previewBusy = false; previewLetterId = 0; previewUrl = null; previewError = null;
+        previewWithLetterhead = true; previewSize = "A4"; previewSignMode = 1;
     }
 
     private async Task SetEditorSoonAsync()
@@ -575,6 +667,7 @@
     {
         if (visible && (!string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(pendingBody)) &&
             !await JS.InvokeAsync<bool>("confirm", "اطلاعات فرم وارد شده است. فرم بسته شود؟")) return;
+        await DiscardPreviewAsync();
         visible = false;
     }
     private void CloseCombos() { cbRcv?.Close(); cbErja?.Close(); cbHamesh?.Close(); cbSigners?.Close(); }
@@ -688,12 +781,144 @@
         return true;
     }
 
+    // ==================== پیش‌نمایش چاپ قبل از ارسال ====================
+
+    /// <summary>آیا خودِ کاربر جاری در فهرست امضاکنندگان این نامه است؟</summary>
+    private bool previewSelfIsSigner =>
+        Auth.UserId > 0 && SelectedSignerSelections.Any(x => x.UserId == Auth.UserId);
+
+    /// <summary>
+    /// DTO پیش‌نمایش — همان دادهٔ ارسال، با یک تفاوت مهم:
+    /// <c>FromPishnevisId</c> عمداً خالی است، چون ثبت نامه پیوست‌های پیش‌نویس را به نامه
+    /// منتقل می‌کند و نامهٔ پیش‌نمایش بعداً حذف می‌شود؛ انتقال پیوست یعنی از دست رفتن فایل‌ها.
+    /// </summary>
+    private AddOutgoingLetterDto BuildPreviewDto() => new()
+    {
+        Title = title.Trim(),
+        Text = pendingBody,
+        Foriat = foriat,
+        Mahramanegi = mahram,
+        ReceiverOrganization = receiverOrg.Trim(),
+        ReceiverName = receiverName?.Trim(),
+        ReceiverTitle = receiverTitle?.Trim(),
+        ReceiverAddress = receiverAddress?.Trim(),
+        CopyTo = null,
+        CopyTos = CopyRowsForSave(),
+        ExternalRefNumber = externalRef?.Trim(),
+        CompanyId = companyId > 0 ? companyId : null,
+        ReciversGirande = rcvUsers.ToList(),
+        GroupsGirande = rcvGroups.ToList(),
+        ReciversErja = erjaUsers.ToList(),
+        GroupsErja = erjaGroups.ToList(),
+        ReciversHamesh = hameshUsers.ToList(),
+        GroupsHamesh = hameshGroups.ToList(),
+        SignerSelections = SelectedSignerSelections,
+        SignerGroupIds = signerSelGroups.ToList(),
+        RelatedLetters = related,
+        FromPishnevisId = null
+    };
+
+    private void SetPreviewSizeA4() => previewSize = "A4";
+    private void SetPreviewSizeA5() => previewSize = "A5";
+
+    private void SetPreviewInk(int mode)
+    {
+        previewSignMode = mode;
+        _ = RefreshPreviewPdfAsync();
+    }
+
+    private void OnPreviewLetterheadChanged(ChangeEventArgs e)
+    {
+        previewWithLetterhead = e.Value is bool b ? b : previewWithLetterhead;
+        _ = RefreshPreviewPdfAsync();
+    }
+
+    private async Task OpenPreviewAsync()
+    {
+        if (!Validate()) return;
+        previewError = null;
+        previewOpen = true;
+        previewBusy = true;
+        StateHasChanged();
+        try
+        {
+            // متن ادیتور ممکن است هنوز در pendingBody نباشد؛ مثل ارسال، از ادیتور خوانده می‌شود.
+            pendingBody = await EditorHtmlAsync();
+            NormalizePreviewSignMode();
+            if (previewLetterId > 0)
+            {
+                try { await OutgoingSvc.DeletePreviewAsync(previewLetterId); } catch { /* پیش‌نمایش قبلی مهم نیست */ }
+                previewLetterId = 0;
+            }
+            previewLetterId = await OutgoingSvc.CreatePreviewAsync(BuildPreviewDto());
+            previewBusy = false;
+            await RefreshPreviewPdfAsync();
+        }
+        catch (Exception ex)
+        {
+            previewError = ex.Message;
+            previewBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>اگر کاربر امضاکننده نیست، انتخاب نوع درج بی‌معناست.</summary>
+    private void NormalizePreviewSignMode()
+    {
+        if (!previewSelfIsSigner) previewSignMode = 0;
+    }
+
+    private async Task RefreshPreviewPdfAsync()
+    {
+        if (previewLetterId <= 0) return;
+        previewBusy = true;
+        previewError = null;
+        StateHasChanged();
+        try
+        {
+            NormalizePreviewSignMode();
+            var pdf = await OutgoingSvc.GetPreviewPdfAsync(
+                previewLetterId, previewSize, previewWithLetterhead,
+                previewSelfIsSigner ? previewSignMode : 0);
+            var previous = previewUrl;
+            previewUrl = await JS.InvokeAsync<string>("filePreview.toBlobUrl",
+                Convert.ToBase64String(pdf), "application/pdf");
+            if (!string.IsNullOrWhiteSpace(previous))
+            {
+                try { await JS.InvokeVoidAsync("URL.revokeObjectURL", previous); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            previewError = ex.Message;
+        }
+        finally
+        {
+            previewBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ClosePreview() => previewOpen = false;
+
+    /// <summary>پاک‌کردن نامهٔ پیش‌نمایش — با ارسال واقعی یا بستن فرم فراخوانی می‌شود.</summary>
+    private async Task DiscardPreviewAsync()
+    {
+        if (previewLetterId <= 0) { previewOpen = false; return; }
+        try { await OutgoingSvc.DeletePreviewAsync(previewLetterId); } catch { /* پاک‌سازی نباید جریان را متوقف کند */ }
+        previewLetterId = 0;
+        previewOpen = false;
+        previewUrl = null;
+        previewError = null;
+    }
+
     private async Task Send()
     {
         if (!Validate()) return;
         busy = true;
         try
         {
+            await DiscardPreviewAsync();
             var dto = new AddOutgoingLetterDto
             {
                 Title = title.Trim(),
