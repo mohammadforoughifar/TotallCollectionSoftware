@@ -129,7 +129,7 @@ public interface IInventoryService
     Task CancelSaleChequeOrderAsync(int saleId, SaleChequeCancelCommand cmd, string? user);
     Task<Order> EditSaleChequeOrderAsync(int saleId, OrderCommand cmd, string? user);
     Task<List<TrsAccount>> GetActiveCompanyTreasuryAccountsAsync(TreasuryAccountKind? kind = null);
-    Task<Order> UpdateOrderAsync(int id, OrderCommand cmd, string? user = null);
+    Task<Order> UpdateOrderAsync(int id, OrderCommand cmd, string? user = null, bool allowCashHistoryOverride = false);
     Task<Order?> GetOrderAsync(int id);
 
     /// <summary>وضعیت ویرایش‌پذیری یک سند افتتاحیه (چهار بخش ماژول مانده‌های اول دوره).</summary>

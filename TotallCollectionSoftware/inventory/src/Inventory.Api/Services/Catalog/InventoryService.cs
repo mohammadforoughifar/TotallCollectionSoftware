@@ -3900,7 +3900,7 @@ public partial class InventoryService : IInventoryService
     }
 
     /// <summary>ویرایش سند خرید/فروش: جایگزینی سرصفحه و اقلام + بازمحاسبه موجودی انبارهای قدیم و جدید.</summary>
-    public async Task<Order> UpdateOrderAsync(int id, OrderCommand cmd, string? user = null)
+    public async Task<Order> UpdateOrderAsync(int id, OrderCommand cmd, string? user = null, bool allowCashHistoryOverride = false)
     {
         ShopPricingService.ValidatePurchasePriceInputs(cmd);
         if (cmd.ChequeCharge is not null)
@@ -3936,7 +3936,12 @@ public partial class InventoryService : IInventoryService
                 throw new InvalidOperationException("فاکتور دارای وصول یا تغییر وضعیت است؛ ابتدا گردش پرداخت آن را بررسی و اصلاح کنید.");
             var previousCash = await ShopOrderCashLedger.VerifyCurrentAsync(_db, txn);
             var hasCashHistory = await _db.ShopOrderCashEntries.IgnoreQueryFilters().AnyAsync(e => e.TransactionId == txn.Id);
-            if (hasCashHistory && (cmd.PartyId != txn.PartyId || (cmd.Date != default && cmd.Date.Date != txn.Date.Date) ||
+            // تغییر طرف حساب، تاریخ یا نوع افتتاح روی فاکتور دارای گردش نقدی به‌طور پیش‌فرض
+            // مسدود است تا تاریخچهٔ نقدی حفظ شود. دارندگان مجوز «Orders.EditCashHistory»
+            // (از جمله مدیر) می‌توانند این تغییر را انجام دهند؛ گردش نقدی در ادامه توسط
+            // ShopOrderCashLedger.SyncAfterEditAsync با ثبتِ معکوسِ بایگانی‌شده و ایجادِ
+            // ردیف جدید (با طرف‌حساب/تاریخ جدید) هم‌گام می‌شود، پس تاریخچه همچنان محفوظ است.
+            if (hasCashHistory && !allowCashHistoryOverride && (cmd.PartyId != txn.PartyId || (cmd.Date != default && cmd.Date.Date != txn.Date.Date) ||
                 ((cmd.Description?.Contains("افتتاح") == true) != (txn.Description?.Contains("افتتاح") == true))))
                 throw new InvalidOperationException("تغییر طرف حساب، تاریخ یا نوع افتتاحِ فاکتور دارای گردش نقدی مجاز نیست؛ تاریخچه باید حفظ شود.");
             var oldCash = (txn.CashAmount, txn.CashType, txn.TrsAccountId, txn.CashTrackingNumber, txn.PartyId, txn.Date);
