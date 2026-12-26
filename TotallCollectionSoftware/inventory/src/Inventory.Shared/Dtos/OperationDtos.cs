@@ -779,6 +779,9 @@ public class ExpenseDto
     public string? TrsAccountName { get; set; }
     public int? ReplacementVoucherId { get; set; }
 
+    /// <summary>سند پرداخت خزانهٔ هزینهٔ عادی (کسر از صندوق/بانک)؛ برای هزینه‌های قدیمیِ بدون قلم پرداخت و پرداخت‌های چکی خالی است.</summary>
+    public int? PaymentVoucherId { get; set; }
+
     /// <summary>دریافت‌کننده / طرف هزینه</summary>
     public string? Payee { get; set; }
 

@@ -1363,8 +1363,9 @@ public class TreasuryService : ITreasuryService
             await _db.SaleChequeCancellations.IgnoreQueryFilters().AnyAsync(c => c.RefundTrsVoucherId == id) ||
             await _db.ShopTradeInUses.IgnoreQueryFilters().AnyAsync(u => u.TrsVoucherId == id) ||
             await _db.ShopExpenseCheques.IgnoreQueryFilters().AnyAsync(c => c.SettlementVoucherId == id) ||
-            await _db.Expenses.IgnoreQueryFilters().AnyAsync(e => e.ReplacementVoucherId == id))
-            throw new InvalidOperationException("گردش مربوط به فاکتور چک فقط از همان فاکتور قابل اصلاح است.");
+            await _db.Expenses.IgnoreQueryFilters().AnyAsync(e => e.ReplacementVoucherId == id) ||
+            await _db.Expenses.IgnoreQueryFilters().AnyAsync(e => e.PaymentVoucherId == id))
+            throw new InvalidOperationException("این سند خزانه از ماژول مربوط به خود (فاکتور یا هزینه) مدیریت می‌شود و از مسیر خزانه قابل حذف یا تغییر نیست.");
     }
 
     /// <summary>سند حسابداری سند خزانه را حذف و چک‌ها را به وضعیت اولیه برمی‌گرداند.</summary>

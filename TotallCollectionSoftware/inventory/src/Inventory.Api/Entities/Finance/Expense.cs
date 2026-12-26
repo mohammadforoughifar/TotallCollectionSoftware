@@ -16,6 +16,9 @@ public class Expense : ICompanyOwned
     public Guid? ReplacementOperationId { get; set; }
     public int? ReplacementVoucherId { get; set; }
     public TrsVoucher? ReplacementVoucher { get; set; }
+    /// <summary>سند پرداخت خزانهٔ همین هزینهٔ عادی؛ قطعی بودنش مبلغ را از موجودی حساب انتخاب‌شده کم می‌کند.</summary>
+    public int? PaymentVoucherId { get; set; }
+    public TrsVoucher? PaymentVoucher { get; set; }
     public int? TrsAccountId { get; set; }
     [MaxLength(200)] public string? TrsAccountName { get; set; }
     [MaxLength(150)] public string? Payee { get; set; }
