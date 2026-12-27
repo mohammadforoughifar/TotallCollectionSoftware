@@ -581,9 +581,13 @@ public class OutgoingLettersController : RbacControllerBase
         {
             // دبیرخانه و مدیر: چاپ فقط با امضای کامل همهٔ امضاکنندگان.
             // ایجادکننده/دریافت‌کننده (کاربران غیر دبیرخانه): چاپ ممکن است و جای امضا با نام و سِمَت پر می‌شود.
-            // پیش‌نمایش: امضا اجباری نیست و کاربر جاری با تصویر امضا/مهر خودش نمایش داده می‌شود.
+            // چاپ/پیش‌نمایش در هر سه کارتابل (صادره، امضا، دریافتی) و در هر وضعیت امضا مجاز است.
+            // قبلاً دبیرخانه و مدیر فقط با امضای کامل همهٔ امضاکنندگان می‌توانستند چاپ بگیرند و
+            // نامهٔ نیمه‌امضا با پیام «چاپ امکان‌پذیر نیست؛ تصویر امضا یا مهر … ثبت نشده است»
+            // بسته می‌شد. اکنون جای امضای ناقص با نام و سِمَت چاپ می‌شود تا کاربر بتواند
+            // خروجی چاپی را قبل از تکمیل امضاها ببیند (برای پیش‌نمایش هم همین مسیر است).
             pdf = await _print.GeneratePdfAsync(id, size, withCopy, withMargin, withLetterhead,
-                requireSignatures: !isPreviewLetter && (hasDabirkhane || isAdmin),
+                requireSignatures: false,
                 previewInkUserId: isPreviewLetter ? previewInkUserId : 0,
                 previewSignMode: isPreviewLetter ? previewSignMode : 0);
         }
