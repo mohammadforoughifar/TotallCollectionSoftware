@@ -12,4 +12,10 @@ public class ShopPrintSetting : ICompanyOwned
     /// نمی‌کنند هیچ تغییری در فرم‌ها دیده نشود.
     /// </summary>
     public bool DollarEnabled { get; set; }
+
+    /// <summary>
+    /// نمایش بخش شرایط گارانتی در فیش تحویل تعمیرات برای همین شرکت.
+    /// پیش‌فرض خاموش است تا تا زمانی که کاربر فعال نکند، این بخش چاپ نشود.
+    /// </summary>
+    public bool RepairDeliveryWarrantyEnabled { get; set; }
 }

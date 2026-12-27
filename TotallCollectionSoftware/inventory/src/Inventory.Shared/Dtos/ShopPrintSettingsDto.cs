@@ -12,6 +12,12 @@ public class ShopPrintSettingsDto
 
     /// <summary>فعال‌بودن بخش دلار برای شرکت فعال (قیمت دلاری کالا و تبدیل در فاکتور).</summary>
     public bool DollarEnabled { get; set; }
+
+    /// <summary>
+    /// نمایش بخش «شرایط گارانتی و ضوابط ترخیص» در فیش تحویل تعمیرات.
+    /// این گزینه فقط ظاهر فیش تحویل را تغییر می‌دهد و محاسبات گارانتی را تحت تأثیر قرار نمی‌دهد.
+    /// </summary>
+    public bool RepairDeliveryWarrantyEnabled { get; set; }
 }
 /// <summary>Shop-only digit/length validation; does not verify banking checksum or ownership.</summary>
 public static class ShopPrintBankRules
@@ -25,7 +31,13 @@ public static class ShopPrintBankRules
     public static ShopPrintSettingsDto Validate(ShopPrintSettingsDto value)
     {
         if (value.Banks is null || value.Banks.Count > 30) throw new ArgumentException("حداکثر ۳۰ ردیف اطلاعات بانکی مجاز است.");
-        var result = new ShopPrintSettingsDto();
+        // اعتبارسنجی فقط اطلاعات بانکی را بازنویسی می‌کند؛ سوئیچ‌های چاپ باید
+        // هنگام بازگرداندن تنظیمات حفظ شوند.
+        var result = new ShopPrintSettingsDto
+        {
+            DollarEnabled = value.DollarEnabled,
+            RepairDeliveryWarrantyEnabled = value.RepairDeliveryWarrantyEnabled
+        };
         var cards = new HashSet<string>(); var ibans = new HashSet<string>();
         foreach (var bank in value.Banks)
         {

@@ -7,4 +7,6 @@ Reject(new() { Banks = new() { new() { Card = new string('1', 17) } } });
 Reject(new() { Banks = new() { new() { Iban = "DE123456789012345678901234" } } });
 Reject(new() { Banks = new() { new() { Card = "1234567890123456" }, new() { Card = "۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶" } } });
 Reject(new() { Banks = Enumerable.Range(0, 31).Select(_ => new ShopPrintBankDto()).ToList() });
-Console.WriteLine("PASS shop bank format, normalization, optional fields, duplicates and limits");
+var switches = ShopPrintBankRules.Validate(new() { DollarEnabled = true, RepairDeliveryWarrantyEnabled = true });
+if (!switches.DollarEnabled || !switches.RepairDeliveryWarrantyEnabled) throw new Exception("Print switches were not preserved");
+Console.WriteLine("PASS shop bank format, normalization, optional fields, duplicates, limits and print switches");

@@ -81,7 +81,7 @@ class ShopPrintPreviewContracts(unittest.TestCase):
         # Office print isolation remains unchanged in the main application.
         self.assertIn('body * { visibility:hidden !important; }', read('wwwroot/css/letters.css'))
         self.assertIn('css/letters.css?v=12', read('wwwroot/index.html'))
-        self.assertIn('js/shop-print-preview.js?v=4', read('wwwroot/index.html'))
+        self.assertIn('js/shop-print-preview.js?v=9', read('wwwroot/index.html'))
 
     def test_preview_is_loaded_and_has_only_one_explicit_print_call(self):
         index = read('wwwroot/index.html')
