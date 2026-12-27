@@ -490,7 +490,8 @@
                     <i class="bi bi-currency-dollar" aria-hidden="true"></i>
                     <span>نرخ دلار این فاکتور:</span>
                     <input class="form-control form-control-sm num" style="max-width:130px" dir="ltr" inputmode="numeric"
-                           value="@dollarRateText" @oninput="OnDollarRateInput" placeholder="نرخ روز" aria-label="نرخ دلار این فاکتور" />
+                           value="@dollarRateText" @oninput="OnDollarRateInput" @onchange="ApplyDollarRateToLines"
+                           placeholder="نرخ روز" aria-label="نرخ دلار این فاکتور" />
                     <span class="text-muted">ریال</span>
                     @if (DollarRateValue > 0)
                     {
@@ -667,7 +668,7 @@
                                 </td>
                                 <td data-label="قیمت واحد (ریال)">
                                     <input class="form-control num order-line-control" aria-label="قیمت واحد به ریال" inputmode="numeric" dir="ltr" title="قیمت به ریال صحیح و بدون اعشار"
-                                           value="@l.PriceText" @oninput="@(e => { l.PriceRequestVersion++; l.PriceIsAuto = false; l.PriceText = PurchaseSalePriceInput.Format(e.Value?.ToString(), l.PriceText); l.PriceNotice = null; RecalcDiscount(l); })" />
+                                           value="@l.PriceText" @oninput="@(e => { l.PriceRequestVersion++; l.PriceIsAuto = false; l.PriceFromUsd = false; l.PriceText = PurchaseSalePriceInput.Format(e.Value?.ToString(), l.PriceText); l.PriceNotice = null; RecalcDiscount(l); })" />
                                     @if (!string.IsNullOrEmpty(l.PriceNotice)) { <small class="dated-price-note">@l.PriceNotice</small> }
                                 </td>
                                 @if (Type == TransactionType.Purchase && canManagePricing)
@@ -1522,6 +1523,8 @@
         /// فقط همین سطرها با تغییر تاریخ سند دوباره پیشنهاد می‌شوند.
         /// </summary>
         public bool PriceIsAuto { get; set; }
+        /// <summary>قیمت این سطر از «قیمت دلاری × نرخ فاکتور» آمده — با تغییر تاریخ سند بازنویسی نمی‌شود.</summary>
+        public bool PriceFromUsd { get; set; }
         public string Unit { get; set; } = "";
         public string DiscountText { get; set; } = InvoiceRateInput.Text(0);
         public decimal DiscountPercent { get; set; }
@@ -3318,6 +3321,7 @@
         l.NewSalePriceText = "";
         l.PriceNotice = null;
         l.PriceIsAuto = false;
+        l.PriceFromUsd = false;
         var p = products.FirstOrDefault(x => x.Id == id);
         if (p is null) { l.VatText = InvoiceRateInput.Text(0); RecalcDiscount(l); return; }
         l.Unit = p.Unit;
@@ -3333,6 +3337,7 @@
         if (p.PriceUsd is decimal priceUsd && priceUsd > 0 && DollarRateValue > 0)
         {
             ApplySuggestedUnitPrice(l, p, decimal.Round(priceUsd * DollarRateValue, 0), catalogFallback: true);
+            l.PriceFromUsd = true;
             l.PriceNotice = $"قیمت دلاری {priceUsd.ToString("#,##0.####")}$ × نرخ {DollarRateValue.ToString("#,##0")} ریال (قابل ویرایش)";
             return;
         }
@@ -3390,6 +3395,23 @@
         dollarRateText = new string(raw.Where(ch => char.IsDigit(ch) || ch == '.' || ch == ',' || ch == '٬').ToArray());
     }
 
+    /// <summary>
+    /// تغییر نرخ دلار فاکتور: فقط سطرهایی دوباره حساب می‌شوند که قیمتشان از دلار آمده و
+    /// کاربر قیمت را دستی عوض نکرده است.
+    /// </summary>
+    private void ApplyDollarRateToLines(ChangeEventArgs _)
+    {
+        if (DollarRateValue <= 0) return;
+        foreach (var l in lines.Where(x => x.PriceFromUsd && x.ProductId > 0).ToList())
+        {
+            var p = products.FirstOrDefault(x => x.Id == l.ProductId);
+            if (p?.PriceUsd is not decimal usd || usd <= 0) continue;
+            ApplySuggestedUnitPrice(l, p, decimal.Round(usd * DollarRateValue, 0), catalogFallback: true);
+            l.PriceFromUsd = true;
+            l.PriceNotice = $"قیمت دلاری {usd.ToString("#,##0.####")}$ × نرخ {DollarRateValue.ToString("#,##0")} ریال (قابل ویرایش)";
+        }
+    }
+
     private void UseLiveDollarRate() => dollarRateText = dollarRateLiveText;
 
     private async Task LoadDollarRateAsync()
@@ -3435,7 +3457,9 @@
     {
         if (Type != TransactionType.Sale || !date.HasValue) return;
         var invoiceDate = date.Value.Date;
-        foreach (var l in lines.Where(x => x.ProductId > 0 && x.PriceIsAuto).ToList())
+        // سطرهایی که قیمتشان از «قیمت دلاری × نرخ فاکتور» آمده با تغییر تاریخ بازنویسی نمی‌شوند؛
+        // نرخ دلار به تاریخ سند وابسته نیست و بازنویسی، محاسبهٔ کاربر را بی‌صدا پاک می‌کرد.
+        foreach (var l in lines.Where(x => x.ProductId > 0 && x.PriceIsAuto && !x.PriceFromUsd).ToList())
         {
             var productId = l.ProductId;
             var p = products.FirstOrDefault(x => x.Id == productId);
