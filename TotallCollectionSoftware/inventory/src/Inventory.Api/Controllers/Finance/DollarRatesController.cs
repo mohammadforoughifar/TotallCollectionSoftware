@@ -3,6 +3,7 @@ using Inventory.Api.Data;
 using Inventory.Api.Services.Finance;
 using Inventory.Shared.Dtos;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Api.Controllers.Finance;
 
