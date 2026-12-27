@@ -104,7 +104,7 @@ public interface IOutgoingLetterService
     /// withCopy: true = نسخهٔ «با رونوشت»، false = نسخهٔ «بدون رونوشت»
     /// </summary>
     Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default,
-        bool useActiveCompanyLetterhead = false);
+        bool useActiveCompanyLetterhead = true);
     /// <summary>
     /// پیش‌نمایش چاپ با تصویر امضا/مهرِ خودِ کاربر (بدون ثبت امضا).
     /// <paramref name="signMode"/>: ۱ امضا · ۲ مهر · ۳ هر دو.
@@ -492,19 +492,19 @@ public class OutgoingLetterService : IOutgoingLetterService
             previewInkUserId: _auth.UserId, previewSignMode: signMode);
 
     public Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default,
-        bool useActiveCompanyLetterhead = false) =>
+        bool useActiveCompanyLetterhead = true) =>
         GetPrintPdfCoreAsync(letterId, size, withCopy, withMargin, withLetterhead, cancellationToken,
             useActiveCompanyLetterhead: useActiveCompanyLetterhead);
 
     private async Task<byte[]> GetPrintPdfCoreAsync(int letterId, string size, bool withCopy, bool withMargin,
         bool withLetterhead, CancellationToken cancellationToken, int previewInkUserId = 0, int previewSignMode = 0,
-        bool useActiveCompanyLetterhead = false)
+        bool useActiveCompanyLetterhead = true)
     {
         var url = $"api/outgoing-letters/{letterId}/print?size={Uri.EscapeDataString(size)}&withCopy={(withCopy ? "true" : "false")}&withMargin={(withMargin ? "true" : "false")}&withLetterhead={(withLetterhead ? "true" : "false")}";
         if (previewInkUserId > 0)
             url += $"&previewInkUserId={previewInkUserId}&previewSignMode={previewSignMode}";
-        if (useActiveCompanyLetterhead)
-            url += "&useActiveCompanyLetterhead=true";
+        // همیشه صریح فرستاده می‌شود تا سرور به پیش‌فرض خودش برنگردد.
+        url += $"&useActiveCompanyLetterhead={(useActiveCompanyLetterhead ? "true" : "false")}";
         using var req = new HttpRequestMessage(HttpMethod.Get, _api.BuildUrl(url));
         if (!string.IsNullOrWhiteSpace(_auth.Token))
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _auth.Token);
