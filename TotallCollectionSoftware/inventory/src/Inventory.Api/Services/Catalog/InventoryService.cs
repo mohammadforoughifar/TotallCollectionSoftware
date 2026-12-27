@@ -1750,6 +1750,7 @@ public partial class InventoryService : IInventoryService
             TaxCode = p.TaxCode,
             SalePrice = p.SalePrice,
             PurchasePrice = p.PurchasePrice,
+            PriceUsd = p.PriceUsd,
             InvoiceVatValue = p.InvoiceVatValue ?? (p.IsVatIncluded && p.VatRate >= 0 && p.VatRate <= 100 ? p.VatRate : 0),
             ReorderPoint = p.ReorderPoint,
             MaxStock = p.MaxStock,
@@ -1878,6 +1879,8 @@ public partial class InventoryService : IInventoryService
                 entity.Barcode = null;
                 entity.SalePrice = dto.SalePrice;
                 entity.PurchasePrice = 0;
+                // خدمات هم می‌توانند قیمت دلاری داشته باشند (مثلاً خدمت ارزی)
+                entity.PriceUsd = dto.PriceUsd is > 0 ? decimal.Round(dto.PriceUsd!.Value, 4) : null;
                 entity.ReorderPoint = 0;
                 entity.MaxStock = 0;
                 entity.WarehouseId = null;
@@ -1943,6 +1946,7 @@ public partial class InventoryService : IInventoryService
                 entity.Barcode = NullIfEmpty(dto.Barcode);
                 entity.SalePrice = dto.SalePrice;
                 entity.PurchasePrice = dto.PurchasePrice;
+                entity.PriceUsd = dto.PriceUsd is > 0 ? decimal.Round(dto.PriceUsd!.Value, 4) : null;
                 entity.ReorderPoint = dto.ReorderPoint;
                 entity.MaxStock = dto.MaxStock;
                 entity.WarehouseId = dto.WarehouseId;

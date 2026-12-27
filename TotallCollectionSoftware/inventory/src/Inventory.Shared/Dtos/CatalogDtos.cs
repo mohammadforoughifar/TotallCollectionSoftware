@@ -297,6 +297,12 @@ public class Product
     /// <summary>قیمت خرید (ریال)</summary>
     public decimal PurchasePrice { get; set; }
 
+    /// <summary>
+    /// قیمت فروش دلاری (اختیاری). اگر پر باشد، فرم فاکتور قیمت ریالی را از
+    /// «PriceUsd × نرخ دلار همان فاکتور» حساب می‌کند (فقط وقتی بخش دلار برای شرکت روشن باشد).
+    /// </summary>
+    public decimal? PriceUsd { get; set; }
+
     /// <summary>ارزش افزوده پیش‌فرض فاکتور: تا ۱۰۰ درصد و بالاتر مبلغ ریالی؛ null در درخواست قدیمی یعنی بدون تغییر.</summary>
     public decimal? InvoiceVatValue { get; set; }
 
