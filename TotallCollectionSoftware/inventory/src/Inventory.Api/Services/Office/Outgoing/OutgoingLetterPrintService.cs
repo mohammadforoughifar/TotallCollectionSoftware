@@ -53,8 +53,13 @@ public interface IOutgoingLetterPrintService
     /// وقتی true است (دبیرخانه/مدیر) تا کامل‌شدن امضاها و وجود تصویر امضای همهٔ امضاکنندگان، چاپ انجام نمی‌شود.
     /// برای ایجادکننده/دریافت‌کنندهٔ نامه false است تا آن‌ها بتوانند نسخهٔ چاپی بگیرند (جای امضا فقط نام و سِمَت می‌آید).
     /// </param>
+    /// <param name="useActiveCompanyLetterhead">
+    /// قاعدهٔ پیش‌فرض <b>true</b> است: سربرگ از «شرکت فعال کاربر» گرفته می‌شود
+    /// (تصمیم کارفرما). اگر در درخواست شرکت فعالی نباشد — مثل ارسال ایمیل خودکار که
+    /// HttpContext کاربر ندارد — به شرکت خودِ نامه برمی‌گردد.
+    /// </param>
     Task<byte[]?> GeneratePdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true,
-        int previewInkUserId = 0, int previewSignMode = 0);
+        int previewInkUserId = 0, int previewSignMode = 0, bool useActiveCompanyLetterhead = true);
 
     /// <summary>
     /// تشخیص مسیر سربرگ/طرح یک نامه (فقط خواندن) — برای پاسخ به «چرا طرح شرکت خوانده نمی‌شود؟».
@@ -695,6 +700,14 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         var effectiveCompanyId = letterCompanyId;
         var companySource = letterCompanyId != null ? "Letter" : "None";
 
+        // قاعدهٔ چاپ و پیش‌نمایش: سربرگ از «شرکت فعال کاربر» گرفته می‌شود؛ این تشخیص هم
+        // باید همان را نشان دهد، وگرنه پنل «تشخیص چاپ» شرکت دیگری را گزارش می‌کند.
+        if (requestCompanyId > 0 && activeCompanyIds.Contains(requestCompanyId) && requestCompanyId != letterCompanyId)
+        {
+            effectiveCompanyId = requestCompanyId;
+            companySource = "RequestActiveCompany";
+        }
+
         if (effectiveCompanyId == null)
         {
             var pickId = activeCompanyIds.Count == 1
@@ -1032,13 +1045,13 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     /// </summary>
     public async Task<byte[]?> GeneratePdfAsync(int letterId, string size, bool withCopy = true,
         bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true,
-        int previewInkUserId = 0, int previewSignMode = 0)
+        int previewInkUserId = 0, int previewSignMode = 0, bool useActiveCompanyLetterhead = true)
     {
         var printTimer = Stopwatch.StartNew();
         // کلید کش باید «همهٔ» گزینه‌های مؤثر در خروجی را ببیند، وگرنه چاپ با/بدون سربرگ و
         // با/بدون امضا خروجی یکدیگر را از کش برمی‌داشت.
         var cacheKey = await BuildPrintCacheKeyAsync(letterId, size, withCopy, withMargin, withLetterhead, requireSignatures,
-            previewInkUserId, previewSignMode);
+            previewInkUserId, previewSignMode, useActiveCompanyLetterhead);
         if (cacheKey == null) return null;
 
         // کش دیسک قبل از هر کاری: اگر همین خروجی قبلاً ساخته شده، چاپ فوری است.
@@ -1064,7 +1077,7 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         try
         {
             var pdf = await GeneratePdfCoreAsync(letterId, size, withCopy, withMargin, withLetterhead, requireSignatures,
-                previewInkUserId, previewSignMode);
+                previewInkUserId, previewSignMode, useActiveCompanyLetterhead);
             if (pdf == null) RenderedPdfs.TryRemove(new KeyValuePair<string, CachedRender>(cacheKey, cached));
             else WritePrintCache(cacheKey, pdf);
 
@@ -1211,7 +1224,7 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
     /// با هر ویرایش نامه/امضا، کلید عوض می‌شود و خروجی کهنه چاپ نمی‌شود.
     /// </summary>
     private async Task<string?> BuildPrintCacheKeyAsync(int letterId, string size, bool withCopy, bool withMargin, bool withLetterhead, bool requireSignatures,
-        int previewInkUserId = 0, int previewSignMode = 0)
+        int previewInkUserId = 0, int previewSignMode = 0, bool useActiveCompanyLetterhead = true)
     {
         var row = await _db.OutgoingLetters.AsNoTracking()
             .Where(l => l.Id == letterId && !l.IsDelete)
@@ -1244,6 +1257,15 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
             return null;
         }
 
+        // مبنای سربرگ در «پیش‌نمایش روی سربرگ شرکت فعال» خودِ شرکت فعال کاربر است، نه شرکت
+        // نامه؛ پس باید در کلید کش هم بیاید وگرنه خروجی شرکت دیگر از کش برمی‌گردد.
+        var letterheadCompanyId = row.CompanyId;
+        if (useActiveCompanyLetterhead)
+        {
+            var activeForLetterhead = ActiveCompanyIdFromContext();
+            if (activeForLetterhead > 0) letterheadCompanyId = activeForLetterhead;
+        }
+
         var material = string.Join('\u001f',
             letterId.ToString(CultureInfo.InvariantCulture),
             size.ToUpperInvariant(),
@@ -1251,7 +1273,8 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
             // پیش‌نمایش با تصویر امضا/مهرِ خودِ کاربر خروجی دیگری دارد و نباید از کش نسخهٔ عادی بیاید.
             $"ink{previewInkUserId}-{previewSignMode}",
             row.CompanyId?.ToString(CultureInfo.InvariantCulture) ?? "-",
-            withLetterhead ? PrintTemplateCacheStamp(row.CompanyId, size) : "no-letterhead",
+            letterheadCompanyId?.ToString(CultureInfo.InvariantCulture) ?? "-",
+            withLetterhead ? PrintTemplateCacheStamp(letterheadCompanyId, size) : "no-letterhead",
             row.SadereNumber, row.LetterNumber,
             row.DateSadere?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "-",
             row.DateSabt.Ticks.ToString(CultureInfo.InvariantCulture),
@@ -1281,7 +1304,7 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
 
     /// <summary>رندر واقعی نامه (بدون کش) — همان پیاده‌سازی قبلی GeneratePdfAsync.</summary>
     private async Task<byte[]?> GeneratePdfCoreAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, bool requireSignatures = true,
-        int previewInkUserId = 0, int previewSignMode = 0)
+        int previewInkUserId = 0, int previewSignMode = 0, bool useActiveCompanyLetterhead = true)
     {
         var total = Stopwatch.StartNew();
         long lastStageMs = 0;
@@ -1323,6 +1346,29 @@ public class OutgoingLetterPrintService : IOutgoingLetterPrintService
         var company = printData.Company;
         var activeCompanies = await _db.SystemCompanies.AsNoTracking().Where(c => c.IsActive)
             .Select(c => new { c.Id, c.LetterheadFileName }).ToListAsync();
+
+        // ── سربرگ «شرکت فعالِ کاربر» — قاعدهٔ پیش‌فرض چاپ و پیش‌نمایش ──
+        // تصمیم کارفرما: نامه باید روی سربرگ شرکتی چاپ/نمایش داده شود که کاربر الان در آن
+        // کار می‌کند. اگر در درخواست شرکت فعالی نباشد (ارسال ایمیل خودکار، کار پس‌زمینه)
+        // به شرکت خودِ نامه برمی‌گردیم تا هیچ چاپی بی‌سربرگ نماند.
+        if (useActiveCompanyLetterhead)
+        {
+            var requestedId = ActiveCompanyIdFromContext();
+            if (requestedId > 0 && activeCompanies.Any(c => c.Id == requestedId))
+            {
+                var overrideCompany = requestedId == company?.Id
+                    ? company
+                    : await _db.SystemCompanies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == requestedId);
+                if (overrideCompany != null)
+                {
+                    company = overrideCompany;
+                    hasCompanyId = true; // مسیر «انتخاب خودکار شرکت» اجرا نشود
+                    _logger.LogInformation(
+                        "نامه {LetterId} روی سربرگ شرکت فعال چاپ/نمایش داده می‌شود. LetterCompanyId={LetterCompanyId}, ActiveCompanyId={ActiveCompanyId}",
+                        letterId, letterCompanyId, requestedId);
+                }
+            }
+        }
         if (!hasCompanyId)
         {
             // نامهٔ بدون شرکت (دادهٔ قدیمی): فقط وقتی مجاز به انتخاب خودکار هستیم که

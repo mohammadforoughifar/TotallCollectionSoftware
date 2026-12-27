@@ -186,7 +186,10 @@ public class OrdersController : ApiControllerBase
                 Id = p.Id, Code = p.Code, Name = p.Name, Unit = p.Unit, IsActive = p.IsActive,
                 AllowsFractionalQuantity = p.AllowsFractionalQuantity, IsService = p.IsService, WarehouseId = p.WarehouseId, SalePrice = p.SalePrice,
                 InvoiceVatValue = p.InvoiceVatValue, PurchasePrice = showCost ? p.PurchasePrice : 0,
-                AvgCost = showCost ? p.AvgCost : 0
+                AvgCost = showCost ? p.AvgCost : 0,
+                // قیمت دلاری کالا باید به فرم فاکتور برسد، وگرنه ستون «قیمت دلاری»
+                // در Products پر است ولی تبدیل خودکار در فاکتور هرگز فعال نمی‌شود.
+                PriceUsd = p.PriceUsd
             }).ToList(),
             TotalCount = result.TotalCount, Page = result.Page, PageSize = result.PageSize
         });

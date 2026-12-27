@@ -138,6 +138,56 @@
                 </div>
             }
 
+            @* ===================== پیش‌نمایش واقعی نامه روی سربرگ شرکت فعال =====================
+               پیش‌تر این صفحه فقط متن نامه را در یک کارت رابط کاربری نشان می‌داد و سربرگ شرکت
+               اصلاً دیده نمی‌شد؛ خروجی PDF سرور (همان چیزی که چاپ می‌شود) این‌جا نشان داده
+               می‌شود تا پیش‌نمایش با چاپ یکی باشد. *@
+            <div class="fcard" style="margin-bottom:12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;overflow:hidden">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #e2e8f0;background:#f8fafc;font-size:13px">
+                    <i class="bi bi-file-earmark-pdf" style="color:#dc2626"></i>
+                    <b>پیش‌نمایش نامه روی سربرگ شرکت</b>
+                    <select class="form-select form-select-sm" style="width:auto" value="@previewSize" @onchange="OnPreviewSizeChanged" title="اندازهٔ صفحه">
+                        <option value="A4">A4</option>
+                        <option value="A5">A5</option>
+                    </select>
+                    <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                        <input type="checkbox" checked="@previewWithLetterhead" @onchange="OnPreviewLetterheadChanged" /> با سربرگ
+                    </label>
+                    <button type="button" class="lbtn ghost" disabled="@previewBusy" @onclick="LoadPreviewAsync">
+                        <i class="bi bi-arrow-clockwise"></i> به‌روزرسانی
+                    </button>
+                    <button type="button" class="lbtn ghost" @onclick="ToggleTextCard">
+                        <i class="bi bi-card-text"></i> @(showTextCard ? "بستن نمای متنی" : "نمای متنی و پیوست‌ها")
+                    </button>
+                    <span style="margin-right:auto;color:#64748b">سربرگ از شرکت فعال شما گرفته می‌شود.</span>
+                </div>
+
+                @if (previewBusy)
+                {
+                    <div style="padding:36px;text-align:center;color:#64748b">
+                        <span class="spinner-border spinner-border-sm" role="status"></span> در حال ساخت پیش‌نمایش روی سربرگ…
+                    </div>
+                }
+                else if (previewError is { } perr)
+                {
+                    <div style="padding:14px;color:#b91c1c;font-size:13px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <span>@perr</span>
+                        <button type="button" class="lbtn ghost" @onclick="LoadPreviewAsync">تلاش دوباره</button>
+                    </div>
+                }
+                else if (!string.IsNullOrWhiteSpace(previewUrl))
+                {
+                    <iframe src="@previewUrl" title="پیش‌نمایش نامهٔ صادره" style="width:100%;height:80vh;border:0;display:block;background:#525659"></iframe>
+                }
+                else
+                {
+                    <div style="padding:24px;text-align:center;color:#64748b;font-size:13px">پیش‌نمایشی ساخته نشده است.</div>
+                }
+            </div>
+
+            @if (showTextCard)
+            {
             <div class="paper">
                 <div class="paper-h">
                     @if (letter.SenderUserId > 0)
@@ -230,6 +280,7 @@
                     </div>
                 }
             </div>
+            }
 
             <OutgoingLetterParticipants Letter="letter" />
 
@@ -302,6 +353,14 @@
     private bool loading => detailLoad.IsLoading;
     public OutgoingLetterView() => detailLoad = new LetterDetailLoad(() => InvokeAsync(StateHasChanged));
     private bool printing, printMenuOpen;
+
+    // ---------- پیش‌نمایش PDF روی سربرگ شرکت فعال ----------
+    private bool previewBusy;
+    private string? previewError;
+    private string? previewUrl;
+    private string previewSize = "A4";
+    private bool previewWithLetterhead = true;
+    private bool showTextCard; // کارت متنی به‌صورت پیش‌فرض بسته است؛ پیش‌نمایش PDF اصل است
     private bool signPanelOpen = false;
     private bool busy = false;
     /// <summary>۱ = فقط امضا · ۲ = فقط مهر · ۳ = امضا و مهر</summary>
@@ -414,7 +473,13 @@
         {
             if (detailLoad.IsCurrent(token))
             {
-                if (ready) await detailLoad.CompleteAsync(token);
+                if (ready)
+                {
+                    await detailLoad.CompleteAsync(token);
+                    // پیش‌نمایش روی سربرگ شرکت فعال بلافاصله پس از آماده‌شدن نامه ساخته می‌شود.
+                    await RevokePreviewUrlAsync();
+                    await LoadPreviewAsync();
+                }
                 else detailLoad.Fail(token);
                 if (!detailLoad.IsDisposed) StateHasChanged();
             }
@@ -432,9 +497,70 @@
     {
         detailLoad.Dispose();
         safeBody.Reset();
+        if (!string.IsNullOrWhiteSpace(previewUrl))
+        {
+            try { _ = JS.InvokeVoidAsync("URL.revokeObjectURL", previewUrl); } catch { }
+            previewUrl = null;
+        }
     }
 
     /// <summary>چاپ نامه روی سربرگ شرکت — دریافت PDF از سرور و باز کردن صفحهٔ چاپ</summary>
+    private void OnPreviewSizeChanged(ChangeEventArgs e)
+    {
+        previewSize = string.Equals(e.Value?.ToString(), "A5", StringComparison.OrdinalIgnoreCase) ? "A5" : "A4";
+        _ = LoadPreviewAsync();
+    }
+
+    private void OnPreviewLetterheadChanged(ChangeEventArgs e)
+    {
+        previewWithLetterhead = e.Value is bool b && b;
+        _ = LoadPreviewAsync();
+    }
+
+    private void ToggleTextCard() => showTextCard = !showTextCard;
+
+    /// <summary>
+    /// پیش‌نمایش همان خروجی چاپ سرور، ولی روی سربرگ <b>شرکت فعالِ کاربر</b>
+    /// (<c>useActiveCompanyLetterhead</c>) — تا کاربر نامه را روی سربرگ شرکت خودش ببیند.
+    /// </summary>
+    private async Task LoadPreviewAsync()
+    {
+        if (letter == null || previewBusy) return;
+        previewBusy = true;
+        previewError = null;
+        try
+        {
+            var bytes = await OutgoingSvc.GetPrintPdfAsync(letter.LetterId, previewSize,
+                withCopy: true, withMargin: true, withLetterhead: previewWithLetterhead,
+                useActiveCompanyLetterhead: true);
+            if (bytes is not { Length: > 0 })
+            {
+                previewError = "خروجی چاپ خالی بود.";
+                return;
+            }
+            await RevokePreviewUrlAsync();
+            previewUrl = await JS.InvokeAsync<string>("filePreview.toBlobUrl",
+                Convert.ToBase64String(bytes), "application/pdf");
+        }
+        catch (Exception ex)
+        {
+            previewError = ex.Message;
+        }
+        finally
+        {
+            previewBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RevokePreviewUrlAsync()
+    {
+        if (string.IsNullOrWhiteSpace(previewUrl)) return;
+        var old = previewUrl;
+        previewUrl = null;
+        try { await JS.InvokeVoidAsync("URL.revokeObjectURL", old); } catch { /* مرورگر قدیمی */ }
+    }
+
     private async Task PrintPdf(string size, bool withMargin)
     {
         if (letter == null || printing) return;
