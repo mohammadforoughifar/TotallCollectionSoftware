@@ -217,10 +217,15 @@
         const availableHeight = Math.max(120, session.stage.clientHeight - vertical);
         const fit = Math.min(1, availableWidth / session.width);
         const scale = Math.max(.1, fit * session.zoom);
+        let contentHeight = availableHeight / scale;
+        if (session.thermal && session.frame.contentDocument && session.frame.contentDocument.body) {
+            const doc = session.frame.contentDocument;
+            contentHeight = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight, 300);
+        }
         session.frameWrap.style.width = (session.width * scale) + 'px';
-        session.frameWrap.style.height = availableHeight + 'px';
+        session.frameWrap.style.height = (session.thermal ? contentHeight * scale : availableHeight) + 'px';
         session.frame.style.width = session.width + 'px';
-        session.frame.style.height = (availableHeight / scale) + 'px';
+        session.frame.style.height = contentHeight + 'px';
         session.frame.style.transform = 'scale(' + scale + ')';
         session.zoomLabel.textContent = Math.round(scale * 100).toLocaleString('fa-IR') + '٪';
     }
@@ -293,6 +298,7 @@
             if (current !== session) return;
             session.ready = true;
             session.printButton.disabled = false;
+            if (session.thermal) layout(session);
             setStatus(session, 'پیش‌نمایش آماده است. برای ادامه «چاپ» را بزنید؛ صفحه‌بندی نهایی در تنظیمات چاپ مرورگر مشخص می‌شود.');
         } catch (error) {
             console.error('[shop-print-preview] preparation:', error);
@@ -310,11 +316,23 @@
     function pageSettings(html) {
         const block = /@page\s*\{([^}]*)\}/i.exec(html || '');
         const css = block ? block[1] : '';
-        const size = /\bsize\s*:\s*(A[45])\b/i.exec(css);
+        const size = /\bsize\s*:\s*([^;}]+)/i.exec(css);
         const marginMatch = /\bmargin\s*:\s*([^;}]*)/i.exec(css);
         const margin = marginMatch && /^(?:\s*\d+(?:\.\d+)?(?:mm|cm|in|pt|px)\s*){1,4}$/i.test(marginMatch[1])
             ? marginMatch[1].trim() : '10mm';
-        return { width: (size && size[1].toUpperCase() === 'A5' ? 148 : 210) * mmToPx, margin: margin };
+        let width = 210;
+        let thermal = false;
+        if (size) {
+            // Named A4/A5 sizes and explicit roll widths such as 58mm/80mm.
+            const named = /\b(A[45])\b/i.exec(size[1]);
+            thermal = !named;
+            const length = /(\d+(?:\.\d+)?)(mm|cm|in|pt|px)\b/i.exec(size[1]);
+            if (length) {
+                const factors = { mm: 1, cm: 10, in: 25.4, pt: 25.4 / 72, px: 25.4 / 96 };
+                width = parseFloat(length[1]) * factors[length[2].toLowerCase()];
+            } else if (named && named[1].toUpperCase() === 'A5') width = 148;
+        }
+        return { width: Math.max(1, width) * mmToPx, margin: margin, thermal: thermal };
     }
 
     function openHtml(html) {
@@ -325,6 +343,9 @@
             if (!session) return false;
             const settings = pageSettings(html);
             session.width = settings.width;
+            session.thermal = settings.thermal;
+            // Thermal rolls need a larger default preview; A4/A5 keeps its fit-to-page behavior.
+            session.zoom = settings.thermal ? 1.5 : 1;
             const doc = activateFrame(session);
             const base = new URL('./', document.baseURI).href;
             doc.open();
@@ -756,19 +777,29 @@
     document.addEventListener('paste', event => insertBankDigits(event, event.clipboardData?.getData('text') || ''));
 
     let paperChoice = null;
-    function choosePaper() {
+    function choosePaper(paperSizes) {
         if (paperChoice) return paperChoice;
         const previousFocus = document.activeElement;
+        const sizes = Array.isArray(paperSizes) && paperSizes.length ? paperSizes : ['A4', 'A5'];
         paperChoice = new Promise(function (resolve) {
             const dialog = document.createElement('dialog');
             dialog.className = 'shop-paper-choice';
             dialog.dir = 'rtl';
             dialog.setAttribute('aria-labelledby', 'shop-paper-title');
             dialog.innerHTML = '<form method="dialog"><h2 id="shop-paper-title">اندازهٔ کاغذ این چاپ</h2>' +
-                '<label for="shop-paper-select">کاغذ<select id="shop-paper-select" autofocus><option value="A4">A4</option><option value="A5">A5</option></select></label>' +
+                '<label for="shop-paper-select">کاغذ<select id="shop-paper-select" autofocus></select></label>' +
                 '<div><button value="cancel">انصراف</button><button value="confirm" class="confirm">ادامهٔ چاپ</button></div></form>';
+            const select = dialog.querySelector('#shop-paper-select');
+            const labels = { A4: 'A4', A5: 'A5', '58mm': '۵۸ میلی‌متر (حرارتی)', '80mm': '۸۰ میلی‌متر (حرارتی)' };
+            sizes.forEach(function (size) {
+                const value = String(size);
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = labels[value] || value;
+                select.appendChild(option);
+            });
             dialog.addEventListener('close', function () {
-                const value = dialog.returnValue === 'confirm' ? dialog.querySelector('select').value : null;
+                const value = dialog.returnValue === 'confirm' ? select.value : null;
                 dialog.remove();
                 paperChoice = null;
                 if (previousFocus && previousFocus.isConnected) previousFocus.focus();

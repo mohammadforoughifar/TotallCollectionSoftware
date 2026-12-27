@@ -17401,6 +17401,35 @@ namespace Inventory.Api.Migrations
                     b.HasKey("Id");
                     b.ToTable("SalesProformas");
                 });
+            modelBuilder.Entity("Inventory.Api.Data.ShopPrintSetting", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("DollarEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("RepairDeliveryWarrantyEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("BanksJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique();
+
+                    b.ToTable("ShopPrintSettings");
+                });
+
             modelBuilder.Entity("Inventory.Api.Data.ShopVisitorDiscount", b =>
                 {
                     b.Property<int>("CompanyId").HasColumnType("int");

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>پیش‌نمایش فیش تحویل تعمیرات | کایر</title>
+<style>
+@font-face { font-family:Vazirmatn; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Regular.woff2') format('woff2'); font-weight:400; }
+@font-face { font-family:Vazirmatn; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight:700; }
+:root { --ink:#172033; --muted:#64748b; --line:#dbe3ee; --brand:#1e40af; --soft:#f5f7ff; }
+* { box-sizing:border-box; }
+body { margin:0; background:#eef2f7; color:var(--ink); font-family:Vazirmatn,Tahoma,'Segoe UI',sans-serif; font-size:14px; line-height:1.7; }
+.preview-banner { padding:10px 18px; background:#e8eefc; color:#1e3a8a; text-align:center; font-size:12px; border-bottom:1px solid #cbd8f5; }
+.preview-shell { max-width:1120px; margin:0 auto; padding:24px 20px 40px; }
+.page-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:18px; }
+h1 { margin:0; font-size:25px; line-height:1.4; }
+.page-head p { margin:5px 0 0; color:var(--muted); font-size:13px; }
+.badge { display:inline-flex; padding:5px 11px; border-radius:999px; background:#dcfce7; color:#166534; font-size:11px; font-weight:700; white-space:nowrap; }
+.settings-card { margin-bottom:18px; padding:16px 18px; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 2px 8px #1720330a; }
+.settings-title { display:flex; align-items:center; gap:8px; margin-bottom:10px; font-size:15px; font-weight:700; }
+.settings-title span { color:var(--brand); font-size:19px; }
+.switch { display:flex; align-items:center; gap:10px; cursor:pointer; font-weight:700; }
+.switch input { width:19px; height:19px; accent-color:var(--brand); }
+.hint { margin:7px 0 0 29px; color:var(--muted); font-size:12px; }
+.paper-select { display:flex; align-items:center; gap:9px; margin-top:12px; font-size:12px; font-weight:700; }
+.paper-select select { min-width:190px; padding:7px 9px; border:1px solid #cbd5e1; border-radius:7px; background:#fff; color:var(--ink); font:inherit; }
+.actions { display:flex; align-items:center; gap:9px; margin-top:14px; }
+button, .open-link { border:1px solid var(--brand); border-radius:8px; padding:8px 15px; background:var(--brand); color:#fff; font:inherit; font-size:12px; font-weight:700; text-decoration:none; cursor:pointer; }
+.open-link { background:#fff; color:var(--brand); }
+button:hover, .open-link:hover { filter:brightness(.96); }
+.status { margin:10px 0 0; color:var(--muted); font-size:12px; }
+.receipt-viewport { width:100%; overflow:auto; padding:16px; border:1px solid #cbd5e1; border-radius:12px; background:#e5e7eb; }
+.receipt-frame-wrap { position:relative; margin:0 auto; background:#fff; box-shadow:0 3px 14px #1720330d; }
+.receipt-frame { display:block; position:absolute; top:0; left:0; border:0; background:#fff; transform-origin:top left; }
+.note { margin:13px 2px 0; color:var(--muted); font-size:11px; }
+@media (max-width:650px) { .preview-shell { padding:16px 10px 28px; } h1 { font-size:21px; } .page-head { flex-direction:column; } .receipt-viewport { padding:10px; } }
+@media print { .preview-banner,.page-head,.settings-card,.note { display:none; } .preview-shell { padding:0; max-width:none; } .receipt-viewport { padding:0; border:0; overflow:visible; } .receipt-frame-wrap { width:auto !important; height:auto !important; } .receipt-frame { position:static; transform:none !important; width:100% !important; height:auto !important; } }
+</style>
+</head>
+<body>
+<div class="preview-banner">پیش‌نمایش تعاملی با داده‌های نمونه · تغییرات این صفحه در پایگاه‌داده یا فاکتور واقعی ثبت نمی‌شود.</div>
+<main class="preview-shell">
+  <div class="page-head">
+    <div><h1>پیش‌نمایش فیش تحویل تعمیرات</h1><p>رول حرارتی واقعی ۵۸/۸۰ میلی‌متری، متن درشت‌تر و بدون برش محتوا</p></div>
+    <span class="badge" id="stateBadge">گارانتی فعال است</span>
+  </div>
+  <section class="settings-card">
+    <div class="settings-title"><span>▣</span> تنظیمات چاپ فیش تحویل تعمیرات</div>
+    <label class="switch"><input type="checkbox" id="warrantyToggle" checked> نمایش بخش «شرایط گارانتی و ضوابط ترخیص»</label>
+    <p class="hint">پیش‌نمایش با گارانتی فعال باز می‌شود. با خاموش‌کردن سوئیچ، فقط بخش گارانتی حذف می‌شود و اقرارنامهٔ تحویل باقی می‌ماند.</p>
+    <label class="paper-select" for="paperSize">اندازهٔ چاپ
+      <select id="paperSize">
+        <option value="58mm">۵۸ میلی‌متر (حرارتی)</option>
+        <option value="80mm">۸۰ میلی‌متر (حرارتی)</option>
+      </select>
+    </label>
+    <div class="actions"><button type="button" id="printReceipt">چاپ پیش‌نمایش</button><a class="open-link" id="openReceipt" href="receipt-warranty-58mm.html" target="_blank" rel="noopener">باز کردن فیش در تب جدید</a></div>
+    <p class="status" id="statusText" role="status">در حال نمایش فیش با بخش گارانتی.</p>
+  </section>
+  <div class="receipt-viewport" id="receiptViewport">
+    <div class="receipt-frame-wrap" id="receiptFrameWrap">
+      <iframe class="receipt-frame" id="receiptFrame" src="receipt-warranty-58mm.html" title="پیش‌نمایش فیش تحویل دستگاه"></iframe>
+    </div>
+  </div>
+  <p class="note">این پیش‌نمایش از CSS اختصاصی رول حرارتی سازندهٔ واقعی <code>RepairDeliveryReceiptPrint</code> استفاده می‌کند؛ لوگوی موجود نمونه است. قاب نمایش ارتفاع محتوای فیش را دنبال می‌کند و بزرگ‌نمایی پیش‌فرض برای خوانایی متن اعمال شده است. فیش فقط با عرض رول حرارتی ۵۸ یا ۸۰ میلی‌متر چاپ می‌شود؛ A4/A5 مخصوص فاکتور است. برای ذخیرهٔ گزینهٔ گارانتی، در نرم‌افزار به «تنظیمات فروشگاه ← چاپ فیش تحویل تعمیرات» بروید و «ذخیره تنظیمات» را بزنید؛ اندازهٔ کاغذ هر بار هنگام چاپ انتخاب می‌شود.</p>
+</main>
+<script>
+const toggle = document.getElementById('warrantyToggle');
+const paper = document.getElementById('paperSize');
+const frame = document.getElementById('receiptFrame');
+const frameWrap = document.getElementById('receiptFrameWrap');
+const viewport = document.getElementById('receiptViewport');
+const openLink = document.getElementById('openReceipt');
+const badge = document.getElementById('stateBadge');
+const statusText = document.getElementById('statusText');
+const mmToPx = 96 / 25.4;
+
+function sizePreview() {
+  const doc = frame.contentDocument;
+  if (!doc || !doc.body) return;
+  const widthMm = parseFloat(paper.value) || 58;
+  const baseWidth = widthMm * mmToPx;
+  const availableWidth = Math.max(120, viewport.clientWidth - 32);
+  const scale = Math.max(.35, Math.min(1.5, availableWidth / baseWidth));
+  const contentHeight = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight, 300);
+  frame.style.width = baseWidth + 'px';
+  frame.style.height = contentHeight + 'px';
+  frame.style.transform = 'scale(' + scale + ')';
+  frameWrap.style.width = (baseWidth * scale) + 'px';
+  frameWrap.style.height = (contentHeight * scale) + 'px';
+}
+
+frame.addEventListener('load', function () {
+  sizePreview();
+  const doc = frame.contentDocument;
+  if (doc && doc.fonts && doc.fonts.ready) doc.fonts.ready.then(sizePreview).catch(function () { });
+});
+window.addEventListener('resize', sizePreview);
+
+function updatePreview() {
+  const enabled = toggle.checked;
+  const file = (enabled ? 'receipt-warranty' : 'receipt-no-warranty') + '-' + paper.value + '.html';
+  frame.src = file;
+  openLink.href = file;
+  badge.textContent = enabled ? 'گارانتی فعال است' : 'گارانتی غیرفعال است';
+  badge.style.background = enabled ? '#dcfce7' : '#f1f5f9';
+  badge.style.color = enabled ? '#166534' : '#475569';
+  statusText.textContent = (enabled ? 'در حال نمایش فیش با بخش گارانتی.' : 'در حال نمایش فیش بدون بخش گارانتی.') + ' اندازه: ' + paper.options[paper.selectedIndex].text;
+}
+toggle.addEventListener('change', updatePreview);
+paper.addEventListener('change', updatePreview);
+document.getElementById('printReceipt').addEventListener('click', () => frame.contentWindow?.print());
+updatePreview();
+</script>
+</body>
+</html>

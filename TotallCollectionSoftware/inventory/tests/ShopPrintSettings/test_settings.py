@@ -57,3 +57,18 @@ class SettingsTests(unittest.TestCase):
         self.assertIn('ShopPrintSetting>().HasQueryFilter',read('Inventory.Api/Data/AppDbContext.cs'))
     def test_schema_initialization(self):
         self.assertEqual(read('Inventory.Api/Data/DbInitializer.cs').count('await ShopPrintSettingsSchemaV1.EnsureAsync(db)'),3)
+
+    def test_repair_delivery_warranty_print_option(self):
+        dto = read('Inventory.Shared/Dtos/ShopPrintSettingsDto.cs')
+        entity = read('Inventory.Api/Entities/Catalog/ShopPrintSetting.cs')
+        controller = read('Inventory.Api/Controllers/Catalog/ShopPrintSettingsController.cs')
+        page = read('Inventory.Client/Pages/Shop/PrintSettings.razor')
+        repairs = read('Inventory.Client/Pages/Repairs/Repairs.razor')
+        builder = read('Inventory.Client/Pages/Repairs/RepairDeliveryReceiptPrint.cs')
+        for source in (dto, entity, controller, page, repairs):
+            self.assertIn('RepairDeliveryWarrantyEnabled', source)
+        self.assertIn('if (showWarranty)', builder)
+        self.assertIn('printSettings.RepairDeliveryWarrantyEnabled', repairs)
+        self.assertIn('repairDeliveryWarrantyEnabled = value.RepairDeliveryWarrantyEnabled', page)
+        self.assertIn('Property<bool>("RepairDeliveryWarrantyEnabled")',
+                      read('Inventory.Api/Migrations/AppDbContextModelSnapshot.cs'))

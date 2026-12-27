@@ -39,3 +39,12 @@ class CompanyLogoTests(unittest.TestCase):
         source=read('Inventory.Client/Pages/Shop/PrintSettings.razor')
         self.assertIn('src="@profile.LogoDataUrl"',source)
         self.assertNotIn('OnLogoFile',source)
+
+    def test_delivery_receipt_uses_the_active_company_logo(self):
+        builder=read('Inventory.Client/Pages/Repairs/RepairDeliveryReceiptPrint.cs')
+        self.assertIn('CompanyMark(profile)',builder)
+        self.assertIn('LogoDataUrl',builder)
+        self.assertIn('data:image/png;base64,',builder)
+        self.assertIn('company-logo',builder)
+        repairs=read('Inventory.Client/Pages/Repairs/Repairs.razor')
+        self.assertIn('companyProfile = await ProfileSvc.GetAsync()',repairs)

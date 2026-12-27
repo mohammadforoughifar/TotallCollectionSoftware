@@ -2467,7 +2467,24 @@ else
         try
         {
             var repair = await RepairSvc.GetRepairAsync(repairSummary.Id);
-            var html = RepairDeliveryReceiptPrint.Build(repair, companyName, companyProfile);
+            var selectedPaper = await JS.InvokeAsync<string?>("shopPrintPreview.choosePaper",
+                new object[] { new[] { "58mm", "80mm" } });
+            if (selectedPaper is null) return;
+            // لوگوی شرکت و نام سربرگ همان لحظه از تعریف شرکت خوانده می‌شوند تا
+            // تغییر لوگو در تنظیمات، بدون بازکردن دوبارهٔ صفحهٔ تعمیرات اعمال شود.
+            try
+            {
+                companyProfile = await ProfileSvc.GetAsync();
+                if (!string.IsNullOrWhiteSpace(companyProfile?.Name)) companyName = companyProfile.Name;
+            }
+            catch
+            {
+                // در صورت در دسترس‌نبودن پروفایل، از آخرین مقدار کش‌شده استفاده می‌شود.
+            }
+            // تنظیم چاپ هر بار هنگام بازکردن پیش‌نمایش خوانده می‌شود تا تغییر
+            // ذخیره‌شده در صفحهٔ تنظیمات بلافاصله روی همین فیش اعمال شود.
+            var printSettings = await PrintSettingsClient.GetAsync();
+            var html = RepairDeliveryReceiptPrint.Build(repair, companyName, companyProfile, printSettings.RepairDeliveryWarrantyEnabled, selectedPaper);
             var opened = await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", html);
             if (!opened) Toast.Error("پیش‌نمایش چاپ باز نشد.");
         }

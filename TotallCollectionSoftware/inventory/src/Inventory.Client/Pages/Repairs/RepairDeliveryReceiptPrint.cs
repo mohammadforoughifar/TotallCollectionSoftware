@@ -7,14 +7,15 @@ using Inventory.Shared.Dtos;
 namespace Inventory.Client.Pages;
 
 /// <summary>
-/// ساخت «فیش تحویل و خدمات دستگاه»؛
-/// با همان قالب ظاهری فاکتور فروش تعمیرات و تمرکز بر مشخصات دستگاه،
-/// متعلقات همراه، گزارش فنی خدمات، تاییدیه رضایت/سلامت دستگاه توسط مشتری و گارانتی.
+/// ساخت «فیش تحویل و خدمات دستگاه» با رول حرارتی ۵۸/۸۰ میلی‌متری؛
+/// شامل مشخصات دستگاه، متعلقات، خدمات فنی، اقرارنامهٔ تحویل و امضاها.
+/// بخش گارانتی فقط زمانی چاپ می‌شود که در تنظیمات چاپ فروشگاه فعال شده باشد.
 /// </summary>
 public static class RepairDeliveryReceiptPrint
 {
-    public static string Build(RepairOrderDto repair, string? companyName, CompanyProfileDto? profile = null)
+    public static string Build(RepairOrderDto repair, string? companyName, CompanyProfileDto? profile = null, bool showWarranty = false, string? paperSize = null)
     {
+        var thermalWidth = ThermalWidth(paperSize);
         var company = !string.IsNullOrWhiteSpace(profile?.Name)
             ? profile!.Name.Trim()
             : (!string.IsNullOrWhiteSpace(companyName) ? companyName.Trim() : "فروغ آریا");
@@ -27,19 +28,28 @@ public static class RepairDeliveryReceiptPrint
         sb.Append("<!doctype html><html lang=\"fa\" dir=\"rtl\"><head><meta charset=\"utf-8\">");
         sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
         sb.Append("<title>").Append("فیش تحویل دستگاه ").Append(Esc(repair.Number)).Append("</title>");
-        sb.Append("<style>").Append(Css).Append("</style></head><body><main class=\"sheet\">");
-
-        // قالب دقیقاً همان قالب «فاکتور فروش تعمیرات» (RepairInvoicePrint) است؛
-        // فقط محتوای اختصاصی تحویل (اقرارنامه، گارانتی و امضاها) متفاوت است.
+        // A4/A5 belongs to invoices. This receipt has its own thermal-only stylesheet.
+        var css = ThermalCss(thermalWidth);
+        sb.Append("<style>").Append(css);
+        sb.Append("</style></head><body><main class=\"sheet thermal thermal-").Append(thermalWidth).Append("\">");
 
         // ---------- سربرگ ----------
-        sb.Append("<header class=\"header\"><div class=\"brand\"><div class=\"mark\">ت</div><div><div class=\"company\">")
-            .Append(Esc(company)).Append("</div><div class=\"caption\">فیش تحویل دستگاه</div></div></div>")
-            .Append("<div class=\"invoice-stamp\"><span>فیش تحویل</span><strong>").Append(Esc(repair.Number)).Append("</strong></div></header>");
+        sb.Append("<header class=\"header\"><div class=\"brand\">").Append(CompanyMark(profile)).Append("<div class=\"brand-copy\"><div class=\"company\">")
+            .Append(Esc(company)).Append("</div>");
+        if (!string.IsNullOrWhiteSpace(profile?.Phone) || !string.IsNullOrWhiteSpace(profile?.Address))
+        {
+            sb.Append("<div class=\"company-contact\">");
+            if (!string.IsNullOrWhiteSpace(profile?.Phone))
+                sb.Append("<span dir=\"ltr\">").Append(Esc(profile?.Phone)).Append("</span>");
+            if (!string.IsNullOrWhiteSpace(profile?.Address))
+                sb.Append("<span>").Append(Esc(profile?.Address)).Append("</span>");
+            sb.Append("</div>");
+        }
+        sb.Append("</div></div>")
+            .Append("<div class=\"invoice-stamp document-heading\"><span>فیش تحویل دستگاه</span><strong>").Append(Esc(repair.Number)).Append("</strong></div></header>");
 
         // ---------- مشخصات پذیرش و ترخیص ----------
-        sb.Append("<section class=\"meta\">");
-        Meta(sb, "شماره پذیرش", repair.Number);
+        sb.Append("<section class=\"meta\" aria-label=\"اطلاعات پذیرش و تحویل\">");
         Meta(sb, "تاریخ و ساعت پذیرش", repair.ReceivedAt.ToFaDateTime().FaDigits());
         Meta(sb, "تاریخ تحویل دستگاه", deliveryDate.ToFaDateTime().FaDigits());
         Meta(sb, "تعمیرکار", string.IsNullOrWhiteSpace(repair.TechnicianName) ? "—" : repair.TechnicianName!);
@@ -51,7 +61,7 @@ public static class RepairDeliveryReceiptPrint
             .Append(Esc(repair.PartyName ?? "مشتری")).Append("</strong>");
         if (!string.IsNullOrWhiteSpace(phone))
             sb.Append("<span class=\"phone\" dir=\"ltr\">").Append(Esc(phone)).Append("</span>");
-        sb.Append("</div><div class=\"party-note\">ارائهٔ این فیش هنگام پیگیری و استفاده از گارانتی الزامی است.</div></section>");
+        sb.Append("</div></section>");
 
         // ---------- بخش ۱: دستگاه‌ها و متعلقات ----------
         SectionHead(sb, 1, "دستگاه‌های تحویل‌شده", devices.Count.Num() + " دستگاه");
@@ -95,6 +105,9 @@ public static class RepairDeliveryReceiptPrint
             sb.Append("<tr><td colspan=\"5\" class=\"empty\">سرویس و بازبینی فنی دستگاه طبق درخواست انجام گرفت.</td></tr>");
         sb.Append("</tbody></table></section>");
 
+        if (!string.IsNullOrWhiteSpace(repair.Note))
+            sb.Append("<div class=\"delivered\">یادداشت ترخیص: <strong>").Append(Esc(repair.Note)).Append("</strong></div>");
+
         // ---------- جمع و تسویه ----------
         var grandTotal = hasWarrantyRows ? repair.TotalPrice : (repair.TotalPrice > 0 ? repair.TotalPrice : repair.QuotedPrice);
         var settlement = repair.InvoiceTransactionId is > 0 ? "طبق فاکتور فروش؛ مانده در حساب مشتری"
@@ -103,26 +116,37 @@ public static class RepairDeliveryReceiptPrint
             .Append(settlement).Append("</small></div><strong>")
             .Append(grandTotal.Money()).Append(" <small>ریال</small></strong></section>");
 
-        if (!string.IsNullOrWhiteSpace(repair.Note))
-            sb.Append("<div class=\"delivered\">یادداشت ترخیص: <strong>").Append(Esc(repair.Note)).Append("</strong></div>");
+        // ---------- گارانتی: فقط بر اساس تنظیم چاپ شرکت ----------
+        if (showWarranty)
+        {
+            sb.Append("<div class=\"terms warranty-terms\"><b>شرایط گارانتی و ضوابط ترخیص:</b>")
+                .Append("<div>۱. قطعات و خدمات تعویضی: ۱۰ روز مهلت تست و ضمانت کارگاهی.</div>")
+                .Append("<div>۲. ضربه، نوسان برق، آب‌خوردگی، دستکاری و ایراد نرم‌افزاری جدید شامل گارانتی نیست؛ اصل فیش را نگه دارید.</div></div>");
+        }
 
-        // ---------- اقرارنامه تحویل ----------
-        sb.Append("<div class=\"terms\"><b>اقرارنامه و تاییدیه تحویل دستگاه توسط مشتری:</b>")
-            .Append("<div>اینجانب (صاحب دستگاه یا نماینده تام‌الاختیار وی)، بدینوسیله تایید و اقرار می‌نمایم که دستگاه مندرج در این فیش را به همراه کلیه لوازم، قطعات جانبی و متعلقات تحویل داده شده، به صورت <b>روشن، تست‌شده، سالم و بدون هیچ‌گونه ایراد فیزیکی، شکستگی یا نقص ظاهری</b> تحویل گرفتم.</div></div>");
-
-        // ---------- گارانتی ----------
-        sb.Append("<div class=\"terms\"><b>شرایط گارانتی و ضوابط ترخیص:</b>")
-            .Append("<div>۱. قطعات تعویضی و خدمات فنی انجام‌شده دارای ۱۰ روز مهلت تست و ضمانت کارگاهی می‌باشند.</div>")
-            .Append("<div>۲. صدمات ناشی از ضربه، نوسانات الکتریکی، آب‌خوردگی، شکستگی، باز شدن دستگاه توسط افراد غیرمجاز و مشکلات نرم‌افزاری جدید شامل گارانتی نمی‌باشد.</div>")
-            .Append("<div>۳. ارائه اصل این فیش جهت هرگونه استفاده از گارانتی یا پیگیری بعدی الزامی است.</div></div>");
+        // ---------- اقرارنامه تحویل (همیشه چاپ می‌شود) ----------
+        sb.Append("<div class=\"terms declaration\"><b>اقرارنامه و تاییدیه تحویل دستگاه:</b>")
+            .Append("<div>مشتری تأیید می‌کند دستگاه و لوازم همراه را <b>روشن، تست‌شده، سالم و بدون آسیب ظاهری</b> تحویل گرفته است.</div></div>");
 
         // ---------- امضاها ----------
-        sb.Append("<section class=\"signatures\"><div><span>نام و امضای تحویل‌گیرنده (مشتری)</span></div><div><span>مهر و امضای واحد فنی و تحویل خدمات</span></div></section>");
-        sb.Append("<footer>از اعتماد شما سپاسگزاریم <span>•</span> ").Append(Esc(company)).Append(" <span>•</span> چاپ‌شده در ")
-            .Append(DateTime.Now.ToFaDateTime().FaDigits()).Append("</footer>");
+        sb.Append("<section class=\"signatures\"><div><span>امضای مشتری</span></div><div><span>مهر و امضای فنی</span></div></section>");
+        sb.Append("<footer>با تشکر از اعتماد شما</footer>");
         sb.Append("</main></body></html>");
         return sb.ToString();
     }
+
+    private static int ThermalWidth(string? paperSize)
+    {
+        var value = (paperSize ?? "").Trim().ToLowerInvariant();
+        if (value is "58" or "58mm") return 58;
+        if (value is "80" or "80mm") return 80;
+        // Direct callers and older paper settings must not silently produce A4.
+        return 58;
+    }
+
+    private static string ThermalCss(int thermalWidth) => Css
+        .Replace("__RECEIPT_PAPER__", $"{thermalWidth}mm 280mm")
+        .Replace("__WIDTH__", thermalWidth.ToString());
 
     private static void Meta(StringBuilder sb, string label, string value)
         => sb.Append("<div class=\"meta-item\"><span>").Append(Esc(label)).Append("</span><strong>").Append(Esc(value)).Append("</strong></div>");
@@ -153,7 +177,99 @@ public static class RepairDeliveryReceiptPrint
             ? (string.IsNullOrWhiteSpace(d.DeviceType) ? "دستگاه" : d.DeviceType)
             : $"{d.DeviceType} {d.DeviceModel}".Trim();
 
+    private static string CompanyMark(CompanyProfileDto? profile)
+    {
+        var logo = profile?.LogoDataUrl;
+        var isPng = logo?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true;
+        var isJpeg = logo?.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal) == true;
+        return isPng || isJpeg
+            ? "<img class=\"mark company-logo\" src=\"" + Esc(logo) + "\" alt=\"لوگوی شرکت\">"
+            : "<div class=\"mark\">ت</div>";
+    }
+
     private static string Esc(string? value) => WebUtility.HtmlEncode(value ?? "");
 
-    public const string Css = RepairInvoicePrint.Css;
+    public const string Css = @"/* Dedicated 58/80 mm roll layout; no invoice/A4 rules are inherited. */
+@font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Regular.woff2') format('woff2'); font-weight:400; font-display:swap; }
+@font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Medium.woff2') format('woff2'); font-weight:500; font-display:swap; }
+@font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight:700; font-display:swap; }
+@page { size:__RECEIPT_PAPER__; margin:3mm 0mm; }
+* { box-sizing:border-box; }
+html,body { margin:0; padding:0; background:#fff; }
+body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-size:14px; line-height:1.5; }
+.sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; min-width:0; margin:0 auto; padding:1mm; color:#111; background:#fff; font-size:14px; line-height:1.35; }
+.sheet.thermal * { min-width:0; }
+.thermal .header { display:block; padding:0 0 2mm; border-bottom:2px solid #111; }
+.thermal .brand { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1mm; text-align:center; }
+.thermal .brand-copy { width:100%; }
+.thermal .mark { width:9mm; height:8mm; display:grid; place-items:center; border:0; border-radius:0; background:transparent; color:#111; font-size:18px; }
+.thermal .mark.company-logo { display:block; width:14mm; height:10mm; padding:0; border:0; border-radius:0; background:transparent; object-fit:contain; }
+.thermal .company { color:#111; font-size:18px; font-weight:800; line-height:1.35; overflow-wrap:anywhere; }
+.thermal .caption { margin-top:1mm; color:#111; font-size:13px; font-weight:500; }
+.thermal .company-contact { display:none; }
+.thermal .invoice-stamp,.thermal .document-heading { display:block; min-width:0; width:100%; margin-top:2mm; padding:1mm 0; border:0; border-top:1px dashed #777; border-bottom:1px dashed #777; border-radius:0; background:transparent; color:#111; text-align:center; }
+.thermal .invoice-stamp span,.thermal .document-heading span { display:block; font-size:12px; font-weight:700; }
+.thermal .invoice-stamp strong,.thermal .document-heading strong { display:block; margin-top:1mm; font-size:16px; font-weight:800; direction:ltr; }
+.thermal .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; margin:2mm 0; border-top:1px solid #111; border-bottom:1px solid #111; }
+.thermal .meta-item { display:block; padding:1mm; border:0; border-bottom:1px dotted #999; border-radius:0; background:transparent; }
+.thermal .meta-item:last-child { border-bottom:0; }
+.thermal .meta-item span,.thermal .eyebrow { display:block; color:#333; font-size:11px; line-height:1.4; }
+.thermal .meta-item strong { display:block; margin-top:.5mm; color:#111; font-size:12px; font-weight:700; line-height:1.45; overflow-wrap:anywhere; }
+.thermal-58 .meta-item strong { font-size:11px; }
+.thermal .party { display:block; margin:0 0 2mm; padding:1mm 0; border:0; border-top:1px dashed #777; border-bottom:1px dashed #777; border-radius:0; background:transparent; }
+.thermal .party-icon { display:none; }
+.thermal .party-info { display:block; }
+.thermal .party-info strong { display:block; margin-top:1mm; color:#111; font-size:16px; font-weight:800; overflow-wrap:anywhere; }
+.thermal .phone { display:block; margin-top:1mm; color:#111; font-size:12px; }
+.thermal .section { margin-top:2mm; }
+.thermal .section-head { display:flex; align-items:center; gap:2mm; margin-bottom:1mm; }
+.thermal .section-head h2 { margin:0; color:#111; font-size:15px; font-weight:800; line-height:1.4; }
+.thermal .section-head small { display:none; }
+.thermal .step { width:6mm; height:6mm; display:inline-grid; place-items:center; flex:0 0 auto; border:1px solid #111; border-radius:0; background:transparent; color:#111; font-size:11px; font-weight:700; }
+.thermal .devices { display:block; }
+.thermal .device { margin:0 0 1mm; padding:0 0 1mm; border:0; border-bottom:1px dashed #999; border-radius:0; break-inside:avoid; }
+.thermal .device-title { display:flex; align-items:center; gap:2mm; margin-bottom:1mm; color:#111; font-size:14px; font-weight:700; }
+.thermal .device-no { width:5mm; height:5mm; display:inline-grid; place-items:center; flex:0 0 auto; border:1px solid #777; border-radius:0; background:transparent; color:#111; font-size:10px; }
+.thermal .device-detail { display:flex; flex-wrap:wrap; gap:1mm 2mm; padding-top:1mm; color:#111; font-size:12px; line-height:1.45; }
+.thermal .device-detail span { flex:0 0 auto; color:#333; }
+.thermal .device-detail b { min-width:0; color:#111; font-weight:700; overflow-wrap:anywhere; }
+.thermal table { display:block; width:100%; border-collapse:collapse; }
+.thermal table thead { display:none; }
+.thermal table,.thermal tbody { display:block; width:100%; }
+.thermal table tr { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:1mm 2mm; padding:1mm 0; border-bottom:1px dashed #999; break-inside:avoid; page-break-inside:avoid; }
+.thermal table td { display:block; padding:0; border:0; background:transparent; color:#111; font-size:12px; line-height:1.45; text-align:right; white-space:normal; overflow-wrap:anywhere; }
+.thermal table .num-cell { display:none; }
+.thermal table td:nth-child(2) { grid-column:1 / -1; grid-row:1; font-size:14px; font-weight:700; }
+.thermal table .subline { display:block; margin-top:1mm; color:#333; font-size:11px; font-weight:400; }
+.thermal table .qty-cell { grid-column:1; grid-row:2; font-size:12px; text-align:right; }
+.thermal table .qty-cell::before { content:'تعداد: '; }
+.thermal table .money-cell:not(.total-cell) { grid-column:2; grid-row:2; font-size:12px; text-align:left; white-space:normal; }
+.thermal table .money-cell:not(.total-cell)::before { content:'فی: '; }
+.thermal table .total-cell { grid-column:1 / -1; grid-row:3; padding-top:1mm; border-top:1px dotted #999; font-size:14px; font-weight:700; text-align:left; white-space:normal; }
+.thermal table .total-cell::before { content:'مبلغ: '; }
+.thermal table .empty { grid-column:1 / -1; padding:2mm 0; font-size:12px; }
+.thermal .grand-total { display:flex; flex-direction:column; align-items:stretch; gap:1mm; margin-top:2mm; padding:1mm 0; border:0; border-top:2px solid #111; border-bottom:2px solid #111; border-radius:0; background:transparent; }
+.thermal .grand-total div { display:block; }
+.thermal .grand-total span { display:block; color:#111; font-size:14px; font-weight:800; }
+.thermal .grand-total div small { display:block; margin-top:1mm; color:#333; font-size:11px; }
+.thermal .grand-total strong { display:block; color:#111; font-size:22px; font-weight:800; line-height:1.35; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.thermal .grand-total strong small { font-size:12px; }
+.thermal .delivered { margin-top:2mm; padding:1mm 0; border-top:1px dashed #777; color:#111; font-size:12px; line-height:1.4; }
+.thermal .terms { margin-top:2mm; padding:1mm 0; border:0; border-top:1px dashed #777; border-radius:0; background:transparent; color:#111; font-size:11px; line-height:1.4; }
+.thermal .terms b { display:block; margin-bottom:1mm; color:#111; font-size:13px; font-weight:800; }
+.thermal .terms div + div { margin-top:1mm; }
+.thermal .warranty-terms { padding:1mm 0; border:0; border-top:1px dashed #777; background:transparent; }
+.thermal .warranty-terms b { color:#111; }
+.thermal .signatures { display:flex; flex-direction:row; gap:4mm; margin-top:3mm; }
+.thermal-80 .signatures { flex-direction:row; gap:6mm; }
+.thermal .signatures div { flex:1; height:9mm; border-top:1px dashed #777; text-align:center; }
+.thermal .signatures span { position:static; display:block; padding-top:1mm; color:#111; font-size:11px; line-height:1.4; }
+.thermal footer { margin-top:2mm; padding-top:1mm; border-top:1px solid #111; color:#111; text-align:center; font-size:11px; line-height:1.4; }
+.thermal footer span { padding:0 1mm; color:#555; }
+@media print {
+ html,body { margin:0; padding:0; background:#fff; }
+ .sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; margin:0; padding:1mm; }
+ .thermal .device,.thermal table tr,.thermal .grand-total,.thermal .delivered,.thermal .terms,.thermal .signatures { break-inside:avoid; page-break-inside:avoid; }
+}
+";
 }

@@ -56,6 +56,22 @@ else
             </div>
         </div>
     </section>
+    <section class="card mb-3">
+        <div class="card-header"><i class="bi bi-receipt"></i> چاپ فیش تحویل تعمیرات</div>
+        <div class="card-body">
+            <label class="form-check d-flex align-items-center gap-2 mb-2">
+                <input type="checkbox" class="form-check-input" checked="@repairDeliveryWarrantyEnabled" disabled="@(!CanManage || busy)"
+                       @onchange="e => repairDeliveryWarrantyEnabled = e.Value is bool b && b" />
+                <span class="fw-bold">نمایش بخش «شرایط گارانتی و ضوابط ترخیص» در فیش تحویل</span>
+            </label>
+            <p class="text-muted small mb-2">
+                پیش‌فرض خاموش است. با فعال‌بودن، شرایط گارانتی در فیش تحویل تعمیرات چاپ می‌شود. با غیرفعال‌بودن، فقط همین بخش از فیش حذف می‌شود و
+                اقرارنامهٔ تحویل، خدمات، مبالغ و امضاها بدون تغییر باقی می‌مانند. این تنظیم روی محاسبات گارانتی اثری ندارد.
+            </p>
+            <p class="text-muted small mb-1">اندازهٔ چاپ فیش هنگام بازکردن پیش‌نمایش قابل انتخاب است: ۵۸ میلی‌متر حرارتی یا ۸۰ میلی‌متر حرارتی. A4/A5 مخصوص فاکتور است.</p>
+            <p class="text-muted small mb-0">برای اعمال تغییر گارانتی، دکمهٔ «ذخیره تنظیمات» پایین صفحه را بزنید.</p>
+        </div>
+    </section>
     <div class="shop-print-layout">
         <section class="card"><div class="card-header">کارت‌ها و شباهای فروشنده</div><div class="card-body">
             <p class="text-muted">شماره کارت ۱۶ رقم و شبا ۲۴ رقم بدون IR است. مالکیت و صحت بانکی حساب بررسی نمی‌شود.</p>
@@ -126,9 +142,11 @@ else
         finally { visitorBusy = false; }
     }
     private bool dollarEnabled;
+    private bool repairDeliveryWarrantyEnabled;
     private void SetRows(ShopPrintSettingsDto value)
     {
         dollarEnabled = value.DollarEnabled;
+        repairDeliveryWarrantyEnabled = value.RepairDeliveryWarrantyEnabled;
         rows = value.Banks.Select(b => new BankRow { Card = b.Card, Iban = b.Iban.StartsWith("IR") ? b.Iban[2..] : b.Iban }).ToList();
         if (rows.Count == 0) rows.Add(new());
     }
@@ -150,7 +168,12 @@ else
         if (!CanManage || busy) return;
         try
         {
-            var value = ShopPrintBankRules.Validate(new() { Banks = rows.Select(r => new ShopPrintBankDto { Card = r.Card, Iban = r.Iban }).ToList(), DollarEnabled = dollarEnabled });
+            var value = ShopPrintBankRules.Validate(new()
+            {
+                Banks = rows.Select(r => new ShopPrintBankDto { Card = r.Card, Iban = r.Iban }).ToList(),
+                DollarEnabled = dollarEnabled,
+                RepairDeliveryWarrantyEnabled = repairDeliveryWarrantyEnabled
+            });
             busy = true; error = null;
             SetRows(await SettingsClient.SaveAsync(value)); Toast.Success("تنظیمات چاپ ذخیره شد.");
         }

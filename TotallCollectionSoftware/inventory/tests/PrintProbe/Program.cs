@@ -201,6 +201,7 @@ var ret = new FacInvoice
 Check("برگشت از فروش", FacInvoicePrint.Build(ret, profile).Contains("برگشت از فروش"));
 
 // ---------------------------------------------------------- ۳) فیش تحویل تعمیرات
+profile.LogoDataUrl = "data:image/png;base64,AA==";
 Console.WriteLine();
 Console.WriteLine("۳) RepairDeliveryReceiptPrint — فیش تحویل دستگاه (گارانتی ۱۰ روز):");
 var repair = new RepairOrderDto
@@ -217,11 +218,21 @@ var repair = new RepairOrderDto
     Items = { new RepairItemDto { Id = 1, Description = "تعویض برد تغذیه", Quantity = 1, Price = 5_000_000 } },
     Devices = { new RepairDeviceDto { Id = 1, DeviceType = "پرینتر لیزری", DeviceModel = "HP-1102", SerialNumber = "SN-12345", Accessories = "کابل برق، کارتریج" } }
 };
-var receiptHtml = Save("out-receipt.html", RepairDeliveryReceiptPrint.Build(repair, "فروغ آریا", profile));
+var receiptHtml = Save("out-receipt.html", RepairDeliveryReceiptPrint.Build(repair, "فروغ آریا", profile, showWarranty: true, paperSize: "58mm"));
+var receiptWithoutWarranty = Save("out-receipt-no-warranty.html", RepairDeliveryReceiptPrint.Build(repair, "فروغ آریا", profile, showWarranty: false, paperSize: "58mm"));
+var receipt58 = Save("out-receipt-58mm.html", RepairDeliveryReceiptPrint.Build(repair, "فروغ آریا", profile, showWarranty: true, paperSize: "58mm"));
+var receipt80 = Save("out-receipt-80mm.html", RepairDeliveryReceiptPrint.Build(repair, "فروغ آریا", profile, showWarranty: true, paperSize: "80mm"));
 Check("HTML ساخته شد", receiptHtml.Length > 2000, $"{receiptHtml.Length} بایت");
 Check("عنوان «فیش تحویل دستگاه»", receiptHtml.Contains("فیش تحویل دستگاه"));
-Check("گارانتی «۱۰ روز»", receiptHtml.Contains("۱۰ روز مهلت تست"));
+Check("لوگوی شرکت در سربرگ فیش", receiptHtml.Contains("class=\"mark company-logo\"") &&
+    receiptHtml.Contains("data:image/png;base64,AA==") && receiptHtml.Contains("alt=\"لوگوی شرکت\""));
+Check("گارانتی «۱۰ روز» با فعال‌بودن تنظیم", receiptHtml.Contains("۱۰ روز مهلت تست"));
 Check("گارانتی «۳۰ روز» حذف شده", !receiptHtml.Contains("۳۰ روز مهلت تست"));
+Check("با خاموش‌بودن تنظیم، فقط بخش گارانتی حذف می‌شود", !receiptWithoutWarranty.Contains("شرایط گارانتی و ضوابط ترخیص") &&
+    receiptWithoutWarranty.Contains("اقرارنامه و تاییدیه تحویل دستگاه"));
+Check("فیش همیشه حرارتی و بدون هدر خودکار مرورگر", receiptHtml.Contains("size:58mm 280mm") && receiptHtml.Contains("thermal-58") && !receiptHtml.Contains("size:A4 portrait") && receiptHtml.Contains("margin:3mm"));
+Check("گزینهٔ حرارتی ۵۸ میلی‌متر", receipt58.Contains("size:58mm 280mm") && receipt58.Contains("thermal-58") && receipt58.Contains(".thermal table"));
+Check("گزینهٔ حرارتی ۸۰ میلی‌متر", receipt80.Contains("size:80mm 280mm") && receipt80.Contains("thermal-80") && receipt80.Contains(".thermal table"));
 Check("مبلغ کل خدمات (۵,۰۰۰,۰۰۰)", Has(receiptHtml, "5,000,000"));
 Check("سریال دستگاه", receiptHtml.Contains("SN-12345"));
 
