@@ -8,8 +8,13 @@ namespace Inventory.Api.Data;
 /// </summary>
 public static class DollarRateSchemaV1
 {
-    public static Task EnsureAsync(AppDbContext db) =>
-        db.Database.IsSqlite() ? EnsureSqliteAsync(db) : EnsureSqlServerAsync(db);
+    public static async Task EnsureAsync(AppDbContext db)
+    {
+        if (db.Database.IsSqlite()) await EnsureSqliteAsync(db);
+        else await EnsureSqlServerAsync(db);
+        // قیمت دلاری کالا (مبنای تبدیل در فاکتور)
+        await EnsureProductPriceUsdAsync(db);
+    }
 
     private static async Task EnsureSqlServerAsync(AppDbContext db)
     {
@@ -53,5 +58,33 @@ CREATE TABLE IF NOT EXISTS DollarRates(
             if (!m.Contains("already exists", StringComparison.OrdinalIgnoreCase))
                 Console.WriteLine($"[DB] DollarRateSchemaV1: {m}");
         }
+    }
+
+    /// <summary>ستون «قیمت دلاری» کالا — دیتابیس‌های موجود هم خودکار آن را می‌گیرند.</summary>
+    private static async Task EnsureProductPriceUsdAsync(AppDbContext db)
+    {
+        if (db.Database.IsSqlite())
+        {
+            if (await ColumnExistsAsync(db, "Products", "PriceUsd")) return;
+            await SafeAsync(db, "ALTER TABLE Products ADD COLUMN PriceUsd TEXT NULL;");
+            return;
+        }
+
+        await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.Products', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Products', N'PriceUsd') IS NULL
+    ALTER TABLE dbo.Products ADD PriceUsd decimal(18,4) NULL;");
+    }
+
+    private static async Task<bool> ColumnExistsAsync(AppDbContext db, string table, string column)
+    {
+        try
+        {
+            var conn = db.Database.GetDbConnection();
+            if (conn.State != System.Data.ConnectionState.Open) await conn.OpenAsync();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{column}'";
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync()) > 0;
+        }
+        catch { return false; }
     }
 }

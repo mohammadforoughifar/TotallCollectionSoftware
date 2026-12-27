@@ -10,6 +10,7 @@
 @inject IShopPrintSettingsClient PrintSettingsClient
 @inject ICompanyProfileService ProfileSvc
 @inject IJSRuntime JS
+@inject IDollarRateApi DollarApi
 @using Inventory.Client.Pages.Orders
 
 <Modal Visible="true" Title="@FormTitle" Size="@(UseInvoiceWizard ? "modal-xl invoice-dialog" : "modal-xl")" HeaderClass="@(UseInvoiceWizard ? "purchase-order-header" : "")" OnClose="Cancel">
@@ -485,6 +486,24 @@
             @if (Type == TransactionType.Sale)
             {
                 <div class="invoice-price-hint"><i class="bi bi-clock-history"></i> تغییر تاریخ، قیمت سطرهای موجود را خودکار عوض نمی‌کند.</div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2" style="font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px">
+                    <i class="bi bi-currency-dollar" aria-hidden="true"></i>
+                    <span>نرخ دلار این فاکتور:</span>
+                    <input class="form-control form-control-sm num" style="max-width:130px" dir="ltr" inputmode="numeric"
+                           value="@dollarRateText" @oninput="OnDollarRateInput" placeholder="نرخ روز" aria-label="نرخ دلار این فاکتور" />
+                    <span class="text-muted">ریال</span>
+                    @if (DollarRateValue > 0)
+                    {
+                        <span class="text-muted num" dir="ltr">@((DollarRateValue / 10m).ToString("N0")) تومان</span>
+                    }
+                    @if (dollarRateText != dollarRateLiveText && !string.IsNullOrWhiteSpace(dollarRateLiveText))
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="UseLiveDollarRate">
+                            <i class="bi bi-arrow-counterclockwise"></i> نرخ روز
+                        </button>
+                    }
+                    <span class="ms-auto text-muted">کالاهای دارای «قیمت دلاری» با همین نرخ به ریال تبدیل می‌شوند.</span>
+                </div>
             }
             <div data-order-entry class="@(UseInvoiceWizard ? (Type == TransactionType.Sale ? "purchase-items sale-items" : "purchase-items") : "")">
                 <table class="table table-hover align-middle mb-0">
@@ -2744,6 +2763,7 @@
     protected override async Task OnInitializedAsync()
     {
         lines.Add(new LineVm(Type));
+        await LoadDollarRateAsync();
         try
         {
             // Independent requests start together; existing/copy warehouse stock can also load immediately.
@@ -3308,6 +3328,14 @@
             RecalcDiscount(l);
             return;
         }
+        // کالای دارای «قیمت دلاری»: قیمت ریالی = قیمت دلاری × نرخ دلار همین فاکتور.
+        // فیلد قیمت همچنان قابل ویرایش است و نرخ هم بالای جدول عوض می‌شود.
+        if (p.PriceUsd is decimal priceUsd && priceUsd > 0 && DollarRateValue > 0)
+        {
+            ApplySuggestedUnitPrice(l, p, decimal.Round(priceUsd * DollarRateValue, 0), catalogFallback: true);
+            l.PriceNotice = $"قیمت دلاری {priceUsd.ToString("#,##0.####")}$ × نرخ {DollarRateValue.ToString("#,##0")} ریال (قابل ویرایش)";
+            return;
+        }
         // قیمت واحد در فاکتور فروش همیشه خودکار پیشنهاد می‌شود (تاریخچهٔ قیمت، و اگر
         // نبود، قیمت فروش تعریف کالا) و فیلد برای ویرایش دستی باز می‌ماند.
         var invoiceDate = date?.Date;
@@ -3344,6 +3372,40 @@
     /// کاربر هرگز بازنویسی نمی‌شود (فراخوان‌ها قبل از این بررسی می‌کنند).
     /// </summary>
     /// <remarks>با انتخاب کالا، تاریخچهٔ بهای تمام‌شده هم برای ستون سود گرفته می‌شود.</remarks>
+    // ================= نرخ دلار فاکتور =================
+    // نرخ روز از تنظیمات خوانده می‌شود ولی برای هر فاکتور قابل ویرایش است؛ همان عددی که
+    // هنگام تبدیل قیمت دلاری استفاده شده در سطر نوشته می‌شود تا بعداً قابل بازبینی باشد.
+    private string dollarRateText = "";
+    private string dollarRateLiveText = "";
+
+    /// <summary>نرخ مؤثر این فاکتور (۰ = تعیین‌نشده).</summary>
+    private decimal DollarRateValue =>
+        decimal.TryParse((dollarRateText ?? "").Replace(",", "").Replace("٬", "").Trim(),
+            System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0
+            ? v : 0m;
+
+    private void OnDollarRateInput(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? "";
+        dollarRateText = new string(raw.Where(ch => char.IsDigit(ch) || ch == '.' || ch == ',' || ch == '٬').ToArray());
+    }
+
+    private void UseLiveDollarRate() => dollarRateText = dollarRateLiveText;
+
+    private async Task LoadDollarRateAsync()
+    {
+        try
+        {
+            var current = await DollarApi.GetCurrentAsync();
+            if (current is { Rate: > 0 })
+            {
+                dollarRateLiveText = current.Rate.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                if (string.IsNullOrWhiteSpace(dollarRateText)) dollarRateText = dollarRateLiveText;
+            }
+        }
+        catch { /* نبود نرخ نباید فرم فاکتور را بشکند؛ قیمت دستی می‌ماند */ }
+    }
+
     private void ApplySuggestedUnitPrice(LineVm l, Product? p, decimal? price, bool catalogFallback)
     {
         l.PriceNotice = null;

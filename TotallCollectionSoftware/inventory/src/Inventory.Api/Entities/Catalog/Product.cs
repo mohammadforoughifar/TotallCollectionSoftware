@@ -13,6 +13,12 @@ public class Product : ICompanyOwned
     [MaxLength(100)] public string? Barcode { get; set; }
     public decimal SalePrice { get; set; }
     public decimal PurchasePrice { get; set; }
+
+    /// <summary>
+    /// قیمت فروش دلاری (اختیاری). اگر پر باشد، در فرم فاکتور قیمت ریالی از
+    /// «PriceUsd × نرخ روز دلار» محاسبه و در سطر فاکتور قابل ویرایش است.
+    /// </summary>
+    public decimal? PriceUsd { get; set; }
     /// <summary>پیش‌فرض ارزش افزوده برای فاکتور خرید/فروش؛ مستقل از نرخ درصدی سامانه مودیان.</summary>
     public decimal? InvoiceVatValue { get; set; }
     public decimal ReorderPoint { get; set; }

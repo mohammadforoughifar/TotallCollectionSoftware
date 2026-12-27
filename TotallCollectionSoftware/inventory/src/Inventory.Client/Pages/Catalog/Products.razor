@@ -380,6 +380,12 @@
                     <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString(), fSale))" inputmode="numeric" dir="ltr" placeholder="۰" />
                 </div>
                 <div class="pf-field">
+                    <label class="form-label">قیمت دلاری <span class="pf-unit-tag">$</span></label>
+                    <input class="form-control num" value="@fPriceUsd" @oninput="e => fPriceUsd = PurchaseSalePriceInput.Format(e.Value?.ToString(), fPriceUsd)"
+                           inputmode="decimal" dir="ltr" placeholder="0" />
+                    <small class="text-muted" style="font-size:11px">در فاکتور با نرخ روز دلار به ریال تبدیل می‌شود</small>
+                </div>
+                <div class="pf-field">
                     <label class="form-label">ارزش افزوده <span class="pf-unit-tag">٪</span></label>
                     <input class="form-control num" value="@fVat" @oninput="@(e => fVat = FormatMoney(e.Value))"
                            inputmode="decimal" dir="ltr" placeholder="۰" />
@@ -605,6 +611,8 @@
     private Product form = new();
     private bool showModal, saving, initialQuantityEditable = true, initialQuantityManagedByOpeningBalance;
     private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "", fVat = "0";
+    /// <summary>قیمت دلاری کالا (اختیاری) — در فاکتور با نرخ روز تبدیل می‌شود.</summary>
+    private string fPriceUsd = "";
     private string originalFInitial = "";
     private bool editing => form.Id != 0;
 
@@ -988,6 +996,7 @@
         initialQuantityEditable = true;
         initialQuantityManagedByOpeningBalance = false;
         fSale = fPurchase = fReorder = fMax = fInitial = "";
+        fPriceUsd = "";
         originalFInitial = fInitial;
         fVat = "0";
         prodWarehouseIdStr = "";
@@ -1020,6 +1029,8 @@
             categories.Add(new ProductCategory { Name = details.Category });
         // Do not round a pre-existing fractional price merely by opening the editor.
         fSale = Fa.MoneyExact(details.SalePrice); fPurchase = Fa.MoneyExact(details.PurchasePrice);
+        fPriceUsd = details.PriceUsd is decimal pu && pu > 0
+            ? pu.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "";
         fReorder = Fa.Digits(details.ReorderPoint.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
         fMax = Fa.Digits(details.MaxStock.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
         fInitial = details.InitialQuantity is > 0
@@ -1278,6 +1289,9 @@
 
             form.SalePrice = salePrice;
             form.PurchasePrice = purchasePrice;
+            form.PriceUsd = decimal.TryParse((fPriceUsd ?? "").Replace(",", "").Replace("٬", "").Trim(),
+                System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var priceUsd) && priceUsd > 0
+                ? decimal.Round(priceUsd, 4) : null;
             form.ReorderPoint = reorder;
             form.MaxStock = maxStock;
             form.WarehouseId = assignedWarehouseId;
