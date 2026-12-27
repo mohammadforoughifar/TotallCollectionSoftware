@@ -50,6 +50,16 @@
          استفاده می‌کند اما این فایل‌ها هم باید برای مسیر «فایل ثبت‌شده» موجود باشند. -->
     <Content Update="wwwroot/uploads/letterheads/**/*"
              CopyToPublishDirectory="PreserveNewest" />
+    <!-- آپلودهای زمان اجرا (امضا/مهر کاربران) دارایی build نیستند.
+         هر بار کاربر امضا یا مهرش را جایگزین می‌کند، فایل قبلی حذف می‌شود؛ ولی فهرست
+         Static Web Assets که در پوشهٔ obj ساخته شده همچنان به فایل غایب اشاره می‌کند و
+         بیلد با «No file exists for the asset at either location …» شکست می‌خورد.
+         این دو پوشه از فهرست Content خارج می‌شوند (در زمان اجرا از مسیر API خوانده
+         می‌شوند، نه به‌عنوان دارایی استاتیک) و فقط برای publish کپی می‌شوند. -->
+    <Content Remove="wwwroot/uploads/UserSignatures/**;wwwroot/uploads/UserStamps/**" />
+    <None Include="wwwroot/uploads/UserSignatures/**;wwwroot/uploads/UserStamps/**"
+          CopyToPublishDirectory="PreserveNewest" />
+
     <!-- appsettings.Development فقط برای توسعه است؛ در انتشار منتشر نشود -->
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
