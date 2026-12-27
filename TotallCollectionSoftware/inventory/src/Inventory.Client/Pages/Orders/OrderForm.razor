@@ -486,6 +486,8 @@
             @if (Type == TransactionType.Sale)
             {
                 <div class="invoice-price-hint"><i class="bi bi-clock-history"></i> تغییر تاریخ، قیمت سطرهای موجود را خودکار عوض نمی‌کند.</div>
+                @if (dollarEnabled)
+                {
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2" style="font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px">
                     <i class="bi bi-currency-dollar" aria-hidden="true"></i>
                     <span>نرخ دلار این فاکتور:</span>
@@ -505,6 +507,7 @@
                     }
                     <span class="ms-auto text-muted">کالاهای دارای «قیمت دلاری» با همین نرخ به ریال تبدیل می‌شوند.</span>
                 </div>
+                }
             }
             <div data-order-entry class="@(UseInvoiceWizard ? (Type == TransactionType.Sale ? "purchase-items sale-items" : "purchase-items") : "")">
                 <table class="table table-hover align-middle mb-0">
@@ -3334,7 +3337,7 @@
         }
         // کالای دارای «قیمت دلاری»: قیمت ریالی = قیمت دلاری × نرخ دلار همین فاکتور.
         // فیلد قیمت همچنان قابل ویرایش است و نرخ هم بالای جدول عوض می‌شود.
-        if (p.PriceUsd is decimal priceUsd && priceUsd > 0 && DollarRateValue > 0)
+        if (dollarEnabled && p.PriceUsd is decimal priceUsd && priceUsd > 0 && DollarRateValue > 0)
         {
             ApplySuggestedUnitPrice(l, p, decimal.Round(priceUsd * DollarRateValue, 0), catalogFallback: true);
             l.PriceFromUsd = true;
@@ -3414,10 +3417,18 @@
 
     private void UseLiveDollarRate() => dollarRateText = dollarRateLiveText;
 
+    /// <summary>آیا بخش دلار برای شرکت فعال روشن است؟ (تنظیمات فروشگاهی ← بخش دلار)</summary>
+    private bool dollarEnabled;
+
     private async Task LoadDollarRateAsync()
     {
         try
         {
+            // سوئیچ هر شرکت: اگر خاموش باشد، نوار نرخ و تبدیل دلاری در این فرم اصلاً نمی‌آید.
+            var shop = await PrintSettingsClient.GetAsync();
+            dollarEnabled = shop.DollarEnabled;
+            if (!dollarEnabled) return;
+
             var current = await DollarApi.GetCurrentAsync();
             if (current is { Rate: > 0 })
             {

@@ -27,8 +27,15 @@ public interface IDollarRateService
 
 public class DollarRateService : IDollarRateService
 {
-    /// <summary>آدرس پیش‌فرض: نرخ بین‌المللی بدون کلید. برای بازار آزاد، آدرس/کلید را در تنظیمات عوض کنید.</summary>
-    public const string DefaultApiUrl = "https://open.er-api.com/v6/latest/USD";
+    /// <summary>
+    /// آدرس پیش‌فرض: نقطهٔ دادهٔ خودِ tgju.org که همان جدول‌های سایت را تغذیه می‌کند
+    /// (بدون کلید، نرخ <b>بازار آزاد</b> به ریال، به‌روزرسانی در حد ثانیه).
+    /// tgju API رسمی/مستند ندارد؛ این همان endpointی است که خودِ سایت استفاده می‌کند و
+    /// ممکن است بدون اطلاع تغییر کند — برای همین آدرس در تنظیمات قابل تغییر است و
+    /// هاست آینه (call1 → call) به‌صورت خودکار امتحان می‌شود.
+    /// جایگزین بین‌المللی (نرخ رسمی): https://open.er-api.com/v6/latest/USD
+    /// </summary>
+    public const string DefaultApiUrl = "https://call1.tgju.org/ajax.json";
 
     // بازهٔ پذیرش نرخ — جلوی ثبت اشتباهی (مثلاً تومان به‌جای ریال یا یک عدد بی‌معنا) را می‌گیرد.
     private const decimal MinSane = 1_000m;
@@ -99,28 +106,47 @@ public class DollarRateService : IDollarRateService
         var settings = await GetSettingsAsync(ct);
         var url = string.IsNullOrWhiteSpace(settings.ApiUrl) ? DefaultApiUrl : settings.ApiUrl!.Trim();
 
-        string json = "";
-        string? fetchError = null;
-        try
+        // tgju دو هاست آینه دارد؛ اگر یکی جواب نداد دیگری امتحان می‌شود.
+        var candidates = new List<string> { url };
+        if (url.Contains("tgju.org", StringComparison.OrdinalIgnoreCase))
         {
-            var client = _http.CreateClient("dollar");
-            using var resp = await client.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode)
-                fetchError = $"سرویس نرخ ارز پاسخ {(int)resp.StatusCode} داد.";
-            else
-                json = await resp.Content.ReadAsStringAsync(ct);
-        }
-        catch (OperationCanceledException)
-        {
-            throw new Exception("دریافت نرخ دلار زمان‌بر شد و لغو شد. اتصال اینترنت سرور را بررسی کنید یا نرخ را دستی ثبت کنید.");
-        }
-        catch (HttpRequestException ex)
-        {
-            fetchError = ex.Message;
+            if (url.Contains("//call1.", StringComparison.OrdinalIgnoreCase))
+                candidates.Add(url.Replace("//call1.", "//call.", StringComparison.OrdinalIgnoreCase));
+            else if (url.Contains("//call.", StringComparison.OrdinalIgnoreCase))
+                candidates.Add(url.Replace("//call.", "//call1.", StringComparison.OrdinalIgnoreCase));
         }
 
-        if (fetchError != null)
-            throw new Exception($"دریافت نرخ دلار از API ناموفق بود: {fetchError} — آدرس: {url} — اگر سرور به اینترنت دسترسی ندارد، نرخ را دستی ثبت کنید.");
+        string json = "";
+        string? usedUrl = null;
+        string? fetchError = null;
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                var client = _http.CreateClient("dollar");
+                using var resp = await client.GetAsync(candidate, ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    fetchError = $"پاسخ {(int)resp.StatusCode}";
+                    continue;
+                }
+                json = await resp.Content.ReadAsStringAsync(ct);
+                usedUrl = candidate;
+                fetchError = null;
+                break;
+            }
+            catch (OperationCanceledException)
+            {
+                throw new Exception("دریافت نرخ دلار زمان‌بر شد و لغو شد. اتصال اینترنت سرور را بررسی کنید یا نرخ را دستی ثبت کنید.");
+            }
+            catch (HttpRequestException ex)
+            {
+                fetchError = ex.Message;
+            }
+        }
+
+        if (usedUrl == null)
+            throw new Exception($"دریافت نرخ دلار از API ناموفق بود: {fetchError ?? "بدون پاسخ"} — آدرس: {url} — اگر سرور به اینترنت دسترسی ندارد، نرخ را دستی ثبت کنید.");
 
         var parsed = ExtractRate(json);
         if (parsed is not decimal rate || rate < MinSane || rate > MaxSane)
@@ -130,7 +156,7 @@ public class DollarRateService : IDollarRateService
         {
             Rate = decimal.Round(rate, 4),
             Source = "auto",
-            SourceDetail = url,
+            SourceDetail = usedUrl,
             CreatedAt = DateTime.Now,
             CreatedByUserId = userId,
             CreatedByName = userName
@@ -179,6 +205,10 @@ public class DollarRateService : IDollarRateService
             var root = doc.RootElement;
             var paths = new[]
             {
+                // tgju.org — نقطهٔ دادهٔ خود سایت: {"current":{"price_dollar_rl":{"p":"2,862,000",...}}}
+                new[] { "current", "price_dollar_rl", "p" },
+                new[] { "current", "price_dollar_rl" },
+                new[] { "price_dollar_rl", "p" },
                 new[] { "rates", "IRR" },
                 new[] { "conversion_rates", "IRR" },
                 new[] { "data", "rates", "IRR" },
@@ -209,12 +239,30 @@ public class DollarRateService : IDollarRateService
         }
 
         if (current.ValueKind == JsonValueKind.Number) { value = current.GetDecimal(); return true; }
-        if (current.ValueKind == JsonValueKind.String &&
-            decimal.TryParse(current.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed))
+        if (current.ValueKind == JsonValueKind.String && TryParseLoose(current.GetString(), out var parsed))
         {
             value = parsed;
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// خواندن عدد از رشتهٔ «۲٬۸۶۲٬۰۰۰» یا «2,862,000» — tgju قیمت را با جداکنندهٔ هزارگان
+    /// و رقم فارسی برمی‌گرداند، پس Parse ساده شکست می‌خورد.
+    /// </summary>
+    private static bool TryParseLoose(string? text, out decimal value)
+    {
+        value = 0m;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var sb = new System.Text.StringBuilder(text.Length);
+        foreach (var ch in text)
+        {
+            if (ch >= '۰' && ch <= '۹') sb.Append((char)('0' + (ch - '۰')));
+            else if (ch >= '٠' && ch <= '٩') sb.Append((char)('0' + (ch - '٠')));
+            else if (char.IsDigit(ch) || ch == '.') sb.Append(ch);
+            else if (ch == '٫') sb.Append('.');
+        }
+        return decimal.TryParse(sb.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out value);
     }
 }

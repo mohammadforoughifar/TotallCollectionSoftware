@@ -38,6 +38,24 @@ else
             }
         </div>
     </section>
+    <section class="card mb-3">
+        <div class="card-header d-flex align-items-center gap-2"><i class="bi bi-currency-dollar"></i> بخش دلار (به‌تفکیک هر شرکت)</div>
+        <div class="card-body">
+            <label class="form-check d-flex align-items-center gap-2 mb-2">
+                <input type="checkbox" class="form-check-input" checked="@dollarEnabled" disabled="@(!CanManage || busy)"
+                       @onchange="e => dollarEnabled = e.Value is bool b && b" />
+                <span class="fw-bold">فعال‌سازی قیمت‌گذاری دلاری برای این شرکت</span>
+            </label>
+            <p class="text-muted small mb-2">
+                با فعال‌شدن: در فرم کالا کادر «قیمت دلاری» و در فاکتور فروش نوار «نرخ دلار این فاکتور» نمایش داده می‌شود و
+                قیمت ریالی هر کالا از <b>قیمت دلاری × نرخ</b> حساب می‌شود. با خاموش‌بودن، هیچ‌کدام از این‌ها دیده نمی‌شود.
+            </p>
+            <div class="d-flex gap-2 align-items-center">
+                <a class="btn btn-sm btn-outline-secondary" href="settings/dollar"><i class="bi bi-graph-up"></i> نرخ دلار، به‌روزرسانی و تاریخچه</a>
+                <span class="text-muted small">پس از تغییر سوئیچ، دکمهٔ «ذخیره تنظیمات» پایین صفحه را بزنید.</span>
+            </div>
+        </div>
+    </section>
     <div class="shop-print-layout">
         <section class="card"><div class="card-header">کارت‌ها و شباهای فروشنده</div><div class="card-body">
             <p class="text-muted">شماره کارت ۱۶ رقم و شبا ۲۴ رقم بدون IR است. مالکیت و صحت بانکی حساب بررسی نمی‌شود.</p>
@@ -107,7 +125,13 @@ else
         catch (Exception ex) { visitorError = ex.Message; }
         finally { visitorBusy = false; }
     }
-    private void SetRows(ShopPrintSettingsDto value) { rows = value.Banks.Select(b => new BankRow { Card = b.Card, Iban = b.Iban.StartsWith("IR") ? b.Iban[2..] : b.Iban }).ToList(); if (rows.Count == 0) rows.Add(new()); }
+    private bool dollarEnabled;
+    private void SetRows(ShopPrintSettingsDto value)
+    {
+        dollarEnabled = value.DollarEnabled;
+        rows = value.Banks.Select(b => new BankRow { Card = b.Card, Iban = b.Iban.StartsWith("IR") ? b.Iban[2..] : b.Iban }).ToList();
+        if (rows.Count == 0) rows.Add(new());
+    }
     private static bool Digits(string value, int count) => value.Length == count && value.All(c => c >= '0' && c <= '9');
     private bool InvalidCard(BankRow row) => row.Card.Length > 0 && (!Digits(row.Card, 16) || rows.Count(r => r.Card == row.Card) > 1);
     private bool InvalidIban(BankRow row) => row.Iban.Length > 0 && (!Digits(row.Iban, 24) || rows.Count(r => r.Iban == row.Iban) > 1);
@@ -126,7 +150,7 @@ else
         if (!CanManage || busy) return;
         try
         {
-            var value = ShopPrintBankRules.Validate(new() { Banks = rows.Select(r => new ShopPrintBankDto { Card = r.Card, Iban = r.Iban }).ToList() });
+            var value = ShopPrintBankRules.Validate(new() { Banks = rows.Select(r => new ShopPrintBankDto { Card = r.Card, Iban = r.Iban }).ToList(), DollarEnabled = dollarEnabled });
             busy = true; error = null;
             SetRows(await SettingsClient.SaveAsync(value)); Toast.Success("تنظیمات چاپ ذخیره شد.");
         }

@@ -9,6 +9,9 @@ public class ShopPrintBankDto
 public class ShopPrintSettingsDto
 {
     public List<ShopPrintBankDto> Banks { get; set; } = new();
+
+    /// <summary>فعال‌بودن بخش دلار برای شرکت فعال (قیمت دلاری کالا و تبدیل در فاکتور).</summary>
+    public bool DollarEnabled { get; set; }
 }
 /// <summary>Shop-only digit/length validation; does not verify banking checksum or ownership.</summary>
 public static class ShopPrintBankRules

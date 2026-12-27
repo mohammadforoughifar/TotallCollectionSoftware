@@ -135,9 +135,21 @@ else
                     </button>
                 </div>
             </div>
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                <span class="small text-muted">پیش‌تنظیم:</span>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="UseTgjuPreset">
+                    <i class="bi bi-graph-up-arrow"></i> tgju.org — دلار آزاد
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="UseOpenErPreset">
+                    <i class="bi bi-globe2"></i> open.er-api — نرخ رسمی
+                </button>
+            </div>
             <div class="small text-muted mt-2">
-                پیش‌فرض: <code dir="ltr">https://open.er-api.com/v6/latest/USD</code> — این سرویس نرخ رسمی/بین‌المللی می‌دهد.
-                اگر نرخ بازار آزاد می‌خواهید، آدرس سرویس ایرانی (با کلید در آدرس) را اینجا بگذارید.
+                <b>tgju.org</b> نرخ <b>بازار آزاد</b> را به ریال می‌دهد
+                (<code dir="ltr">https://call1.tgju.org/ajax.json</code>). tgju API رسمی و مستند ندارد؛ این همان نقطه‌ای است
+                که جدول‌های خود سایت را تغذیه می‌کند، پس ممکن است بدون اطلاع تغییر کند. اگر هاست
+                <code dir="ltr">call1</code> جواب نداد، هاست آینهٔ <code dir="ltr">call</code> خودکار امتحان می‌شود.
+                <b>open.er-api.com</b> نرخ رسمی/بین‌المللی است (حدود ۴۲٬۰۰۰ ریال) و برای فروش مناسب نیست.
             </div>
         </div>
     </div>
@@ -277,6 +289,9 @@ else
         catch (Exception ex) { Toast.Error(ex.Message); }
         finally { busy = false; }
     }
+
+    private void UseTgjuPreset() => settings.ApiUrl = "https://call1.tgju.org/ajax.json";
+    private void UseOpenErPreset() => settings.ApiUrl = "https://open.er-api.com/v6/latest/USD";
 
     private async Task SaveSettingsAsync()
     {

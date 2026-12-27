@@ -65,14 +65,21 @@ CREATE TABLE IF NOT EXISTS DollarRates(
     {
         if (db.Database.IsSqlite())
         {
-            if (await ColumnExistsAsync(db, "Products", "PriceUsd")) return;
-            await SafeAsync(db, "ALTER TABLE Products ADD COLUMN PriceUsd TEXT NULL;");
+            if (!await ColumnExistsAsync(db, "Products", "PriceUsd"))
+                await SafeAsync(db, "ALTER TABLE Products ADD COLUMN PriceUsd TEXT NULL;");
+            if (!await ColumnExistsAsync(db, "ShopPrintSettings", "DollarEnabled"))
+                await SafeAsync(db, "ALTER TABLE ShopPrintSettings ADD COLUMN DollarEnabled INTEGER NOT NULL DEFAULT 0;");
             return;
         }
 
         await SafeAsync(db, @"
 IF OBJECT_ID(N'dbo.Products', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Products', N'PriceUsd') IS NULL
     ALTER TABLE dbo.Products ADD PriceUsd decimal(18,4) NULL;");
+
+        // سوئیچ «دلار» به‌تفکیک شرکت در تنظیمات فروشگاهی
+        await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.ShopPrintSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.ShopPrintSettings', N'DollarEnabled') IS NULL
+    ALTER TABLE dbo.ShopPrintSettings ADD DollarEnabled bit NOT NULL DEFAULT(0);");
     }
 
     private static async Task<bool> ColumnExistsAsync(AppDbContext db, string table, string column)

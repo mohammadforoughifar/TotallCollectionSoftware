@@ -8,6 +8,7 @@
 @inject LayoutState Layout
 @inject IJSRuntime JS
 @inject ApiOptions ApiCfg
+@inject IShopPrintSettingsClient ShopSettings
 @using Inventory.Client.Pages.Orders
 @using Inventory.Shared.Warehousing
 
@@ -379,12 +380,15 @@
                     <label class="form-label">@(form.IsService ? "قیمت خدمت" : "قیمت فروش") <span class="pf-unit-tag">ریال</span> <span class="text-danger">@(form.IsService ? "*" : "")</span></label>
                     <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString(), fSale))" inputmode="numeric" dir="ltr" placeholder="۰" />
                 </div>
-                <div class="pf-field">
-                    <label class="form-label">قیمت دلاری <span class="pf-unit-tag">$</span></label>
-                    <input class="form-control num" value="@fPriceUsd" @oninput="e => fPriceUsd = PurchaseSalePriceInput.Format(e.Value?.ToString(), fPriceUsd)"
-                           inputmode="decimal" dir="ltr" placeholder="0" />
-                    <small class="text-muted" style="font-size:11px">در فاکتور با نرخ روز دلار به ریال تبدیل می‌شود</small>
-                </div>
+                @if (dollarEnabled)
+                {
+                    <div class="pf-field">
+                        <label class="form-label">قیمت دلاری <span class="pf-unit-tag">$</span></label>
+                        <input class="form-control num" value="@fPriceUsd" @oninput="e => fPriceUsd = PurchaseSalePriceInput.Format(e.Value?.ToString(), fPriceUsd)"
+                               inputmode="decimal" dir="ltr" placeholder="0" />
+                        <small class="text-muted" style="font-size:11px">در فاکتور با نرخ روز دلار به ریال تبدیل می‌شود</small>
+                    </div>
+                }
                 <div class="pf-field">
                     <label class="form-label">ارزش افزوده <span class="pf-unit-tag">٪</span></label>
                     <input class="form-control num" value="@fVat" @oninput="@(e => fVat = FormatMoney(e.Value))"
@@ -613,6 +617,8 @@
     private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "", fVat = "0";
     /// <summary>قیمت دلاری کالا (اختیاری) — در فاکتور با نرخ روز تبدیل می‌شود.</summary>
     private string fPriceUsd = "";
+    /// <summary>بخش دلار برای این شرکت روشن است؟ (تنظیمات فروشگاهی)</summary>
+    private bool dollarEnabled;
     private string originalFInitial = "";
     private bool editing => form.Id != 0;
 
@@ -681,6 +687,7 @@
     {
         Layout.SetTitle("کالاها");
         await LoadLookups();
+        try { dollarEnabled = (await ShopSettings.GetAsync()).DollarEnabled; } catch { dollarEnabled = false; }
         await Load();
     }
 

@@ -26,7 +26,7 @@ public class ShopPrintSettingsController : ControllerBase
         if (!await Allowed(false)) return Forbid();
         if (_db.ActiveCompanyId is not > 0) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
         var row = await _db.ShopPrintSettings.AsNoTracking().SingleOrDefaultAsync(x => x.CompanyId == _db.ActiveCompanyId);
-        return Ok(new ShopPrintSettingsDto { Banks = row is null ? new() : JsonSerializer.Deserialize<List<ShopPrintBankDto>>(row.BanksJson) ?? new() });
+        return Ok(new ShopPrintSettingsDto { Banks = row is null ? new() : JsonSerializer.Deserialize<List<ShopPrintBankDto>>(row.BanksJson) ?? new(), DollarEnabled = row?.DollarEnabled ?? false });
     }
     [HttpPut]
     public async Task<ActionResult<ShopPrintSettingsDto>> Save(ShopPrintSettingsDto dto)
@@ -39,6 +39,9 @@ public class ShopPrintSettingsController : ControllerBase
         var row = await _db.ShopPrintSettings.SingleOrDefaultAsync(x => x.CompanyId == _db.ActiveCompanyId);
         if (row is null) { row = new() { CompanyId = _db.ActiveCompanyId }; _db.ShopPrintSettings.Add(row); }
         row.BanksJson = JsonSerializer.Serialize(normalized.Banks);
+        // سوئیچ دلار جزو قواعد اعتبارسنجی بانک نیست؛ جداگانه ذخیره می‌شود.
+        row.DollarEnabled = dto.DollarEnabled;
+        normalized.DollarEnabled = dto.DollarEnabled;
         await _db.SaveChangesAsync();
         return Ok(normalized);
     }
