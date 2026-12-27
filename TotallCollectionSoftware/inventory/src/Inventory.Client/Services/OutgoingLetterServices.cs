@@ -103,7 +103,8 @@ public interface IOutgoingLetterService
     /// دریافت PDF چاپ نامه روی سربرگ — size: A4 یا A5
     /// withCopy: true = نسخهٔ «با رونوشت»، false = نسخهٔ «بدون رونوشت»
     /// </summary>
-    Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default);
+    Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default,
+        bool useActiveCompanyLetterhead = false);
     /// <summary>
     /// پیش‌نمایش چاپ با تصویر امضا/مهرِ خودِ کاربر (بدون ثبت امضا).
     /// <paramref name="signMode"/>: ۱ امضا · ۲ مهر · ۳ هر دو.
@@ -490,15 +491,20 @@ public class OutgoingLetterService : IOutgoingLetterService
         GetPrintPdfCoreAsync(letterId, size, withCopy: true, withMargin: true, withLetterhead, cancellationToken,
             previewInkUserId: _auth.UserId, previewSignMode: signMode);
 
-    public Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default) =>
-        GetPrintPdfCoreAsync(letterId, size, withCopy, withMargin, withLetterhead, cancellationToken);
+    public Task<byte[]> GetPrintPdfAsync(int letterId, string size, bool withCopy = true, bool withMargin = true, bool withLetterhead = true, CancellationToken cancellationToken = default,
+        bool useActiveCompanyLetterhead = false) =>
+        GetPrintPdfCoreAsync(letterId, size, withCopy, withMargin, withLetterhead, cancellationToken,
+            useActiveCompanyLetterhead: useActiveCompanyLetterhead);
 
     private async Task<byte[]> GetPrintPdfCoreAsync(int letterId, string size, bool withCopy, bool withMargin,
-        bool withLetterhead, CancellationToken cancellationToken, int previewInkUserId = 0, int previewSignMode = 0)
+        bool withLetterhead, CancellationToken cancellationToken, int previewInkUserId = 0, int previewSignMode = 0,
+        bool useActiveCompanyLetterhead = false)
     {
         var url = $"api/outgoing-letters/{letterId}/print?size={Uri.EscapeDataString(size)}&withCopy={(withCopy ? "true" : "false")}&withMargin={(withMargin ? "true" : "false")}&withLetterhead={(withLetterhead ? "true" : "false")}";
         if (previewInkUserId > 0)
             url += $"&previewInkUserId={previewInkUserId}&previewSignMode={previewSignMode}";
+        if (useActiveCompanyLetterhead)
+            url += "&useActiveCompanyLetterhead=true";
         using var req = new HttpRequestMessage(HttpMethod.Get, _api.BuildUrl(url));
         if (!string.IsNullOrWhiteSpace(_auth.Token))
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _auth.Token);

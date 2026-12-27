@@ -539,7 +539,8 @@ public class OutgoingLettersController : RbacControllerBase
     [HttpGet("{id:int}/print")]
     public async Task<IActionResult> Print(int id, [FromQuery] string size = "A4", [FromQuery] bool withCopy = true,
         [FromQuery] bool withMargin = true, [FromQuery] bool withLetterhead = true,
-        [FromQuery] int previewInkUserId = 0, [FromQuery] int previewSignMode = 0)
+        [FromQuery] int previewInkUserId = 0, [FromQuery] int previewSignMode = 0,
+        [FromQuery] bool useActiveCompanyLetterhead = false)
     {
         var accessTimer = Stopwatch.StartNew();
         // چه کسانی می‌توانند چاپ بگیرند؟
@@ -589,7 +590,9 @@ public class OutgoingLettersController : RbacControllerBase
             pdf = await _print.GeneratePdfAsync(id, size, withCopy, withMargin, withLetterhead,
                 requireSignatures: false,
                 previewInkUserId: isPreviewLetter ? previewInkUserId : 0,
-                previewSignMode: isPreviewLetter ? previewSignMode : 0);
+                previewSignMode: isPreviewLetter ? previewSignMode : 0,
+                // پیش‌نمایش صفحهٔ نمایش نامه: سربرگ شرکت فعالِ کاربر (پیش‌فرض چاپ: شرکت خودِ نامه)
+                useActiveCompanyLetterhead: useActiveCompanyLetterhead);
         }
         catch (RequiredCompanyLetterheadPrintException ex)
         {
