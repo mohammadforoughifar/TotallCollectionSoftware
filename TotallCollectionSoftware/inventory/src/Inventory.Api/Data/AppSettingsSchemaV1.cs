@@ -44,6 +44,14 @@ IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSetti
         await SafeAsync(db, @"
 IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSettings', N'KavenegarSdkSendEnabled') IS NULL
     ALTER TABLE dbo.AppSettings ADD KavenegarSdkSendEnabled bit NOT NULL DEFAULT(0);");
+
+        await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSettings', N'DollarApiUrl') IS NULL
+    ALTER TABLE dbo.AppSettings ADD DollarApiUrl nvarchar(300) NULL;");
+
+        await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSettings', N'DollarAutoRefreshHours') IS NULL
+    ALTER TABLE dbo.AppSettings ADD DollarAutoRefreshHours int NOT NULL DEFAULT(12);");
     }
 
     // ==================== SQLite ====================
@@ -65,6 +73,12 @@ IF OBJECT_ID(N'dbo.AppSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.AppSetti
 
         if (!await ColumnExistsAsync(db, "AppSettings", "KavenegarSdkSendEnabled"))
             await SafeAsync(db, "ALTER TABLE AppSettings ADD COLUMN KavenegarSdkSendEnabled INTEGER NOT NULL DEFAULT 0;");
+
+        if (!await ColumnExistsAsync(db, "AppSettings", "DollarApiUrl"))
+            await SafeAsync(db, "ALTER TABLE AppSettings ADD COLUMN DollarApiUrl TEXT NULL;");
+
+        if (!await ColumnExistsAsync(db, "AppSettings", "DollarAutoRefreshHours"))
+            await SafeAsync(db, "ALTER TABLE AppSettings ADD COLUMN DollarAutoRefreshHours INTEGER NOT NULL DEFAULT 12;");
     }
 
     private static async Task<bool> ColumnExistsAsync(AppDbContext db, string table, string column)

@@ -1,0 +1,39 @@
+using Inventory.Shared.Dtos;
+
+namespace Inventory.Client.Services;
+
+/// <summary>دسترسی کلاینت به نرخ دلار (تنظیمات + نرخ جاری برای فاکتور).</summary>
+public interface IDollarRateApi
+{
+    Task<DollarRateDto?> GetCurrentAsync();
+    Task<List<DollarRateDto>> GetHistoryAsync(int take = 30);
+    Task<DollarRateDto> SetManualAsync(decimal rate, string? note);
+    Task<DollarRateDto> RefreshAsync();
+    Task<DollarSettingsDto> GetSettingsAsync();
+    Task<DollarSettingsDto> SaveSettingsAsync(DollarSettingsDto dto);
+}
+
+public class DollarRateApi : IDollarRateApi
+{
+    private readonly IApiClient _api;
+    public DollarRateApi(IApiClient api) => _api = api;
+
+    public Task<DollarRateDto?> GetCurrentAsync() =>
+        _api.GetAsync<DollarRateDto?>("api/dollar/current");
+
+    public Task<List<DollarRateDto>> GetHistoryAsync(int take = 30) =>
+        _api.GetAsync<List<DollarRateDto>>($"api/dollar/history?take={take}");
+
+    public Task<DollarRateDto> SetManualAsync(decimal rate, string? note) =>
+        _api.PostAsync<DollarRateDto>("api/dollar/manual", new SetDollarRateDto { Rate = rate, Note = note });
+
+    // دریافت از API بیرونی می‌تواند چند ثانیه طول بکشد؛ از سقف زمانی بلند استفاده می‌شود.
+    public Task<DollarRateDto> RefreshAsync() =>
+        _api.PostLongAsync<DollarRateDto>("api/dollar/refresh");
+
+    public Task<DollarSettingsDto> GetSettingsAsync() =>
+        _api.GetAsync<DollarSettingsDto>("api/dollar/settings");
+
+    public Task<DollarSettingsDto> SaveSettingsAsync(DollarSettingsDto dto) =>
+        _api.PutAsync<DollarSettingsDto>("api/dollar/settings", dto);
+}

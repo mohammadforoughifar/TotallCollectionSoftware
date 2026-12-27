@@ -1,0 +1,292 @@
+@page "/settings/dollar"
+@using Inventory.Shared.Dtos
+@inject IDollarRateApi DollarApi
+@inject IToastService Toast
+@inject IAuthState Auth
+
+<PageTitle>نرخ دلار</PageTitle>
+
+<div class="page-head mb-4">
+    <div>
+        <h1 class="mb-1">نرخ دلار</h1>
+        <p class="lead text-muted">نرخ روز از API، ثبت دستی نرخ بازار آزاد و تاریخچهٔ نرخ‌ها</p>
+    </div>
+</div>
+
+@if (!CanSee)
+{
+    <div class="alert alert-warning">برای دیدن این بخش به مجوز «دلار ← مشاهده» نیاز دارید.</div>
+}
+else if (loading)
+{
+    <div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></div>
+}
+else
+{
+    @* ===================== نرخ جاری ===================== *@
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body">
+            <div class="d-flex flex-wrap align-items-center gap-4">
+                <div>
+                    <div class="text-muted small mb-1">نرخ جاری هر دلار</div>
+                    @if (current is null)
+                    {
+                        <div class="fs-3 fw-bold text-muted">ثبت نشده</div>
+                    }
+                    else
+                    {
+                        <div class="fs-3 fw-bold num" dir="ltr">@current.Rate.ToString("N0") <small class="fs-6 text-muted">ریال</small></div>
+                        <div class="small text-muted num" dir="ltr">= @((current.Rate / 10m).ToString("N0")) تومان</div>
+                    }
+                </div>
+                <div class="ms-auto text-end">
+                    @if (current is not null)
+                    {
+                        <div class="small">
+                            <span class="badge @(current.Source == "manual" ? "text-bg-warning" : "text-bg-success")">
+                                @(current.Source == "manual" ? "ثبت دستی" : "از API")
+                            </span>
+                        </div>
+                        <div class="small text-muted mt-1">آخرین ثبت: @current.CreatedAt.ToString("yyyy/MM/dd HH:mm")</div>
+                        @if (!string.IsNullOrWhiteSpace(current.CreatedByName))
+                        {
+                            <div class="small text-muted">توسط: @current.CreatedByName</div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        @* ===================== دریافت از API ===================== *@
+        <div class="col-12 col-lg-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <h2 class="fs-6 fw-bold mb-2"><i class="bi bi-cloud-arrow-down"></i> دریافت از API</h2>
+                    <p class="small text-muted mb-2">
+                        از آدرس تنظیم‌شدهٔ زیر نرخ روز خوانده و در تاریخچه ثبت می‌شود. اگر سرور به اینترنت دسترسی ندارد،
+                        از «ثبت نرخ دستی» استفاده کنید.
+                    </p>
+                    @if (!CanUpdate)
+                    {
+                        <div class="small text-muted">برای به‌روزرسانی، مجوز «دلار ← ویرایش» لازم است.</div>
+                    }
+                    else
+                    {
+                        <button class="btn btn-primary" disabled="@busy" @onclick="RefreshFromApiAsync">
+                            @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-arrow-repeat"></i> به‌روزرسانی از API
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+
+        @* ===================== ثبت نرخ دستی ===================== *@
+        <div class="col-12 col-lg-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <h2 class="fs-6 fw-bold mb-2"><i class="bi bi-pencil-square"></i> ثبت نرخ دستی (بازار آزاد)</h2>
+                    @if (!CanUpdate)
+                    {
+                        <div class="small text-muted">برای ثبت نرخ، مجوز «دلار ← ویرایش» لازم است.</div>
+                    }
+                    else
+                    {
+                        <label class="form-label small">نرخ هر دلار به ریال</label>
+                        <div class="input-group mb-2" dir="ltr">
+                            <input class="form-control num" inputmode="numeric" placeholder="1200000"
+                                   value="@manualText" @oninput="OnManualInput" />
+                            <span class="input-group-text">ریال</span>
+                        </div>
+                        @if (ManualPreview is decimal preview && preview > 0)
+                        {
+                            <div class="small text-muted mb-2 num" dir="ltr">= @((preview / 10m).ToString("N0")) تومان</div>
+                        }
+                        <input class="form-control form-control-sm mb-2" placeholder="یادداشت (اختیاری) — مثلاً «نرخ بازار آزاد»"
+                               value="@manualNote" @oninput="e => manualNote = e.Value?.ToString()" />
+                        <button class="btn btn-outline-primary" disabled="@busy" @onclick="SaveManualAsync">
+                            <i class="bi bi-check2"></i> ثبت نرخ
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* ===================== تنظیمات API ===================== *@
+    <div class="card border-0 shadow-sm mt-3">
+        <div class="card-body">
+            <h2 class="fs-6 fw-bold mb-2"><i class="bi bi-gear"></i> تنظیمات دریافت نرخ</h2>
+            <div class="row g-2 align-items-end">
+                <div class="col-12 col-lg-7">
+                    <label class="form-label small">آدرس API نرخ ارز (کلید مورد انتظار در پاسخ: <code dir="ltr">IRR</code>)</label>
+                    <input class="form-control" dir="ltr" value="@settings.ApiUrl" @oninput="e => settings.ApiUrl = e.Value?.ToString()" />
+                </div>
+                <div class="col-12 col-lg-3">
+                    <label class="form-label small">به‌روزرسانی خودکار اگر قدیمی‌تر از (ساعت)</label>
+                    <input type="number" min="0" max="720" class="form-control num" value="@settings.AutoRefreshHours"
+                           @oninput="e => settings.AutoRefreshHours = ParseInt(e.Value?.ToString(), 12)" />
+                </div>
+                <div class="col-12 col-lg-2">
+                    <button class="btn btn-outline-secondary w-100" disabled="@busy" @onclick="SaveSettingsAsync">
+                        <i class="bi bi-save"></i> ذخیره
+                    </button>
+                </div>
+            </div>
+            <div class="small text-muted mt-2">
+                پیش‌فرض: <code dir="ltr">https://open.er-api.com/v6/latest/USD</code> — این سرویس نرخ رسمی/بین‌المللی می‌دهد.
+                اگر نرخ بازار آزاد می‌خواهید، آدرس سرویس ایرانی (با کلید در آدرس) را اینجا بگذارید.
+            </div>
+        </div>
+    </div>
+
+    @* ===================== تاریخچه ===================== *@
+    <div class="card border-0 shadow-sm mt-3">
+        <div class="card-body">
+            <h2 class="fs-6 fw-bold mb-2"><i class="bi bi-clock-history"></i> تاریخچهٔ نرخ‌ها</h2>
+            @if (history.Count == 0)
+            {
+                <div class="text-muted small">هنوز نرخی ثبت نشده است.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th>تاریخ</th>
+                                <th class="text-end">نرخ (ریال)</th>
+                                <th class="text-end">تومان</th>
+                                <th>منبع</th>
+                                <th>ثبت‌کننده</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var h in history)
+                            {
+                                <tr>
+                                    <td class="num" dir="ltr">@h.CreatedAt.ToString("yyyy/MM/dd HH:mm")</td>
+                                    <td class="text-end num" dir="ltr">@h.Rate.ToString("N0")</td>
+                                    <td class="text-end num text-muted" dir="ltr">@((h.Rate / 10m).ToString("N0"))</td>
+                                    <td>
+                                        <span class="badge @(h.Source == "manual" ? "text-bg-warning" : "text-bg-success")">
+                                            @(h.Source == "manual" ? "دستی" : "API")
+                                        </span>
+                                    </td>
+                                    <td class="small text-muted">@h.CreatedByName</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private DollarRateDto? current;
+    private List<DollarRateDto> history = new();
+    private DollarSettingsDto settings = new();
+    private string manualText = "";
+    private string? manualNote;
+
+    private bool CanSee => Auth.IsAdmin || Auth.Has("Dollar.Read") || Auth.Has("Dollar.Update");
+    private bool CanUpdate => Auth.IsAdmin || Auth.Has("Dollar.Update");
+
+    private decimal? ManualPreview =>
+        decimal.TryParse((manualText ?? "").Replace(",", "").Replace("٬", "").Trim(), out var v) ? v : null;
+
+    private static int ParseInt(string? text, int fallback) =>
+        int.TryParse((text ?? "").Trim(), out var v) ? v : fallback;
+
+    private void OnManualInput(ChangeEventArgs e)
+    {
+        // فقط رقم و جداکننده؛ ورودی لاتین ذخیره می‌شود تا Parse همیشه کار کند.
+        var raw = e.Value?.ToString() ?? "";
+        var digits = new string(raw.Where(ch => char.IsDigit(ch) || ch == ',' || ch == '٬').ToArray());
+        manualText = digits;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!CanSee) { loading = false; return; }
+        try
+        {
+            await LoadAllAsync();
+
+            // نرخ قدیمی؟ اگر مجوز داشته باشیم، یک‌بار خودکار به‌روزرسانی می‌کنیم (خطا بی‌صدا).
+            if (CanUpdate && settings.AutoRefreshHours > 0 && settings.LastFetchOk)
+            {
+                var age = current is null ? TimeSpan.MaxValue : DateTime.Now - current.CreatedAt;
+                if (age.TotalHours >= settings.AutoRefreshHours)
+                {
+                    try
+                    {
+                        busy = true;
+                        StateHasChanged();
+                        await DollarApi.RefreshAsync();
+                        await LoadAllAsync();
+                    }
+                    catch { /* بی‌صدا: نرخ دستی جایگزین می‌شود */ }
+                    finally { busy = false; }
+                }
+            }
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { loading = false; }
+    }
+
+    private async Task LoadAllAsync()
+    {
+        current = await DollarApi.GetCurrentAsync();
+        history = await DollarApi.GetHistoryAsync(30);
+        if (CanSee) settings = await DollarApi.GetSettingsAsync();
+        StateHasChanged();
+    }
+
+    private async Task RefreshFromApiAsync()
+    {
+        busy = true;
+        try
+        {
+            var saved = await DollarApi.RefreshAsync();
+            Toast.Success($"نرخ دلار به‌روزرسانی شد: {saved.Rate:#,0} ریال");
+            await LoadAllAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task SaveManualAsync()
+    {
+        if (ManualPreview is not decimal rate || rate <= 0) { Toast.Error("نرخ را وارد کنید."); return; }
+        busy = true;
+        try
+        {
+            var saved = await DollarApi.SetManualAsync(rate, manualNote);
+            Toast.Success($"نرخ دستی ثبت شد: {saved.Rate:#,0} ریال");
+            manualText = "";
+            manualNote = null;
+            await LoadAllAsync();
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        busy = true;
+        try
+        {
+            settings = await DollarApi.SaveSettingsAsync(settings);
+            Toast.Success("تنظیمات ذخیره شد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+        finally { busy = false; }
+    }
+}

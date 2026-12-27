@@ -144,6 +144,8 @@ public static class DbInitializer
                     await ItRemoteRequestSchemaV1.EnsureAsync(db);
                 await BackupSchemaV1.EnsureAsync(db);
                 await BackupPlanSchemaV1.EnsureAsync(db);
+                // تاریخچهٔ نرخ دلار (نرخ روز از API + ثبت دستی)
+                await DollarRateSchemaV1.EnsureAsync(db);
                 await RemoteSchemaV1.EnsureAsync(db);
                 }
                 else
@@ -246,6 +248,8 @@ public static class DbInitializer
                     await ItRemoteRequestSchemaV1.EnsureAsync(db);
                 await BackupSchemaV1.EnsureAsync(db);
                 await BackupPlanSchemaV1.EnsureAsync(db);
+                // تاریخچهٔ نرخ دلار (نرخ روز از API + ثبت دستی)
+                await DollarRateSchemaV1.EnsureAsync(db);
                 await RemoteSchemaV1.EnsureAsync(db);
                 }
 

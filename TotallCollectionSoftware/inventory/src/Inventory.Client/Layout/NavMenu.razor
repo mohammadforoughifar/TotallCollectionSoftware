@@ -1017,6 +1017,12 @@
                         <i class="bi bi-chat-square-text"></i><span>سرویس پیامکی</span>
                     </NavLink>
                 }
+                @if (CanSeeDollar)
+                {
+                    <NavLink class="nav-link" href="settings/dollar" @onclick="NotifyClose">
+                        <i class="bi bi-currency-dollar"></i><span>نرخ دلار</span>
+                    </NavLink>
+                }
                 @if (Auth.CanSee("SystemUsers"))
                 {
                     <NavLink class="nav-link" href="users" @onclick="NotifyClose">
@@ -1162,7 +1168,9 @@
     // کالاها/گروه/واحد/انبار/طرف‌حساب/معرف‌ها به زیرمنوی «اطلاعات پایه» داخل «فروشگاهی کایر» رفتند.
     private bool ShowBaseGroup => ModuleAccess.CanSeeAny(Auth, "ReferrerWallets",
                                                          "SystemCompanies", "SystemDepartments");
-    private bool ShowSysGroup => CanSeeSettings || CanSeeSmsSettings || Auth.HasDirect("Shop.Costing.Manage") || Auth.CanSee("SystemUsers");
+    private bool ShowSysGroup => CanSeeSettings || CanSeeSmsSettings || CanSeeDollar || Auth.HasDirect("Shop.Costing.Manage") || Auth.CanSee("SystemUsers");
+    /// <summary>نرخ دلار — مجوز مستقل ماژول Dollar در «تنظیمات ← نقش‌ها و دسترسی‌ها».</summary>
+    private bool CanSeeDollar => Auth.IsAdmin || Auth.Has("Dollar.Read") || Auth.Has("Dollar.Update");
 
     /// <summary>ورود به بخش تنظیمات — فقط مدیر و با مجوز مشاهدهٔ ماژول تنظیمات.</summary>
     private bool CanSeeSettings => Auth.IsAdmin && Auth.CanSee("Settings");

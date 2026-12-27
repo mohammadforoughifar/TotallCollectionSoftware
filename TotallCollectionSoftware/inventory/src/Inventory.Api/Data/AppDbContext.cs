@@ -228,6 +228,8 @@ public partial class AppDbContext : DbContext
     public DbSet<ShopVisitorDiscount> ShopVisitorDiscounts => Set<ShopVisitorDiscount>();
     public DbSet<SalesProforma> SalesProformas => Set<SalesProforma>();
     public DbSet<ShopPrintSetting> ShopPrintSettings => Set<ShopPrintSetting>();
+    /// <summary>تاریخچهٔ نرخ دلار — نرخ جاری = آخرین رکورد.</summary>
+    public DbSet<DollarRate> DollarRates => Set<DollarRate>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     // ==================== داشبورد شخصی کاربر ====================

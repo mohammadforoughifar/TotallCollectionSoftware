@@ -86,4 +86,14 @@ public class AppSetting
 
     /// <summary>حساب «بدهی پورسانت فروش» (بستانکار هنگام پرداخت).</summary>
     public int? CommissionPayableAccountId { get; set; }
+
+    // ---------- نرخ دلار ----------
+    /// <summary>
+    /// آدرس API دریافت نرخ دلار. خالی یعنی غیرفعال (فقط نرخ دستی).
+    /// پیش‌فرض open.er-api.com است؛ برای نرخ بازار آزاد، آدرس سرویس دلخواه را اینجا بگذارید.
+    /// </summary>
+    [MaxLength(300)] public string? DollarApiUrl { get; set; }
+
+    /// <summary>اگر نرخ جاری از این تعداد ساعت قدیمی‌تر باشد، صفحهٔ دلار خودکار به‌روزرسانی می‌کند (۰ = هرگز).</summary>
+    public int DollarAutoRefreshHours { get; set; } = 12;
 }

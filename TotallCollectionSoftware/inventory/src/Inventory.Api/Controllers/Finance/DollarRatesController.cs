@@ -1,0 +1,101 @@
+using Inventory.Api.Controllers;
+using Inventory.Api.Data;
+using Inventory.Api.Services.Finance;
+using Inventory.Shared.Dtos;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Inventory.Api.Controllers.Finance;
+
+/// <summary>
+/// نرخ دلار — نمایش نرخ روز، ثبت دستی، دریافت از API و تنظیمات.
+/// <para>
+/// مجوزها از ماژول <c>Dollar</c> می‌آیند (در «تنظیمات ← نقش‌ها و دسترسی‌ها» قابل تخصیص‌اند):
+/// <c>Dollar.Read</c> برای مشاهده و <c>Dollar.Update</c> برای ثبت/به‌روزرسانی/تنظیمات.
+/// خواندنِ «نرخ جاری» برای همهٔ کاربران وارد‌شده آزاد است، چون فرم فاکتور بدون آن
+/// نمی‌تواند قیمت دلاری را به ریال تبدیل کند.
+/// </para>
+/// </summary>
+[Route("api/dollar")]
+public class DollarRatesController : RbacControllerBase
+{
+    private const string Module = "Dollar";
+    private readonly IDollarRateService _rates;
+    private readonly ILogger<DollarRatesController> _logger;
+
+    public DollarRatesController(AppDbContext db, IDollarRateService rates, ILogger<DollarRatesController> logger) : base(db)
+    {
+        _rates = rates;
+        _logger = logger;
+    }
+
+    private async Task<string?> MyDisplayNameAsync()
+    {
+        var name = await Db.Users.AsNoTracking()
+            .Where(u => u.Id == MyUserId)
+            .Select(u => new { u.FirstName, u.LastName })
+            .FirstOrDefaultAsync();
+        var full = name == null ? null : $"{name.FirstName} {name.LastName}".Trim();
+        return string.IsNullOrWhiteSpace(full) ? MyUsername : full;
+    }
+
+    /// <summary>نرخ جاری برای همهٔ کاربران وارد‌شده (مبنای تبدیل در فاکتور).</summary>
+    [HttpGet("current")]
+    public async Task<IActionResult> Current(CancellationToken ct)
+        => Ok(await _rates.GetCurrentAsync(ct));
+
+    /// <summary>تاریخچهٔ نرخ‌ها.</summary>
+    [HttpGet("history")]
+    public async Task<IActionResult> History([FromQuery] int take = 30, CancellationToken ct = default)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Read") is { } forbid) return forbid;
+        return Ok(await _rates.GetHistoryAsync(take, ct));
+    }
+
+    /// <summary>ثبت نرخ دستی (نرخ بازار آزاد).</summary>
+    [HttpPost("manual")]
+    public async Task<IActionResult> SetManual([FromBody] SetDollarRateDto dto, CancellationToken ct)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Update") is { } forbid) return forbid;
+        try
+        {
+            var saved = await _rates.SetManualAsync(dto, MyUserId, await MyDisplayNameAsync(), ct);
+            return Ok(saved);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ثبت دستی نرخ دلار ناموفق بود.");
+            return BadRequest(new { message = ex.GetBaseException().Message });
+        }
+    }
+
+    /// <summary>دریافت نرخ از API و ثبت آن در تاریخچه.</summary>
+    [HttpPost("refresh")]
+    public async Task<IActionResult> Refresh(CancellationToken ct)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Update") is { } forbid) return forbid;
+        try
+        {
+            var saved = await _rates.RefreshFromApiAsync(MyUserId, await MyDisplayNameAsync(), ct);
+            return Ok(saved);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "دریافت نرخ دلار از API ناموفق بود.");
+            return BadRequest(new { message = ex.GetBaseException().Message });
+        }
+    }
+
+    [HttpGet("settings")]
+    public async Task<IActionResult> GetSettings(CancellationToken ct)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Read") is { } forbid) return forbid;
+        return Ok(await _rates.GetSettingsAsync(ct));
+    }
+
+    [HttpPut("settings")]
+    public async Task<IActionResult> SaveSettings([FromBody] DollarSettingsDto dto, CancellationToken ct)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Update") is { } forbid) return forbid;
+        return Ok(await _rates.SaveSettingsAsync(dto, ct));
+    }
+}

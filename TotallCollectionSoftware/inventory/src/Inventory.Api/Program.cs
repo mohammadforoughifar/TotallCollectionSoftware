@@ -240,6 +240,9 @@ builder.Services.AddHrmModule(provider, connectionString);
 
 // ثبت سرویس‌ها با اینترفیس (اصل وارونگی وابستگی — DIP)
 builder.Services.AddScoped<IInventoryService, InventoryService>();
+// نرخ دلار: دریافت از API، ثبت دستی و تاریخچه (مهلت ۲۰ ثانیه تا درخواست قفل نشود)
+builder.Services.AddHttpClient("dollar", c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddScoped<Inventory.Api.Services.Finance.IDollarRateService, Inventory.Api.Services.Finance.DollarRateService>();
 builder.Services.AddScoped<ShopPricingService>();
 builder.Services.AddScoped<ShopCommissionService>();
 builder.Services.AddScoped<Inventory.Api.Services.Reports.IOperationsReportsService, Inventory.Api.Services.Reports.OperationsReportsService>(); // گزارش‌های بخش عملیات
