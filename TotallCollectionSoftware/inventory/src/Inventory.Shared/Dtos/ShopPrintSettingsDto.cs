@@ -25,7 +25,9 @@ public static class ShopPrintBankRules
     public static ShopPrintSettingsDto Validate(ShopPrintSettingsDto value)
     {
         if (value.Banks is null || value.Banks.Count > 30) throw new ArgumentException("حداکثر ۳۰ ردیف اطلاعات بانکی مجاز است.");
-        var result = new ShopPrintSettingsDto();
+        // سوئیچ دلار جزو قواعد بانکی نیست ولی باید حفظ شود؛ این متد یک DTO تازه
+        // می‌سازد و اگر کپی نشود، ذخیرهٔ تنظیمات سوئیچ را خاموش می‌کند.
+        var result = new ShopPrintSettingsDto { DollarEnabled = value.DollarEnabled };
         var cards = new HashSet<string>(); var ibans = new HashSet<string>();
         foreach (var bank in value.Banks)
         {
