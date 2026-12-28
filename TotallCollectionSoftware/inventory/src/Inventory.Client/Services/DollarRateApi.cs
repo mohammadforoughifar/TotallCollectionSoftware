@@ -31,6 +31,10 @@ public class DollarRateApi : IDollarRateApi
     public Task<DollarRangeDto> GetRangeAsync(DateTime from, DateTime to) =>
         _api.GetAsync<DollarRangeDto>($"api/dollar/range?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
 
+    /// <summary>تاریخ مبنای نوسان دلار برای یک کالا (آخرین خرید ← اولین گردش ← ایجاد).</summary>
+    public Task<ProductPriceBaseDto> GetBaseDateAsync(int productId) =>
+        _api.GetAsync<ProductPriceBaseDto>($"api/dollar/base-date?productId={productId}");
+
     public Task<List<DollarRateDto>> GetHistoryAsync(int take = 30) =>
         _api.GetAsync<List<DollarRateDto>>($"api/dollar/history?take={take}");
 

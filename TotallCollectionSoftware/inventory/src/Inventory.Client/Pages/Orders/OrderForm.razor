@@ -1240,7 +1240,22 @@
             <div class="row g-3 mb-3" style="font-size:13px">
                 <div class="col-12 col-md-6">
                     <div class="p-2 rounded" style="background:#f8fafc;border:1px solid #e2e8f0">
-                        <div class="d-flex justify-content-between"><span>تاریخ ورود کالا:</span><b class="num">@(usdVm.UsdPeriodFrom ?? "—")</b></div>
+                        <div class="d-flex justify-content-between">
+                            <span>مبنای بازه:</span>
+                            <b class="num">@(usdVm.UsdPeriodFrom ?? "—")</b>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-1">
+                            <span class="text-muted small">منبع تاریخ مبنا:</span>
+                            <select class="form-select form-select-sm" style="max-width:230px;font-size:12px"
+                                    value="@(usdVm.UsdBaseOverride ?? "")"
+                                    @onchange="e => OnUsdBaseChanged(usdVm, e.Value?.ToString())">
+                                <option value="">خودکار (@UsdBaseSourceLabel(usdVm.UsdBaseSource))</option>
+                                <option value="last-purchase">آخرین فاکتور خرید — @DateOrDash(usdVm.UsdBaseInfo?.LastPurchaseDate)</option>
+                                <option value="price-history">تاریخ مؤثر قیمت — @DateOrDash(usdVm.PriceEffectiveDate)</option>
+                                <option value="first-movement">اولین گردش انبار — @DateOrDash(usdVm.UsdBaseInfo?.FirstMovementDate)</option>
+                                <option value="created">تاریخ ایجاد کالا — @DateOrDash(usdVm.UsdBaseInfo?.CreatedAt ?? default)</option>
+                            </select>
+                        </div>
                         <div class="d-flex justify-content-between"><span>نرخ دلار آن تاریخ:</span><b class="num" dir="ltr">@((usdVm.UsdBaseRate ?? 0).MoneyExact()) ریال</b></div>
                     </div>
                 </div>
@@ -1653,6 +1668,11 @@
         public List<DollarRangePointDto> UsdPoints { get; set; } = new();
         public bool UsdRangeLoaded { get; set; }
         public bool UsdRangeFailed { get; set; }   // اندپوینت بازه پاسخ نداد (نسخهٔ سرور قدیمی/قطعی)
+        public DateTime? PriceEffectiveDate { get; set; } // تاریخ مؤثر همان قیمتی که در سطر نشسته
+        public string? UsdBaseSource { get; set; }        // مبنا: تاریخچهٔ قیمت / آخرین خرید / اولین گردش / ایجاد
+        public string? UsdBaseDateFa { get; set; }
+        public ProductPriceBaseDto? UsdBaseInfo { get; set; }  // تاریخ‌های در دسترس برای انتخاب مبنا
+        public string? UsdBaseOverride { get; set; }           // null = خودکار
         public string Unit { get; set; } = "";
         public string DiscountText { get; set; } = InvoiceRateInput.Text(0);
         public decimal DiscountPercent { get; set; }
@@ -3418,6 +3438,7 @@
     // ==================== پیشنهاد تعدیل نوسان دلار ====================
 
     private readonly Dictionary<string, DollarRangeDto> usdRangeCache = new();
+    private readonly Dictionary<int, ProductPriceBaseDto?> usdBaseCache = new();
     private LineVm? usdDetailLine;
     private bool usdChartPending;
 
@@ -3451,14 +3472,64 @@
     private static string UsdDeltaTitle(LineVm l)
     {
         if (l.UsdBaseRate is not > 0 || l.UsdNowRate is not > 0) return "نرخ دلار برای این بازه در دسترس نیست";
-        return $"نرخ {l.UsdPeriodFrom} : {l.UsdBaseRate.Value.ToString("#,##0")} ریال · " +
+        return $"مبنا ({UsdBaseSourceLabel(l.UsdBaseSource)}) {l.UsdPeriodFrom} : {l.UsdBaseRate.Value.ToString("#,##0")} ریال · " +
                $"نرخ {l.UsdPeriodTo} : {l.UsdNowRate.Value.ToString("#,##0")} ریال · " +
                $"تغییر {(l.UsdDeltaPercent > 0 ? "+" : "−")}{Math.Abs(l.UsdDeltaPercent).ToString("0.##")}٪";
     }
 
+    private static string UsdBaseSourceLabel(string? source) => source switch
+    {
+        "price-history" => "تاریخ مؤثر قیمت کالا",
+        "last-purchase" => "آخرین فاکتور خرید",
+        "first-movement" => "اولین گردش انبار",
+        _ => "تاریخ ایجاد کالا"
+    };
+
     /// <summary>
-    /// بازهٔ محاسبه: از «زمان ورود کالا» تا «تاریخ فاکتور». اگر فاکتور تاریخی پیش از ورود
-    /// کالا داشته باشد، بازه صفر می‌شود و پیشنهادی ساخته نمی‌شود.
+    /// تاریخ مبنای نوسان. اولویت:
+    /// ۱) تاریخ مؤثر همان قیمتی که در سطر نشسته (تاریخچهٔ قیمت) — همان روزی که قیمت فعلی
+    ///    کالا از آن آمده؛
+    /// ۲) آخرین فاکتور خرید کالا، سپس اولین گردش انبار و در نهایت تاریخ ایجاد کالا
+    ///    (چون <c>CreatedAt</c> فقط روز ساخت ردیف کالاست، نه تاریخ ورود واقعی).
+    /// </summary>
+    private async Task<(DateTime Date, string Source)> ResolveUsdBaseDateAsync(LineVm l, Product p)
+    {
+        if (!usdBaseCache.TryGetValue(p.Id, out var info))
+        {
+            try { info = await DollarApi.GetBaseDateAsync(p.Id); }
+            catch { info = null; }
+            usdBaseCache[p.Id] = info;
+        }
+        l.UsdBaseInfo = info;
+
+        var created = p.CreatedAt.Date;
+        DateTime? priceDate = l.PriceEffectiveDate is { Year: >= 622 } eff ? eff.Date : null;
+
+        // انتخاب دستی کاربر در مودال «جزئیات» بر همه‌چیز مقدم است.
+        if (!string.IsNullOrEmpty(l.UsdBaseOverride))
+        {
+            var chosen = l.UsdBaseOverride switch
+            {
+                "last-purchase" => info?.LastPurchaseDate?.Date ?? created,
+                "price-history" => priceDate ?? created,
+                "first-movement" => info?.FirstMovementDate?.Date ?? created,
+                _ => created
+            };
+            return (chosen, l.UsdBaseOverride);
+        }
+
+        // خودکار: آخرین فاکتور خرید ← تاریخ مؤثر قیمت ← اولین گردش انبار ← تاریخ ایجاد کالا
+        if (info?.LastPurchaseDate is { } lp) return (lp.Date, "last-purchase");
+        if (priceDate is { } pd) return (pd, "price-history");
+        if (info?.FirstMovementDate is { } fm) return (fm.Date, "first-movement");
+        return (created, "created");
+    }
+
+    private static string DateOrDash(DateTime? d) => d is { Year: >= 622 } x ? x.ToFa() : "—";
+
+    /// <summary>
+    /// بازهٔ محاسبه: از تاریخ مبنای کالا تا تاریخ فاکتور. اگر مبنا بعد از تاریخ فاکتور باشد
+    /// بازه به همان روز فاکتور جمع می‌شود تا درصد ۰٪ (بدون تغییر) نمایش داده شود.
     /// </summary>
     private async Task RefreshUsdSuggestionAsync(LineVm l)
     {
@@ -3466,14 +3537,17 @@
         l.UsdUsdPrice = null; l.UsdSuggestionFromUsdPrice = false;
         l.UsdPeriodFrom = null; l.UsdPeriodTo = null;
         l.UsdPoints = new();
+        l.UsdRangeFailed = false;
 
         if (!ShowUsdSuggestionColumn || l.ProductId <= 0) return;
         var p = products.FirstOrDefault(x => x.Id == l.ProductId);
         if (p is null) return;
 
-        var from = p.CreatedAt.Date;
         var to = (date ?? DateTime.Today).Date;
-        if (from > to) return; // تاریخ فاکتور پیش از ورود کالا: نوسانی برای محاسبه نیست
+        var (baseDate, baseSource) = await ResolveUsdBaseDateAsync(l, p);
+        var from = baseDate > to ? to : baseDate; // مبنا بعد از تاریخ فاکتور → بازهٔ صفر
+        l.UsdBaseSource = baseSource;
+        l.UsdBaseDateFa = from.ToFa();
 
         var key = $"{from:yyyyMMdd}-{to:yyyyMMdd}";
         bool loaded = false;
@@ -3532,6 +3606,14 @@
 
     /// <summary>برچسب تاریخ شمسی امن؛ رکورد بی‌تاریخ (سال &lt; ۶۲۲) «—» می‌شود.</summary>
     private static string FaDateLabel(DateTime dt) => dt.Year < 622 ? "—" : dt.ToFa();
+
+    private async Task OnUsdBaseChanged(LineVm l, string? source)
+    {
+        l.UsdBaseOverride = string.IsNullOrWhiteSpace(source) ? null : source;
+        await RefreshUsdSuggestionAsync(l);
+        usdChartPending = true;   // نمودار با بازهٔ تازه دوباره رسم شود
+        StateHasChanged();
+    }
 
     private void OpenUsdDetails(LineVm l)
     {
@@ -3613,6 +3695,8 @@
         l.PriceNotice = null;
         l.PriceIsAuto = false;
         l.PriceFromUsd = false;
+        l.PriceEffectiveDate = null;
+        l.UsdBaseSource = null;
         var p = products.FirstOrDefault(x => x.Id == id);
         if (p is null) { l.VatText = InvoiceRateInput.Text(0); RecalcDiscount(l); return; }
         l.Unit = p.Unit;
@@ -3653,6 +3737,7 @@
             var suggested = await OrderSvc.GetDatedSalePriceAsync(id, invoiceDate.Value);
             // An async response must never overwrite a newer selection, date or manual entry.
             if (l.PriceRequestVersion != requestVersion || l.ProductId != id || date?.Date != invoiceDate || !string.IsNullOrWhiteSpace(l.PriceText)) return;
+            l.PriceEffectiveDate = suggested.EffectiveDate;
             var price = suggested.Price ?? (p.SalePrice > 0 ? p.SalePrice : (decimal?)null);
             ApplySuggestedUnitPrice(l, p, price,
                 catalogFallback: suggested.Price is null || suggested.Source == DatedSalePriceDto.CatalogSource);

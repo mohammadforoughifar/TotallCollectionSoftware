@@ -1,6 +1,7 @@
 using Inventory.Api.Controllers;
 using Inventory.Api.Data;
 using Inventory.Api.Services.Finance;
+using Inventory.Shared;
 using Inventory.Shared.Dtos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -60,6 +61,49 @@ public class DollarRatesController : RbacControllerBase
     [HttpGet("range")]
     public async Task<IActionResult> Range([FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct)
         => Ok(await _rates.GetRangeAsync(from ?? DateTime.Today.AddMonths(-1), to ?? DateTime.Today, ct));
+
+    /// <summary>
+    /// تاریخ مبنای نوسان دلار برای یک کالا: تاریخ آخرین فاکتور خریدِ همان کالا (که قیمت
+    /// فعلی از آن می‌آید)؛ اگر خریدی نبود اولین گردش انبار؛ و در نهایت تاریخ ایجاد کالا.
+    /// برخلاف <c>CreatedAt</c> که روز ساخت ردیف کالاست، این تاریخ از خود اسناد می‌آید.
+    /// باز است (بدون مجوز ماژول دلار) چون فرم فاکتور فروش به آن نیاز دارد.
+    /// </summary>
+    [HttpGet("base-date")]
+    public async Task<IActionResult> BaseDate([FromQuery] int productId, CancellationToken ct = default)
+    {
+        if (productId <= 0) return BadRequest(new { message = "شناسهٔ کالا نامعتبر است." });
+        var product = await Db.Products.AsNoTracking()
+            .Where(p => p.Id == productId)
+            .Select(p => new { p.CreatedAt })
+            .FirstOrDefaultAsync(ct);
+        if (product is null) return NotFound(new { message = "کالا یافت نشد." });
+
+        var lastPurchase = await Db.Transactions.AsNoTracking()
+            .Where(t => t.Type == TransactionType.Purchase && t.Lines.Any(l => l.ProductId == productId))
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
+            .Select(t => (DateTime?)t.Date)
+            .FirstOrDefaultAsync(ct);
+
+        var firstMovement = await Db.Transactions.AsNoTracking()
+            .Where(t => t.Lines.Any(l => l.ProductId == productId && !l.NonStockReturn))
+            .OrderBy(t => t.Date).ThenBy(t => t.Id)
+            .Select(t => (DateTime?)t.Date)
+            .FirstOrDefaultAsync(ct);
+
+        var source = lastPurchase != null ? "last-purchase"
+                   : firstMovement != null ? "first-movement" : "created";
+        var baseDate = lastPurchase ?? firstMovement ?? product.CreatedAt;
+
+        return Ok(new ProductPriceBaseDto
+        {
+            ProductId = productId,
+            BaseDate = baseDate,
+            Source = source,
+            LastPurchaseDate = lastPurchase,
+            FirstMovementDate = firstMovement,
+            CreatedAt = product.CreatedAt
+        });
+    }
 
     /// <summary>تاریخچهٔ نرخ‌ها.</summary>
     [HttpGet("history")]

@@ -74,3 +74,22 @@ public class DollarRangeDto
     public bool HasBothRates { get; set; }
     public List<DollarRangePointDto> Points { get; set; } = new();
 }
+
+/// <summary>
+/// تاریخ مبنای محاسبهٔ نوسان دلار برای یک کالا.
+/// <para>
+/// <c>Product.CreatedAt</c> فقط روز ساخته‌شدن ردیف کالاست و با تاریخ واقعی ورود کالا
+/// یکی نیست؛ بنابراین مبنا از خود اسناد گرفته می‌شود: آخرین فاکتور خرید، سپس اولین
+/// گردش انبار و در نهایت تاریخ ایجاد کالا.
+/// </para>
+/// </summary>
+public class ProductPriceBaseDto
+{
+    public int ProductId { get; set; }
+    public DateTime BaseDate { get; set; }
+    /// <summary>last-purchase | first-movement | created</summary>
+    public string Source { get; set; } = "created";
+    public DateTime? LastPurchaseDate { get; set; }
+    public DateTime? FirstMovementDate { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
