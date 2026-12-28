@@ -51,7 +51,8 @@ public class DollarRateAtDateDto
 public class DollarRangePointDto
 {
     public DateTime At { get; set; }
-    public decimal Rate { get; set; }
+    /// <summary>نرخ آن روز؛ <c>null</c> یعنی برای آن روز نرخی ثبت نشده (شکاف نمودار).</summary>
+    public decimal? Rate { get; set; }
 }
 
 /// <summary>
@@ -73,6 +74,8 @@ public class DollarRangeDto
     public decimal DeltaPercent { get; set; }
     public bool HasBothRates { get; set; }
     public List<DollarRangePointDto> Points { get; set; } = new();
+    /// <summary>هیچ نرخی پیش از تاریخ شروع بازه ثبت نشده؛ «نرخ ابتدا» در واقع اولین نرخ موجود است.</summary>
+    public bool FromBeforeFirstRecord { get; set; }
 }
 
 /// <summary>

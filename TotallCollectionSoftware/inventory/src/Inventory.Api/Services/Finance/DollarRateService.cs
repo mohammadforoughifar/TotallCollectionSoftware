@@ -137,15 +137,30 @@ public class DollarRateService : IDollarRateService
         var fromRow = rows.LastOrDefault(r => r.CreatedAt.Date <= start) ?? rows.FirstOrDefault();
         var toRow = rows.LastOrDefault(r => r.CreatedAt.Date <= end) ?? rows.LastOrDefault();
 
-        var points = rows
-            .Where(r => r.CreatedAt.Date >= start && r.CreatedAt.Date <= end)
-            .Select(r => new DollarRangePointDto { At = r.CreatedAt.Date, Rate = r.Rate })
-            .ToList();
-        if (points.Count == 0 && fromRow != null && toRow != null)
-            points.Add(new DollarRangePointDto { At = start, Rate = fromRow.Rate });
-        if (points.Count == 0 && toRow != null)
-            points.Add(new DollarRangePointDto { At = end, Rate = toRow.Rate });
-        // نمونه‌برداری برای سبک‌ماندن نمودار
+        // نقاط نمودار: یک نقطه برای هر روز از «تاریخ مبنا» تا «تاریخ فاکتور»، تا محور
+        // تاریخ واقعاً کل بازه را نشان دهد. نرخ هر روز = آخرین نرخ ثبت‌شدهٔ همان روز؛
+        // روزهای بدون نرخ null می‌مانند و در نمودار شکاف می‌سازند.
+        var byDay = new Dictionary<DateTime, decimal>();
+        foreach (var g in rows.GroupBy(r => r.CreatedAt.Date))
+            byDay[g.Key] = g.OrderBy(r => r.CreatedAt).ThenBy(r => r.Id).Last().Rate;
+
+        var totalDays = (end - start).Days;
+        var stepDays = totalDays > 400 ? 7 : 1;   // بازهٔ خیلی بلند: نمونه‌برداری هفتگی
+        var points = new List<DollarRangePointDto>();
+        void AddPoint(DateTime day)
+        {
+            decimal? rate = byDay.TryGetValue(day, out var rt) ? rt : null;
+            if (rate is null && stepDays > 1)
+            {
+                var weekEnd = day.AddDays(6);
+                var hit = byDay.Where(kv => kv.Key >= day && kv.Key <= weekEnd)
+                               .OrderBy(kv => kv.Key).LastOrDefault();
+                if (hit.Key != default) rate = hit.Value;
+            }
+            points.Add(new DollarRangePointDto { At = day, Rate = rate });
+        }
+        for (var d = start; d <= end; d = d.AddDays(stepDays)) AddPoint(d);
+        if (points.Count == 0 || points[^1].At.Date != end) AddPoint(end);
         if (points.Count > 400)
         {
             var step = (int)Math.Ceiling(points.Count / 400.0);
@@ -165,6 +180,7 @@ public class DollarRateService : IDollarRateService
             AtTo = toRow?.CreatedAt,
             DeltaPercent = decimal.Round(delta, 2),
             HasBothRates = hasBoth,
+            FromBeforeFirstRecord = rows.Count > 0 && !rows.Any(r => r.CreatedAt.Date <= start),
             Points = points
         };
     }

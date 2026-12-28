@@ -207,13 +207,13 @@
                 grad.addColorStop(0, color + '55'); grad.addColorStop(1, color + '05');
                 this._charts[id] = new Chart(el, {
                     type: 'line',
-                    data: { labels: labels, datasets: [{ label: label, data: data, borderColor: color, backgroundColor: grad, fill: true, tension: .4, pointRadius: 3, pointBackgroundColor: color, borderWidth: 2.5 }] },
+                    data: { labels: labels, datasets: [{ label: label, data: data, borderColor: color, backgroundColor: grad, fill: true, tension: .35, spanGaps: false, pointRadius: data.length > 40 ? 0 : 3, pointHitRadius: 8, pointBackgroundColor: color, borderWidth: 2.5 }] },
                     options: {
                         responsive: true, maintainAspectRatio: false,
                         plugins: {
                             legend: { display: false },
                             tooltip: { rtl: true, bodyFont: { family: 'Vazirmatn, Tahoma' },
-                                callbacks: { label: function (c) { return c.parsed.y.toLocaleString('fa-IR') + ' ریال'; } } }
+                                callbacks: { label: function (c) { return c.parsed.y == null ? 'نرخی ثبت نشده' : c.parsed.y.toLocaleString('fa-IR') + ' ریال'; } } }
                         },
                         scales: {
                             y: { ticks: { font: { family: 'Vazirmatn, Tahoma' }, callback: function (v) { return (v / 1000000).toLocaleString('fa-IR') + 'م'; } }, grid: { color: 'rgba(148,163,184,.15)' } },

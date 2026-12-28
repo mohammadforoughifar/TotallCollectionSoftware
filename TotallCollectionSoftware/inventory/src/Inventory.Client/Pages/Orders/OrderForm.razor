@@ -1293,6 +1293,15 @@
                 <div class="text-muted small mt-2">برای این بازه تعداد کافی نرخ ثبت نشده است؛ نمودار خطی رسم نمی‌شود.</div>
             }
         </ChildContent>
+            @if (usdVm.UsdFromBeforeFirstRecord)
+            {
+                <div class="alert alert-warning py-2 px-3 mt-2 mb-0" style="font-size:12px">
+                    برای روزهای پیش از @DateOrDash(usdVm.UsdRateFromAt) نرخی در سیستم ثبت نشده بود؛
+                    درصد نوسان از اولین نرخ ثبت‌شده در @DateOrDash(usdVm.UsdRateFromAt) تا تاریخ فاکتور
+                    (@(usdVm.UsdPeriodTo ?? "—")) حساب شده است. برای نمودار کامل‌تر، نرخ دلار را هر روز
+                    از «تنظیمات ← نرخ دلار» ثبت یا به‌روزرسانی کنید.
+                </div>
+            }
         <Footer>
             <button class="btn btn-light" @onclick="CloseUsdDetails">بستن</button>
         </Footer>
@@ -1673,6 +1682,8 @@
         public string? UsdBaseDateFa { get; set; }
         public ProductPriceBaseDto? UsdBaseInfo { get; set; }  // تاریخ‌های در دسترس برای انتخاب مبنا
         public string? UsdBaseOverride { get; set; }           // null = خودکار
+        public bool UsdFromBeforeFirstRecord { get; set; }     // نرخی پیش از تاریخ مبنا ثبت نشده
+        public DateTime? UsdRateFromAt { get; set; }           // تاریخ رکوردِ «نرخ ابتدای بازه»
         public string Unit { get; set; } = "";
         public string DiscountText { get; set; } = InvoiceRateInput.Text(0);
         public decimal DiscountPercent { get; set; }
@@ -3570,6 +3581,8 @@
         l.UsdPeriodFrom = from.ToFa();
         l.UsdPeriodTo = to.ToFa();
         l.UsdPoints = range.Points;
+        l.UsdFromBeforeFirstRecord = range.FromBeforeFirstRecord;
+        l.UsdRateFromAt = range.AtFrom;
         l.UsdRangeLoaded = true;
 
         if (p.PriceUsd is decimal usd && usd > 0)
@@ -3643,13 +3656,17 @@
             usdChartPending = false;
             try
             {
-                var chartPoints = chartLine.UsdPoints.Where(x => x.At.Year >= 622 && x.Rate > 0).ToList();
+                var chartPoints = chartLine.UsdPoints.Where(x => x.At.Year >= 622).ToList();
                 if (chartPoints.Count > 1)
                 {
+                    // روزهای بدون نرخ null می‌مانند تا شکاف در نمودار دیده شود.
+                    var values = new double?[chartPoints.Count];
+                    for (var i = 0; i < chartPoints.Count; i++)
+                        values[i] = chartPoints[i].Rate is decimal r ? (double)r : null;
+
                     await JS.InvokeVoidAsync("appCharts.line", "usd-range-chart",
                         chartPoints.Select(x => FaDateLabel(x.At)).ToArray(),
-                        chartPoints.Select(x => (double)x.Rate).ToArray(),
-                        "نرخ دلار (ریال)", "#4f46e5");
+                        values, "نرخ دلار (ریال)", "#4f46e5");
                 }
             }
             catch (JSException) { /* نمودار اختیاری است؛ اعداد در همان مودال هست */ }
