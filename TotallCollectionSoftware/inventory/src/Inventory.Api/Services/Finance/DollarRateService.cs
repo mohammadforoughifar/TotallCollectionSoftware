@@ -132,7 +132,7 @@ public class DollarRateService : IDollarRateService
         var rows = await _db.DollarRates.AsNoTracking()
             .Where(r => r.CreatedAt < end.AddDays(1) && r.CreatedAt > SaneFrom)
             .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
-            .Select(r => new { r.Rate, r.CreatedAt })
+            .Select(r => new { r.Id, r.Rate, r.CreatedAt })
             .ToListAsync(ct);
         rows = rows.Where(r => IsSaneRow(r.CreatedAt) && r.Rate > 0).ToList();
 

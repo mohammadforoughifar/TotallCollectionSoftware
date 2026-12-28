@@ -1310,16 +1310,16 @@
             {
                 <div class="text-muted small mt-2">برای این بازه تعداد کافی نرخ ثبت نشده است؛ نمودار خطی رسم نمی‌شود.</div>
             }
-        </ChildContent>
             @if (usdVm.UsdFromBeforeFirstRecord)
             {
                 <div class="alert alert-warning py-2 px-3 mt-2 mb-0" style="font-size:12px">
                     برای روزهای پیش از @DateOrDash(usdVm.UsdRateFromAt) نرخی در سیستم ثبت نشده بود؛
                     درصد نوسان از اولین نرخ ثبت‌شده در @DateOrDash(usdVm.UsdRateFromAt) تا تاریخ فاکتور
                     (@(usdVm.UsdPeriodTo ?? "—")) حساب شده است. برای نمودار کامل‌تر، نرخ دلار را هر روز
-                    از «تنظیمات ← نرخ دلار» ثبت یا به‌روزرسانی کنید.
+                    از «تنظیمات ← قیمت‌گذاری دلاری» به‌روزرسانی کنید.
                 </div>
             }
+        </ChildContent>
         <Footer>
             <button class="btn btn-light" @onclick="CloseUsdDetails">بستن</button>
         </Footer>
