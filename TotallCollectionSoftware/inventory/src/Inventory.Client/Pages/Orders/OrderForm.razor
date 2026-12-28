@@ -1259,7 +1259,7 @@
                 </div>
             </div>
             <div style="height:240px"><canvas id="usd-range-chart"></canvas></div>
-            @if (usdVm.UsdPoints.Count < 2)
+            @if (usdVm.UsdPoints.Count(x => x.At.Year >= 622 && x.Rate > 0) < 2)
             {
                 <div class="text-muted small mt-2">برای این بازه تعداد کافی نرخ ثبت نشده است؛ نمودار خطی رسم نمی‌شود.</div>
             }
@@ -3507,6 +3507,9 @@
         RecalcDiscount(l);
     }
 
+    /// <summary>برچسب تاریخ شمسی امن؛ رکورد بی‌تاریخ (سال &lt; ۶۲۲) «—» می‌شود.</summary>
+    private static string FaDateLabel(DateTime dt) => dt.Year < 622 ? "—" : dt.ToFa();
+
     private void OpenUsdDetails(LineVm l)
     {
         usdDetailLine = l;
@@ -3535,11 +3538,12 @@
             usdChartPending = false;
             try
             {
-                if (chartLine.UsdPoints.Count > 1)
+                var chartPoints = chartLine.UsdPoints.Where(x => x.At.Year >= 622 && x.Rate > 0).ToList();
+                if (chartPoints.Count > 1)
                 {
                     await JS.InvokeVoidAsync("appCharts.line", "usd-range-chart",
-                        chartLine.UsdPoints.Select(x => x.At.ToFa()).ToArray(),
-                        chartLine.UsdPoints.Select(x => (double)x.Rate).ToArray(),
+                        chartPoints.Select(x => FaDateLabel(x.At)).ToArray(),
+                        chartPoints.Select(x => (double)x.Rate).ToArray(),
                         "نرخ دلار (ریال)", "#4f46e5");
                 }
             }
@@ -3756,9 +3760,10 @@
             {
                 dollarRateInvoiceText = GroupRate(r);
                 // تاریخ همیشه شمسی نمایش داده می‌شود (نه میلادی).
+                var atLabel = at.EffectiveAt is { } eff ? FaDateLabel(eff) : "—";
                 dollarRateDateLabel = at.OlderThanFirstRecord
-                    ? $"قدیمی‌ترین نرخ ثبت‌شده — {at.EffectiveAt.ToFa()}"
-                    : $"نرخ تاریخ سند — {at.EffectiveAt.ToFa()}";
+                    ? $"قدیمی‌ترین نرخ ثبت‌شده — {atLabel}"
+                    : $"نرخ تاریخ سند — {atLabel}";
             }
             else
             {

@@ -56,6 +56,15 @@ public class DollarRateService : IDollarRateService
         _logger = logger;
     }
 
+    /// <summary>
+    /// حد پایین تاریخ معتبر برای رکورد نرخ. رکوردهایی که <c>CreatedAt</c> آن‌ها پیش‌فرض
+    /// (0001-01-01) مانده باشد، تاریخ شمسی‌شان منفی («-0621/10/11») می‌شود و نمودار و
+    /// بازهٔ نوسان را خراب می‌کنند؛ بنابراین از همهٔ محاسبه‌ها حذف می‌شوند.
+    /// </summary>
+    private static readonly DateTime SaneFrom = new(2000, 1, 1);
+
+    private static bool IsSaneRow(DateTime at) => at > SaneFrom;
+
     private static DollarRateDto Map(DollarRate r) => new()
     {
         Id = r.Id,
@@ -69,6 +78,7 @@ public class DollarRateService : IDollarRateService
     public async Task<DollarRateDto?> GetCurrentAsync(CancellationToken ct = default)
     {
         var row = await _db.DollarRates.AsNoTracking()
+            .Where(r => r.CreatedAt > SaneFrom)
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync(ct);
         return row == null ? null : Map(row);
@@ -83,7 +93,7 @@ public class DollarRateService : IDollarRateService
     {
         var end = date.Date.AddDays(1);
         var row = await _db.DollarRates.AsNoTracking()
-            .Where(r => r.CreatedAt < end)
+            .Where(r => r.CreatedAt < end && r.CreatedAt > SaneFrom)
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync(ct);
 
@@ -91,6 +101,7 @@ public class DollarRateService : IDollarRateService
         if (row == null)
         {
             row = await _db.DollarRates.AsNoTracking()
+                .Where(r => r.CreatedAt > SaneFrom)
                 .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
                 .FirstOrDefaultAsync(ct);
             older = row != null;
@@ -117,10 +128,11 @@ public class DollarRateService : IDollarRateService
         if (end < start) (start, end) = (end, start);
 
         var rows = await _db.DollarRates.AsNoTracking()
-            .Where(r => r.CreatedAt < end.AddDays(1))
+            .Where(r => r.CreatedAt < end.AddDays(1) && r.CreatedAt > SaneFrom)
             .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
             .Select(r => new { r.Rate, r.CreatedAt })
             .ToListAsync(ct);
+        rows = rows.Where(r => IsSaneRow(r.CreatedAt) && r.Rate > 0).ToList();
 
         var fromRow = rows.LastOrDefault(r => r.CreatedAt.Date <= start) ?? rows.FirstOrDefault();
         var toRow = rows.LastOrDefault(r => r.CreatedAt.Date <= end) ?? rows.LastOrDefault();
@@ -161,6 +173,7 @@ public class DollarRateService : IDollarRateService
     {
         take = take <= 0 ? 30 : Math.Min(take, 200);
         var rows = await _db.DollarRates.AsNoTracking()
+            .Where(r => r.CreatedAt > SaneFrom)
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
             .Take(take)
             .ToListAsync(ct);
