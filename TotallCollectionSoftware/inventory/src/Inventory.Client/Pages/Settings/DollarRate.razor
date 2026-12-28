@@ -128,6 +128,10 @@ else
                     <label class="form-label small">به‌روزرسانی خودکار اگر قدیمی‌تر از (ساعت)</label>
                     <input type="number" min="0" max="720" class="form-control num" value="@settings.AutoRefreshHours"
                            @oninput="e => settings.AutoRefreshHours = ParseInt(e.Value?.ToString(), 12)" />
+                    <small class="text-muted" style="font-size:11px">
+                        سرور خودش هر ۱۵ دقیقه بررسی می‌کند و نرخ tgju را ثبت می‌کند؛
+                        برای هر روز حداقل یک نرخ ذخیره می‌شود تا نمودار نوسان نقطه داشته باشد.
+                    </small>
                 </div>
                 <div class="col-12 col-lg-2">
                     <button class="btn btn-outline-secondary w-100" disabled="@busy" @onclick="SaveSettingsAsync">

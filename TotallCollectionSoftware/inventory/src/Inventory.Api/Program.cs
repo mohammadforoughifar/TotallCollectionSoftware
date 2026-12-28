@@ -243,6 +243,8 @@ builder.Services.AddScoped<IInventoryService, InventoryService>();
 // نرخ دلار: دریافت از API، ثبت دستی و تاریخچه (مهلت ۲۰ ثانیه تا درخواست قفل نشود)
 builder.Services.AddHttpClient("dollar", c => c.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddScoped<Inventory.Api.Services.Finance.IDollarRateService, Inventory.Api.Services.Finance.DollarRateService>();
+// ثبت خودکار نرخ دلار از tgju (روزانه/بر اساس DollarAutoRefreshHours) تا تاریخچه و نمودار خالی نماند.
+builder.Services.AddHostedService<Inventory.Api.Services.Finance.DollarRateSyncService>();
 builder.Services.AddScoped<ShopPricingService>();
 builder.Services.AddScoped<ShopCommissionService>();
 builder.Services.AddScoped<Inventory.Api.Services.Reports.IOperationsReportsService, Inventory.Api.Services.Reports.OperationsReportsService>(); // گزارش‌های بخش عملیات
