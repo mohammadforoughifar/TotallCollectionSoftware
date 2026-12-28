@@ -10,6 +10,8 @@ public interface IDollarRateApi
     Task<DollarRangeDto> GetRangeAsync(DateTime from, DateTime to);
     /// <summary>نرخ مؤثر در تاریخ سند (پیشنهاد نرخ فاکتور).</summary>
     Task<DollarRateAtDateDto> GetRateAtAsync(DateTime date);
+    /// <summary>تاریخ مبنای نوسان دلار برای یک کالا (آخرین خرید ← اولین گردش ← ایجاد).</summary>
+    Task<ProductPriceBaseDto> GetBaseDateAsync(int productId);
     Task<List<DollarRateDto>> GetHistoryAsync(int take = 30);
     Task<DollarRateDto> SetManualAsync(decimal rate, string? note);
     Task<DollarRateDto> RefreshAsync();
