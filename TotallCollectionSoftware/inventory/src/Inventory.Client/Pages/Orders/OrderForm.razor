@@ -513,7 +513,7 @@
                     @if (dollarRateText != dollarRateLiveText && !string.IsNullOrWhiteSpace(dollarRateLiveText))
                     {
                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="UseLiveDollarRate">
-                            <i class="bi bi-arrow-counterclockwise"></i> نرخ امروز
+                            <i class="bi bi-cloud-arrow-down"></i> نرخ لحظه‌ای (API)
                         </button>
                     }
                     @if (DollarRateValue <= 0)
@@ -3840,6 +3840,7 @@
     // هنگام تبدیل قیمت دلاری استفاده شده در سطر نوشته می‌شود تا بعداً قابل بازبینی باشد.
     private string dollarRateText = "";
     private string dollarRateLiveText = "";
+    private DateTime? dollarRateLiveAt;
     // نرخ مؤثر تاریخ سند (پیشنهاد پیش‌فرض فاکتور جدید) + برچسب منبع آن
     private string dollarRateInvoiceText = "";
     private string dollarRateDateLabel = "";
@@ -3981,14 +3982,34 @@
             }
             if (!dollarEnabled) return;
 
-            var current = await DollarApi.GetCurrentAsync();
-            if (current is { Rate: > 0 })
-                dollarRateLiveText = GroupRate(current.Rate);
+            // ۱) نرخ «همین لحظه» از API بیرونی — خواستهٔ کارفرما: هنگام باز شدن فاکتور خرید
+            //    یا فروش، نرخ همان لحظه گرفته شود (نه نرخ ذخیره‌شدهٔ دیروز).
+            try
+            {
+                var live = await DollarApi.GetLiveAsync();
+                if (live is { Rate: > 0 })
+                {
+                    dollarRateLiveText = GroupRate(live.Rate);
+                    dollarRateLiveAt = live.CreatedAt;
+                }
+            }
+            catch { /* سرور به اینترنت نرسید؛ نرخ تاریخ سند جایگزین می‌شود */ }
 
-            // پیش‌فرض نرخ فاکتور = نرخ همان تاریخ سند (نه نرخ امروز).
+            // ۲) نرخ تاریخ سند برای دکمهٔ «نرخ تاریخ سند» و حالت نبود اینترنت.
             await RefreshInvoiceDateRateAsync();
-            if (string.IsNullOrWhiteSpace(dollarRateText))
-                dollarRateText = string.IsNullOrWhiteSpace(dollarRateInvoiceText) ? dollarRateLiveText : dollarRateInvoiceText;
+
+            if (!string.IsNullOrWhiteSpace(dollarRateLiveText))
+            {
+                dollarRateText = dollarRateLiveText;
+                dollarRateManual = false;
+                dollarRateDateLabel = dollarRateLiveAt is { } liveAt
+                    ? $"نرخ لحظه‌ای — {liveAt.Hour:D2}:{liveAt.Minute:D2}"
+                    : "نرخ لحظه‌ای";
+            }
+            else if (!string.IsNullOrWhiteSpace(dollarRateInvoiceText))
+            {
+                dollarRateText = dollarRateInvoiceText;
+            }
         }
         catch { /* نبود نرخ نباید فرم فاکتور را بشکند؛ قیمت دستی می‌ماند */ }
     }

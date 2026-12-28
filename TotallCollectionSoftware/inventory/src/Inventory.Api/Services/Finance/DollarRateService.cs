@@ -21,6 +21,8 @@ public interface IDollarRateService
     Task<List<DollarRateDto>> GetHistoryAsync(int take, CancellationToken ct = default);
     Task<DollarRateDto> SetManualAsync(SetDollarRateDto dto, int? userId, string? userName, CancellationToken ct = default);
     Task<DollarRateDto> RefreshFromApiAsync(int? userId, string? userName, CancellationToken ct = default);
+    /// <summary>نرخ لحظه‌ای از API بیرونی (برای فرم فاکتور) — با کش کوتاه و مهلت کوتاه.</summary>
+    Task<DollarRateDto> GetLiveAsync(bool storeIfStale = true, CancellationToken ct = default);
     /// <summary>نوسان نرخ دلار در بازهٔ [from..to] همراه با نقاط نمودار.</summary>
     Task<DollarRangeDto> GetRangeAsync(DateTime from, DateTime to, CancellationToken ct = default);
     /// <summary>نرخ مؤثر در یک تاریخ (برای فاکتور با تاریخ سند).</summary>
@@ -217,7 +219,65 @@ public class DollarRateService : IDollarRateService
         return Map(row);
     }
 
-    public async Task<DollarRateDto> RefreshFromApiAsync(int? userId, string? userName, CancellationToken ct = default)
+    // کش خیلی کوتاه نرخ لحظه‌ای: چند فاکتور پشت‌سرهم نباید هر بار به اینترنت بزند.
+    private static readonly object LiveLock = new();
+    private static (decimal Rate, DateTime At)? liveCache;
+    private static readonly TimeSpan LiveCacheFor = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// نرخ «همین لحظه» از API بیرونی. اگر کمتر از یک دقیقه پیش گرفته شده باشد همان مقدار
+    /// برگردانده می‌شود (بدون درخواست تازه) و مهلت کل درخواست ۸ ثانیه است تا باز شدن فرم
+    /// فاکتور هرگز پشت اینترنت گیر نکند.
+    /// </summary>
+    public async Task<DollarRateDto> GetLiveAsync(bool storeIfStale = true, CancellationToken ct = default)
+    {
+        lock (LiveLock)
+        {
+            if (liveCache is { } cached && DateTime.Now - cached.At < LiveCacheFor)
+                return new DollarRateDto { Rate = cached.Rate, Source = "auto", SourceDetail = "cache", CreatedAt = cached.At };
+        }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(8));
+        var (rate, url) = await FetchFromApiAsync(cts.Token);
+        lock (LiveLock) liveCache = (rate, DateTime.Now);
+
+        // ثبت در تاریخچه فقط اگر نرخ تازه‌ای برای امروز لازم باشد (حداکثر هر ۳۰ دقیقه).
+        if (storeIfStale)
+        {
+            try
+            {
+                var last = await _db.DollarRates.AsNoTracking()
+                    .Where(r => r.CreatedAt > SaneFrom)
+                    .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+                    .Select(r => (DateTime?)r.CreatedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (last is null || DateTime.Now - last.Value >= TimeSpan.FromMinutes(30))
+                {
+                    var row = new DollarRate
+                    {
+                        Rate = decimal.Round(rate, 4),
+                        Source = "auto",
+                        SourceDetail = url,
+                        CreatedAt = DateTime.Now,
+                        CreatedByName = "نرخ لحظه‌ای فاکتور"
+                    };
+                    _db.DollarRates.Add(row);
+                    await _db.SaveChangesAsync(ct);
+                    return Map(row);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "ثبت نرخ لحظه‌ای دلار در تاریخچه انجام نشد.");
+            }
+        }
+
+        return new DollarRateDto { Rate = rate, Source = "auto", SourceDetail = url, CreatedAt = DateTime.Now };
+    }
+
+    /// <summary>درخواست نرخ از API بیرونی (با هاست آینه) و اعتبارسنجی بازهٔ منطقی.</summary>
+    private async Task<(decimal Rate, string Url)> FetchFromApiAsync(CancellationToken ct)
     {
         var settings = await GetSettingsAsync(ct);
         var url = string.IsNullOrWhiteSpace(settings.ApiUrl) ? DefaultApiUrl : settings.ApiUrl!.Trim();
@@ -268,6 +328,12 @@ public class DollarRateService : IDollarRateService
         if (parsed is not decimal rate || rate < MinSane || rate > MaxSane)
             throw new Exception($"نرخ IRR در پاسخ API پیدا نشد یا غیرمنطقی بود (مقدار: {parsed?.ToString() ?? "—"}). آدرس API را در تنظیمات بررسی کنید (کلید مورد انتظار: IRR).");
 
+        return (rate, usedUrl);
+    }
+
+    public async Task<DollarRateDto> RefreshFromApiAsync(int? userId, string? userName, CancellationToken ct = default)
+    {
+        var (rate, usedUrl) = await FetchFromApiAsync(ct);
         var row = new DollarRate
         {
             Rate = decimal.Round(rate, 4),
@@ -279,7 +345,7 @@ public class DollarRateService : IDollarRateService
         };
         _db.DollarRates.Add(row);
         await _db.SaveChangesAsync(ct);
-        _logger.LogInformation("نرخ دلار از API دریافت شد: {Rate} ریال — {Url}", row.Rate, url);
+        _logger.LogInformation("نرخ دلار از API دریافت شد: {Rate} ریال — {Url}", row.Rate, usedUrl);
         return Map(row);
     }
 

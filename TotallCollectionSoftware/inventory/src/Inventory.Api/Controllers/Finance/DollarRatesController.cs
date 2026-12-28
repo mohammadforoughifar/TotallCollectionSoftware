@@ -105,6 +105,55 @@ public class DollarRatesController : RbacControllerBase
         });
     }
 
+    /// <summary>
+    /// نرخ «همین لحظه» از API بیرونی — برای وقتی که فاکتور خرید/فروش باز می‌شود.
+    /// باز است (بدون مجوز ماژول) چون فرم فاکتور هر لحظه به آن نیاز دارد؛ مهلت ۸ ثانیه و
+    /// کش یک‌دقیقه‌ای دارد تا باز شدن فرم هرگز پشت اینترنت معطل نماند.
+    /// </summary>
+    [HttpGet("live")]
+    public async Task<IActionResult> Live(CancellationToken ct)
+    {
+        try { return Ok(await _rates.GetLiveAsync(true, ct)); }
+        catch (Exception ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = ex.Message });
+        }
+    }
+
+    /// <summary>وضعیت سوئیچ «قیمت‌گذاری دلاری» شرکت فعال — باز برای همهٔ کاربران وارد‌شده.</summary>
+    [HttpGet("enabled")]
+    public async Task<IActionResult> GetEnabled()
+    {
+        if (Db.ActiveCompanyId is not > 0) return Ok(new ShopPrintDollarSwitchDto { Enabled = false });
+        var enabled = await Db.ShopPrintSettings.AsNoTracking()
+            .OrderByDescending(x => x.Id)
+            .Where(x => x.CompanyId == Db.ActiveCompanyId)
+            .Select(x => (bool?)x.DollarEnabled)
+            .FirstOrDefaultAsync();
+        return Ok(new ShopPrintDollarSwitchDto { Enabled = enabled ?? false });
+    }
+
+    /// <summary>
+    /// روشن/خاموش کردن «قیمت‌گذاری دلاری» برای شرکت فعال — همان لحظه‌ای که سوئیچ کلیک
+    /// می‌شود ذخیره می‌شود (بدون دکمهٔ ذخیرهٔ جداگانه).
+    /// </summary>
+    [HttpPut("enabled")]
+    public async Task<IActionResult> SetEnabled([FromBody] ShopPrintDollarSwitchDto dto)
+    {
+        if (await ForbiddenUnlessAsync(Module, "Update") is { } forbid) return forbid;
+        if (Db.ActiveCompanyId is not > 0) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
+        var row = await Db.ShopPrintSettings.OrderBy(x => x.Id)
+            .FirstOrDefaultAsync(x => x.CompanyId == Db.ActiveCompanyId);
+        if (row is null)
+        {
+            row = new Inventory.Api.Data.ShopPrintSetting { CompanyId = Db.ActiveCompanyId, BanksJson = "[]" };
+            Db.ShopPrintSettings.Add(row);
+        }
+        row.DollarEnabled = dto.Enabled;
+        await Db.SaveChangesAsync();
+        return Ok(new ShopPrintDollarSwitchDto { Enabled = row.DollarEnabled });
+    }
+
     /// <summary>تاریخچهٔ نرخ‌ها.</summary>
     [HttpGet("history")]
     public async Task<IActionResult> History([FromQuery] int take = 30, CancellationToken ct = default)

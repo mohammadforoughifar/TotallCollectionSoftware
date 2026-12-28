@@ -12,6 +12,12 @@ public interface IDollarRateApi
     Task<DollarRateAtDateDto> GetRateAtAsync(DateTime date);
     /// <summary>تاریخ مبنای نوسان دلار برای یک کالا (آخرین خرید ← اولین گردش ← ایجاد).</summary>
     Task<ProductPriceBaseDto> GetBaseDateAsync(int productId);
+    /// <summary>نرخ «همین لحظه» از API بیرونی (هنگام باز شدن فرم فاکتور).</summary>
+    Task<DollarRateDto> GetLiveAsync();
+    /// <summary>وضعیت سوئیچ «قیمت‌گذاری دلاری» شرکت فعال.</summary>
+    Task<ShopPrintDollarSwitchDto> GetEnabledAsync();
+    /// <summary>روشن/خاموش کردن سوئیچ شرکت فعال (فوری ذخیره می‌شود).</summary>
+    Task<ShopPrintDollarSwitchDto> SetEnabledAsync(bool enabled);
     Task<List<DollarRateDto>> GetHistoryAsync(int take = 30);
     Task<DollarRateDto> SetManualAsync(decimal rate, string? note);
     Task<DollarRateDto> RefreshAsync();
@@ -36,6 +42,15 @@ public class DollarRateApi : IDollarRateApi
     /// <summary>تاریخ مبنای نوسان دلار برای یک کالا (آخرین خرید ← اولین گردش ← ایجاد).</summary>
     public Task<ProductPriceBaseDto> GetBaseDateAsync(int productId) =>
         _api.GetAsync<ProductPriceBaseDto>($"api/dollar/base-date?productId={productId}");
+
+    /// <summary>نرخ همین لحظه از API بیرونی — اگر سرور به اینترنت نرسد خطا می‌دهد.</summary>
+    public Task<DollarRateDto> GetLiveAsync() => _api.GetAsync<DollarRateDto>("api/dollar/live");
+
+    public Task<ShopPrintDollarSwitchDto> GetEnabledAsync() =>
+        _api.GetAsync<ShopPrintDollarSwitchDto>("api/dollar/enabled");
+
+    public Task<ShopPrintDollarSwitchDto> SetEnabledAsync(bool enabled) =>
+        _api.PutAsync<ShopPrintDollarSwitchDto>("api/dollar/enabled", new ShopPrintDollarSwitchDto { Enabled = enabled });
 
     public Task<List<DollarRateDto>> GetHistoryAsync(int take = 30) =>
         _api.GetAsync<List<DollarRateDto>>($"api/dollar/history?take={take}");
