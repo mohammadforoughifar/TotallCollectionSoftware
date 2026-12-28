@@ -491,13 +491,13 @@
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2" style="font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px">
                     <i class="bi bi-currency-dollar" aria-hidden="true"></i>
                     <span>نرخ دلار این فاکتور:</span>
-                    <input class="form-control form-control-sm num" style="max-width:130px" dir="ltr" inputmode="numeric"
+                    <input class="form-control form-control-sm num" style="max-width:155px" dir="ltr" inputmode="numeric"
                            value="@dollarRateText" @oninput="OnDollarRateInput" @onchange="ApplyDollarRateToLines"
                            placeholder="نرخ روز" aria-label="نرخ دلار این فاکتور" />
                     <span class="text-muted">ریال</span>
                     @if (DollarRateValue > 0)
                     {
-                        <span class="text-muted num" dir="ltr">@((DollarRateValue / 10m).ToString("N0")) تومان</span>
+                        <span class="text-muted num">@Fa.Number(decimal.Round(DollarRateValue / 10m, 0)) تومان</span>
                     }
                     @if (!string.IsNullOrWhiteSpace(dollarRateDateLabel))
                     {
@@ -3667,10 +3667,27 @@
             System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0
             ? v : 0m;
 
+    /// <summary>نرخ با جداکنندهٔ سه‌رقمی و حداکثر ۴ رقم اعشار — «۲٬۸۵۷٬۷۰۰».</summary>
+    private static string GroupRate(decimal r)
+        => decimal.Round(r, 4, MidpointRounding.AwayFromZero)
+                  .ToString("#,##0.####", System.Globalization.CultureInfo.InvariantCulture);
+
     private void OnDollarRateInput(ChangeEventArgs e)
     {
         var raw = e.Value?.ToString() ?? "";
-        dollarRateText = new string(raw.Where(ch => char.IsDigit(ch) || ch == '.' || ch == ',' || ch == '٬').ToArray());
+        var cleaned = new string(raw.Where(ch => char.IsDigit(ch) || ch == '.' || ch == '٬' || ch == ',').ToArray())
+                          .Replace("٬", "").Replace(",", "");
+        var dot = cleaned.IndexOf('.');
+        var intPart = new string((dot < 0 ? cleaned : cleaned[..dot])
+                        .Select(ch => ch >= '۰' && ch <= '۹' ? (char)('0' + ch - '۰') : ch).ToArray());
+        var frac = dot < 0 ? "" : cleaned[dot..];
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < intPart.Length; i++)
+        {
+            if (i > 0 && (intPart.Length - i) % 3 == 0) sb.Append(',');
+            sb.Append(intPart[i]);
+        }
+        dollarRateText = sb.ToString() + frac;
         dollarRateManual = true; // از این به بعد تغییر تاریخ نرخ را عوض نمی‌کند
     }
 
@@ -3697,7 +3714,7 @@
     /// </summary>
     private string UsdNotice(decimal usd)
     {
-        var text = $"قیمت دلاری {usd.ToString("#,##0.####")}$ × نرخ {DollarRateValue.ToString("#,##0")} ریال";
+        var text = $"قیمت دلاری {Fa.Digits(usd.ToString("#,##0.####"))}$ × نرخ {Fa.Digits(DollarRateValue.ToString("#,##0.####"))} ریال";
         var today = LiveDollarRateValue;
         if (today > 0 && DollarRateValue > 0 && Math.Abs(today - DollarRateValue) > 0.0001m)
         {
@@ -3737,10 +3754,11 @@
             var at = await DollarApi.GetRateAtAsync(date?.Date ?? DateTime.Today);
             if (at.Rate is decimal r && r > 0)
             {
-                dollarRateInvoiceText = r.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                dollarRateInvoiceText = GroupRate(r);
+                // تاریخ همیشه شمسی نمایش داده می‌شود (نه میلادی).
                 dollarRateDateLabel = at.OlderThanFirstRecord
-                    ? $"قدیمی‌ترین نرخ ثبت‌شده — {at.EffectiveAt:yyyy/MM/dd}"
-                    : $"نرخ تاریخ سند — {at.EffectiveAt:yyyy/MM/dd}";
+                    ? $"قدیمی‌ترین نرخ ثبت‌شده — {at.EffectiveAt.ToFa()}"
+                    : $"نرخ تاریخ سند — {at.EffectiveAt.ToFa()}";
             }
             else
             {
@@ -3771,7 +3789,7 @@
 
             var current = await DollarApi.GetCurrentAsync();
             if (current is { Rate: > 0 })
-                dollarRateLiveText = current.Rate.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                dollarRateLiveText = GroupRate(current.Rate);
 
             // پیش‌فرض نرخ فاکتور = نرخ همان تاریخ سند (نه نرخ امروز).
             await RefreshInvoiceDateRateAsync();
