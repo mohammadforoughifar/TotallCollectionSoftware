@@ -212,6 +212,16 @@ public static class FacInvoicePrint
 .settle-row { display:flex; justify-content:flex-end; gap:18px; margin-top:7px; color:#475569; font-size:10px; }
 .settle-row b { color:#0f172a; }
 .settle-row b.due { color:#b91c1c; }
-@media print { .fac-total-row, .net-row, .settle-row { break-inside:avoid; page-break-inside:avoid; } }
+@media print {
+ .fac-total-row, .net-row, .settle-row { break-inside:avoid; page-break-inside:avoid; }
+ /* چاپ: خطوط و متن را پررنگ‌تر می‌کنیم تا در نسخه چاپی کمرنگ دیده نشوند. */
+ .line-desc { color:#3d4757; }
+ .fac-totals { border-color:#8a97ab; background:#f1f5f9; }
+ .fac-total-row { border-bottom-color:#8a97ab; color:#3d4757; font-weight:600; }
+ .fac-total-row b { color:#121d2b; }
+ .settle-row { color:#3d4757; font-weight:600; }
+ .settle-row b { color:#121d2b; }
+ .net-row { border-color:#8a97ab; }
+}
 ";
 }
