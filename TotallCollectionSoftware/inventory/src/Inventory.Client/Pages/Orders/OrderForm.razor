@@ -700,14 +700,24 @@
                                 @if (ShowUsdSuggestionColumn)
                                 {
                                     <td data-label="قیمت پیشنهادی دلار">
-                                        @if (SuggestedFor(l) is decimal suggestedNow && suggestedNow > 0 && l.UsdDeltaPercent != 0)
+                                        @if (SuggestedFor(l) is decimal suggestedNow && suggestedNow > 0)
                                         {
                                             <div class="d-flex flex-column gap-1">
                                                 <span class="num fw-600" dir="ltr">@suggestedNow.MoneyExact()</span>
-                                                <span class="badge @(l.UsdDeltaPercent > 0 ? "badge-soft-danger" : "badge-soft-success")" style="font-size:10px"
-                                                      title="@UsdDeltaTitle(l)">
-                                                    @(l.UsdDeltaPercent > 0 ? "+" : "−")@(Math.Abs(l.UsdDeltaPercent).ToString("0.##").FaDigits())٪ نوسان دلار
-                                                </span>
+                                                @if (l.UsdDeltaPercent == 0)
+                                                {
+                                                    <span class="badge bg-secondary-subtle text-secondary-emphasis" style="font-size:10px"
+                                                          title="نرخ دلار در بازهٔ ورود کالا تا تاریخ فاکتور تغییر نکرده است">
+                                                        بدون تغییر · ۰٪
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge @(l.UsdDeltaPercent > 0 ? "badge-soft-danger" : "badge-soft-success")" style="font-size:10px"
+                                                          title="@UsdDeltaTitle(l)">
+                                                        @(l.UsdDeltaPercent > 0 ? "+" : "−")@(Math.Abs(l.UsdDeltaPercent).ToString("0.##").FaDigits())٪ نوسان دلار
+                                                    </span>
+                                                }
                                                 <div class="d-flex gap-1">
                                                     <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1" title="این قیمت را روی قیمت واحد بگذار"
                                                             @onclick="() => ApplyUsdSuggestion(l)">اعمال</button>
@@ -715,6 +725,10 @@
                                                             @onclick="() => OpenUsdDetails(l)">جزئیات</button>
                                                 </div>
                                             </div>
+                                        }
+                                        else if (l.UsdRangeFailed)
+                                        {
+                                            <span class="text-warning" title="اندپوینت api/dollar/range پاسخ نداد؛ سرور API را با نسخهٔ جدید بالا بیاورید یا وضعیت دلار را ببینید.">؟</span>
                                         }
                                         else
                                         {
@@ -1638,6 +1652,7 @@
         public string? UsdPeriodTo { get; set; }
         public List<DollarRangePointDto> UsdPoints { get; set; } = new();
         public bool UsdRangeLoaded { get; set; }
+        public bool UsdRangeFailed { get; set; }   // اندپوینت بازه پاسخ نداد (نسخهٔ سرور قدیمی/قطعی)
         public string Unit { get; set; } = "";
         public string DiscountText { get; set; } = InvoiceRateInput.Text(0);
         public decimal DiscountPercent { get; set; }
@@ -3428,7 +3443,8 @@
         if (l.UsdSuggestionFromUsdPrice && l.UsdUsdPrice is decimal usd && usd > 0)
             return Math.Round(usd * now, 0, MidpointRounding.AwayFromZero);
         var basePrice = ParseRialText(l.PriceText);
-        if (basePrice <= 0 || l.UsdDeltaPercent == 0) return null;
+        if (basePrice <= 0) return null;
+        // نوسان صفر هم عدد می‌دهد (پیشنهاد = همان قیمت فعلی) تا ستون هرگز خالی نماند.
         return Math.Round(basePrice * (1 + l.UsdDeltaPercent / 100m), 0, MidpointRounding.AwayFromZero);
     }
 
@@ -3460,12 +3476,19 @@
         if (from > to) return; // تاریخ فاکتور پیش از ورود کالا: نوسانی برای محاسبه نیست
 
         var key = $"{from:yyyyMMdd}-{to:yyyyMMdd}";
+        bool loaded = false;
         if (!usdRangeCache.TryGetValue(key, out var range))
         {
-            try { range = await DollarApi.GetRangeAsync(from, to); usdRangeCache[key] = range; }
-            catch { return; }
+            try
+            {
+                range = await DollarApi.GetRangeAsync(from, to);
+                usdRangeCache[key] = range;
+                loaded = true;
+            }
+            catch { l.UsdRangeFailed = true; return; }
         }
-        if (range is null || !range.HasBothRates) return;
+        if (range is null) { if (loaded) l.UsdRangeFailed = true; return; }
+        if (!range.HasBothRates) return;
 
         l.UsdBaseRate = range.RateFrom;
         l.UsdNowRate = range.RateTo;
