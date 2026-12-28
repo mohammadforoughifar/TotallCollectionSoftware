@@ -110,6 +110,7 @@
                             <th>واحد</th>
                             <th class="text-start">قیمت خرید</th>
                             <th class="text-start">قیمت فروش</th>
+                            @if (dollarEnabled) { <th class="text-start">قیمت دلاری</th> }
                             <th class="text-start">موجودی کل</th>
                             <th class="text-start">نقطه سفارش</th>
                             <th>زمان ورود</th>
@@ -152,13 +153,11 @@
                                 </td>
                                 <td>@p.Unit</td>
                                 <td class="text-start num">@p.PurchasePrice.MoneyExact()</td>
-                                <td class="text-start num fw-500">
-                                    @p.SalePrice.MoneyExact()
-                                    @if (dollarEnabled && p.PriceUsd is decimal listUsd && listUsd > 0)
-                                    {
-                                        <div class="fs-8 text-muted num" dir="ltr">$ @listUsd.ToString("#,##0.####")</div>
-                                    }
-                                </td>
+                                <td class="text-start num fw-500">@p.SalePrice.MoneyExact()</td>
+                                @if (dollarEnabled)
+                                {
+                                    <td class="text-start num text-muted" dir="ltr">@UsdText(p.PriceUsd)</td>
+                                }
                                 <td class="text-start num">@p.TotalStock.Qty()</td>
                                 <td class="text-start num">@p.ReorderPoint.Qty()</td>
                                 <td class="num fs-8">@p.CreatedAt.ToFa()</td>
@@ -221,12 +220,15 @@
                                 <div class="text-end">
                                     <div class="fs-8 text-muted">قیمت فروش</div>
                                     <div class="num fw-800 text-primary">@p.SalePrice.MoneyExact()</div>
-                                    @if (dollarEnabled && p.PriceUsd is decimal cardUsd && cardUsd > 0)
-                                    {
-                                        <div class="fs-8 text-muted num" dir="ltr">$ @cardUsd.ToString("#,##0.####")</div>
-                                    }
                                 </div>
                             </div>
+                            @if (dollarEnabled)
+                            {
+                                <div class="m-card-row">
+                                    <span><i class="bi bi-currency-dollar text-muted"></i> قیمت دلاری</span>
+                                    <b class="num" dir="ltr">@UsdText(p.PriceUsd)</b>
+                                </div>
+                            }
                         </div>
                         <div class="m-card-actions">
                             <button class="btn btn-light text-primary" @onclick="() => OpenEdit(p)"><i class="bi bi-pencil"></i> ویرایش</button>
@@ -1143,6 +1145,15 @@
     }
 
     // ---------- تعریف گروه از داخل فرم ----------
+    /// <summary>
+    /// نمایش قیمت دلاری کالا در فهرست. مقدار از خودِ کالا می‌آید (نه تبدیل‌شده با نرخ روز)؛
+    /// اگر قیمت دلاری ثبت نشده باشد «—» نشان داده می‌شود تا با صفر اشتباه نشود.
+    /// </summary>
+    private static string UsdText(decimal? usd) =>
+        usd is decimal v && v > 0
+            ? "$ " + Fa.Digits(v.ToString("#,##0.####", System.Globalization.CultureInfo.InvariantCulture))
+            : "—";
+
     private void ResetInlineCat()
     {
         inlineCatOpen = false;
