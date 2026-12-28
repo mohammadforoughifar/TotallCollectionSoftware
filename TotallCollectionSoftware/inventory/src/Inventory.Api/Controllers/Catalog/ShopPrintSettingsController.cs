@@ -25,7 +25,7 @@ public class ShopPrintSettingsController : ControllerBase
     {
         if (!await Allowed(false)) return Forbid();
         if (_db.ActiveCompanyId is not > 0) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
-        var row = await _db.ShopPrintSettings.AsNoTracking().SingleOrDefaultAsync(x => x.CompanyId == _db.ActiveCompanyId);
+        var row = await _db.ShopPrintSettings.AsNoTracking().OrderBy(x => x.Id).FirstOrDefaultAsync(x => x.CompanyId == _db.ActiveCompanyId);
         return Ok(new ShopPrintSettingsDto
         {
             Banks = row is null ? new() : JsonSerializer.Deserialize<List<ShopPrintBankDto>>(row.BanksJson) ?? new(),
@@ -41,7 +41,7 @@ public class ShopPrintSettingsController : ControllerBase
         ShopPrintSettingsDto normalized;
         try { normalized = ShopPrintBankRules.Validate(dto); }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
-        var row = await _db.ShopPrintSettings.SingleOrDefaultAsync(x => x.CompanyId == _db.ActiveCompanyId);
+        var row = await _db.ShopPrintSettings.OrderBy(x => x.Id).FirstOrDefaultAsync(x => x.CompanyId == _db.ActiveCompanyId);
         if (row is null) { row = new() { CompanyId = _db.ActiveCompanyId }; _db.ShopPrintSettings.Add(row); }
         row.BanksJson = JsonSerializer.Serialize(normalized.Banks);
         // سوئیچ‌های چاپ جزو قواعد اعتبارسنجی بانک نیستند؛ Validate آن‌ها را
@@ -50,6 +50,34 @@ public class ShopPrintSettingsController : ControllerBase
         row.RepairDeliveryWarrantyEnabled = normalized.RepairDeliveryWarrantyEnabled;
         await _db.SaveChangesAsync();
         return Ok(normalized);
+    }
+
+    /// <summary>
+    /// روشن/خاموش کردن سوئیچ «بخش دلار» برای شرکت فعال — جدا از PUT تنظیمات.
+    /// چرا جدا: سوئیچ باید همان لحظه‌ای که کاربر تیک می‌زند ذخیره شود؛ در PUT تنظیمات،
+    /// یک ردیف کارت/شبای نیمه‌کاره باعث رد شدن اعتبارسنجی می‌شود و کاربر فکر می‌کند
+    /// سوئیچ «فعال نمی‌شود».
+    /// </summary>
+    [HttpPut("dollar")]
+    public async Task<ActionResult<ShopPrintSettingsDto>> SetDollar([FromBody] ShopPrintDollarSwitchDto dto)
+    {
+        if (!await Allowed(true)) return Forbid();
+        if (_db.ActiveCompanyId is not > 0) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
+        var row = await _db.ShopPrintSettings.OrderBy(x => x.Id).FirstOrDefaultAsync(x => x.CompanyId == _db.ActiveCompanyId);
+        var created = row is null;
+        row ??= new ShopPrintSetting { CompanyId = _db.ActiveCompanyId, BanksJson = "[]" };
+        if (created) _db.ShopPrintSettings.Add(row);
+        row.DollarEnabled = dto.Enabled;
+        await _db.SaveChangesAsync();
+        List<ShopPrintBankDto> banks;
+        try { banks = string.IsNullOrWhiteSpace(row.BanksJson) ? new() : JsonSerializer.Deserialize<List<ShopPrintBankDto>>(row.BanksJson) ?? new(); }
+        catch (JsonException) { banks = new(); }
+        return Ok(new ShopPrintSettingsDto
+        {
+            Banks = banks,
+            DollarEnabled = row.DollarEnabled,
+            RepairDeliveryWarrantyEnabled = row.RepairDeliveryWarrantyEnabled
+        });
     }
 
     // Unlike print data, visitor limits are visible only to shop settings administrators/viewers.

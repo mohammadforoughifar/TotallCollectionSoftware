@@ -19,6 +19,13 @@ public class ShopPrintSettingsDto
     /// </summary>
     public bool RepairDeliveryWarrantyEnabled { get; set; }
 }
+/// <summary>سوئیچ «بخش دلار» شرکت فعال — مستقل از کارت و شبا، تا ذخیره‌اش هرگز به
+/// اعتبارسنجی ردیف‌های بانکی گره نخورد.</summary>
+public class ShopPrintDollarSwitchDto
+{
+    public bool Enabled { get; set; }
+}
+
 /// <summary>Shop-only digit/length validation; does not verify banking checksum or ownership.</summary>
 public static class ShopPrintBankRules
 {

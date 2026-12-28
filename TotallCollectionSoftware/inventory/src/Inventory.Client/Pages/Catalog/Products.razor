@@ -152,7 +152,13 @@
                                 </td>
                                 <td>@p.Unit</td>
                                 <td class="text-start num">@p.PurchasePrice.MoneyExact()</td>
-                                <td class="text-start num fw-500">@p.SalePrice.MoneyExact()</td>
+                                <td class="text-start num fw-500">
+                                    @p.SalePrice.MoneyExact()
+                                    @if (dollarEnabled && p.PriceUsd is decimal listUsd && listUsd > 0)
+                                    {
+                                        <div class="fs-8 text-muted num" dir="ltr">$ @listUsd.ToString("#,##0.####")</div>
+                                    }
+                                </td>
                                 <td class="text-start num">@p.TotalStock.Qty()</td>
                                 <td class="text-start num">@p.ReorderPoint.Qty()</td>
                                 <td class="num fs-8">@p.CreatedAt.ToFa()</td>
@@ -215,6 +221,10 @@
                                 <div class="text-end">
                                     <div class="fs-8 text-muted">قیمت فروش</div>
                                     <div class="num fw-800 text-primary">@p.SalePrice.MoneyExact()</div>
+                                    @if (dollarEnabled && p.PriceUsd is decimal cardUsd && cardUsd > 0)
+                                    {
+                                        <div class="fs-8 text-muted num" dir="ltr">$ @cardUsd.ToString("#,##0.####")</div>
+                                    }
                                 </div>
                             </div>
                         </div>

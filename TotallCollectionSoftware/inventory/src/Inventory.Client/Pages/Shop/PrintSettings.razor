@@ -43,7 +43,7 @@ else
         <div class="card-body">
             <label class="form-check d-flex align-items-center gap-2 mb-2">
                 <input type="checkbox" class="form-check-input" checked="@dollarEnabled" disabled="@(!CanManage || busy)"
-                       @onchange="e => dollarEnabled = e.Value is bool b && b" />
+                       @onchange="ToggleDollarAsync" />
                 <span class="fw-bold">فعال‌سازی قیمت‌گذاری دلاری برای این شرکت</span>
             </label>
             <p class="text-muted small mb-2">
@@ -52,7 +52,10 @@ else
             </p>
             <div class="d-flex gap-2 align-items-center">
                 <a class="btn btn-sm btn-outline-secondary" href="settings/dollar"><i class="bi bi-graph-up"></i> نرخ دلار، به‌روزرسانی و تاریخچه</a>
-                <span class="text-muted small">پس از تغییر سوئیچ، دکمهٔ «ذخیره تنظیمات» پایین صفحه را بزنید.</span>
+                <span class="text-muted small">
+                    تغییر این سوئیچ <b>همان لحظه</b> ذخیره می‌شود (نیازی به «ذخیره تنظیمات» ندارد).
+                    وضعیت فعلی: <b style="color:@(dollarEnabled ? "#16a34a" : "#b91c1c")">@(dollarEnabled ? "فعال" : "غیرفعال")</b>
+                </span>
             </div>
         </div>
     </section>
@@ -163,6 +166,35 @@ else
     private void Add() { if (CanManage && rows.Count < 30) { rows.Add(new()); focusNewRow = true; } }
     private void Remove(BankRow row) { if (CanManage) rows.Remove(row); }
     private static string Group(string value) => string.Join(" ", Enumerable.Range(0, (value.Length + 3) / 4).Select(i => value.Substring(i * 4, Math.Min(4, value.Length - i * 4))));
+    /// <summary>
+    /// سوئیچ «بخش دلار» بلافاصله ذخیره می‌شود؛ اگر ذخیره نشد، تیک به حالت قبلی برمی‌گردد
+    /// تا کاربر فکر نکند فعال شده است.
+    /// </summary>
+    private async Task ToggleDollarAsync(ChangeEventArgs e)
+    {
+        if (!CanManage || busy) return;
+        var next = e.Value is bool b && b;
+        var previous = dollarEnabled;
+        dollarEnabled = next;
+        busy = true;
+        error = null;
+        try
+        {
+            var saved = await SettingsClient.SetDollarEnabledAsync(next);
+            dollarEnabled = saved.DollarEnabled;
+            Toast.Success(dollarEnabled
+                ? "قیمت‌گذاری دلاری برای این شرکت فعال شد؛ کادر «قیمت دلاری» در فرم کالا و نوار نرخ در فاکتور فروش نمایش داده می‌شود."
+                : "قیمت‌گذاری دلاری این شرکت غیرفعال شد.");
+        }
+        catch (Exception ex)
+        {
+            dollarEnabled = previous;
+            error = ex.Message;
+            Toast.Error(ex.Message);
+        }
+        finally { busy = false; }
+    }
+
     private async Task Save()
     {
         if (!CanManage || busy) return;
