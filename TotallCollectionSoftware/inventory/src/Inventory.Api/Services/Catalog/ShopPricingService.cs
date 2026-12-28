@@ -116,7 +116,8 @@ public class ShopPricingService
             ?? throw new InvalidOperationException("کالا یافت نشد.");
         var prices = await ResolveAsync(_db, new[] { productId }, date);
         if (prices.TryGetValue(productId, out var value))
-            return new() { Price = value.Price, EffectiveDate = value.EffectiveDate, Source = DatedSalePriceDto.HistorySource };
+            return new() { Price = value.Price, EffectiveDate = value.EffectiveDate,
+                           DollarRate = value.DollarRate, Source = DatedSalePriceDto.HistorySource };
         // بدون تاریخچه: تعریف کالا مبنای پیشنهاد است، نه صفر و نه فیلد خالی.
         return product.SalePrice > 0
             ? new() { Price = product.SalePrice, Source = DatedSalePriceDto.CatalogSource }
@@ -158,13 +159,23 @@ public class ShopPricingService
         if (changes.Count == 0) return;
         var changedIds = changes.Keys.ToList();
         var previous = await ResolveAsync(db, changedIds, transaction.Date);
+
+        // نرخ دلارِ همین سند خرید در همان ردیف قیمت ذخیره می‌شود تا فاکتور فروش بعداً
+        // مابه‌التفاوت ارزی را از «قیمت فروشی که با آن دلار ثبت شده» حساب کند.
+        // اولویت: نرخی که کاربر در فرم همان فاکتور دیده/ویرایش کرده، بعد نرخ تاریخ سند.
+        decimal? dollarRate = cmd.DollarRate is > 0 and <= 100_000_000m ? cmd.DollarRate
+            : await db.DollarRates.AsNoTracking()
+                .Where(r => r.CreatedAt < transaction.Date.Date.AddDays(1) && r.CreatedAt > new DateTime(2000, 1, 1))
+                .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+                .Select(r => (decimal?)r.Rate)
+                .FirstOrDefaultAsync();
         var products = await db.Products.Where(p => changedIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
         foreach (var (productId, price) in changes)
         {
             if (!products.TryGetValue(productId, out var product) || product.IsService)
                 throw new InvalidOperationException("قیمت فروش فقط برای کالای خریداری‌شده قابل ثبت است.");
             db.ShopSalePrices.Add(new Db.ShopSalePrice { CompanyId = transaction.CompanyId, ProductId = productId,
-                EffectiveDate = transaction.Date.Date, Price = price,
+                EffectiveDate = transaction.Date.Date, Price = price, DollarRate = dollarRate,
                 PreviousPrice = previous.TryGetValue(productId, out var prior) ? prior.Price : null,
                 Source = "purchase", PurchaseTransactionId = transaction.Id, CreatedAt = DateTime.Now, CreatedBy = Actor(user) });
         }

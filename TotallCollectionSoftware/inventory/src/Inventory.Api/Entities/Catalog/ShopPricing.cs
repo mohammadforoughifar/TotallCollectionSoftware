@@ -25,6 +25,11 @@ public class ShopSalePrice : ICompanyOwned
     public decimal? PreviousPrice { get; set; }
     [MaxLength(24)] public string Source { get; set; } = "";
     public int? PurchaseTransactionId { get; set; }
+    /// <summary>
+    /// نرخ دلارِ همان روزی که این قیمت فروش ثبت شده (ریال). مبنای محاسبهٔ «مابه‌التفاوت
+    /// نوسان ارز» در فاکتور فروش است؛ null یعنی ثبت‌کننده نرخ نداشته است.
+    /// </summary>
+    public decimal? DollarRate { get; set; }
     public Guid? OperationId { get; set; }
     [MaxLength(64)] public string? PreviewHash { get; set; }
     public DateTime CreatedAt { get; set; }

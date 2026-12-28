@@ -486,8 +486,9 @@
             @if (Type == TransactionType.Sale)
             {
                 <div class="invoice-price-hint"><i class="bi bi-clock-history"></i> تغییر تاریخ، قیمت سطرهای موجود را خودکار عوض نمی‌کند.</div>
-                @if (dollarEnabled)
-                {
+            }
+            @if (dollarEnabled)
+            {
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2" style="font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:6px 10px">
                     <i class="bi bi-currency-dollar" aria-hidden="true"></i>
                     <span>نرخ دلار این فاکتور:</span>
@@ -521,10 +522,9 @@
                     }
                     else
                     {
-                        <span class="ms-auto text-muted">کالاهای دارای «قیمت دلاری» با همین نرخ به ریال تبدیل می‌شوند.</span>
+                        <span class="ms-auto text-muted">@(Type == TransactionType.Purchase ? "قیمت دلاری خرید و فروش هر سطر با همین نرخ حساب می‌شود و همراه قیمت فروش ذخیره می‌شود." : "کالاهای دارای «قیمت دلاری» با همین نرخ به ریال تبدیل می‌شوند.")</span>
                     }
                 </div>
-                }
             }
             <div data-order-entry class="@(UseInvoiceWizard ? (Type == TransactionType.Sale ? "purchase-items sale-items" : "purchase-items") : "")">
                 <table class="table table-hover align-middle mb-0">
@@ -534,6 +534,7 @@
                             <col style="width:@InvoiceColumnWidth(22, 20)" />
                             <col style="width:@InvoiceColumnWidth(8)" />
                             <col style="width:@InvoiceColumnWidth(12, 11)" />
+                            @if (Type == TransactionType.Purchase && dollarEnabled) { <col style="width:@InvoiceColumnWidth(8)" /><col style="width:@InvoiceColumnWidth(8)" /> }
                             @if (Type == TransactionType.Purchase && canManagePricing) { <col style="width:@InvoiceColumnWidth(11)" /> }
                             <col style="width:@InvoiceColumnWidth(11, 10)" />
                             <col style="width:@InvoiceColumnWidth(9, 11)" />
@@ -550,6 +551,11 @@
                             <th><span>کالا</span></th>
                             <th title="مقدار تا دو رقم اعشار"><span>مقدار</span><small>تا ۲ رقم</small></th>
                             <th><span>قیمت واحد</span><small>ریال</small></th>
+                            @if (Type == TransactionType.Purchase && dollarEnabled)
+                            {
+                                <th title="قیمت خرید ÷ نرخ دلار همین سند"><span>دلار خرید</span><small>نرخ سند</small></th>
+                                <th title="قیمت فروش (جدید یا فعلی کالا) ÷ نرخ دلار همین سند؛ با ذخیرهٔ خرید، همراه نرخ ذخیره می‌شود"><span>دلار فروش</span><small>نرخ سند</small></th>
+                            }
                             @if (ShowUsdSuggestionColumn)
                             {
                                 <th title="تعدیل قیمت بر اساس نوسان نرخ دلار از تاریخ ورود کالا تا تاریخ فاکتور">
@@ -697,6 +703,11 @@
                                            value="@l.PriceText" @oninput="@(e => { l.PriceRequestVersion++; l.PriceIsAuto = false; l.PriceFromUsd = false; l.PriceText = PurchaseSalePriceInput.Format(e.Value?.ToString(), l.PriceText); l.PriceNotice = null; RecalcDiscount(l); })" />
                                     @if (!string.IsNullOrEmpty(l.PriceNotice)) { <small class="dated-price-note">@l.PriceNotice</small> }
                                 </td>
+                                @if (Type == TransactionType.Purchase && dollarEnabled)
+                                {
+                                    <td data-label="دلار خرید" class="num" dir="ltr">@UsdOfRial(l.Price)</td>
+                                    <td data-label="دلار فروش" class="num" dir="ltr">@UsdOfRial(PurchaseSalePriceFor(l))</td>
+                                }
                                 @if (ShowUsdSuggestionColumn)
                                 {
                                     <td data-label="قیمت پیشنهادی دلار">
@@ -704,7 +715,7 @@
                                         {
                                             <div class="d-flex flex-column gap-1">
                                                 <span class="num fw-600" dir="ltr">@suggestedNow.MoneyExact()</span>
-                                                @if (l.UsdDeltaPercent == 0)
+                                                @if (DisplayPercent(l) == 0)
                                                 {
                                                     <span class="badge bg-secondary-subtle text-secondary-emphasis" style="font-size:10px"
                                                           title="نرخ دلار در بازهٔ ورود کالا تا تاریخ فاکتور تغییر نکرده است">
@@ -713,9 +724,9 @@
                                                 }
                                                 else
                                                 {
-                                                    <span class="badge @(l.UsdDeltaPercent > 0 ? "badge-soft-danger" : "badge-soft-success")" style="font-size:10px"
+                                                    <span class="badge @(DisplayPercent(l) > 0 ? "badge-soft-danger" : "badge-soft-success")" style="font-size:10px"
                                                           title="@UsdDeltaTitle(l)">
-                                                        @(l.UsdDeltaPercent > 0 ? "+" : "−")@(Math.Abs(l.UsdDeltaPercent).ToString("0.##").FaDigits())٪ نوسان دلار
+                                                        @(DisplayPercent(l) > 0 ? "+" : "−")@(Math.Abs(DisplayPercent(l)).ToString("0.##").FaDigits())٪ نوسان دلار
                                                     </span>
                                                 }
                                                 <div class="d-flex gap-1">
@@ -1266,15 +1277,22 @@
                     </div>
                 </div>
                 <div class="col-12">
-                    <div class="p-2 rounded" style="background:@(usdVm.UsdDeltaPercent > 0 ? "#fef2f2" : "#f0fdf4");border:1px solid #e2e8f0">
+                    <div class="p-2 rounded" style="background:@(DisplayPercent(usdVm) > 0 ? "#fef2f2" : "#f0fdf4");border:1px solid #e2e8f0">
                         <div class="d-flex justify-content-between align-items-center">
                             <span>تغییر نرخ دلار در این بازه:</span>
                             <b class="num @(usdVm.UsdDeltaPercent > 0 ? "text-danger" : "text-success")">
-                                @(usdVm.UsdDeltaPercent > 0 ? "+" : "−")@(Math.Abs(usdVm.UsdDeltaPercent).ToString("0.##").FaDigits())٪
+                                @(DisplayPercent(usdVm) > 0 ? "+" : "−")@(Math.Abs(DisplayPercent(usdVm)).ToString("0.##").FaDigits())٪
                             </b>
                         </div>
                         @if (SuggestedFor(usdVm) is decimal sug)
                         {
+                            @if (usdVm.UsdRecordedSalePrice is decimal recPrice && usdVm.UsdRecordedDollar is decimal recRate && recRate > 0)
+                            {
+                                <div class="d-flex justify-content-between mt-1">
+                                    <span>قیمت فروش ثبت‌شدهٔ همین کالا:</span>
+                                    <b class="num">@recPrice.MoneyExact() ریال <small class="text-muted">(با نرخ @recRate.MoneyExact())</small></b>
+                                </div>
+                            }
                             <div class="d-flex justify-content-between mt-1">
                                 <span>قیمت پیشنهادی برای این کالا:</span>
                                 <b class="num">@sug.MoneyExact() ریال</b>
@@ -1684,6 +1702,8 @@
         public string? UsdBaseOverride { get; set; }           // null = خودکار
         public bool UsdFromBeforeFirstRecord { get; set; }     // نرخی پیش از تاریخ مبنا ثبت نشده
         public DateTime? UsdRateFromAt { get; set; }           // تاریخ رکوردِ «نرخ ابتدای بازه»
+        public decimal? UsdRecordedSalePrice { get; set; }     // قیمت فروشی که در تاریخچه ثبت شده
+        public decimal? UsdRecordedDollar { get; set; }        // نرخ دلار همان روزِ ثبت قیمت فروش
         public string Unit { get; set; } = "";
         public string DiscountText { get; set; } = InvoiceRateInput.Text(0);
         public decimal DiscountPercent { get; set; }
@@ -3472,6 +3492,13 @@
     private decimal? SuggestedFor(LineVm l)
     {
         if (l.UsdNowRate is not decimal now || now <= 0) return null;
+
+        // ۱) دقیق‌ترین مبنا: قیمت فروشی که در فاکتور خرید با یک نرخ دلار مشخص ثبت شده
+        //    → همان قیمت × (نرخ دلار تاریخ فاکتور ÷ نرخ دلار روز ثبت آن قیمت)
+        if (l.UsdRecordedSalePrice is decimal recorded && l.UsdRecordedDollar is decimal recordedRate && recordedRate > 0)
+            return Math.Round(recorded * now / recordedRate, 0, MidpointRounding.AwayFromZero);
+
+        // ۲) کالای دارای «قیمت دلاری»: قیمت دلاری × نرخ تاریخ فاکتور
         if (l.UsdSuggestionFromUsdPrice && l.UsdUsdPrice is decimal usd && usd > 0)
             return Math.Round(usd * now, 0, MidpointRounding.AwayFromZero);
         var basePrice = ParseRialText(l.PriceText);
@@ -3482,6 +3509,10 @@
 
     private static string UsdDeltaTitle(LineVm l)
     {
+        if (l.UsdRecordedSalePrice is decimal rec && l.UsdRecordedDollar is decimal recRate && recRate > 0)
+            return $"قیمت فروش ثبت‌شده در {l.UsdPeriodFrom}: {rec.ToString("#,##0")} ریال با نرخ دلار {recRate.ToString("#,##0")} · " +
+                   $"نرخ تاریخ فاکتور: {(l.UsdNowRate ?? 0).ToString("#,##0")} · " +
+                   $"تغییر {DisplayPercent(l):+#,##0.##;-#,##0.##;۰}٪";
         if (l.UsdBaseRate is not > 0 || l.UsdNowRate is not > 0) return "نرخ دلار برای این بازه در دسترس نیست";
         return $"مبنا ({UsdBaseSourceLabel(l.UsdBaseSource)}) {l.UsdPeriodFrom} : {l.UsdBaseRate.Value.ToString("#,##0")} ریال · " +
                $"نرخ {l.UsdPeriodTo} : {l.UsdNowRate.Value.ToString("#,##0")} ریال · " +
@@ -3537,6 +3568,31 @@
     }
 
     private static string DateOrDash(DateTime? d) => d is { Year: >= 622 } x ? x.ToFa() : "—";
+
+    /// <summary>قیمت فروش این سطر در فاکتور خرید: مقدار «قیمت فروش جدید» یا قیمت فعلی کالا.</summary>
+    private decimal PurchaseSalePriceFor(LineVm l)
+    {
+        if (TryNewSalePrice(l.NewSalePriceText, out var typed) && typed > 0) return typed;
+        var p = products.FirstOrDefault(x => x.Id == l.ProductId);
+        return p?.SalePrice ?? 0m;
+    }
+
+    /// <summary>معادل دلاری یک مبلغ ریالی با نرخ دلار همین سند — «$ 1.39».</summary>
+    private string UsdOfRial(decimal rial)
+    {
+        var rate = DollarRateValue;
+        if (rate <= 0 || rial <= 0) return "—";
+        return "$ " + Fa.Digits((rial / rate).ToString("#,##0.##", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// درصدی که کاربر باید ببیند: اگر قیمت فروش با نرخ دلار مشخصی ثبت شده باشد، نسبت تغییر
+    /// نرخ از آن روز تا تاریخ فاکتور؛ وگرنه درصد نوسان بازه.
+    /// </summary>
+    private static decimal DisplayPercent(LineVm l)
+        => l.UsdRecordedDollar is decimal rd && rd > 0 && l.UsdNowRate is decimal now
+            ? decimal.Round((now / rd - 1m) * 100m, 2)
+            : l.UsdDeltaPercent;
 
     /// <summary>
     /// بازهٔ محاسبه: از تاریخ مبنای کالا تا تاریخ فاکتور. اگر مبنا بعد از تاریخ فاکتور باشد
@@ -3611,9 +3667,11 @@
         l.PriceIsAuto = false;
         l.PriceFromUsd = false;
         l.PriceText = PurchaseSalePriceInput.Format(suggested.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        l.PriceNotice = l.UsdSuggestionFromUsdPrice
+        l.PriceNotice = l.UsdRecordedSalePrice is decimal rec && l.UsdRecordedDollar is decimal recRate && recRate > 0
+            ? $"قیمت فروش ثبت‌شده {Fa.Digits(rec.ToString("#,##0"))} ریال (نرخ {Fa.Digits(recRate.ToString("#,##0"))}) × نسبت نرخ {l.UsdNowRate:#,##0}"
+            : l.UsdSuggestionFromUsdPrice
             ? $"قیمت دلاری {l.UsdUsdPrice:0.####}$ × نرخ {l.UsdNowRate:#,##0} ریال (تاریخ فاکتور)"
-            : $"تعدیل نوسان دلار {l.UsdDeltaPercent.ToString("0.##")}٪ از {l.UsdPeriodFrom} تا {l.UsdPeriodTo}";
+            : $"تعدیل نوسان دلار {DisplayPercent(l).ToString("0.##")}٪ از {l.UsdPeriodFrom} تا {l.UsdPeriodTo}";
         RecalcDiscount(l);
     }
 
@@ -3713,6 +3771,8 @@
         l.PriceIsAuto = false;
         l.PriceFromUsd = false;
         l.PriceEffectiveDate = null;
+        l.UsdRecordedSalePrice = null;
+        l.UsdRecordedDollar = null;
         l.UsdBaseSource = null;
         var p = products.FirstOrDefault(x => x.Id == id);
         if (p is null) { l.VatText = InvoiceRateInput.Text(0); RecalcDiscount(l); return; }
@@ -3755,6 +3815,8 @@
             // An async response must never overwrite a newer selection, date or manual entry.
             if (l.PriceRequestVersion != requestVersion || l.ProductId != id || date?.Date != invoiceDate || !string.IsNullOrWhiteSpace(l.PriceText)) return;
             l.PriceEffectiveDate = suggested.EffectiveDate;
+            l.UsdRecordedSalePrice = suggested.Price is > 0 ? suggested.Price : null;
+            l.UsdRecordedDollar = suggested.DollarRate is > 0 ? suggested.DollarRate : null;
             var price = suggested.Price ?? (p.SalePrice > 0 ? p.SalePrice : (decimal?)null);
             ApplySuggestedUnitPrice(l, p, price,
                 catalogFallback: suggested.Price is null || suggested.Source == DatedSalePriceDto.CatalogSource);
@@ -3827,6 +3889,8 @@
     private void ApplyDollarRateToLines(ChangeEventArgs? _)
     {
         if (DollarRateValue <= 0) return;
+        // در فاکتور خرید قیمت‌ها از دلار ساخته نمی‌شوند؛ فقط ستون‌های دلاری نمایشی به‌روز می‌شوند.
+        if (Type != TransactionType.Sale) return;
         foreach (var l in lines.Where(x => x.PriceFromUsd && x.ProductId > 0).ToList())
         {
             var p = products.FirstOrDefault(x => x.Id == l.ProductId);
@@ -4450,6 +4514,8 @@
             ReferrerId = Type == TransactionType.Sale && referrerId > 0 ? referrerId : null,
             // پورسانت دستی: null یعنی «مقدار فعلی سند را دست نزن / سیستمی حساب کن».
             CommissionOverride = Type == TransactionType.Sale ? ManualCommissionValue : null,
+            // نرخ دلار همین فرم: در خرید همراه «قیمت فروش جدید» ذخیره می‌شود.
+            DollarRate = DollarRateValue > 0 ? DollarRateValue : null,
             ClearCommissionOverride = Type == TransactionType.Sale && IsEdit
                 && EditOrder?.CommissionIsManual == true && ManualCommissionValue is null,
             Lines = validLines.Select(l => new OrderLineInput

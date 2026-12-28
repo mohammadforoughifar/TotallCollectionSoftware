@@ -67,6 +67,11 @@ public class DatedSalePriceDto
 
     public decimal? Price { get; set; }
     public DateTime? EffectiveDate { get; set; }
+    /// <summary>
+    /// نرخ دلارِ همان روزی که این قیمت فروش ثبت شده (ریال). اگر مقدار داشته باشد،
+    /// پیشنهاد فاکتور فروش از «قیمت ثبت‌شده × نسبت نرخ امروز به نرخ آن روز» ساخته می‌شود.
+    /// </summary>
+    public decimal? DollarRate { get; set; }
     /// <summary>history | catalog؛ خالی یعنی هیچ قیمتی پیدا نشد.</summary>
     public string? Source { get; set; }
     /// <summary>قیمت از تعریف کالا آمده، نه از تاریخچه؛ کلاینت باید این را به کاربر بگوید.</summary>

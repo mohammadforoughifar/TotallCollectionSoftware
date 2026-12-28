@@ -14,6 +14,7 @@ public static class DollarRateSchemaV1
         else await EnsureSqlServerAsync(db);
         // قیمت دلاری کالا (مبنای تبدیل در فاکتور)
         await EnsureProductPriceUsdAsync(db);
+        await EnsureSalePriceDollarRateAsync(db);
     }
 
     private static async Task EnsureSqlServerAsync(AppDbContext db)
@@ -80,6 +81,23 @@ IF OBJECT_ID(N'dbo.Products', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Products', 
         await SafeAsync(db, @"
 IF OBJECT_ID(N'dbo.ShopPrintSettings', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.ShopPrintSettings', N'DollarEnabled') IS NULL
     ALTER TABLE dbo.ShopPrintSettings ADD DollarEnabled bit NOT NULL DEFAULT(0);");
+    }
+
+    /// <summary>
+    /// نرخ دلارِ روزِ ثبت هر قیمت فروش (روی ShopSalePrices) — مبنای محاسبهٔ مابه‌التفاوت
+    /// نوسان ارز در فاکتور فروش. دیتابیس‌های موجود هم خودکار ستون را می‌گیرند.
+    /// </summary>
+    private static async Task EnsureSalePriceDollarRateAsync(AppDbContext db)
+    {
+        if (db.Database.IsSqlite())
+        {
+            if (!await ColumnExistsAsync(db, "ShopSalePrices", "DollarRate"))
+                await SafeAsync(db, "ALTER TABLE ShopSalePrices ADD COLUMN DollarRate TEXT NULL;");
+            return;
+        }
+        await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.ShopSalePrices', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.ShopSalePrices', N'DollarRate') IS NULL
+    ALTER TABLE dbo.ShopSalePrices ADD DollarRate decimal(18,4) NULL;");
     }
 
     private static async Task<bool> ColumnExistsAsync(AppDbContext db, string table, string column)

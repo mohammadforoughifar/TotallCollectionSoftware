@@ -270,6 +270,12 @@ public class OrderCommand
     /// <summary>پاک‌کردن پورسانت دستی و بازگشت به محاسبهٔ خودکار بر اساس درصد معرف.</summary>
     public bool ClearCommissionOverride { get; set; }
 
+    /// <summary>
+    /// نرخ دلارِ نمایش‌داده‌شده در فرم فاکتور (ریال). در فاکتور خرید، همراه «قیمت فروش جدید»
+    /// هر کالا ذخیره می‌شود تا در فروش مبنای مابه‌التفاوت نوسان ارز باشد. خالی = نرخ تاریخ سند.
+    /// </summary>
+    public decimal? DollarRate { get; set; }
+
     // ---------- پرداخت (فقط فروش) ----------
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
     public CashType? CashType { get; set; }
