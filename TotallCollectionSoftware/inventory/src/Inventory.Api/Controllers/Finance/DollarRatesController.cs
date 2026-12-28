@@ -53,6 +53,14 @@ public class DollarRatesController : RbacControllerBase
     public async Task<IActionResult> RateAt([FromQuery] DateTime? date, CancellationToken ct)
         => Ok(await _rates.GetRateAtAsync((date ?? DateTime.Today).Date, ct));
 
+    /// <summary>
+    /// نوسان نرخ دلار بین دو تاریخ — برای «قیمت پیشنهادی دلار» و نمودار جزئیات در فاکتور.
+    /// مثل <c>current</c> برای همهٔ کاربران وارد‌شده باز است.
+    /// </summary>
+    [HttpGet("range")]
+    public async Task<IActionResult> Range([FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct)
+        => Ok(await _rates.GetRangeAsync(from ?? DateTime.Today.AddMonths(-1), to ?? DateTime.Today, ct));
+
     /// <summary>تاریخچهٔ نرخ‌ها.</summary>
     [HttpGet("history")]
     public async Task<IActionResult> History([FromQuery] int take = 30, CancellationToken ct = default)

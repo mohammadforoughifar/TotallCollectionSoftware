@@ -46,3 +46,31 @@ public class DollarRateAtDateDto
     public bool OlderThanFirstRecord { get; set; }
     public string? Source { get; set; }
 }
+
+/// <summary>یک نقطهٔ تاریخی نرخ دلار (برای نمودار نوسان در فاکتور).</summary>
+public class DollarRangePointDto
+{
+    public DateTime At { get; set; }
+    public decimal Rate { get; set; }
+}
+
+/// <summary>
+/// نوسان نرخ دلار در یک بازهٔ تاریخ — مبنای «قیمت پیشنهادی دلار» در فاکتور فروش.
+/// <para>
+/// <see cref="RateFrom"/> نرخ مؤثر در ابتدای بازه (مثلاً تاریخ ورود کالا) و
+/// <see cref="RateTo"/> نرخ مؤثر در انتهای بازه (تاریخ فاکتور) است.
+/// </para>
+/// </summary>
+public class DollarRangeDto
+{
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public decimal? RateFrom { get; set; }
+    public DateTime? AtFrom { get; set; }
+    public decimal? RateTo { get; set; }
+    public DateTime? AtTo { get; set; }
+    /// <summary>درصد تغییر نرخ نسبت به ابتدای بازه (مثبت = گران‌شدن دلار).</summary>
+    public decimal DeltaPercent { get; set; }
+    public bool HasBothRates { get; set; }
+    public List<DollarRangePointDto> Points { get; set; } = new();
+}

@@ -21,6 +21,8 @@ public interface IDollarRateService
     Task<List<DollarRateDto>> GetHistoryAsync(int take, CancellationToken ct = default);
     Task<DollarRateDto> SetManualAsync(SetDollarRateDto dto, int? userId, string? userName, CancellationToken ct = default);
     Task<DollarRateDto> RefreshFromApiAsync(int? userId, string? userName, CancellationToken ct = default);
+    /// <summary>نوسان نرخ دلار در بازهٔ [from..to] همراه با نقاط نمودار.</summary>
+    Task<DollarRangeDto> GetRangeAsync(DateTime from, DateTime to, CancellationToken ct = default);
     /// <summary>نرخ مؤثر در یک تاریخ (برای فاکتور با تاریخ سند).</summary>
     Task<DollarRateAtDateDto> GetRateAtAsync(DateTime date, CancellationToken ct = default);
     Task<DollarSettingsDto> GetSettingsAsync(CancellationToken ct = default);
@@ -100,6 +102,58 @@ public class DollarRateService : IDollarRateService
             EffectiveAt = row?.CreatedAt,
             OlderThanFirstRecord = older,
             Source = row?.Source
+        };
+    }
+
+    /// <summary>
+    /// نوسان نرخ دلار بین دو تاریخ (مثلاً ورود کالا → تاریخ فاکتور).
+    /// نرخ ابتدا/انتهای بازه از «آخرین رکورد پیش از آن تاریخ» گرفته می‌شود تا اگر در آن
+    /// روز نرخی ثبت نشده باشد، بازه بی‌نرخ نماند. نقاط نمودار حداکثر ۴۰۰ مورد نمونه‌برداری می‌شوند.
+    /// </summary>
+    public async Task<DollarRangeDto> GetRangeAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        var start = from.Date;
+        var end = to.Date;
+        if (end < start) (start, end) = (end, start);
+
+        var rows = await _db.DollarRates.AsNoTracking()
+            .Where(r => r.CreatedAt < end.AddDays(1))
+            .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
+            .Select(r => new { r.Rate, r.CreatedAt })
+            .ToListAsync(ct);
+
+        var fromRow = rows.LastOrDefault(r => r.CreatedAt.Date <= start) ?? rows.FirstOrDefault();
+        var toRow = rows.LastOrDefault(r => r.CreatedAt.Date <= end) ?? rows.LastOrDefault();
+
+        var points = rows
+            .Where(r => r.CreatedAt.Date >= start && r.CreatedAt.Date <= end)
+            .Select(r => new DollarRangePointDto { At = r.CreatedAt.Date, Rate = r.Rate })
+            .ToList();
+        if (points.Count == 0 && fromRow != null && toRow != null)
+            points.Add(new DollarRangePointDto { At = start, Rate = fromRow.Rate });
+        if (points.Count == 0 && toRow != null)
+            points.Add(new DollarRangePointDto { At = end, Rate = toRow.Rate });
+        // نمونه‌برداری برای سبک‌ماندن نمودار
+        if (points.Count > 400)
+        {
+            var step = (int)Math.Ceiling(points.Count / 400.0);
+            points = points.Where((_, i) => i % step == 0 || i == points.Count - 1).ToList();
+        }
+
+        var hasBoth = fromRow is { Rate: > 0 } && toRow is { Rate: > 0 };
+        var delta = hasBoth ? (toRow!.Rate / fromRow!.Rate - 1m) * 100m : 0m;
+
+        return new DollarRangeDto
+        {
+            From = start,
+            To = end,
+            RateFrom = fromRow?.Rate,
+            AtFrom = fromRow?.CreatedAt,
+            RateTo = toRow?.Rate,
+            AtTo = toRow?.CreatedAt,
+            DeltaPercent = decimal.Round(delta, 2),
+            HasBothRates = hasBoth,
+            Points = points
         };
     }
 

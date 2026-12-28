@@ -6,6 +6,8 @@ namespace Inventory.Client.Services;
 public interface IDollarRateApi
 {
     Task<DollarRateDto?> GetCurrentAsync();
+    /// <summary>نوسان نرخ دلار در بازه (قیمت پیشنهادی + نمودار).</summary>
+    Task<DollarRangeDto> GetRangeAsync(DateTime from, DateTime to);
     /// <summary>نرخ مؤثر در تاریخ سند (پیشنهاد نرخ فاکتور).</summary>
     Task<DollarRateAtDateDto> GetRateAtAsync(DateTime date);
     Task<List<DollarRateDto>> GetHistoryAsync(int take = 30);
@@ -25,6 +27,9 @@ public class DollarRateApi : IDollarRateApi
 
     public Task<DollarRateAtDateDto> GetRateAtAsync(DateTime date) =>
         _api.GetAsync<DollarRateAtDateDto>($"api/dollar/rate-at?date={date:yyyy-MM-dd}");
+
+    public Task<DollarRangeDto> GetRangeAsync(DateTime from, DateTime to) =>
+        _api.GetAsync<DollarRangeDto>($"api/dollar/range?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
 
     public Task<List<DollarRateDto>> GetHistoryAsync(int take = 30) =>
         _api.GetAsync<List<DollarRateDto>>($"api/dollar/history?take={take}");
