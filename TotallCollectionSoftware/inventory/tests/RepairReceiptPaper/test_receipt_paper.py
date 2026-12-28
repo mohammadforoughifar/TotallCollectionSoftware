@@ -70,6 +70,7 @@ class RepairReceiptPaperContracts(unittest.TestCase):
         builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
         self.assertNotIn('var partyNote', builder)
         self.assertNotIn('Meta(sb, "شماره پذیرش"', builder)
+        self.assertNotIn('Meta(sb, "تعمیرکار"', builder)
         self.assertIn('مشتری تأیید می‌کند', builder)
         self.assertIn('با تشکر از اعتماد شما', builder)
         for width in (58, 80):
@@ -78,6 +79,7 @@ class RepairReceiptPaperContracts(unittest.TestCase):
                 body = html.split('<body>', 1)[1]
                 self.assertNotIn('party-note', body)
                 self.assertNotIn('caption">فیش تحویل', body)
+                self.assertNotIn('<span>تعمیرکار</span>', body)
 
     def test_delivery_sections_follow_thermal_receipt_order(self):
         builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
