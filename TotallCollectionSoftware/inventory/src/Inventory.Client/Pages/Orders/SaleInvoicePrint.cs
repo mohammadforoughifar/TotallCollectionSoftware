@@ -198,7 +198,7 @@ public static class SaleInvoicePrint
         // ---------- جمع کل ----------
         if ((hasLineDiscount && totalDiscount > 0) || hasVat || order.ChequeIncomeAmount > 0 || order.ReturnedGoodsAmount > 0)
         {
-            sb.Append("<div style=\"margin-top:10px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;font-size:10.5px;\">");
+            sb.Append("<div class=\"adj-box\" style=\"margin-top:10px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;font-size:10.5px;\">");
             sb.Append("<div style=\"display:flex;justify-content:space-between;padding:2px 0;\"><span>جمع اقلام (ناخالص):</span><b class=\"num\">").Append(exactPayments ? totalGross.MoneyExact() : totalGross.Money()).Append(" ریال</b></div>");
             sb.Append("<div style=\"display:flex;justify-content:space-between;padding:2px 0;color:#dc2626;\"><span>تخفیف کل اقلام:</span><b class=\"num\">- ").Append(exactPayments ? totalDiscount.MoneyExact() : totalDiscount.Money()).Append(" ریال</b></div>");
             if (hasVat)
@@ -392,6 +392,18 @@ footer div { padding:1px 0; } footer span { padding:0 4px; color:#cbd5e1; } foot
  thead { display:table-header-group; }
  tr,.grand-total,.signatures { break-inside:avoid; page-break-inside:avoid; }
  .section-head { break-after:avoid; page-break-after:avoid; }
+ /* چاپ: خطوط و متن را پررنگ‌تر می‌کنیم تا در نسخه چاپی کمرنگ دیده نشوند. */
+ body { color:#121d2b; font-weight:500; }
+ .pre-head,.contact-strip,.purchase-contact,.caption,.meta-item span,.eyebrow,.party-note,
+ .section-head small,.num-cell,.subline,.desc,footer { color:#3d4757; }
+ .meta-item,.party,.desc,.invoice-stamp,.grand-total,footer,.adj-box { border-color:#8a97ab; }
+ tbody td { border-bottom:1px solid #8a97ab; }
+ .mark { border-color:#8a97ab; }
+ .signatures div { border-top-color:#64748b; }
+ tbody tr:nth-child(even) td { background:#eef2f7; }
+ .meta-item,.party,.adj-box { background:#f1f5f9; }
+ .grand-total { background:#eceff7; }
+ .money-cell,.qty-cell,.adjust-cell b { font-weight:600; }
 }
 @media screen and (max-width:700px) { .sheet { width:100%; }.meta { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 ";

@@ -368,6 +368,26 @@ body{background:white}.invoice{box-shadow:none;margin:0 auto}
 .invoice.purchase-document .invoice-header{grid-template-columns:228px minmax(0,1fr) 228px}
 .invoice.a5.purchase-document .invoice-header{grid-template-columns:180px minmax(0,1fr) 180px}
 .invoice.purchase-document .document-meta dt{white-space:nowrap}
-
+@media print{
+ /* چاپ: خطوط و متن را پررنگ‌تر می‌کنیم تا در نسخه چاپی کمرنگ دیده نشوند. */
+ .invoice,.invoice.a5{--line:#7d8896;--ink:#101827;--accent:#1f2937}
+ .invoice.modern{--line:#8490a4;--accent:#243178}
+ .invoice .title-cell p,.invoice .document-meta dt,.invoice .store-contact,.invoice .buyer-details span,
+ .invoice .table-caption span,.invoice .items th small,.invoice .items td:nth-child(6),.invoice .invoice-info dt,
+ .invoice .item-note,.invoice .invoice-notes p,.invoice .invoice-footer,.invoice .signatures span,
+ .invoice .bank-owner small,.invoice .bank-numbers span,.invoice .cheque-caption span,
+ .invoice #settlement-breakdown small{color:#3d4757}
+ .invoice .store-contact,.invoice .totals>div,.invoice .invoice-notes,.invoice .invoice-footer,
+ .invoice .printed-bank-entry,.invoice .branded-footer,.invoice .invoice-info dl div+div{border-color:#7d8896}
+ .invoice .signatures>div{border-color:#64748b}
+ .invoice .cheque-table th,.invoice .cheque-table td,.invoice #settlement-breakdown,.invoice #settlement-breakdown>div+div{border-color:#7d8896}
+ .invoice .items tbody tr:nth-child(even){background:#eef2f7}
+ .invoice .items th,.invoice .cheque-table th,.invoice .totals .payable,.invoice #settlement-breakdown span,.invoice .section-tag{background:#e2e6ee}
+ .invoice.modern .items tbody tr:nth-child(even){background:#eef2fb}
+ .invoice.modern .payable{background:#dde4f2}
+ .invoice .buyer-details strong,.invoice .bank-owner strong,.invoice .totals dt,.invoice .items td strong,
+ .invoice .totals dd,.invoice .bank-numbers bdi,.invoice .items .money{font-weight:700}
+ .invoice .logo-cell .letter-logo{border-color:#7d8896}
+}
 """;
 }
