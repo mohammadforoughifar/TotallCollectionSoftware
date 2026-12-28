@@ -238,6 +238,17 @@
                 }
             </div>
 
+            @if (dollarEnabled && items.Count > 0 && !items.Any(p => p.PriceUsd is > 0))
+            {
+                <div class="alert alert-info d-flex align-items-center gap-2 mt-2" role="status">
+                    <i class="bi bi-info-circle"></i>
+                    <span>
+                        قیمت‌گذاری دلاری این شرکت فعال است، ولی برای هیچ‌کدام از کالاهای این صفحه «قیمت دلاری» ثبت نشده است.
+                        برای هر کالا «ویرایش» را بزنید و کادر <b>قیمت دلاری</b> را پر کنید؛ تا آن زمان ستون خالی («—») می‌ماند.
+                    </span>
+                </div>
+            }
+
             <Pager Page="page" PageCount="pageCount" OnPageChanged="GoToPage" />
         }
     </div>
@@ -699,7 +710,13 @@
     {
         Layout.SetTitle("کالاها");
         await LoadLookups();
-        try { dollarEnabled = (await ShopSettings.GetAsync()).DollarEnabled; } catch { dollarEnabled = false; }
+        // اول مسیر سبک و همیشه‌باز؛ اگر شکست خورد، تنظیمات کامل. هیچ‌کدام نباید صفحه را بشکند.
+        try { dollarEnabled = await ShopSettings.GetDollarEnabledAsync(); }
+        catch
+        {
+            try { dollarEnabled = (await ShopSettings.GetAsync()).DollarEnabled; }
+            catch { dollarEnabled = false; }
+        }
         await Load();
     }
 

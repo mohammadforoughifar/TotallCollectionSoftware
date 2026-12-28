@@ -53,6 +53,24 @@ public class ShopPrintSettingsController : ControllerBase
     }
 
     /// <summary>
+    /// فقط وضعیت سوئیچ «بخش دلار» شرکت فعال — برای همهٔ کاربران وارد‌شده باز است.
+    /// چرا: فهرست کالاها و فرم فاکتور باید بدانند کادر/ستون دلاری را نشان بدهند یا نه،
+    /// ولی کاربر فروش لزوماً مجوز «تنظیمات چاپ» ندارد؛ قبلاً خطای 403 باعث می‌شد ستون و
+    /// نوار نرخ بی‌صدا ناپدید شوند.
+    /// </summary>
+    [HttpGet("dollar")]
+    public async Task<ActionResult<ShopPrintDollarSwitchDto>> GetDollar()
+    {
+        if (_db.ActiveCompanyId is not > 0) return Ok(new ShopPrintDollarSwitchDto { Enabled = false });
+        var enabled = await _db.ShopPrintSettings.AsNoTracking()
+            .OrderByDescending(x => x.Id)
+            .Where(x => x.CompanyId == _db.ActiveCompanyId)
+            .Select(x => (bool?)x.DollarEnabled)
+            .FirstOrDefaultAsync();
+        return Ok(new ShopPrintDollarSwitchDto { Enabled = enabled ?? false });
+    }
+
+    /// <summary>
     /// روشن/خاموش کردن سوئیچ «بخش دلار» برای شرکت فعال — جدا از PUT تنظیمات.
     /// چرا جدا: سوئیچ باید همان لحظه‌ای که کاربر تیک می‌زند ذخیره شود؛ در PUT تنظیمات،
     /// یک ردیف کارت/شبای نیمه‌کاره باعث رد شدن اعتبارسنجی می‌شود و کاربر فکر می‌کند

@@ -3525,8 +3525,12 @@
         try
         {
             // سوئیچ هر شرکت: اگر خاموش باشد، نوار نرخ و تبدیل دلاری در این فرم اصلاً نمی‌آید.
-            var shop = await PrintSettingsClient.GetAsync();
-            dollarEnabled = shop.DollarEnabled;
+            try { dollarEnabled = await PrintSettingsClient.GetDollarEnabledAsync(); }
+            catch
+            {
+                var shop = await PrintSettingsClient.GetAsync();
+                dollarEnabled = shop.DollarEnabled;
+            }
             if (!dollarEnabled) return;
 
             var current = await DollarApi.GetCurrentAsync();
