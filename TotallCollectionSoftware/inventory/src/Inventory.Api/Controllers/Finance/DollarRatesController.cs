@@ -44,6 +44,15 @@ public class DollarRatesController : RbacControllerBase
     public async Task<IActionResult> Current(CancellationToken ct)
         => Ok(await _rates.GetCurrentAsync(ct));
 
+    /// <summary>
+    /// نرخ مؤثر در تاریخ سند — برای پیشنهاد نرخ در فاکتور جدید.
+    /// مثل <c>current</c> برای همهٔ کاربران وارد‌شده باز است، چون فرم فاکتور بدون آن
+    /// نمی‌تواند قیمت دلاری را با نرخ همان تاریخ تبدیل کند.
+    /// </summary>
+    [HttpGet("rate-at")]
+    public async Task<IActionResult> RateAt([FromQuery] DateTime? date, CancellationToken ct)
+        => Ok(await _rates.GetRateAtAsync((date ?? DateTime.Today).Date, ct));
+
     /// <summary>تاریخچهٔ نرخ‌ها.</summary>
     [HttpGet("history")]
     public async Task<IActionResult> History([FromQuery] int take = 30, CancellationToken ct = default)

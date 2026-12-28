@@ -499,10 +499,20 @@
                     {
                         <span class="text-muted num" dir="ltr">@((DollarRateValue / 10m).ToString("N0")) تومان</span>
                     }
+                    @if (!string.IsNullOrWhiteSpace(dollarRateDateLabel))
+                    {
+                        <span class="badge" style="background:#eef2ff;color:#3730a3">@dollarRateDateLabel</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(dollarRateInvoiceText) && dollarRateText != dollarRateInvoiceText)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="UseInvoiceDateRate">
+                            <i class="bi bi-calendar-check"></i> نرخ تاریخ سند
+                        </button>
+                    }
                     @if (dollarRateText != dollarRateLiveText && !string.IsNullOrWhiteSpace(dollarRateLiveText))
                     {
                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="UseLiveDollarRate">
-                            <i class="bi bi-arrow-counterclockwise"></i> نرخ روز
+                            <i class="bi bi-arrow-counterclockwise"></i> نرخ امروز
                         </button>
                     }
                     @if (DollarRateValue <= 0)
@@ -2782,6 +2792,9 @@
             // Independent requests start together; existing/copy warehouse stock can also load immediately.
             // تاریخ سند باید پیش از عکس فوری موجودی مشخص باشد: موجودی «تا همین تاریخ» خوانده میشود.
             date = IsEdit ? EditOrder!.Date : EditProforma?.Document.Date ?? ConversionQuote?.Document.Date ?? DateTime.Now;
+            // LoadDollarRateAsync پیش از تعیین تاریخ اجرا می‌شود، پس نرخ «تاریخ سند» را بعد از
+            // مشخص‌شدن تاریخ یک‌بار دیگر می‌خوانیم (فاکتور با تاریخ گذشته نرخ همان روز را بگیرد).
+            if (dollarEnabled) await RefreshInvoiceDateRateAsync();
             if (IsProforma)
             {
                 try { proformaValidityDays = Math.Clamp(await ApiClient.GetAsync<int>("api/orders/proformas/settings"), 0, 3650); }
@@ -3078,6 +3091,14 @@
     private async Task OnInvoiceDateChanged()
     {
         if (loading) return;
+
+        // نرخ پیشنهادی به تاریخ سند گره خورده است؛ با تغییر تاریخ تازه می‌شود و اگر کاربر
+        // نرخ را دستی عوض نکرده باشد، سطرهای دلاری هم با نرخ جدید بازمحاسبه می‌شوند.
+        if (dollarEnabled)
+        {
+            await RefreshInvoiceDateRateAsync();
+            if (!dollarRateManual) ApplyDollarRateToLines(null);
+        }
         if (IsProforma && !proformaValidityManuallyChanged)
             proformaValidUntil = date?.Date.AddDays(proformaValidityDays);
         if (warehouseId <= 0)
@@ -3348,7 +3369,7 @@
         {
             ApplySuggestedUnitPrice(l, p, decimal.Round(priceUsd * DollarRateValue, 0), catalogFallback: true);
             l.PriceFromUsd = true;
-            l.PriceNotice = $"قیمت دلاری {priceUsd.ToString("#,##0.####")}$ × نرخ {DollarRateValue.ToString("#,##0")} ریال (قابل ویرایش)";
+            l.PriceNotice = UsdNotice(priceUsd);
             return;
         }
         // قیمت واحد در فاکتور فروش همیشه خودکار پیشنهاد می‌شود (تاریخچهٔ قیمت، و اگر
@@ -3392,6 +3413,11 @@
     // هنگام تبدیل قیمت دلاری استفاده شده در سطر نوشته می‌شود تا بعداً قابل بازبینی باشد.
     private string dollarRateText = "";
     private string dollarRateLiveText = "";
+    // نرخ مؤثر تاریخ سند (پیشنهاد پیش‌فرض فاکتور جدید) + برچسب منبع آن
+    private string dollarRateInvoiceText = "";
+    private string dollarRateDateLabel = "";
+    // اگر کاربر خودش نرخ را دستی عوض کرده باشد، تغییر تاریخ سند نرخ او را عوض نمی‌کند.
+    private bool dollarRateManual;
 
     /// <summary>نرخ مؤثر این فاکتور (۰ = تعیین‌نشده).</summary>
     private decimal DollarRateValue =>
@@ -3399,17 +3425,24 @@
             System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0
             ? v : 0m;
 
+    /// <summary>نرخ امروزِ ثبت‌شده (برای نمایش تفاوت با نرخ تاریخ سند).</summary>
+    private decimal LiveDollarRateValue =>
+        decimal.TryParse((dollarRateLiveText ?? "").Replace(",", "").Replace("٬", "").Trim(),
+            System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0
+            ? v : 0m;
+
     private void OnDollarRateInput(ChangeEventArgs e)
     {
         var raw = e.Value?.ToString() ?? "";
         dollarRateText = new string(raw.Where(ch => char.IsDigit(ch) || ch == '.' || ch == ',' || ch == '٬').ToArray());
+        dollarRateManual = true; // از این به بعد تغییر تاریخ نرخ را عوض نمی‌کند
     }
 
     /// <summary>
     /// تغییر نرخ دلار فاکتور: فقط سطرهایی دوباره حساب می‌شوند که قیمتشان از دلار آمده و
     /// کاربر قیمت را دستی عوض نکرده است.
     /// </summary>
-    private void ApplyDollarRateToLines(ChangeEventArgs _)
+    private void ApplyDollarRateToLines(ChangeEventArgs? _)
     {
         if (DollarRateValue <= 0) return;
         foreach (var l in lines.Where(x => x.PriceFromUsd && x.ProductId > 0).ToList())
@@ -3418,11 +3451,71 @@
             if (p?.PriceUsd is not decimal usd || usd <= 0) continue;
             ApplySuggestedUnitPrice(l, p, decimal.Round(usd * DollarRateValue, 0), catalogFallback: true);
             l.PriceFromUsd = true;
-            l.PriceNotice = $"قیمت دلاری {usd.ToString("#,##0.####")}$ × نرخ {DollarRateValue.ToString("#,##0")} ریال (قابل ویرایش)";
+            l.PriceNotice = UsdNotice(usd);
         }
     }
 
-    private void UseLiveDollarRate() => dollarRateText = dollarRateLiveText;
+    /// <summary>
+    /// یادداشت زیر سطر: نرخ به‌کاررفته + تفاوت با نرخ امروز (هم درصد، هم مبلغ ریالی هر واحد)
+    /// تا کاربر ببیند اگر همین کالا امروز فروخته می‌شد چه تفاوتی داشت.
+    /// </summary>
+    private string UsdNotice(decimal usd)
+    {
+        var text = $"قیمت دلاری {usd.ToString("#,##0.####")}$ × نرخ {DollarRateValue.ToString("#,##0")} ریال";
+        var today = LiveDollarRateValue;
+        if (today > 0 && DollarRateValue > 0 && Math.Abs(today - DollarRateValue) > 0.0001m)
+        {
+            var unitDiff = (today - DollarRateValue) * usd;
+            var pct = (today / DollarRateValue - 1m) * 100m;
+            var sign = unitDiff > 0 ? "+" : "−";
+            text += $" — با نرخ امروز {today.ToString("#,##0")}: {sign}{Math.Abs(unitDiff).ToString("#,##0")} ریال در هر واحد ({sign}{Math.Abs(pct).ToString("0.#")}٪)";
+        }
+        return text + " (قابل ویرایش)";
+    }
+
+    /// <summary>بازگشت نرخ به «نرخ تاریخ سند» و بازمحاسبهٔ سطرهای دلاری.</summary>
+    private void UseInvoiceDateRate()
+    {
+        if (string.IsNullOrWhiteSpace(dollarRateInvoiceText)) return;
+        dollarRateText = dollarRateInvoiceText;
+        dollarRateManual = false;
+        ApplyDollarRateToLines(null);
+    }
+
+    private void UseLiveDollarRate()
+    {
+        dollarRateText = dollarRateLiveText;
+        dollarRateManual = true; // انتخاب صریح «امروز» تا تغییر تاریخ آن را عوض نکند
+        ApplyDollarRateToLines(null);
+    }
+
+    /// <summary>
+    /// نرخ پیشنهادی بر اساس <b>تاریخ سند</b> (نه نرخ امروز). فاکتور ثبت‌شده هیچ‌گاه
+    /// بازمحاسبه نمی‌شود؛ این پیشنهاد فقط برای فاکتور جدید و سطرهای تازه است.
+    /// </summary>
+    private async Task RefreshInvoiceDateRateAsync()
+    {
+        if (!dollarEnabled) return;
+        try
+        {
+            var at = await DollarApi.GetRateAtAsync(date?.Date ?? DateTime.Today);
+            if (at.Rate is decimal r && r > 0)
+            {
+                dollarRateInvoiceText = r.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                dollarRateDateLabel = at.OlderThanFirstRecord
+                    ? $"قدیمی‌ترین نرخ ثبت‌شده — {at.EffectiveAt:yyyy/MM/dd}"
+                    : $"نرخ تاریخ سند — {at.EffectiveAt:yyyy/MM/dd}";
+            }
+            else
+            {
+                dollarRateInvoiceText = "";
+                dollarRateDateLabel = "";
+            }
+            if (!dollarRateManual && !string.IsNullOrWhiteSpace(dollarRateInvoiceText))
+                dollarRateText = dollarRateInvoiceText;
+        }
+        catch { /* نبود نرخ نباید فرم فاکتور را بشکند؛ پیشنهاد دستی می‌ماند */ }
+    }
 
     /// <summary>آیا بخش دلار برای شرکت فعال روشن است؟ (تنظیمات فروشگاهی ← بخش دلار)</summary>
     private bool dollarEnabled;
@@ -3438,10 +3531,12 @@
 
             var current = await DollarApi.GetCurrentAsync();
             if (current is { Rate: > 0 })
-            {
                 dollarRateLiveText = current.Rate.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
-                if (string.IsNullOrWhiteSpace(dollarRateText)) dollarRateText = dollarRateLiveText;
-            }
+
+            // پیش‌فرض نرخ فاکتور = نرخ همان تاریخ سند (نه نرخ امروز).
+            await RefreshInvoiceDateRateAsync();
+            if (string.IsNullOrWhiteSpace(dollarRateText))
+                dollarRateText = string.IsNullOrWhiteSpace(dollarRateInvoiceText) ? dollarRateLiveText : dollarRateInvoiceText;
         }
         catch { /* نبود نرخ نباید فرم فاکتور را بشکند؛ قیمت دستی می‌ماند */ }
     }

@@ -30,3 +30,19 @@ public class DollarSettingsDto
     /// <summary>آیا سرور به API دسترسی دارد (آخرین تلاش موفق).</summary>
     public bool LastFetchOk { get; set; }
 }
+
+/// <summary>
+/// نرخ دلار مؤثر در یک تاریخ مشخص — مبنای پیشنهاد نرخ در فاکتور با تاریخ سند.
+/// <para>
+/// اگر برای آن تاریخ نرخی ثبت نشده باشد (تاریخ قدیمی‌تر از اولین رکورد)، قدیمی‌ترین نرخ
+/// برگردانده می‌شود و <see cref="OlderThanFirstRecord"/> = true تا UI بگوید نرخ از تاریخ
+/// دیگری آمده و کاربر بتواند دستی اصلاح کند.
+/// </para>
+/// </summary>
+public class DollarRateAtDateDto
+{
+    public decimal? Rate { get; set; }
+    public DateTime? EffectiveAt { get; set; }
+    public bool OlderThanFirstRecord { get; set; }
+    public string? Source { get; set; }
+}

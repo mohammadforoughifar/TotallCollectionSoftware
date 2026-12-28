@@ -21,6 +21,8 @@ public interface IDollarRateService
     Task<List<DollarRateDto>> GetHistoryAsync(int take, CancellationToken ct = default);
     Task<DollarRateDto> SetManualAsync(SetDollarRateDto dto, int? userId, string? userName, CancellationToken ct = default);
     Task<DollarRateDto> RefreshFromApiAsync(int? userId, string? userName, CancellationToken ct = default);
+    /// <summary>نرخ مؤثر در یک تاریخ (برای فاکتور با تاریخ سند).</summary>
+    Task<DollarRateAtDateDto> GetRateAtAsync(DateTime date, CancellationToken ct = default);
     Task<DollarSettingsDto> GetSettingsAsync(CancellationToken ct = default);
     Task<DollarSettingsDto> SaveSettingsAsync(DollarSettingsDto dto, CancellationToken ct = default);
 }
@@ -68,6 +70,37 @@ public class DollarRateService : IDollarRateService
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync(ct);
         return row == null ? null : Map(row);
+    }
+
+    /// <summary>
+    /// نرخ مؤثر در تاریخ سند: آخرین رکوردی که <c>CreatedAt</c> آن پیش از پایان آن روز است.
+    /// اگر تاریخ سند قدیمی‌تر از اولین نرخ ثبت‌شده باشد، قدیمی‌ترین نرخ برگردانده می‌شود و
+    /// <c>OlderThanFirstRecord = true</c> می‌شود تا نوار نرخ فاکتور خالی نماند.
+    /// </summary>
+    public async Task<DollarRateAtDateDto> GetRateAtAsync(DateTime date, CancellationToken ct = default)
+    {
+        var end = date.Date.AddDays(1);
+        var row = await _db.DollarRates.AsNoTracking()
+            .Where(r => r.CreatedAt < end)
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+            .FirstOrDefaultAsync(ct);
+
+        var older = false;
+        if (row == null)
+        {
+            row = await _db.DollarRates.AsNoTracking()
+                .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
+                .FirstOrDefaultAsync(ct);
+            older = row != null;
+        }
+
+        return new DollarRateAtDateDto
+        {
+            Rate = row?.Rate,
+            EffectiveAt = row?.CreatedAt,
+            OlderThanFirstRecord = older,
+            Source = row?.Source
+        };
     }
 
     public async Task<List<DollarRateDto>> GetHistoryAsync(int take, CancellationToken ct = default)
