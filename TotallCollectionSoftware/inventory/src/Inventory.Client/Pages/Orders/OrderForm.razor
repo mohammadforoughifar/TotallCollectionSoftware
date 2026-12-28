@@ -505,7 +505,14 @@
                             <i class="bi bi-arrow-counterclockwise"></i> نرخ روز
                         </button>
                     }
-                    <span class="ms-auto text-muted">کالاهای دارای «قیمت دلاری» با همین نرخ به ریال تبدیل می‌شوند.</span>
+                    @if (DollarRateValue <= 0)
+                    {
+                        <span class="text-danger">نرخ دلار ثبت نشده؛ از «تنظیمات ← نرخ دلار» به‌روزرسانی یا نرخ را همین‌جا وارد کنید.</span>
+                    }
+                    else
+                    {
+                        <span class="ms-auto text-muted">کالاهای دارای «قیمت دلاری» با همین نرخ به ریال تبدیل می‌شوند.</span>
+                    }
                 </div>
                 }
             }
