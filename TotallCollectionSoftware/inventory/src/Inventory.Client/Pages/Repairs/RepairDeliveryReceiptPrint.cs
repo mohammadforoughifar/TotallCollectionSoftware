@@ -52,7 +52,6 @@ public static class RepairDeliveryReceiptPrint
         sb.Append("<section class=\"meta\" aria-label=\"اطلاعات پذیرش و تحویل\">");
         Meta(sb, "تاریخ و ساعت پذیرش", repair.ReceivedAt.ToFaDateTime().FaDigits());
         Meta(sb, "تاریخ تحویل دستگاه", deliveryDate.ToFaDateTime().FaDigits());
-        Meta(sb, "تعمیرکار", string.IsNullOrWhiteSpace(repair.TechnicianName) ? "—" : repair.TechnicianName!);
         Meta(sb, "وضعیت", repair.DeliveredAt.HasValue ? "تحویل شده" : "آماده تحویل");
         sb.Append("</section>");
 
