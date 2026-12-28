@@ -105,7 +105,9 @@ public static class RepairInvoicePrint
                 if (repairItemIndex >= 0) unmatchedRepairItems.RemoveAt(repairItemIndex);
                 var description = !string.IsNullOrWhiteSpace(repairItem?.Description)
                     ? repairItem!.Description
-                    : (line.ProductName ?? "خدمت تعمیراتی");
+                    : (!string.IsNullOrWhiteSpace(line.Description)
+                        ? line.Description
+                        : (line.ProductName ?? "خدمت تعمیراتی"));
                 sb.Append("<tr><td class=\"num-cell\">").Append((i + 1).Num()).Append("</td><td><strong>")
                     .Append(Esc(description)).Append("</strong>");
                 if (!string.IsNullOrWhiteSpace(line.ProductName) &&
@@ -190,10 +192,11 @@ public static class RepairInvoicePrint
     private static bool Matches(RepairItemDto item, OrderLine line)
     {
         if (item.ProductId is > 0)
-            return item.ProductId == line.ProductId && item.Quantity == line.Quantity && item.Price == line.Price;
+            return item.ProductId == line.ProductId && item.Quantity == line.Quantity &&
+                   (item.CustomerUnitPrice == line.Price || item.Price == line.Price);
 
-        return (line.Quantity == item.Quantity && line.Price == item.Price) ||
-               (line.Quantity == 1 && line.Price == item.Price * item.Quantity);
+        return (line.Quantity == item.Quantity && (line.Price == item.CustomerUnitPrice || line.Price == item.Price)) ||
+               (line.Quantity == 1 && (line.Price == item.CustomerUnitPrice * item.Quantity || line.Price == item.Price * item.Quantity));
     }
 
     private static List<RepairDeviceDto> DevicesFor(RepairOrderDto repair)
