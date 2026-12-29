@@ -115,6 +115,12 @@ public class MoadianOutbox : ICompanyOwned
     /// <summary>زمان آخرین تلاش ارسال به مؤدیان.</summary>
     public DateTime? LastAttemptAt { get; set; }
 
+    /// <summary>بستهٔ تجمیعی که این سند عضو آن است (فاز ۴).</summary>
+    public int? AggregateBatchId { get; set; }
+
+    /// <summary>شناسهٔ مالیاتی صورتحساب مرجع (برای برگشت از فروش/اصلاحی).</summary>
+    [MaxLength(32)] public string? ReferenceTaxId { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? SentAt { get; set; }
 }

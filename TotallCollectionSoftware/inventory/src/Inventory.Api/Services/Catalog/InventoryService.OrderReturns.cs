@@ -64,6 +64,8 @@ public partial class InventoryService
             doc.ReturnedBy = actor;
             _db.Transactions.Add(doc);
             await _db.SaveChangesAsync();
+            // فاز ۴ مؤدیان: برگشت فروش با ins=4 و ارجاع به taxid فاکتور اصلی در صف می‌نشیند.
+            await Inventory.Api.Services.Moadian.MoadianShopOutbox.EnqueueForSaleAsync(_db, doc);
             foreach (var pid in plan.StockProducts) await RecalcStockAsync(doc.WarehouseId, pid);
             await _db.SaveChangesAsync();
             await tx.CommitAsync();

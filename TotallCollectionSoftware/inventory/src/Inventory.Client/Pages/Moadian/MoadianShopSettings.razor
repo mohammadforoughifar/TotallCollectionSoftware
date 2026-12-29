@@ -75,9 +75,14 @@ else if (_model is not null)
                             <input type="number" class="form-control" min="0" max="23" @bind="_model.BatchCloseHour" />
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">الگوی صورتحساب</label>
+                            <label class="form-label">الگوی صورتحساب عادی</label>
                             <input class="form-control" value="الگوی اول (۱)" disabled />
                             <div class="form-text">طبق تصمیم کارفرما ثابت است.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">کد الگوی تجمیعی (inp)</label>
+                            <input type="number" class="form-control" min="1" max="9" @bind="_model.AggregatePattern" placeholder="—" />
+                            <div class="form-text">تا از کارپوشه دریافت نشود، ارسال بستهٔ تجمیعی انجام نمی‌شود.</div>
                         </div>
                     </div>
 

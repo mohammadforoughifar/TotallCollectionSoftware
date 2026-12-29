@@ -194,6 +194,13 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         row.SubmissionMode = normalized;
         var draft = await MoadianQueueValidation.RefreshAsync(db, row);
         if (draft is null) return NotFound(MoadianShopResult<MoadianDraftInvoice>.Fail("سند مبدأ این رکورد یافت نشد."));
+
+        // تجمیعی: سند به بستهٔ باز همان روز وصل شود (ADR-6).
+        if (row.Status == MoadianShopOutbox.StatusAwaitingAggregate)
+        {
+            var settingsForMode = await MoadianShopSettingsStore.GetAsync(db, row.CompanyId ?? db.ActiveCompanyId);
+            await MoadianAggregateService.AssignAwaitingRowsAsync(db, settingsForMode, row.CompanyId);
+        }
         return Ok(MoadianShopResult<MoadianDraftInvoice>.Ok(draft,
             normalized == "Aggregate" ? "حالت به تجمیعی تغییر کرد." : "حالت به تک‌فاکتور تغییر کرد."));
     }
@@ -232,6 +239,117 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         if (result.Success) return Ok(MoadianShopResult<MoadianQueueRowDto>.Ok(dto, result.Message));
         return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(result.Message));
     }
+
+    // ==================== فاز ۴: صورتحساب تجمیعی روزانه ====================
+
+    /// <summary>فهرست بسته‌های تجمیعی شرکت فعال.</summary>
+    [HttpGet("batches")]
+    public async Task<ActionResult<MoadianShopResult<List<MoadianBatchRowDto>>>> GetBatches(
+        [FromQuery] string? status = null, [FromQuery] int take = 60)
+    {
+        take = Math.Clamp(take, 1, 300);
+        var q = db.MoadianAggregateBatches.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(status) && status != "all")
+            q = q.Where(b => b.Status == status);
+
+        // ابتدا از دیتابیس بخوان، بعد نگاشت کن (متد C# در کوئری EF قابل ترجمه نیست).
+        var batches = await q.OrderByDescending(b => b.BatchDate).ThenByDescending(b => b.Id)
+            .Take(take).ToListAsync();
+        var list = batches.Select(ToBatchDto).ToList();
+        return Ok(MoadianShopResult<List<MoadianBatchRowDto>>.Ok(list));
+    }
+
+    /// <summary>جزئیات یک بسته (ردیف‌های گروه‌بندی‌شده و اسناد عضو).</summary>
+    [HttpGet("batches/{id:int}")]
+    public async Task<ActionResult<MoadianShopResult<MoadianBatchDetailDto>>> GetBatch(int id)
+    {
+        var batch = await db.MoadianAggregateBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id);
+        if (batch is null) return NotFound(MoadianShopResult<MoadianBatchDetailDto>.Fail("بسته یافت نشد."));
+
+        var draft = string.IsNullOrWhiteSpace(batch.LinesJson)
+            ? null
+            : System.Text.Json.JsonSerializer.Deserialize<MoadianDraftInvoice>(
+                batch.LinesJson!, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+
+        var members = await db.MoadianOutbox.AsNoTracking()
+            .Where(o => o.AggregateBatchId == batch.Id)
+            .Select(o => new { o.SourceId, o.InvoiceAmount }).ToListAsync();
+
+        var detail = new MoadianBatchDetailDto
+        {
+            Batch = ToBatchDto(batch),
+            Lines = draft?.Lines ?? new(),
+            Issues = draft?.Issues ?? new(),
+            MemberSourceIds = members.Select(m => m.SourceId).ToList(),
+            MembersShopTotal = members.Sum(m => m.InvoiceAmount ?? 0)
+        };
+        return Ok(MoadianShopResult<MoadianBatchDetailDto>.Ok(detail));
+    }
+
+    /// <summary>بستن بستهٔ باز امروز (دکمهٔ «ارسال تجمیعی امروز»).</summary>
+    [HttpPost("batches/close-now")]
+    public async Task<ActionResult<MoadianShopResult<MoadianBatchRowDto>>> CloseTodayBatch()
+    {
+        var settings = await MoadianShopSettingsStore.GetAsync(db, db.ActiveCompanyId);
+        var cpInfo = await CurrentCpInfoAsync();
+        if (cpInfo is null) return NotFound(MoadianShopResult<MoadianBatchRowDto>.Fail("خدمات‌دهندهٔ مؤدیان برای شرکت فعال تعریف نشده است."));
+
+        await MoadianAggregateService.AssignAwaitingRowsAsync(db, settings, db.ActiveCompanyId);
+
+        var day = MoadianAggregateService.EffectiveBatchDate(DateTime.Now, settings.BatchCloseHour);
+        var batch = await db.MoadianAggregateBatches
+            .Where(b => b.CpInfoId == cpInfo.Id && b.BatchDate == day && b.Status == MoadianBatchStatus.Open)
+            .OrderByDescending(b => b.Id).FirstOrDefaultAsync();
+
+        if (batch is null)
+            return Ok(MoadianShopResult<MoadianBatchRowDto>.Fail("بستهٔ بازی برای امروز وجود ندارد (هیچ سند تجمیعی در انتظار نیست)."));
+
+        var draft = await MoadianAggregateService.CloseBatchAsync(db, batch);
+        var message = draft is null
+            ? "بسته بسته شد ولی ردیف قابل ارسالی نداشت."
+            : $"بسته بسته شد: {draft.Lines.Count} ردیف تجمیعی، {draft.TotalPayable:N0} ریال.";
+        return Ok(MoadianShopResult<MoadianBatchRowDto>.Ok(ToBatchDto(batch), message));
+    }
+
+    /// <summary>بستن یک بستهٔ مشخص.</summary>
+    [HttpPost("batches/{id:int}/close")]
+    public async Task<ActionResult<MoadianShopResult<MoadianBatchRowDto>>> CloseBatch(int id)
+    {
+        var batch = await db.MoadianAggregateBatches.FirstOrDefaultAsync(b => b.Id == id);
+        if (batch is null) return NotFound(MoadianShopResult<MoadianBatchRowDto>.Fail("بسته یافت نشد."));
+
+        var draft = await MoadianAggregateService.CloseBatchAsync(db, batch);
+        return Ok(MoadianShopResult<MoadianBatchRowDto>.Ok(ToBatchDto(batch),
+            draft is null ? "بسته ردیف قابل ارسالی نداشت." : $"بسته بسته شد ({draft.Lines.Count} ردیف)."));
+    }
+
+    /// <summary>ارسال یک بستهٔ بسته‌شده به مؤدیان.</summary>
+    [HttpPost("batches/{id:int}/send")]
+    public async Task<ActionResult<MoadianShopResult<MoadianBatchRowDto>>> SendBatch(int id)
+    {
+        var batch = await db.MoadianAggregateBatches.FirstOrDefaultAsync(b => b.Id == id);
+        if (batch is null) return NotFound(MoadianShopResult<MoadianBatchRowDto>.Fail("بسته یافت نشد."));
+
+        var result = await MoadianAggregateService.SendBatchAsync(db, batch);
+        return Ok(MoadianShopResult<MoadianBatchRowDto>.Ok(ToBatchDto(batch), result.Message));
+    }
+
+    private static MoadianBatchRowDto ToBatchDto(MoadianAggregateBatch b) => new()
+    {
+        Id = b.Id,
+        BatchDate = b.BatchDate,
+        Status = b.Status,
+        PatternCode = b.PatternCode,
+        RowCount = b.RowCount,
+        LineCount = b.LineCount,
+        TotalAmount = b.TotalAmount,
+        TaxId = b.TaxId,
+        ReferenceId = b.ReferenceId,
+        Attempts = b.Attempts,
+        LastError = b.LastError,
+        ClosedAt = b.ClosedAt,
+        SentAt = b.SentAt
+    };
 
     // ==================== نگاشت کالا و طرف حساب ====================
 

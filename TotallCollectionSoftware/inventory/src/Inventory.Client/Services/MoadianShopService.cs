@@ -17,6 +17,13 @@ public interface IMoadianShopService
     Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> ValidateAllAsync();
     Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendNowAsync(long id);
 
+    // ---------- فاز ۴: بستهٔ تجمیعی ----------
+    Task<List<MoadianBatchRowDto>> GetBatchesAsync(string? status = null, int take = 60);
+    Task<MoadianBatchDetailDto?> GetBatchAsync(int id);
+    Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> CloseTodayBatchAsync();
+    Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> CloseBatchAsync(int id);
+    Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> SendBatchAsync(int id);
+
     // ---------- فاز ۲: نگاشت ----------
     Task<MoadianShopLookupsDto?> GetLookupsAsync();
     Task<List<MoadianGoodsMapRowDto>> GetGoodsMapsAsync(string? search = null, bool onlyNotReady = false, int take = 300);
@@ -79,6 +86,34 @@ public class MoadianShopService(IApiClient api) : IMoadianShopService
     public async Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendNowAsync(long id)
     {
         var res = await api.PostAsync<MoadianShopResult<MoadianQueueRowDto>>($"{Base}/queue/{id}/send");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<List<MoadianBatchRowDto>> GetBatchesAsync(string? status = null, int take = 60)
+    {
+        var query = $"{Base}/batches?take={take}";
+        if (!string.IsNullOrWhiteSpace(status)) query += $"&status={Uri.EscapeDataString(status)}";
+        return (await api.GetAsync<MoadianShopResult<List<MoadianBatchRowDto>>>(query))?.Data ?? new();
+    }
+
+    public async Task<MoadianBatchDetailDto?> GetBatchAsync(int id)
+        => (await api.GetAsync<MoadianShopResult<MoadianBatchDetailDto>>($"{Base}/batches/{id}"))?.Data;
+
+    public async Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> CloseTodayBatchAsync()
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianBatchRowDto>>($"{Base}/batches/close-now");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> CloseBatchAsync(int id)
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianBatchRowDto>>($"{Base}/batches/{id}/close");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> SendBatchAsync(int id)
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianBatchRowDto>>($"{Base}/batches/{id}/send");
         return (res?.Success == true, res?.Message, res?.Data);
     }
 

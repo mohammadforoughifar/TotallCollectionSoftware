@@ -39,6 +39,19 @@ public sealed class MoadianShopSendResult
 /// بسته ارسال می‌شود → ReferenceId و taxid روی صف و سند ذخیره می‌شوند.
 /// </para>
 /// </summary>
+/// <summary>پارامترهای سرصفحهٔ صورتحساب که بین «فروش»، «برگشت از فروش» و «تجمیعی» فرق می‌کند.</summary>
+public sealed class MoadianSendOptions
+{
+    /// <summary>الگوی صورتحساب (فیلد inp). فروش عادی = ۱؛ تجمیعی از تنظیمات می‌آید.</summary>
+    public int Inp { get; init; } = 1;
+
+    /// <summary>نوع صورتحساب (فیلد ins): ۱ اصل، ۲ اصلاحی، ۳ ابطالی، ۴ برگشت از فروش.</summary>
+    public int Ins { get; init; } = 1;
+
+    /// <summary>شناسهٔ مالیاتی صورتحساب مرجع (فیلد irtaxid) — فقط برای اصلاحی/ابطالی/برگشت.</summary>
+    public string? ReferenceTaxId { get; init; }
+}
+
 public static class MoadianShopSender
 {
     /// <summary>قفل سراسری SDK — یک نمونهٔ TaxApiService.Instance برای همهٔ شرکت‌ها مشترک است.</summary>
@@ -57,8 +70,8 @@ public static class MoadianShopSender
                 or MoadianShopOutbox.StatusCancelled)
                 return MoadianShopSendResult.Skip("این سند در وضعیت پایانی است.");
 
-            if (row.Operation != MoadianShopOutbox.OpIssue)
-                return MoadianShopSendResult.Skip("فاز ۳ فقط صورتحساب اصلی را می‌فرستد؛ اصلاحی/ابطال در فاز بعد.");
+            if (row.Operation is not (MoadianShopOutbox.OpIssue or MoadianShopOutbox.OpCorrective))
+                return MoadianShopSendResult.Skip($"عملیات «{row.Operation}» در این نسخه ارسال نمی‌شود.");
 
             var txn = await db.Transactions.Include(t => t.Lines).FirstOrDefaultAsync(t => t.Id == row.SourceId);
             if (txn is null) return MoadianShopSendResult.Skip("سند مبدأ یافت نشد.");
@@ -100,8 +113,29 @@ public static class MoadianShopSender
                 return MoadianShopSendResult.Skip("برای بعضی ردیف‌ها قلم اطلاعات پایهٔ مؤدیان وجود ندارد؛ از «نقشهٔ نگاشت» پیوند دهید.");
 
             // ---------- ۴) رکورد صورتحساب مؤدیان (سریال taxid) ----------
-            var invoice = await EnsureInvoiceAsync(db, row, txn, cpInfo, draft, connection.TaxMemoryID!);
+            var invoice = await EnsureInvoiceAsync(db, row, txn, cpInfo, draft, connection.TaxMemoryID!,
+                row.Operation == MoadianShopOutbox.OpCorrective);
             if (invoice is null) return MoadianShopSendResult.Skip("ساخت رکورد صورتحساب مؤدیان ناموفق بود.");
+
+            // ---------- برگشت از فروش: شناسهٔ مالیاتی صورتحساب اصلی لازم است ----------
+            var options = new MoadianSendOptions { Inp = 1, Ins = 1 };
+            if (row.Operation == MoadianShopOutbox.OpCorrective)
+            {
+                var originalRef = txn.ReturnOfOrderId is int originalTxnId
+                    ? await db.MoadianOutbox.AsNoTracking().FirstOrDefaultAsync(o =>
+                        o.SourceType == MoadianShopOutbox.SourceSale && o.SourceId == originalTxnId &&
+                        o.Operation == MoadianShopOutbox.OpIssue)
+                    : null;
+
+                if (originalRef is null || originalRef.Status != MoadianShopOutbox.StatusSent ||
+                    string.IsNullOrWhiteSpace(originalRef.TaxId))
+                    return MoadianShopSendResult.Skip(
+                        "صورتحساب اصلی این برگشت هنوز به مؤدیان ارسال نشده است؛ ابتدا سند فروش اصلی ارسال شود.");
+
+                row.ReferenceTaxId = originalRef.TaxId;
+                // برگشت از فروش با ins=4 و ارجاع به taxid اصلی می‌رود (همان قاعدهٔ مسیر دستی).
+                options = new MoadianSendOptions { Inp = 1, Ins = 4, ReferenceTaxId = originalRef.TaxId };
+            }
 
             // ---------- ۵) ارسال واقعی (سریال، تحت قفل سراسری) ----------
             // قفل وضعیت: جلوی برداشتن دوبارهٔ همین سند توسط ارسال دستی/پس‌زمینه را می‌گیرد.
@@ -111,11 +145,30 @@ public static class MoadianShopSender
             await db.SaveChangesAsync();
 
             await SdkGate.WaitAsync();
+            MoadianShopSendResult result;
             try
             {
-                return await SendCoreAsync(db, row, txn, invoice, cpInfo, connection, keyPath, draft);
+                result = await SendCoreAsync(db, invoice, cpInfo, connection, keyPath, draft, options);
             }
             finally { SdkGate.Release(); }
+
+            if (!result.Success) return await MarkFailure(db, row, result.Message, result.Retryable);
+
+            // ---------- موفق: صف و سند فروشگاهی هم‌گام می‌شوند ----------
+            row.Status = MoadianShopOutbox.StatusSent;
+            row.TaxId = result.TaxId;
+            row.ReferenceId = result.ReferenceId;
+            row.Attempts += 1;
+            row.LastAttemptAt = DateTime.Now;
+            row.SentAt = DateTime.Now;
+            row.NextAttemptAt = null;
+            row.LastError = null;
+            row.IssueCount = 0;
+            row.MoadianInvoiceId = invoice.Id;
+            txn.MoadianInvoiceId = invoice.Id;
+            txn.MoadianStatus = MoadianShopOutbox.StatusSent;
+            await db.SaveChangesAsync();
+            return result;
         }
         catch (Exception ex)
         {
@@ -137,7 +190,7 @@ public static class MoadianShopSender
     // ==================== ساخت رکورد صورتحساب ====================
     private static async Task<Invoice?> EnsureInvoiceAsync(
         AppDbContext db, MoadianOutbox row, Transaction txn, CpInfo cpInfo,
-        MoadianDraftInvoice draft, string taxMemoryId)
+        MoadianDraftInvoice draft, string taxMemoryId, bool isReturn)
     {
         if (row.MoadianInvoiceId is int existingId)
         {
@@ -170,10 +223,10 @@ public static class MoadianShopSender
             TypePattern = draft.InvoiceType,
             DateOrder = DateOnly.FromDateTime(txn.Date),
             PaymentType = draft.PaymentType,
-            Description = BuildDescription(row, txn),
+            Description = BuildDescription(row, txn, isReturn),
             StatusSentToSystem = "0",
             ShowButtons = false,
-            Subject = "اصلی",
+            Subject = isReturn ? "برگشت از فروش" : "اصلی",
             // ماده ۹: پرچم دستی از اعتبارسنجی؛ ارسال دیرهنگام با insr=1 می‌رود.
             IsArticle9 = draft.NeedsArticle9,
             TaxMemoryID = taxMemoryId,
@@ -203,9 +256,9 @@ public static class MoadianShopSender
         return invoice;
     }
 
-    private static string BuildDescription(MoadianOutbox row, Transaction txn)
+    private static string BuildDescription(MoadianOutbox row, Transaction txn, bool isReturn)
     {
-        var parts = new List<string> { $"فاکتور فروشگاهی {txn.Number}" };
+        var parts = new List<string> { (isReturn ? "برگشت فروشگاهی " : "فاکتور فروشگاهی ") + txn.Number };
         if (!string.IsNullOrWhiteSpace(txn.Description)) parts.Add(txn.Description!.Trim());
         parts.Add($"[SHOP:{row.SourceId}]");
         var text = string.Join(" — ", parts);
@@ -250,10 +303,26 @@ public static class MoadianShopSender
         return null;
     }
 
+    /// <summary>
+    /// ارسال یک «پیش‌نویس» با رکورد صورتحساب آماده — برای بستهٔ تجمیعی که عضو صفِ تکی نیست.
+    /// قفل سراسری SDK این‌جا هم گرفته می‌شود.
+    /// </summary>
+    internal static async Task<MoadianShopSendResult> SendDraftAsync(
+        AppDbContext db, Invoice invoice, CpInfo cpInfo, ConnectInfo connection,
+        string keyPath, MoadianDraftInvoice draft, MoadianSendOptions options)
+    {
+        await SdkGate.WaitAsync();
+        try
+        {
+            return await SendCoreAsync(db, invoice, cpInfo, connection, keyPath, draft, options);
+        }
+        finally { SdkGate.Release(); }
+    }
+
     // ==================== تماس واقعی با SDK ====================
     private static async Task<MoadianShopSendResult> SendCoreAsync(
-        AppDbContext db, MoadianOutbox row, Transaction txn, Invoice invoice, CpInfo cpInfo,
-        ConnectInfo connection, string keyPath, MoadianDraftInvoice draft)
+        AppDbContext db, Invoice invoice, CpInfo cpInfo, ConnectInfo connection,
+        string keyPath, MoadianDraftInvoice draft, MoadianSendOptions options)
     {
         var fiscalId = connection.TaxMemoryID!.Trim();
 
@@ -268,7 +337,7 @@ public static class MoadianShopSender
         }
         catch (Exception ex)
         {
-            return MarkFailure(db, row, $"مقداردهی اولیهٔ SDK ناموفق بود (کلید/شناسهٔ حافظه): {ex.Message}", retryable: true);
+            return MoadianShopSendResult.Fail($"مقداردهی اولیهٔ SDK ناموفق بود (کلید/شناسهٔ حافظه): {ex.Message}", true);
         }
 
         // ---------- taxid/inno از سریال همین صورتحساب ----------
@@ -282,7 +351,7 @@ public static class MoadianShopSender
         if (MoadianIssueTime.Validate(indatim, indati2m, DateTimeOffset.UtcNow) is { } timeErr)
         {
             MoadianArticle9.Clear();
-            return MarkFailure(db, row, timeErr, retryable: false);
+            return MoadianShopSendResult.Fail(timeErr, false);
         }
 
         var body = draft.Lines.Select(line => new InvoiceBodyDto
@@ -302,14 +371,15 @@ public static class MoadianShopSender
 
         var header = new InvoiceHeaderDto
         {
-            Irtaxid = fiscalId,
             Taxid = taxId,
             Inno = inno,
             Indatim = indatim,
             Indati2m = invoice.IsArticle9 ? indati2m : null,
+            // irtaxid فقط برای اصلاحی/ابطالی/برگشت پر می‌شود (صورتحساب مرجع)؛ برای فروش عادی null است.
+            Irtaxid = options.ReferenceTaxId,
             Inty = draft.InvoiceType,
-            Inp = 1,                       // الگوی فروش عادی
-            Ins = 1,                       // صورتحساب اصلی
+            Inp = options.Inp,
+            Ins = options.Ins,
             Tins = cpInfo.EconomicNumber,
             Tinb = draft.BuyerEconomicCode,
             Bid = draft.BuyerNationalId,
@@ -332,24 +402,12 @@ public static class MoadianShopSender
 
             var packet = response?.Body?.Result?.FirstOrDefault();
             if (packet is null)
-                return MarkFailure(db, row, "سامانهٔ مؤدیان پاسخ پذیرش برنگرداند. " + DescribeSdkErrors(response), retryable: true);
+                return MoadianShopSendResult.Fail("سامانهٔ مؤدیان پاسخ پذیرش برنگرداند. " + DescribeSdkErrors(response), true);
 
-            // ---------- موفق ----------
+            // ---------- موفق: کارت صورتحساب مؤدیان به‌روزرسانی می‌شود ----------
             invoice.TaxNumber = taxId;
             invoice.ReferenceId = packet.ReferenceNumber;
             invoice.StatusSentToSystem = "4";   // ارسال شده
-            row.Status = MoadianShopOutbox.StatusSent;
-            row.TaxId = taxId;
-            row.ReferenceId = packet.ReferenceNumber;
-            row.Attempts += 1;
-            row.LastAttemptAt = DateTime.Now;
-            row.SentAt = DateTime.Now;
-            row.NextAttemptAt = null;
-            row.LastError = null;
-            row.IssueCount = 0;
-            row.MoadianInvoiceId = invoice.Id;
-            txn.MoadianInvoiceId = invoice.Id;
-            txn.MoadianStatus = MoadianShopOutbox.StatusSent;
             await db.SaveChangesAsync();
 
             return new MoadianShopSendResult
@@ -364,7 +422,7 @@ public static class MoadianShopSender
         catch (Exception ex)
         {
             MoadianArticle9.Clear();
-            return MarkFailure(db, row, $"خطای ارتباط با سامانهٔ مؤدیان: {ex.Message}", retryable: true);
+            return MoadianShopSendResult.Fail($"خطای ارتباط با سامانهٔ مؤدیان: {ex.Message}", true);
         }
     }
 

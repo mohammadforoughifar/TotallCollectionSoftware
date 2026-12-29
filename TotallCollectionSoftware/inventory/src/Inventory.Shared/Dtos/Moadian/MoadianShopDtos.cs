@@ -257,3 +257,36 @@ public class MoadianAutoLinkResultDto
     public int PartiesUnmatched { get; set; }
     public string Message { get; set; } = "";
 }
+
+// ============================================================
+// فاز ۴ — صورتحساب تجمیعی روزانه
+// ============================================================
+
+/// <summary>یک بستهٔ تجمیعی در فهرست.</summary>
+public class MoadianBatchRowDto
+{
+    public int Id { get; set; }
+    public DateTime BatchDate { get; set; }
+    /// <summary>Open | Closed | Sending | Sent | Failed | Cancelled</summary>
+    public string Status { get; set; } = "Open";
+    public int? PatternCode { get; set; }
+    public int RowCount { get; set; }
+    public int LineCount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public string? TaxId { get; set; }
+    public string? ReferenceId { get; set; }
+    public int Attempts { get; set; }
+    public string? LastError { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public DateTime? SentAt { get; set; }
+}
+
+/// <summary>جزئیات بستهٔ تجمیعی: ردیف‌های گروه‌بندی‌شده + اسناد عضو + ایرادها.</summary>
+public class MoadianBatchDetailDto
+{
+    public MoadianBatchRowDto Batch { get; set; } = new();
+    public List<MoadianDraftLine> Lines { get; set; } = new();
+    public List<int> MemberSourceIds { get; set; } = new();
+    public List<MoadianValidationIssue> Issues { get; set; } = new();
+    public decimal MembersShopTotal { get; set; }
+}

@@ -60,14 +60,16 @@ public class MoadianShopSendWorker : BackgroundService
     /// <summary>یک چرخه: پیدا کردن شرکت‌های فعال، برداشتن رکوردهای آماده و ارسال سریال.</summary>
     private async Task<TimeSpan> RunCycleAsync(AppDbContext db, CancellationToken token)
     {
-        var activeCompanies = await db.MoadianSettings.AsNoTracking()
-            .Where(s => s.SenderEnabled)
+        var activeSettings = await db.MoadianSettings.AsNoTracking()
+            .Where(s => s.SenderEnabled).ToListAsync(token);
+
+        if (activeSettings.Count == 0) return MaxInterval;   // چیزی روشن نیست → کم‌کردن بار
+
+        var activeCompanies = activeSettings
             .Select(s => new { s.CompanyId, s.SendIntervalSeconds })
-            .ToListAsync(token);
+            .ToList();
 
-        if (activeCompanies.Count == 0) return MaxInterval;   // چیزی روشن نیست → کم‌کردن بار
-
-        var companyIds = activeCompanies
+        var companyIds = activeSettings
             .Select(s => s.CompanyId ?? db.ActiveCompanyId ?? 0)
             .Where(id => id > 0)
             .Distinct()
@@ -90,6 +92,36 @@ public class MoadianShopSendWorker : BackgroundService
             _logger.LogWarning("[Moadian] رکورد {Id} از وضعیت «در حال ارسال» آزاد شد", stuck.Id);
         }
         if (stale.Count > 0) await db.SaveChangesAsync(token);
+
+        // ---------- فاز ۴: بستن بسته‌های سررسیده، وصل‌کردن اعضا و ارسال بسته‌ها ----------
+        try
+        {
+            await MoadianAggregateService.CloseDueBatchesAsync(db, now);
+
+            foreach (var settings in activeSettings)
+            {
+                await MoadianAggregateService.AssignAwaitingRowsAsync(db, settings, settings.CompanyId);
+
+                var closedBatches = await db.MoadianAggregateBatches
+                    .Where(b => (settings.CompanyId == null || b.CompanyId == settings.CompanyId)
+                             && b.Status == MoadianBatchStatus.Closed)
+                    .OrderBy(b => b.Id).Take(2).ToListAsync(token);
+
+                foreach (var batch in closedBatches)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var batchResult = await MoadianAggregateService.SendBatchAsync(db, batch);
+                    if (batchResult.Success)
+                        _logger.LogInformation("[Moadian] بستهٔ تجمیعی {BatchId} ارسال شد: {Ref}", batch.Id, batchResult.ReferenceId);
+                    else if (!batchResult.Skipped)
+                        _logger.LogWarning("[Moadian] ارسال بستهٔ {BatchId} ناموفق: {Msg}", batch.Id, batchResult.Message);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[Moadian] چرخهٔ بستهٔ تجمیعی شکست خورد");
+        }
 
         var rows = await db.MoadianOutbox
             .Where(o => companyIds.Contains(o.CompanyId ?? 0)

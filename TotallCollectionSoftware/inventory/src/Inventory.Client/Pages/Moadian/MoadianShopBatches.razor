@@ -1,0 +1,313 @@
+@page "/moadian/shop-batches"
+@using Inventory.Shared.Dtos.Moadian
+@using Inventory.Client.Extensions
+@inject IMoadianShopService Shop
+@inject IToastService Toast
+
+<PageTitle>مودیان تیسا — صورتحساب تجمیعی روزانه</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1><i class="bi bi-layers text-primary"></i> صورتحساب تجمیعی روزانه</h1>
+        <p class="lead">فروش‌های خرد بدون شناسهٔ خریدار، در یک صورتحساب روزانه تجمیع می‌شوند</p>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+        <NavLink class="btn btn-outline-secondary" href="moadian/shop-queue">
+            <i class="bi bi-inboxes"></i> صف ارسال
+        </NavLink>
+        <NavLink class="btn btn-outline-secondary" href="moadian/shop-settings">
+            <i class="bi bi-sliders2"></i> تنظیمات
+        </NavLink>
+        <button class="btn btn-warning" disabled="@_busy" @onclick="CloseTodayAsync">
+            <i class="bi bi-lock"></i> بستن بستهٔ امروز
+        </button>
+    </div>
+</div>
+
+<div class="alert alert-info d-flex gap-2 small">
+    <i class="bi bi-info-circle mt-1"></i>
+    <div>
+        بستهٔ هر روز خودکار در ساعت بستن (تنظیمات) بسته می‌شود. ردیف‌ها فقط بر اساس
+        «شناسهٔ کالا/خدمت، واحد، قیمت واحد و نرخ ارزش افزوده» گروه می‌شوند —
+        <strong>هیچ میانگین‌گیری و بازتوزیعی انجام نمی‌شود</strong> تا مبلغ هر ردیف دقیقاً برابر
+        مقدار × قیمت واحد بماند.
+        ارسال بسته به کد الگوی تجمیعی (<code>inp</code>) نیاز دارد؛ تا آن کد از کارپوشه دریافت و در تنظیمات ثبت نشود، ارسال انجام نمی‌شود.
+    </div>
+</div>
+
+<div class="mb-2 d-flex flex-wrap gap-1">
+    @foreach (var tab in Statuses)
+    {
+        <button class="btn btn-sm @(_status == tab.Code ? "btn-primary" : "btn-outline-secondary")"
+                @onclick="() => SelectStatusAsync(tab.Code)">
+            @tab.Title
+        </button>
+    }
+</div>
+
+@if (_loading)
+{
+    <div class="text-muted p-4"><span class="spinner-border spinner-border-sm me-2"></span>در حال بارگذاری…</div>
+}
+else if (_batches.Count == 0)
+{
+    <div class="alert alert-secondary">هنوز بسته‌ای ساخته نشده است. با ثبت یک فاکتور در حالت «تجمیعی» بستهٔ همان روز ساخته می‌شود.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>تاریخ بسته</th>
+                    <th class="text-center">اسناد</th>
+                    <th class="text-center">ردیف‌ها</th>
+                    <th class="text-end">مبلغ (ریال)</th>
+                    <th class="text-center">الگو (inp)</th>
+                    <th>وضعیت</th>
+                    <th>شناسهٔ مالیاتی / ReferenceId</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var batch in _batches)
+                {
+                    <tr>
+                        <td class="num">@batch.BatchDate.ToFaDate()</td>
+                        <td class="text-center num">@batch.RowCount</td>
+                        <td class="text-center num">@batch.LineCount</td>
+                        <td class="text-end num">@batch.TotalAmount.ToString("N0")</td>
+                        <td class="text-center num">@(batch.PatternCode?.ToString() ?? "—")</td>
+                        <td><span class="badge @StatusClass(batch.Status)">@StatusLabel(batch.Status)</span></td>
+                        <td class="small num">
+                            @if (!string.IsNullOrWhiteSpace(batch.TaxId))
+                            {
+                                <div>@batch.TaxId</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(batch.ReferenceId))
+                            {
+                                <div class="text-muted">@batch.ReferenceId</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(batch.LastError))
+                            {
+                                <div class="text-danger">@batch.LastError</div>
+                            }
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenDetailAsync(batch.Id)">
+                                <i class="bi bi-eye"></i> جزئیات
+                            </button>
+                            @if (batch.Status == "Open")
+                            {
+                                <button class="btn btn-sm btn-outline-warning ms-1" disabled="@_busy" @onclick="() => CloseOneAsync(batch.Id)">
+                                    <i class="bi bi-lock"></i> بستن
+                                </button>
+                            }
+                            @if (batch.Status is "Closed" or "Failed")
+                            {
+                                <button class="btn btn-sm btn-outline-success ms-1" disabled="@_busy" @onclick="() => SendOneAsync(batch.Id)">
+                                    <i class="bi bi-send"></i> ارسال
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<Modal Visible="_detailOpen" Title="جزئیات بستهٔ تجمیعی" Size="modal-xl" OnClose="() => _detailOpen = false">
+    <ChildContent>
+        @if (_detail is null)
+        {
+            <div class="text-muted p-3"><span class="spinner-border spinner-border-sm me-2"></span>در حال بارگذاری…</div>
+        }
+        else
+        {
+            <div class="row g-2 small mb-3">
+                <div class="col-md-3"><span class="text-muted">تاریخ:</span> <strong class="num">@_detail.Batch.BatchDate.ToFaDate()</strong></div>
+                <div class="col-md-3"><span class="text-muted">وضعیت:</span> <span class="badge @StatusClass(_detail.Batch.Status)">@StatusLabel(_detail.Batch.Status)</span></div>
+                <div class="col-md-3"><span class="text-muted">اسناد عضو:</span> <strong class="num">@_detail.MemberSourceIds.Count</strong></div>
+                <div class="col-md-3"><span class="text-muted">ردیف‌های تجمیعی:</span> <strong class="num">@_detail.Lines.Count</strong></div>
+                <div class="col-md-3"><span class="text-muted">جمع بسته:</span> <strong class="num">@_detail.Batch.TotalAmount.ToString("N0")</strong></div>
+                <div class="col-md-3"><span class="text-muted">جمع اسناد فروشگاهی:</span> <strong class="num">@_detail.MembersShopTotal.ToString("N0")</strong></div>
+            </div>
+
+            @foreach (var issue in _detail.Issues)
+            {
+                <div class="alert @(issue.IsError ? "alert-danger" : "alert-warning") py-2 mb-1 small">
+                    <span class="badge bg-secondary me-1">@issue.Code</span>@issue.Message
+                </div>
+            }
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>#</th>
+                            <th>کالا/خدمت</th>
+                            <th>شناسه</th>
+                            <th>واحد</th>
+                            <th class="text-end">مقدار</th>
+                            <th class="text-end">قیمت واحد</th>
+                            <th class="text-end">قبل تخفیف</th>
+                            <th class="text-end">تخفیف</th>
+                            <th class="text-end">ارزش افزوده</th>
+                            <th class="text-end">جمع</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @{ var i = 0; }
+                        @foreach (var line in _detail.Lines)
+                        {
+                            i++;
+                            <tr>
+                                <td class="num">@i</td>
+                                <td>@line.Name</td>
+                                <td class="num">@line.Irc</td>
+                                <td class="num">@line.UnitCode</td>
+                                <td class="text-end num">@line.Quantity.ToString("N3")</td>
+                                <td class="text-end num">@line.UnitPrice.ToString("N0")</td>
+                                <td class="text-end num">@line.BeforeDiscount.ToString("N0")</td>
+                                <td class="text-end num">@line.Discount.ToString("N0")</td>
+                                <td class="text-end num">@line.VatAmount.ToString("N0")</td>
+                                <td class="text-end num fw-bold">@line.Total.ToString("N0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="table-light fw-bold">
+                            <td colspan="6" class="text-end">جمع کل</td>
+                            <td class="text-end num">@_detail.Lines.Sum(l => l.BeforeDiscount).ToString("N0")</td>
+                            <td class="text-end num">@_detail.Lines.Sum(l => l.Discount).ToString("N0")</td>
+                            <td class="text-end num">@_detail.Lines.Sum(l => l.VatAmount).ToString("N0")</td>
+                            <td class="text-end num">@_detail.Lines.Sum(l => l.Total).ToString("N0")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            @if (_detail.MemberSourceIds.Count > 0)
+            {
+                <div class="small text-muted">شناسهٔ اسناد فروشگاهی عضو:
+                    <span class="num">@string.Join("، ", _detail.MemberSourceIds)</span>
+                </div>
+            }
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-outline-secondary" @onclick="() => _detailOpen = false">بستن</button>
+        @if (_detail is not null && _detail.Batch.Status is "Closed" or "Failed")
+        {
+            <button class="btn btn-success" disabled="@_busy" @onclick="() => SendOneAsync(_detail.Batch.Id)">
+                <i class="bi bi-send"></i> ارسال بسته
+            </button>
+        }
+    </Footer>
+</Modal>
+
+@code {
+    private static readonly (string Code, string Title)[] Statuses =
+    {
+        ("all", "همه"),
+        ("Open", "باز"),
+        ("Closed", "بسته‌شده"),
+        ("Sent", "ارسال‌شده"),
+        ("Failed", "ناموفق")
+    };
+
+    private string _status = "all";
+    private List<MoadianBatchRowDto> _batches = new();
+    private MoadianBatchDetailDto? _detail;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _detailOpen;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _batches = await Shop.GetBatchesAsync(_status, 60); }
+        catch (Exception ex) { Toast.Error($"خطا در خواندن بسته‌ها: {ex.Message}"); }
+        finally { _loading = false; }
+    }
+
+    private async Task SelectStatusAsync(string code)
+    {
+        _status = code;
+        await LoadAsync();
+    }
+
+    private async Task CloseTodayAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.CloseTodayBatchAsync();
+            if (ok) Toast.Success(message ?? "بستهٔ امروز بسته شد.");
+            else Toast.Warning(message ?? "بستهٔ بازی برای امروز نبود.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private async Task CloseOneAsync(int id)
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.CloseBatchAsync(id);
+            if (ok) Toast.Success(message ?? "بسته بسته شد.");
+            else Toast.Error(message ?? "بستن بسته انجام نشد.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private async Task SendOneAsync(int id)
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.SendBatchAsync(id);
+            if (ok) Toast.Success(message ?? "بسته ارسال شد.");
+            else Toast.Error(message ?? "ارسال بسته انجام نشد.");
+            await LoadAsync();
+            if (_detailOpen) _detail = await Shop.GetBatchAsync(id);
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenDetailAsync(int id)
+    {
+        _detail = null;
+        _detailOpen = true;
+        try { _detail = await Shop.GetBatchAsync(id); }
+        catch (Exception ex) { Toast.Error($"خطا در خواندن جزئیات: {ex.Message}"); }
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Open" => "باز",
+        "Closed" => "بسته‌شده — آمادهٔ ارسال",
+        "Sending" => "در حال ارسال",
+        "Sent" => "ارسال‌شده",
+        "Failed" => "ناموفق",
+        "Cancelled" => "ابطال‌شده",
+        _ => status
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Sent" => "bg-success",
+        "Failed" => "bg-danger",
+        "Closed" => "bg-warning text-dark",
+        "Sending" => "bg-info text-dark",
+        _ => "bg-secondary"
+    };
+}

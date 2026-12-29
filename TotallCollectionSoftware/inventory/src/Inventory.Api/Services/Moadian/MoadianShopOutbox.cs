@@ -135,6 +135,10 @@ public static class MoadianShopOutbox
                 // وضعیت واقعی (Pending/AwaitingAggregate/NeedsFix) از دل اعتبارسنجی درمی‌آید.
                 await db.SaveChangesAsync();          // رکورد صف اول ثبت شود تا کلید یکتا حفظ شود
                 await MoadianQueueValidation.RefreshAsync(db, row);
+
+                // فاز ۴: اگر حالت تجمیعی است، سند به بستهٔ باز همان روز وصل می‌شود.
+                if (row.Status == StatusAwaitingAggregate)
+                    await MoadianAggregateService.AssignAwaitingRowsAsync(db, settings, companyId);
             }
             else
             {
