@@ -690,6 +690,14 @@
                 </div>
             </section>
 
+            <RepairSignaturePad @key="SignaturePadKey(form)" @ref="receivedSignaturePad"
+                                Title="امضای دریافت دستگاه از مشتری"
+                                Declaration="@SignatureDeclaration(form, false)"
+                                DeviceSummary="@SignatureDeviceSummary(form)"
+                                SignerName="@CustomerName(form)"
+                                ExistingDataUrl="@form.ReceivedSignature?.DataUrl"
+                                ExistingSignedAt="@form.ReceivedSignature?.SignedAt" />
+
             <section class="repair-block repair-items-block">
                 <div class="repair-block-head">
                     <i class="bi bi-list-check text-primary"></i>
@@ -964,6 +972,48 @@
                     </article>
                 }
             </div>
+
+            <section class="repair-signature-history mb-3" aria-label="امضای مشتری در دو مرحله">
+                <h6 class="mb-2"><i class="bi bi-pen ms-1"></i>امضای مشتری در دو مرحله</h6>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="border rounded p-2 h-100">
+                            <div class="fw-700 mb-2">دریافت دستگاه</div>
+                            @if (viewing.ReceivedSignature is { } received && !string.IsNullOrWhiteSpace(received.DataUrl))
+                            {
+                                <img src="@received.DataUrl" alt="امضای دریافت دستگاه" style="display:block;max-width:100%;max-height:120px;object-fit:contain;" />
+                                <div class="fs-8 text-muted mt-1">@received.SignerName · @SignatureDate(received)</div>
+                                @if (!string.IsNullOrWhiteSpace(received.DeviceSummary))
+                                {
+                                    <div class="fs-8 text-muted mt-1">@received.DeviceSummary</div>
+                                }
+                            }
+                            else
+                            {
+                                <span class="fs-8 text-muted">امضای دریافت ثبت نشده است.</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="border rounded p-2 h-100">
+                            <div class="fw-700 mb-2">تحویل بعد از تعمیر</div>
+                            @if (viewing.DeliverySignature is { } delivered && !string.IsNullOrWhiteSpace(delivered.DataUrl))
+                            {
+                                <img src="@delivered.DataUrl" alt="امضای تحویل دستگاه" style="display:block;max-width:100%;max-height:120px;object-fit:contain;" />
+                                <div class="fs-8 text-muted mt-1">@delivered.SignerName · @SignatureDate(delivered)</div>
+                                @if (!string.IsNullOrWhiteSpace(delivered.DeviceSummary))
+                                {
+                                    <div class="fs-8 text-muted mt-1">@delivered.DeviceSummary</div>
+                                }
+                            }
+                            else
+                            {
+                                <span class="fs-8 text-muted">امضای تحویل ثبت نشده است.</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </section>
             @if (!string.IsNullOrWhiteSpace(viewing.Note))
             {
                 <div class="alert alert-light py-2 mb-3"><span class="text-muted">یادداشت پذیرش:</span> @viewing.Note</div>
@@ -1155,6 +1205,14 @@
                     </div>
                 </div>
             }
+
+            <RepairSignaturePad @key="SignaturePadKey(invoicing)" @ref="deliverySignaturePad"
+                                Title="امضای تحویل دستگاه به مشتری"
+                                Declaration="@SignatureDeclaration(invoicing, true)"
+                                DeviceSummary="@SignatureDeviceSummary(invoicing)"
+                                SignerName="@CustomerName(invoicing)"
+                                ExistingDataUrl="@invoicing.DeliverySignature?.DataUrl"
+                                ExistingSignedAt="@invoicing.DeliverySignature?.SignedAt" />
 
             <div class="d-flex justify-content-between fs-8 border rounded p-2 bg-light">
                 <div>مبلغ مشتری: <b class="num text-primary">@invoicing.TotalPrice.Money()</b> ریال</div>
@@ -1364,6 +1422,7 @@ else
     /// </summary>
     private HashSet<(int ProductId, decimal Quantity)> originalItemQuantities = new();
     private ElementReference repairFormRoot, invoiceWarehouseControl;
+    private RepairSignaturePad? receivedSignaturePad, deliverySignaturePad;
     private bool repairFormFocusPending, invoiceFocusPending, invoiceOpening;
     private int? pendingDeviceFocusIndex;
 
@@ -1924,6 +1983,40 @@ else
             : $"{labels[0]} و {labels.Count - 1} دستگاه دیگر";
     }
 
+    private static string SignatureDate(RepairSignatureDto? signature)
+        => signature?.SignedAt is { } date ? date.ToFaDateTime() : "—";
+
+    private string CustomerName(RepairOrderDto r)
+    {
+        if (!string.IsNullOrWhiteSpace(r.PartyName)) return r.PartyName!;
+        return customerLookup.FirstOrDefault(x => x.Id == r.PartyId)?.Name ?? "مشتری";
+    }
+
+    private static string SignaturePadKey(RepairOrderDto r)
+        => $"{r.PartyId}|{SignatureDeviceSummary(r)}";
+
+    private static string SignatureDeclaration(RepairOrderDto r, bool delivery)
+    {
+        var noun = DevicesFor(r).Count > 1 ? "دستگاه‌ها" : "دستگاه";
+        return delivery
+            ? $"این {noun} با مشخصات زیر را تحویل گرفتیم."
+            : $"این {noun} با این مشخصات به فروشگاه تحویل داده شده.";
+    }
+
+    private static string SignatureDeviceSummary(RepairOrderDto r)
+    {
+        var rows = DevicesFor(r).Select(d =>
+        {
+            var title = DeviceLabel(d);
+            var details = new List<string>();
+            if (!string.IsNullOrWhiteSpace(d.SerialNumber)) details.Add("سریال: " + d.SerialNumber.Trim());
+            if (!string.IsNullOrWhiteSpace(d.Accessories)) details.Add("لوازم همراه: " + d.Accessories.Trim());
+            if (!string.IsNullOrWhiteSpace(d.ProblemDescription)) details.Add("ایراد اعلامی: " + d.ProblemDescription.Trim());
+            return details.Count == 0 ? title : $"{title} ({string.Join("، ", details)})";
+        }).ToList();
+        return rows.Count == 0 ? "دستگاه" : string.Join(" | ", rows);
+    }
+
     private static string DeviceIcon(string deviceType) => deviceType switch
     {
         var d when d.Contains("لپ") => "bi-laptop",
@@ -2315,6 +2408,21 @@ else
             }
         }
 
+        var receivedSignatureData = receivedSignaturePad is null ? null : await receivedSignaturePad.GetDataUrlAsync();
+        if (!string.IsNullOrWhiteSpace(receivedSignatureData))
+        {
+            form.ReceivedSignature = new RepairSignatureDto
+            {
+                DataUrl = receivedSignatureData,
+                SignerName = CustomerName(form)
+            };
+        }
+        else if (form.Id == 0 && string.IsNullOrWhiteSpace(form.ReceivedSignature?.DataUrl))
+        {
+            Toast.Error("برای پذیرش جدید، امضای دریافت دستگاه را ثبت کنید.");
+            return;
+        }
+
         saving = true;
         try
         {
@@ -2435,6 +2543,21 @@ else
             }
         }
 
+        var deliverySignatureData = deliverySignaturePad is null ? null : await deliverySignaturePad.GetDataUrlAsync();
+        if (!string.IsNullOrWhiteSpace(deliverySignatureData))
+        {
+            invoicing.DeliverySignature = new RepairSignatureDto
+            {
+                DataUrl = deliverySignatureData,
+                SignerName = CustomerName(invoicing)
+            };
+        }
+        else if (string.IsNullOrWhiteSpace(invoicing.DeliverySignature?.DataUrl))
+        {
+            Toast.Error("برای تحویل دستگاه، امضای مجدد مشتری را ثبت کنید.");
+            return;
+        }
+
         saving = true;
         try
         {
@@ -2445,7 +2568,8 @@ else
                 CashType = invPaymentMethod == PaymentMethod.Cash ? invCashType : (invCashAmount > 0 ? invCashType : null),
                 TrsAccountId = invTrsAccountId > 0 ? invTrsAccountId : null,
                 DueDate = invPaymentMethod == PaymentMethod.Credit ? invDueDate : null,
-                CashAmount = invPaymentMethod == PaymentMethod.Credit ? invCashAmount : 0
+                CashAmount = invPaymentMethod == PaymentMethod.Credit ? invCashAmount : 0,
+                DeliverySignature = invoicing.DeliverySignature
             };
 
             var res = await RepairSvc.InvoiceAsync(invoicing.Id, req);

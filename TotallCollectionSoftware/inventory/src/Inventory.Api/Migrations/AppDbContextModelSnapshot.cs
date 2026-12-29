@@ -12501,6 +12501,19 @@ namespace Inventory.Api.Migrations
                     b.Property<DateTime?>("DeliveredAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("DeliverySignatureDataUrl")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("DeliverySignatureDeviceSummary")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("DeliverySignatureSignerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("DeliverySignatureSignedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("DeviceModel")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -12534,6 +12547,19 @@ namespace Inventory.Api.Migrations
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReceivedSignatureDataUrl")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ReceivedSignatureDeviceSummary")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ReceivedSignatureSignerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("ReceivedSignatureSignedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("SerialNumber")

@@ -36,7 +36,7 @@ class RepairReceiptPaperContracts(unittest.TestCase):
         self.assertIn('if (value is "80" or "80mm") return 80;', builder)
         self.assertIn('sheet thermal thermal-', builder)
         self.assertNotIn('public const string Css = RepairInvoicePrint.Css', builder)
-        self.assertIn('@page { size:__RECEIPT_PAPER__; margin:3mm 0mm; }', builder)
+        self.assertIn('@page { size:__RECEIPT_PAPER__; margin:0; }', builder)
         self.assertIn('font-size:14px', builder)
 
     def test_shared_chooser_keeps_default_and_supports_custom_widths(self):
@@ -56,7 +56,9 @@ class RepairReceiptPaperContracts(unittest.TestCase):
         for value in ('58mm', '80mm'):
             self.assertIn(f'value="{value}"', index)
         self.assertNotIn('value="A4"', index)
-        self.assertIn('src="receipt-warranty-58mm.html"', index)
+        self.assertIn('src="receipt-no-warranty-58mm.html"', index)
+        self.assertNotIn('id="warrantyToggle"', index)
+        self.assertIn('تنظیمات فروشگاه ← چاپ فیش تحویل تعمیرات', index)
         for width in (58, 80):
             for state in ('warranty', 'no-warranty'):
                 path = PREVIEW / f'receipt-{state}-{width}mm.html'
@@ -84,7 +86,7 @@ class RepairReceiptPaperContracts(unittest.TestCase):
     def test_delivery_sections_follow_thermal_receipt_order(self):
         builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
         builder_markers = (
-            'class=\\"party\\"', 'SectionHead(sb, 1,', 'SectionHead(sb, 2,',
+            'SectionHead(sb, 1,', 'SectionHead(sb, 2,',
             'class=\\"delivered\\"', 'class=\\"grand-total\\"',
             'class=\\"terms warranty-terms\\"', 'class=\\"terms declaration\\"',
             'class=\\"signatures\\"',
@@ -95,17 +97,35 @@ class RepairReceiptPaperContracts(unittest.TestCase):
             for state in ('warranty', 'no-warranty'):
                 html = (PREVIEW / f'receipt-{state}-{width}mm.html').read_text(encoding='utf-8')
                 markers = [
-                    '<section class="party">', '<div class="devices">',
+                    '<section class="meta"', '<div class="devices">',
                     '<h2>شرح خدمات و قطعات</h2>', '<div class="delivered">',
                     '<section class="grand-total">',
                 ]
+                self.assertNotIn('<section class="party">', html)
                 if state == 'warranty':
                     markers.append('<div class="terms warranty-terms">')
                 else:
                     self.assertNotIn('<div class="terms warranty-terms">', html)
-                markers.extend(('<div class="terms declaration">', '<section class="signatures">'))
+                markers.extend(('<div class="terms declaration">', '<section class="signature-proofs">', '<section class="signatures">'))
+                self.assertIn('shop-signature', html)
                 positions = [html.index(marker) for marker in markers]
                 self.assertEqual(positions, sorted(positions), f'{state} {width}mm')
+
+    def test_recipient_is_merged_into_acceptance_meta(self):
+        builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
+        self.assertIn('Meta(sb, "تحویل‌گیرنده"', builder)
+        self.assertIn('Meta(sb, "شماره تحویل‌گیرنده", phone, true)', builder)
+        self.assertNotIn('تحویل‌گیرنده / صاحب دستگاه', builder)
+
+    def test_compact_delivery_receipt_keeps_proof_and_shop_blocks(self):
+        builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
+        self.assertIn('receipt-compact', builder)
+        self.assertIn('.thermal.receipt-compact .signature-proof-image { max-height:18mm; margin:1mm 0; }', builder)
+        self.assertIn('padding:0 1mm; color:#111', builder)
+        self.assertIn('.thermal.receipt-compact .signatures .signature-box { height:18mm; }', builder)
+        self.assertIn('.thermal.receipt-compact .signatures .shop-signature-space { height:11mm; }', builder)
+        self.assertIn('{thermalWidth}mm 280mm', builder)
+        self.assertEqual(builder.count('AppendSignatureProof(sb,'), 2)
 
 
 if __name__ == '__main__':

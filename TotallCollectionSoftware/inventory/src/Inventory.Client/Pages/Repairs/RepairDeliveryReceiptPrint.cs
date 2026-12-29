@@ -31,7 +31,7 @@ public static class RepairDeliveryReceiptPrint
         // A4/A5 belongs to invoices. This receipt has its own thermal-only stylesheet.
         var css = ThermalCss(thermalWidth);
         sb.Append("<style>").Append(css);
-        sb.Append("</style></head><body><main class=\"sheet thermal thermal-").Append(thermalWidth).Append("\">");
+        sb.Append("</style></head><body><main class=\"sheet thermal thermal-").Append(thermalWidth).Append(" receipt-compact\">");
 
         // ---------- سربرگ ----------
         sb.Append("<header class=\"header\"><div class=\"brand\">").Append(CompanyMark(profile)).Append("<div class=\"brand-copy\"><div class=\"company\">")
@@ -48,19 +48,15 @@ public static class RepairDeliveryReceiptPrint
         sb.Append("</div></div>")
             .Append("<div class=\"invoice-stamp document-heading\"><span>فیش تحویل دستگاه</span><strong>").Append(Esc(repair.Number)).Append("</strong></div></header>");
 
-        // ---------- مشخصات پذیرش و ترخیص ----------
+        // ---------- مشخصات پذیرش، ترخیص و تحویل‌گیرنده ----------
         sb.Append("<section class=\"meta\" aria-label=\"اطلاعات پذیرش و تحویل\">");
         Meta(sb, "تاریخ و ساعت پذیرش", repair.ReceivedAt.ToFaDateTime().FaDigits());
         Meta(sb, "تاریخ تحویل دستگاه", deliveryDate.ToFaDateTime().FaDigits());
         Meta(sb, "وضعیت", repair.DeliveredAt.HasValue ? "تحویل شده" : "آماده تحویل");
-        sb.Append("</section>");
-
-        // ---------- مشتری ----------
-        sb.Append("<section class=\"party\"><div class=\"party-icon\">م</div><div class=\"party-info\"><div class=\"eyebrow\">تحویل‌گیرنده / صاحب دستگاه</div><strong>")
-            .Append(Esc(repair.PartyName ?? "مشتری")).Append("</strong>");
+        Meta(sb, "تحویل‌گیرنده", repair.PartyName ?? "مشتری");
         if (!string.IsNullOrWhiteSpace(phone))
-            sb.Append("<span class=\"phone\" dir=\"ltr\">").Append(Esc(phone)).Append("</span>");
-        sb.Append("</div></section>");
+            Meta(sb, "شماره تحویل‌گیرنده", phone, true);
+        sb.Append("</section>");
 
         // ---------- بخش ۱: دستگاه‌ها و متعلقات ----------
         SectionHead(sb, 1, "دستگاه‌های تحویل‌شده", devices.Count.Num() + " دستگاه");
@@ -127,8 +123,20 @@ public static class RepairDeliveryReceiptPrint
         sb.Append("<div class=\"terms declaration\"><b>اقرارنامه و تاییدیه تحویل دستگاه:</b>")
             .Append("<div>مشتری تأیید می‌کند دستگاه و لوازم همراه را <b>روشن، تست‌شده، سالم و بدون آسیب ظاهری</b> تحویل گرفته است.</div></div>");
 
-        // ---------- امضاها ----------
-        sb.Append("<section class=\"signatures\"><div><span>امضای مشتری</span></div><div><span>مهر و امضای فنی</span></div></section>");
+        // ---------- هر دو امضای مشتری: دریافت و تحویل ----------
+        var signatureNoun = devices.Count > 1 ? "دستگاه‌ها" : "دستگاه";
+        sb.Append("<section class=\"signature-proofs\">");
+        AppendSignatureProof(sb, "دریافت دستگاه", repair.ReceivedSignature,
+            $"این {signatureNoun} با این مشخصات به فروشگاه تحویل داده شده.");
+        AppendSignatureProof(sb, "تحویل بعد از تعمیر", repair.DeliverySignature,
+            $"این {signatureNoun} با مشخصات زیر را تحویل گرفتیم.");
+        sb.Append("</section>");
+
+        // ---------- مهر و امضای فنی و فروشگاه در انتهای فیش ----------
+        sb.Append("<section class=\"signatures\">")
+            .Append("<div class=\"signature-box\"><span>مهر و امضای فنی</span></div>")
+            .Append("<div class=\"signature-box shop-signature\"><span>مهر و امضای فروشگاه</span>")
+            .Append("<div class=\"shop-signature-space\" aria-label=\"جای مهر و امضای فروشگاه\"></div></div></section>");
         sb.Append("<footer>با تشکر از اعتماد شما</footer>");
         sb.Append("</main></body></html>");
         return sb.ToString();
@@ -147,8 +155,36 @@ public static class RepairDeliveryReceiptPrint
         .Replace("__RECEIPT_PAPER__", $"{thermalWidth}mm 280mm")
         .Replace("__WIDTH__", thermalWidth.ToString());
 
-    private static void Meta(StringBuilder sb, string label, string value)
-        => sb.Append("<div class=\"meta-item\"><span>").Append(Esc(label)).Append("</span><strong>").Append(Esc(value)).Append("</strong></div>");
+    private static bool IsSignatureImage(string? value)
+        => value?.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase) == true
+           || value?.StartsWith("data:image/jpeg;base64,", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static void AppendSignatureProof(StringBuilder sb, string title, RepairSignatureDto? signature, string declaration)
+    {
+        sb.Append("<div class=\"signature-proof\"><div class=\"signature-proof-title\">").Append(Esc(title)).Append("</div>");
+        sb.Append("<div class=\"signature-proof-declaration\">").Append(Esc(declaration)).Append("</div>");
+        if (!string.IsNullOrWhiteSpace(signature?.DeviceSummary))
+            sb.Append("<div class=\"signature-proof-summary\">").Append(Esc(signature.DeviceSummary)).Append("</div>");
+
+        if (signature is not null && IsSignatureImage(signature.DataUrl))
+        {
+            sb.Append("<img class=\"signature-proof-image\" src=\"").Append(Esc(signature.DataUrl))
+                .Append("\" alt=\"").Append(Esc(title)).Append("\">");
+            sb.Append("<div class=\"signature-proof-meta\">").Append(Esc(signature.SignerName ?? "مشتری"));
+            if (signature.SignedAt.HasValue)
+                sb.Append(" · ").Append(Esc(signature.SignedAt.Value.ToFaDateTime().FaDigits()));
+            sb.Append("</div>");
+        }
+        else
+        {
+            sb.Append("<div class=\"signature-proof-empty\"><span>امضا ثبت نشده است</span></div>");
+        }
+        sb.Append("</div>");
+    }
+
+    private static void Meta(StringBuilder sb, string label, string value, bool ltr = false)
+        => sb.Append("<div class=\"meta-item\"><span>").Append(Esc(label)).Append("</span><strong")
+            .Append(ltr ? " dir=\"ltr\"" : "").Append(">").Append(Esc(value)).Append("</strong></div>");
 
     private static void SectionHead(StringBuilder sb, int step, string title, string sub)
         => sb.Append("<section class=\"section\"><div class=\"section-head\"><span class=\"step\">").Append(step.Num())
@@ -192,11 +228,11 @@ public static class RepairDeliveryReceiptPrint
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Regular.woff2') format('woff2'); font-weight:400; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Medium.woff2') format('woff2'); font-weight:500; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight:700; font-display:swap; }
-@page { size:__RECEIPT_PAPER__; margin:3mm 0mm; }
+@page { size:__RECEIPT_PAPER__; margin:0; }
 * { box-sizing:border-box; }
 html,body { margin:0; padding:0; background:#fff; }
 body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-size:14px; line-height:1.5; }
-.sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; min-width:0; margin:0 auto; padding:1mm; color:#111; background:#fff; font-size:14px; line-height:1.35; }
+.sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; min-width:0; margin:0 auto; padding:0 1mm; color:#111; background:#fff; font-size:14px; line-height:1.35; }
 .sheet.thermal * { min-width:0; }
 .thermal .header { display:block; padding:0 0 2mm; border-bottom:2px solid #111; }
 .thermal .brand { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1mm; text-align:center; }
@@ -212,6 +248,8 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; margin:2mm 0; border-top:1px solid #111; border-bottom:1px solid #111; }
 .thermal .meta-item { display:block; padding:1mm; border:0; border-bottom:1px dotted #999; border-radius:0; background:transparent; }
 .thermal .meta-item:last-child { border-bottom:0; }
+.thermal .meta-item:last-child:nth-child(odd) { grid-column:1 / -1; }
+.thermal .meta-item:nth-last-child(-n+2) { border-bottom:0; }
 .thermal .meta-item span,.thermal .eyebrow { display:block; color:#333; font-size:11px; line-height:1.4; }
 .thermal .meta-item strong { display:block; margin-top:.5mm; color:#111; font-size:12px; font-weight:700; line-height:1.45; overflow-wrap:anywhere; }
 .thermal-58 .meta-item strong { font-size:11px; }
@@ -259,15 +297,77 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal .terms div + div { margin-top:1mm; }
 .thermal .warranty-terms { padding:1mm 0; border:0; border-top:1px dashed #777; background:transparent; }
 .thermal .warranty-terms b { color:#111; }
+.thermal .signature-proofs { display:flex; flex-direction:column; gap:2mm; margin-top:2mm; }
+.thermal .signature-proof { border-top:1px dashed #777; padding-top:1mm; break-inside:avoid; page-break-inside:avoid; }
+.thermal .signature-proof-title { color:#111; font-size:13px; font-weight:800; line-height:1.35; }
+.thermal .signature-proof-declaration,.thermal .signature-proof-summary,.thermal .signature-proof-meta { color:#333; font-size:10px; line-height:1.35; overflow-wrap:anywhere; }
+.thermal .signature-proof-summary { margin-top:.5mm; }
+.thermal .signature-proof-image { display:block; width:100%; max-height:18mm; object-fit:contain; margin:1mm 0; }
+.thermal .signature-proof-meta { margin-top:.5mm; }
+.thermal .signature-proof-empty { height:10mm; border-bottom:1px dashed #999; color:#555; font-size:10px; text-align:center; padding-top:3mm; }
 .thermal .signatures { display:flex; flex-direction:row; gap:4mm; margin-top:3mm; }
 .thermal-80 .signatures { flex-direction:row; gap:6mm; }
 .thermal .signatures div { flex:1; height:9mm; border-top:1px dashed #777; text-align:center; }
+.thermal .signatures .signature-box { height:18mm; }
+.thermal .signatures .shop-signature-space { flex:none; height:11mm; border-top:0; }
 .thermal .signatures span { position:static; display:block; padding-top:1mm; color:#111; font-size:11px; line-height:1.4; }
 .thermal footer { margin-top:2mm; padding-top:1mm; border-top:1px solid #111; color:#111; text-align:center; font-size:11px; line-height:1.4; }
 .thermal footer span { padding:0 1mm; color:#555; }
+/* Keep the complete delivery receipt, including both proofs and the shop seal,
+   on the established 280 mm roll instead of pushing the last block to page two. */
+.thermal.receipt-compact { font-size:12px; line-height:1.2; }
+.thermal.receipt-compact .header { padding-bottom:.5mm; }
+.thermal.receipt-compact .brand { gap:.5mm; }
+.thermal.receipt-compact .mark { width:8mm; height:7mm; font-size:16px; }
+.thermal.receipt-compact .mark.company-logo { width:12mm; height:8mm; }
+.thermal.receipt-compact .company { font-size:16px; line-height:1.2; }
+.thermal.receipt-compact .document-heading { margin-top:.5mm; padding:.25mm 0; }
+.thermal.receipt-compact .document-heading span { font-size:11px; }
+.thermal.receipt-compact .document-heading strong { margin-top:.5mm; font-size:14px; }
+.thermal.receipt-compact .meta { margin:.5mm 0; }
+.thermal.receipt-compact .meta-item { padding:.5mm; }
+.thermal.receipt-compact .meta-item span,.thermal.receipt-compact .eyebrow { font-size:10px; line-height:1.2; }
+.thermal.receipt-compact .meta-item strong { margin-top:.25mm; font-size:11px; line-height:1.2; }
+.thermal.receipt-compact .party { margin-bottom:1mm; padding:.5mm 0; }
+.thermal.receipt-compact .party-info strong { margin-top:.5mm; font-size:14px; }
+.thermal.receipt-compact .phone { margin-top:.5mm; font-size:11px; }
+.thermal.receipt-compact .section { margin-top:.5mm; }
+.thermal.receipt-compact .section-head { gap:1mm; margin-bottom:.5mm; }
+.thermal.receipt-compact .section-head h2 { font-size:13px; line-height:1.2; }
+.thermal.receipt-compact .step { width:5mm; height:5mm; font-size:10px; }
+.thermal.receipt-compact .device { margin-bottom:.5mm; padding-bottom:.5mm; }
+.thermal.receipt-compact .device-title { margin-bottom:.5mm; font-size:13px; }
+.thermal.receipt-compact .device-no { width:5mm; height:5mm; }
+.thermal.receipt-compact .device-detail { gap:.5mm 1mm; padding-top:.5mm; font-size:11px; line-height:1.2; }
+.thermal.receipt-compact table tr { gap:.5mm 1mm; padding:.5mm 0; }
+.thermal.receipt-compact table td { font-size:11px; line-height:1.2; }
+.thermal.receipt-compact table td:nth-child(2) { font-size:13px; }
+.thermal.receipt-compact table .subline { margin-top:.5mm; font-size:10px; }
+.thermal.receipt-compact table .total-cell { padding-top:.5mm; font-size:13px; }
+.thermal.receipt-compact .grand-total { gap:.5mm; margin-top:1mm; padding:.5mm 0; }
+.thermal.receipt-compact .grand-total span { font-size:13px; }
+.thermal.receipt-compact .grand-total div small { margin-top:.5mm; font-size:10px; }
+.thermal.receipt-compact .grand-total strong { font-size:19px; line-height:1.2; }
+.thermal.receipt-compact .grand-total strong small { font-size:11px; }
+.thermal.receipt-compact .delivered,.thermal.receipt-compact .terms { margin-top:.5mm; padding:.25mm 0; font-size:10px; line-height:1.2; }
+.thermal.receipt-compact .terms b { margin-bottom:.5mm; font-size:11px; }
+.thermal.receipt-compact .terms div + div { margin-top:.5mm; }
+.thermal.receipt-compact .signature-proofs { gap:.5mm; margin-top:.5mm; }
+.thermal.receipt-compact .signature-proof { padding-top:.5mm; }
+.thermal.receipt-compact .signature-proof-title { font-size:12px; line-height:1.2; }
+.thermal.receipt-compact .signature-proof-declaration,.thermal.receipt-compact .signature-proof-summary,.thermal.receipt-compact .signature-proof-meta { font-size:9.5px; line-height:1.2; }
+.thermal.receipt-compact .signature-proof-summary { margin-top:.25mm; }
+.thermal.receipt-compact .signature-proof-image { max-height:18mm; margin:1mm 0; }
+.thermal.receipt-compact .signature-proof-meta { margin-top:.25mm; }
+.thermal.receipt-compact .signature-proof-empty { height:10mm; padding-top:3mm; }
+.thermal.receipt-compact .signatures { gap:3mm; margin-top:.5mm; }
+.thermal.receipt-compact .signatures .signature-box { height:18mm; }
+.thermal.receipt-compact .signatures .shop-signature-space { height:11mm; }
+.thermal.receipt-compact .signatures span { padding-top:.5mm; font-size:10px; }
+.thermal.receipt-compact footer { margin-top:.5mm; padding-top:.25mm; font-size:10px; }
 @media print {
  html,body { margin:0; padding:0; background:#fff; }
- .sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; margin:0; padding:1mm; }
+ .sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; margin:0; padding:0 1mm; }
  .thermal .device,.thermal table tr,.thermal .grand-total,.thermal .delivered,.thermal .terms,.thermal .signatures { break-inside:avoid; page-break-inside:avoid; }
 }
 ";

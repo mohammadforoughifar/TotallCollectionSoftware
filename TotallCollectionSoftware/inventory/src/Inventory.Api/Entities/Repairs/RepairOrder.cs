@@ -60,6 +60,18 @@ public class RepairOrder : ICompanyOwned
     [MaxLength(500)]
     public string? Note { get; set; }
 
+    // دو امضای مستقل مشتری: دریافت دستگاه و تحویل پس از تعمیر.
+    // DeviceSummary در زمان امضا snapshot می‌شود تا مشخصات بعدی تغییر نکند.
+    public string? ReceivedSignatureDataUrl { get; set; }
+    [MaxLength(200)] public string? ReceivedSignatureSignerName { get; set; }
+    public string? ReceivedSignatureDeviceSummary { get; set; }
+    public DateTime? ReceivedSignatureSignedAt { get; set; }
+
+    public string? DeliverySignatureDataUrl { get; set; }
+    [MaxLength(200)] public string? DeliverySignatureSignerName { get; set; }
+    public string? DeliverySignatureDeviceSummary { get; set; }
+    public DateTime? DeliverySignatureSignedAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
     /// <summary>دستگاه‌های این پذیرش (هر پذیرش می‌تواند چند دستگاه داشته باشد).</summary>

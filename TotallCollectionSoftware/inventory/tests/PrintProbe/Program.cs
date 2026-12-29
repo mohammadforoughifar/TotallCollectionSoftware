@@ -230,7 +230,7 @@ Check("گارانتی «۱۰ روز» با فعال‌بودن تنظیم", rece
 Check("گارانتی «۳۰ روز» حذف شده", !receiptHtml.Contains("۳۰ روز مهلت تست"));
 Check("با خاموش‌بودن تنظیم، فقط بخش گارانتی حذف می‌شود", !receiptWithoutWarranty.Contains("شرایط گارانتی و ضوابط ترخیص") &&
     receiptWithoutWarranty.Contains("اقرارنامه و تاییدیه تحویل دستگاه"));
-Check("فیش همیشه حرارتی و بدون هدر خودکار مرورگر", receiptHtml.Contains("size:58mm 280mm") && receiptHtml.Contains("thermal-58") && !receiptHtml.Contains("size:A4 portrait") && receiptHtml.Contains("margin:3mm"));
+Check("فیش همیشه حرارتی و بدون هدر خودکار مرورگر", receiptHtml.Contains("size:58mm 280mm") && receiptHtml.Contains("thermal-58") && !receiptHtml.Contains("size:A4 portrait") && receiptHtml.Contains("@page { size:58mm 280mm; margin:0; }"));
 Check("گزینهٔ حرارتی ۵۸ میلی‌متر", receipt58.Contains("size:58mm 280mm") && receipt58.Contains("thermal-58") && receipt58.Contains(".thermal table"));
 Check("گزینهٔ حرارتی ۸۰ میلی‌متر", receipt80.Contains("size:80mm 280mm") && receipt80.Contains("thermal-80") && receipt80.Contains(".thermal table"));
 Check("مبلغ کل خدمات (۵,۰۰۰,۰۰۰)", Has(receiptHtml, "5,000,000"));

@@ -2,11 +2,11 @@
 @font-face { font-family:'Vazirmatn'; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Regular.woff2') format('woff2'); font-weight:400; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Medium.woff2') format('woff2'); font-weight:500; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight:700; font-display:swap; }
-@page { size:80mm 280mm; margin:3mm 0mm; }
+@page { size:80mm 280mm; margin:0; }
 * { box-sizing:border-box; }
 html,body { margin:0; padding:0; background:#fff; }
 body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-size:14px; line-height:1.5; }
-.sheet.thermal { width:80mm; max-width:80mm; min-width:0; margin:0 auto; padding:1mm; color:#111; background:#fff; font-size:14px; line-height:1.35; }
+.sheet.thermal { width:80mm; max-width:80mm; min-width:0; margin:0 auto; padding:0 1mm; color:#111; background:#fff; font-size:14px; line-height:1.35; }
 .sheet.thermal * { min-width:0; }
 .thermal .header { display:block; padding:0 0 2mm; border-bottom:2px solid #111; }
 .thermal .brand { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1mm; text-align:center; }
@@ -22,6 +22,8 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; margin:2mm 0; border-top:1px solid #111; border-bottom:1px solid #111; }
 .thermal .meta-item { display:block; padding:1mm; border:0; border-bottom:1px dotted #999; border-radius:0; background:transparent; }
 .thermal .meta-item:last-child { border-bottom:0; }
+.thermal .meta-item:last-child:nth-child(odd) { grid-column:1 / -1; }
+.thermal .meta-item:nth-last-child(-n+2) { border-bottom:0; }
 .thermal .meta-item span,.thermal .eyebrow { display:block; color:#333; font-size:11px; line-height:1.4; }
 .thermal .meta-item strong { display:block; margin-top:.5mm; color:#111; font-size:12px; font-weight:700; line-height:1.45; overflow-wrap:anywhere; }
 .thermal-58 .meta-item strong { font-size:11px; }
@@ -69,25 +71,87 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal .terms div + div { margin-top:1mm; }
 .thermal .warranty-terms { padding:1mm 0; border:0; border-top:1px dashed #777; background:transparent; }
 .thermal .warranty-terms b { color:#111; }
+.thermal .signature-proofs { display:flex; flex-direction:column; gap:2mm; margin-top:2mm; }
+.thermal .signature-proof { border-top:1px dashed #777; padding-top:1mm; break-inside:avoid; page-break-inside:avoid; }
+.thermal .signature-proof-title { color:#111; font-size:13px; font-weight:800; line-height:1.35; }
+.thermal .signature-proof-declaration,.thermal .signature-proof-summary,.thermal .signature-proof-meta { color:#333; font-size:10px; line-height:1.35; overflow-wrap:anywhere; }
+.thermal .signature-proof-summary { margin-top:.5mm; }
+.thermal .signature-proof-image { display:block; width:100%; max-height:18mm; object-fit:contain; margin:1mm 0; }
+.thermal .signature-proof-meta { margin-top:.5mm; }
+.thermal .signature-proof-empty { height:10mm; border-bottom:1px dashed #999; color:#555; font-size:10px; text-align:center; padding-top:3mm; }
 .thermal .signatures { display:flex; flex-direction:row; gap:4mm; margin-top:3mm; }
 .thermal-80 .signatures { flex-direction:row; gap:6mm; }
 .thermal .signatures div { flex:1; height:9mm; border-top:1px dashed #777; text-align:center; }
+.thermal .signatures .signature-box { height:18mm; }
+.thermal .signatures .shop-signature-space { flex:none; height:11mm; border-top:0; }
 .thermal .signatures span { position:static; display:block; padding-top:1mm; color:#111; font-size:11px; line-height:1.4; }
 .thermal footer { margin-top:2mm; padding-top:1mm; border-top:1px solid #111; color:#111; text-align:center; font-size:11px; line-height:1.4; }
 .thermal footer span { padding:0 1mm; color:#555; }
+/* Keep the complete delivery receipt, including both proofs and the shop seal,
+   on the established 280 mm roll instead of pushing the last block to page two. */
+.thermal.receipt-compact { font-size:12px; line-height:1.2; }
+.thermal.receipt-compact .header { padding-bottom:.5mm; }
+.thermal.receipt-compact .brand { gap:.5mm; }
+.thermal.receipt-compact .mark { width:8mm; height:7mm; font-size:16px; }
+.thermal.receipt-compact .mark.company-logo { width:12mm; height:8mm; }
+.thermal.receipt-compact .company { font-size:16px; line-height:1.2; }
+.thermal.receipt-compact .document-heading { margin-top:.5mm; padding:.25mm 0; }
+.thermal.receipt-compact .document-heading span { font-size:11px; }
+.thermal.receipt-compact .document-heading strong { margin-top:.5mm; font-size:14px; }
+.thermal.receipt-compact .meta { margin:.5mm 0; }
+.thermal.receipt-compact .meta-item { padding:.5mm; }
+.thermal.receipt-compact .meta-item span,.thermal.receipt-compact .eyebrow { font-size:10px; line-height:1.2; }
+.thermal.receipt-compact .meta-item strong { margin-top:.25mm; font-size:11px; line-height:1.2; }
+.thermal.receipt-compact .party { margin-bottom:1mm; padding:.5mm 0; }
+.thermal.receipt-compact .party-info strong { margin-top:.5mm; font-size:14px; }
+.thermal.receipt-compact .phone { margin-top:.5mm; font-size:11px; }
+.thermal.receipt-compact .section { margin-top:.5mm; }
+.thermal.receipt-compact .section-head { gap:1mm; margin-bottom:.5mm; }
+.thermal.receipt-compact .section-head h2 { font-size:13px; line-height:1.2; }
+.thermal.receipt-compact .step { width:5mm; height:5mm; font-size:10px; }
+.thermal.receipt-compact .device { margin-bottom:.5mm; padding-bottom:.5mm; }
+.thermal.receipt-compact .device-title { margin-bottom:.5mm; font-size:13px; }
+.thermal.receipt-compact .device-no { width:5mm; height:5mm; }
+.thermal.receipt-compact .device-detail { gap:.5mm 1mm; padding-top:.5mm; font-size:11px; line-height:1.2; }
+.thermal.receipt-compact table tr { gap:.5mm 1mm; padding:.5mm 0; }
+.thermal.receipt-compact table td { font-size:11px; line-height:1.2; }
+.thermal.receipt-compact table td:nth-child(2) { font-size:13px; }
+.thermal.receipt-compact table .subline { margin-top:.5mm; font-size:10px; }
+.thermal.receipt-compact table .total-cell { padding-top:.5mm; font-size:13px; }
+.thermal.receipt-compact .grand-total { gap:.5mm; margin-top:1mm; padding:.5mm 0; }
+.thermal.receipt-compact .grand-total span { font-size:13px; }
+.thermal.receipt-compact .grand-total div small { margin-top:.5mm; font-size:10px; }
+.thermal.receipt-compact .grand-total strong { font-size:19px; line-height:1.2; }
+.thermal.receipt-compact .grand-total strong small { font-size:11px; }
+.thermal.receipt-compact .delivered,.thermal.receipt-compact .terms { margin-top:.5mm; padding:.25mm 0; font-size:10px; line-height:1.2; }
+.thermal.receipt-compact .terms b { margin-bottom:.5mm; font-size:11px; }
+.thermal.receipt-compact .terms div + div { margin-top:.5mm; }
+.thermal.receipt-compact .signature-proofs { gap:.5mm; margin-top:.5mm; }
+.thermal.receipt-compact .signature-proof { padding-top:.5mm; }
+.thermal.receipt-compact .signature-proof-title { font-size:12px; line-height:1.2; }
+.thermal.receipt-compact .signature-proof-declaration,.thermal.receipt-compact .signature-proof-summary,.thermal.receipt-compact .signature-proof-meta { font-size:9.5px; line-height:1.2; }
+.thermal.receipt-compact .signature-proof-summary { margin-top:.25mm; }
+.thermal.receipt-compact .signature-proof-image { max-height:18mm; margin:1mm 0; }
+.thermal.receipt-compact .signature-proof-meta { margin-top:.25mm; }
+.thermal.receipt-compact .signature-proof-empty { height:10mm; padding-top:3mm; }
+.thermal.receipt-compact .signatures { gap:3mm; margin-top:.5mm; }
+.thermal.receipt-compact .signatures .signature-box { height:18mm; }
+.thermal.receipt-compact .signatures .shop-signature-space { height:11mm; }
+.thermal.receipt-compact .signatures span { padding-top:.5mm; font-size:10px; }
+.thermal.receipt-compact footer { margin-top:.5mm; padding-top:.25mm; font-size:10px; }
 @media print {
  html,body { margin:0; padding:0; background:#fff; }
- .sheet.thermal { width:80mm; max-width:80mm; margin:0; padding:1mm; }
+ .sheet.thermal { width:80mm; max-width:80mm; margin:0; padding:0 1mm; }
  .thermal .device,.thermal table tr,.thermal .grand-total,.thermal .delivered,.thermal .terms,.thermal .signatures { break-inside:avoid; page-break-inside:avoid; }
-}</style></head><body><main class="sheet thermal thermal-80"><header class="header"><div class="brand"><img class="mark company-logo" src="../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/images/forough-logo.png" alt="لوگوی شرکت"><div class="brand-copy"><div class="company">فروغ آریا</div><div class="company-contact"><span dir="ltr">021-12345678</span><span>تهران، خیابان نمونه</span></div></div></div><div class="invoice-stamp document-heading"><span>فیش تحویل دستگاه</span><strong>R-1405-0003</strong></div></header>
+}</style></head><body><main class="sheet thermal thermal-80 receipt-compact"><header class="header"><div class="brand"><img class="mark company-logo" src="../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/images/forough-logo.png" alt="لوگوی شرکت"><div class="brand-copy"><div class="company">فروغ آریا</div><div class="company-contact"><span dir="ltr">021-12345678</span><span>تهران، خیابان نمونه</span></div></div></div><div class="invoice-stamp document-heading"><span>فیش تحویل دستگاه</span><strong>R-1405-0003</strong></div></header>
 
-<section class="meta" aria-label="اطلاعات پذیرش و تحویل"><div class="meta-item"><span>تاریخ و ساعت پذیرش</span><strong>۱۴۰۵/۰۷/۱۸ ۰۹:۰۰</strong></div><div class="meta-item"><span>تاریخ تحویل دستگاه</span><strong>۱۴۰۵/۰۷/۲۱ ۱۲:۰۰</strong></div><div class="meta-item"><span>وضعیت</span><strong>تحویل شده</strong></div></section>
-<section class="party"><div class="party-icon">م</div><div class="party-info"><div class="eyebrow">تحویل‌گیرنده / صاحب دستگاه</div><strong>آقای نمونه</strong><span class="phone" dir="ltr">09120000000</span></div></section>
+<section class="meta" aria-label="اطلاعات پذیرش و تحویل"><div class="meta-item"><span>تاریخ و ساعت پذیرش</span><strong>۱۴۰۵/۰۷/۱۸ ۰۹:۰۰</strong></div><div class="meta-item"><span>تاریخ تحویل دستگاه</span><strong>۱۴۰۵/۰۷/۲۱ ۱۲:۰۰</strong></div><div class="meta-item"><span>وضعیت</span><strong>تحویل شده</strong></div><div class="meta-item"><span>تحویل‌گیرنده</span><strong>آقای نمونه</strong></div><div class="meta-item"><span>شماره تحویل‌گیرنده</span><strong dir="ltr">09120000000</strong></div></section>
 <section class="section"><div class="section-head"><span class="step">۱</span><div><h2>دستگاه‌های تحویل‌شده</h2><small>۱ دستگاه</small></div></div><div class="devices"><article class="device"><div class="device-title"><span class="device-no">۱</span><strong>پرینتر لیزری HP-1102</strong></div><div class="device-detail"><span>سریال</span><b dir="ltr">SN-12345</b></div><div class="device-detail"><span>ایراد اعلامی</span><b>مشکل در برد تغذیه</b></div><div class="device-detail"><span>لوازم همراه</span><b>کابل برق، کارتریج</b></div></article></div></section>
 <section class="section"><div class="section-head"><span class="step">۲</span><div><h2>شرح خدمات و قطعات</h2><small>اقدامات فنی انجام‌شده</small></div></div><table><thead><tr><th class="num-col">ردیف</th><th>شرح</th><th class="qty-col">تعداد</th><th class="money-col">فی (ریال)</th><th class="money-col">مبلغ (ریال)</th></tr></thead><tbody><tr><td class="num-cell">۱</td><td><strong>تعویض برد تغذیه</strong></td><td class="qty-cell">۱</td><td class="money-cell">۵,۰۰۰,۰۰۰</td><td class="money-cell total-cell">۵,۰۰۰,۰۰۰</td></tr></tbody></table></section>
 <div class="delivered">یادداشت ترخیص: <strong>ترخیص با تأیید مشتری</strong></div>
 <section class="grand-total"><div><span>مبلغ کل خدمات و قطعات</span><small>روش تسویه: تسویه نقدی کارگاهی</small></div><strong>۵,۰۰۰,۰۰۰ <small>ریال</small></strong></section>
 <div class="terms warranty-terms"><b>شرایط گارانتی و ضوابط ترخیص:</b><div>۱. قطعات و خدمات تعویضی: ۱۰ روز مهلت تست و ضمانت کارگاهی.</div><div>۲. ضربه، نوسان برق، آب‌خوردگی، دستکاری و ایراد نرم‌افزاری جدید شامل گارانتی نیست؛ اصل فیش را نگه دارید.</div></div>
 <div class="terms declaration"><b>اقرارنامه و تاییدیه تحویل دستگاه:</b><div>مشتری تأیید می‌کند دستگاه و لوازم همراه را <b>روشن، تست‌شده، سالم و بدون آسیب ظاهری</b> تحویل گرفته است.</div></div>
-<section class="signatures"><div><span>امضای مشتری</span></div><div><span>مهر و امضای فنی</span></div></section>
+<section class="signature-proofs"><div class="signature-proof"><div class="signature-proof-title">دریافت دستگاه</div><div class="signature-proof-declaration">این دستگاه با این مشخصات به فروشگاه تحویل داده شده.</div><div class="signature-proof-empty"><span>امضا ثبت نشده است</span></div></div><div class="signature-proof"><div class="signature-proof-title">تحویل بعد از تعمیر</div><div class="signature-proof-declaration">این دستگاه با مشخصات زیر را تحویل گرفتیم.</div><div class="signature-proof-empty"><span>امضا ثبت نشده است</span></div></div></section>
+<section class="signatures"><div class="signature-box"><span>مهر و امضای فنی</span></div><div class="signature-box shop-signature"><span>مهر و امضای فروشگاه</span><div class="shop-signature-space" aria-label="جای مهر و امضای فروشگاه"></div></div></section>
 <footer>با تشکر از اعتماد شما</footer></main></body></html>

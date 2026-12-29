@@ -41,31 +41,29 @@ button:hover, .open-link:hover { filter:brightness(.96); }
 <div class="preview-banner">پیش‌نمایش تعاملی با داده‌های نمونه · تغییرات این صفحه در پایگاه‌داده یا فاکتور واقعی ثبت نمی‌شود.</div>
 <main class="preview-shell">
   <div class="page-head">
-    <div><h1>پیش‌نمایش فیش تحویل تعمیرات</h1><p>رول حرارتی واقعی ۵۸/۸۰ میلی‌متری، متن درشت‌تر و بدون برش محتوا</p></div>
-    <span class="badge" id="stateBadge">گارانتی فعال است</span>
+    <div><h1>پیش‌نمایش فیش تحویل تعمیرات</h1><p>رول حرارتی ۵۸/۸۰ میلی‌متری؛ شرایط گارانتی فقط با گزینهٔ تنظیمات چاپ</p></div>
+    <span class="badge" id="stateBadge">گارانتی غیرفعال است</span>
   </div>
   <section class="settings-card">
     <div class="settings-title"><span>▣</span> تنظیمات چاپ فیش تحویل تعمیرات</div>
-    <label class="switch"><input type="checkbox" id="warrantyToggle" checked> نمایش بخش «شرایط گارانتی و ضوابط ترخیص»</label>
-    <p class="hint">پیش‌نمایش با گارانتی فعال باز می‌شود. با خاموش‌کردن سوئیچ، فقط بخش گارانتی حذف می‌شود و اقرارنامهٔ تحویل باقی می‌ماند.</p>
+    <p class="hint">پیش‌نمایش فعلی بدون بخش گارانتی است. برای چاپ شرایط گارانتی، گزینهٔ مربوط را در «تنظیمات فروشگاه ← چاپ فیش تحویل تعمیرات» فعال و ذخیره کنید.</p>
     <label class="paper-select" for="paperSize">اندازهٔ چاپ
       <select id="paperSize">
         <option value="58mm">۵۸ میلی‌متر (حرارتی)</option>
         <option value="80mm">۸۰ میلی‌متر (حرارتی)</option>
       </select>
     </label>
-    <div class="actions"><button type="button" id="printReceipt">چاپ پیش‌نمایش</button><a class="open-link" id="openReceipt" href="receipt-warranty-58mm.html" target="_blank" rel="noopener">باز کردن فیش در تب جدید</a></div>
-    <p class="status" id="statusText" role="status">در حال نمایش فیش با بخش گارانتی.</p>
+    <div class="actions"><button type="button" id="printReceipt">چاپ پیش‌نمایش</button><a class="open-link" id="openReceipt" href="receipt-no-warranty-58mm.html" target="_blank" rel="noopener">باز کردن فیش در تب جدید</a></div>
+    <p class="status" id="statusText" role="status">در حال نمایش فیش بدون بخش گارانتی.</p>
   </section>
   <div class="receipt-viewport" id="receiptViewport">
     <div class="receipt-frame-wrap" id="receiptFrameWrap">
-      <iframe class="receipt-frame" id="receiptFrame" src="receipt-warranty-58mm.html" title="پیش‌نمایش فیش تحویل دستگاه"></iframe>
+      <iframe class="receipt-frame" id="receiptFrame" src="receipt-no-warranty-58mm.html" title="پیش‌نمایش فیش تحویل دستگاه"></iframe>
     </div>
   </div>
-  <p class="note">این پیش‌نمایش از CSS اختصاصی رول حرارتی سازندهٔ واقعی <code>RepairDeliveryReceiptPrint</code> استفاده می‌کند؛ لوگوی موجود نمونه است. قاب نمایش ارتفاع محتوای فیش را دنبال می‌کند و بزرگ‌نمایی پیش‌فرض برای خوانایی متن اعمال شده است. فیش فقط با عرض رول حرارتی ۵۸ یا ۸۰ میلی‌متر چاپ می‌شود؛ A4/A5 مخصوص فاکتور است. برای ذخیرهٔ گزینهٔ گارانتی، در نرم‌افزار به «تنظیمات فروشگاه ← چاپ فیش تحویل تعمیرات» بروید و «ذخیره تنظیمات» را بزنید؛ اندازهٔ کاغذ هر بار هنگام چاپ انتخاب می‌شود.</p>
+  <p class="note">این پیش‌نمایش از CSS اختصاصی رول حرارتی سازندهٔ واقعی <code>RepairDeliveryReceiptPrint</code> استفاده می‌کند؛ لوگوی موجود نمونه است. قاب نمایش ارتفاع محتوای فیش را دنبال می‌کند و بزرگ‌نمایی پیش‌فرض برای خوانایی متن اعمال شده است. فیش فقط با عرض رول حرارتی ۵۸ یا ۸۰ میلی‌متر چاپ می‌شود؛ A4/A5 مخصوص فاکتور است. گزینهٔ گارانتی فقط در تنظیمات چاپ فروشگاه قابل فعال‌سازی است و در این پیش‌نمایش جداگانه قرار ندارد.</p>
 </main>
 <script>
-const toggle = document.getElementById('warrantyToggle');
 const paper = document.getElementById('paperSize');
 const frame = document.getElementById('receiptFrame');
 const frameWrap = document.getElementById('receiptFrameWrap');
@@ -98,16 +96,14 @@ frame.addEventListener('load', function () {
 window.addEventListener('resize', sizePreview);
 
 function updatePreview() {
-  const enabled = toggle.checked;
-  const file = (enabled ? 'receipt-warranty' : 'receipt-no-warranty') + '-' + paper.value + '.html';
+  const file = 'receipt-no-warranty-' + paper.value + '.html';
   frame.src = file;
   openLink.href = file;
-  badge.textContent = enabled ? 'گارانتی فعال است' : 'گارانتی غیرفعال است';
-  badge.style.background = enabled ? '#dcfce7' : '#f1f5f9';
-  badge.style.color = enabled ? '#166534' : '#475569';
-  statusText.textContent = (enabled ? 'در حال نمایش فیش با بخش گارانتی.' : 'در حال نمایش فیش بدون بخش گارانتی.') + ' اندازه: ' + paper.options[paper.selectedIndex].text;
+  badge.textContent = 'گارانتی غیرفعال است';
+  badge.style.background = '#f1f5f9';
+  badge.style.color = '#475569';
+  statusText.textContent = 'در حال نمایش فیش بدون بخش گارانتی. اندازه: ' + paper.options[paper.selectedIndex].text;
 }
-toggle.addEventListener('change', updatePreview);
 paper.addEventListener('change', updatePreview);
 document.getElementById('printReceipt').addEventListener('click', () => frame.contentWindow?.print());
 updatePreview();

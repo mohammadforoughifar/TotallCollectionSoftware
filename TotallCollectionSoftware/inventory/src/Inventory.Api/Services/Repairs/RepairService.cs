@@ -192,7 +192,7 @@ public class RepairService : IRepairService
             .ToListAsync();
 
         var dtos = new List<RepairOrderDto>();
-        foreach (var r in items) dtos.Add(await ToDtoAsync(r));
+        foreach (var r in items) dtos.Add(await ToDtoAsync(r, includeSignatureImages: false));
 
         return new PagedResult<RepairOrderDto>
         {
@@ -308,8 +308,14 @@ public class RepairService : IRepairService
                     throw new InvalidOperationException($"نوع دستگاه کارت شمارهٔ {i + 1} را وارد کنید.");
 
             var previousStatus = entity.Status;
+            var previousPartyId = entity.PartyId;
             entity.PartyId = dto.PartyId;
             entity.TechnicianId = dto.TechnicianId is > 0 ? dto.TechnicianId : null;
+
+            // امضای دریافت snapshot است؛ قبل از بازنویسی کارت‌ها، تصویر و snapshot قبلی را نگه می‌داریم
+            // تا تغییر مشخصات بدون امضای مجدد به‌طور خاموش پذیرفته نشود.
+            var previousReceivedSignatureDataUrl = entity.ReceivedSignatureDataUrl;
+            var previousReceivedSignatureSummary = entity.ReceivedSignatureDeviceSummary;
 
             // بازنویسی کارت‌های دستگاه؛ فیلدهای قدیمیِ سربرگ با کارت اول/جمع برآورد همگام می‌مانند.
             entity.Devices.Clear();
@@ -339,6 +345,22 @@ public class RepairService : IRepairService
             // The edit form can also reopen a cancellation made from the list.
             if (dto.Id != 0 && previousStatus == RepairStatus.Cancelled && entity.Status != RepairStatus.Cancelled)
                 entity.DeliveredAt = null;
+
+            var currentReceivedSignatureSummary = BuildSignatureDeviceSummary(entity);
+            var hasPreviousReceivedSignature = !string.IsNullOrWhiteSpace(previousReceivedSignatureDataUrl);
+            var receivedDeviceSummaryChanged = hasPreviousReceivedSignature &&
+                !string.Equals(previousReceivedSignatureSummary, currentReceivedSignatureSummary, StringComparison.Ordinal);
+            var receivedSignerChanged = hasPreviousReceivedSignature && previousPartyId != entity.PartyId;
+            var incomingReceivedSignature = dto.ReceivedSignature;
+            var hasReplacementReceivedSignature = incomingReceivedSignature is not null &&
+                !string.IsNullOrWhiteSpace(incomingReceivedSignature.DataUrl) &&
+                !string.Equals(incomingReceivedSignature.DataUrl, previousReceivedSignatureDataUrl, StringComparison.Ordinal);
+            if ((receivedDeviceSummaryChanged || receivedSignerChanged) && !hasReplacementReceivedSignature)
+                throw new InvalidOperationException("با تغییر مشتری یا مشخصات دستگاه، امضای دریافت باید دوباره ثبت شود.");
+            if (incomingReceivedSignature is not null &&
+                (!string.IsNullOrWhiteSpace(incomingReceivedSignature.DataUrl)) &&
+                (!hasPreviousReceivedSignature || hasReplacementReceivedSignature))
+                ApplyReceivedSignature(entity, incomingReceivedSignature, party.Name);
 
             // بازنویسی ردیف‌های کار/قطعه
             entity.Items.Clear();
@@ -507,6 +529,7 @@ public class RepairService : IRepairService
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
+            // Devices are required for the delivery signature snapshot, including orders with several cards.
             var r = await _db.RepairOrders.Include(x => x.Items).Include(x => x.Devices).AsSplitQuery()
                 .FirstOrDefaultAsync(x => x.Id == id)
                 ?? throw new InvalidOperationException("پذیرش یافت نشد.");
@@ -602,6 +625,7 @@ public class RepairService : IRepairService
             r.InvoiceTransactionId = invoiceId;
             r.WarrantyStockTransactionId = stockId;
             r.WarrantyProcessed = hasWarranty;
+            await ApplyDeliverySignatureAsync(r, request.DeliverySignature);
             r.Status = RepairStatus.Delivered;
             r.DeliveredAt = now;
             await _db.SaveChangesAsync();
@@ -660,7 +684,7 @@ public class RepairService : IRepairService
 
     // =============================== کمکی ===============================
 
-    private async Task<RepairOrderDto> ToDtoAsync(Db.RepairOrder r)
+    private async Task<RepairOrderDto> ToDtoAsync(Db.RepairOrder r, bool includeSignatureImages = true)
     {
         var party = await _db.Parties.AsNoTracking()
             .Where(p => p.Id == r.PartyId)
@@ -782,6 +806,12 @@ public class RepairService : IRepairService
             InvoiceNumber = invoiceNumber,
             Note = r.Note,
             CreatedAt = r.CreatedAt,
+            ReceivedSignature = includeSignatureImages
+                ? MapSignature(r.ReceivedSignatureDataUrl, r.ReceivedSignatureSignerName, r.ReceivedSignatureDeviceSummary, r.ReceivedSignatureSignedAt)
+                : null,
+            DeliverySignature = includeSignatureImages
+                ? MapSignature(r.DeliverySignatureDataUrl, r.DeliverySignatureSignerName, r.DeliverySignatureDeviceSummary, r.DeliverySignatureSignedAt)
+                : null,
             Devices = devices,
             Items = items,
             SmsNotifications = smsNotifications,
@@ -851,6 +881,78 @@ public class RepairService : IRepairService
         var count = await _db.RepairOrders.CountAsync();
         return $"RP-{count + 1:0000}";
     }
+
+    private static void ApplyReceivedSignature(Db.RepairOrder entity, RepairSignatureDto signature, string? partyName)
+    {
+        if (string.IsNullOrWhiteSpace(signature.DataUrl)) return;
+        ValidateSignatureDataUrl(signature.DataUrl);
+        entity.ReceivedSignatureDataUrl = signature.DataUrl;
+        entity.ReceivedSignatureSignerName = NullIfEmpty(signature.SignerName) ?? NullIfEmpty(partyName) ?? "مشتری";
+        entity.ReceivedSignatureDeviceSummary = BuildSignatureDeviceSummary(entity);
+        entity.ReceivedSignatureSignedAt = DateTime.Now;
+    }
+
+    private async Task ApplyDeliverySignatureAsync(Db.RepairOrder entity, RepairSignatureDto? signature)
+    {
+        if (signature is null || string.IsNullOrWhiteSpace(signature.DataUrl)) return;
+        ValidateSignatureDataUrl(signature.DataUrl);
+        var signerName = NullIfEmpty(signature.SignerName);
+        if (signerName is null)
+        {
+            signerName = await _db.Parties.AsNoTracking()
+                .Where(p => p.Id == entity.PartyId && p.CompanyId == entity.CompanyId)
+                .Select(p => p.Name).FirstOrDefaultAsync();
+        }
+        entity.DeliverySignatureDataUrl = signature.DataUrl;
+        entity.DeliverySignatureSignerName = signerName ?? "مشتری";
+        entity.DeliverySignatureDeviceSummary = BuildSignatureDeviceSummary(entity);
+        entity.DeliverySignatureSignedAt = DateTime.Now;
+    }
+
+    private static void ValidateSignatureDataUrl(string dataUrl)
+    {
+        var isPng = dataUrl.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase);
+        var isJpeg = dataUrl.StartsWith("data:image/jpeg;base64,", StringComparison.OrdinalIgnoreCase);
+        if (dataUrl.Length > 4_000_000 || (!isPng && !isJpeg))
+            throw new InvalidOperationException("تصویر امضا باید PNG یا JPEG data-url معتبر و کمتر از ۴ میلیون کاراکتر باشد.");
+    }
+
+    private static string BuildSignatureDeviceSummary(Db.RepairOrder entity)
+    {
+        // Legacy rows can predate RepairDevices; use their flat laptop/device fields as a fallback.
+        var devices = entity.Devices is { Count: > 0 }
+            ? entity.Devices
+            : new List<Db.RepairDevice>
+            {
+                new()
+                {
+                    DeviceType = entity.DeviceType,
+                    DeviceModel = entity.DeviceModel,
+                    SerialNumber = entity.SerialNumber,
+                    Accessories = entity.Accessories,
+                    ProblemDescription = entity.ProblemDescription
+                }
+            };
+        var rows = devices.OrderBy(d => d.Id).Select(d =>
+        {
+            var title = DeviceLabel(d.DeviceType, d.DeviceModel);
+            var details = new List<string>();
+            if (!string.IsNullOrWhiteSpace(d.SerialNumber)) details.Add("سریال: " + d.SerialNumber.Trim());
+            if (!string.IsNullOrWhiteSpace(d.Accessories)) details.Add("لوازم همراه: " + d.Accessories.Trim());
+            if (!string.IsNullOrWhiteSpace(d.ProblemDescription)) details.Add("ایراد اعلامی: " + d.ProblemDescription.Trim());
+            return details.Count == 0 ? title : $"{title} ({string.Join("، ", details)})";
+        }).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        return rows.Count == 0 ? "دستگاه" : string.Join(" | ", rows);
+    }
+
+    private static RepairSignatureDto? MapSignature(string? dataUrl, string? signerName, string? deviceSummary, DateTime? signedAt)
+        => string.IsNullOrWhiteSpace(dataUrl) ? null : new RepairSignatureDto
+        {
+            DataUrl = dataUrl,
+            SignerName = signerName,
+            DeviceSummary = deviceSummary,
+            SignedAt = signedAt
+        };
 
     private static string DeviceSummary(IEnumerable<Db.RepairDevice> devices, string fallbackType, string? fallbackModel)
     {
