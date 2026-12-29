@@ -56,7 +56,9 @@ class RepairReceiptPaperContracts(unittest.TestCase):
         for value in ('58mm', '80mm'):
             self.assertIn(f'value="{value}"', index)
         self.assertNotIn('value="A4"', index)
-        self.assertIn('src="receipt-warranty-58mm.html"', index)
+        self.assertIn('src="receipt-no-warranty-58mm.html"', index)
+        self.assertNotIn('id="warrantyToggle"', index)
+        self.assertIn('تنظیمات فروشگاه ← چاپ فیش تحویل تعمیرات', index)
         for width in (58, 80):
             for state in ('warranty', 'no-warranty'):
                 path = PREVIEW / f'receipt-{state}-{width}mm.html'
