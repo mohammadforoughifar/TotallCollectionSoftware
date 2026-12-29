@@ -72,6 +72,15 @@ public class Transaction : ICompanyOwned
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
+    /// <summary>
+    /// وضعیت ارسال این سند به سامانهٔ مؤدیان (آینهٔ MoadianOutbox.Status برای نمایش سریع در فهرست).
+    /// null یعنی این سند وارد چرخهٔ مؤدیان نشده است.
+    /// </summary>
+    [MaxLength(24)] public string? MoadianStatus { get; set; }
+
+    /// <summary>شناسهٔ صورتحساب مؤدیان که از این سند ساخته شد.</summary>
+    public int? MoadianInvoiceId { get; set; }
+
     public List<TransactionLine> Lines { get; set; } = new();
     public List<Cheque> Cheques { get; set; } = new();
     public List<InstallmentLine> Installments { get; set; } = new();

@@ -1,0 +1,196 @@
+@page "/moadian/shop-settings"
+@using Inventory.Shared.Dtos.Moadian
+@inject IMoadianShopService Shop
+@inject IToastService Toast
+
+<PageTitle>مودیان تیسا — تنظیمات ارسال فروشگاهی</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1><i class="bi bi-sliders2 text-primary"></i> تنظیمات ارسال فروشگاهی به مؤدیان</h1>
+        <p class="lead">سوئیچ شرکت، تاریخ برش، حالت ارسال و شناسهٔ عمومی خدمات — به‌ازای هر شرکت</p>
+    </div>
+</div>
+
+<div class="alert alert-info d-flex gap-2 align-items-start">
+    <i class="bi bi-info-circle mt-1"></i>
+    <div>
+        <strong>فاز ۱ فعال است: مدل و صف.</strong>
+        فاکتورهای فروش از این پس بر اساس تنظیمات زیر <u>در صف</u> ثبت می‌شوند؛
+        <strong>هیچ سندی هنوز به سامانهٔ مؤدیان ارسال نمی‌شود</strong> — ارسال واقعی در فاز ۳ فعال می‌شود.
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="text-muted p-4"><span class="spinner-border spinner-border-sm me-2"></span>در حال بارگذاری…</div>
+}
+else if (_loadError is not null)
+{
+    <div class="alert alert-danger">@_loadError</div>
+}
+else if (_model is not null)
+{
+    <div class="row g-3">
+        <div class="col-lg-7">
+            <div class="card">
+                <div class="card-header d-flex align-items-center">
+                    <i class="bi bi-gear me-2"></i><strong>تنظیمات شرکت فعال</strong>
+                </div>
+                <div class="card-body">
+
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="mds-enabled" @bind="_model.Enabled">
+                        <label class="form-check-label" for="mds-enabled">
+                            <strong>ارسال خودکار فاکتورهای فروش این شرکت به مؤدیان</strong>
+                            <div class="small text-muted">
+                                خاموش = هیچ صف و ارسالی انجام نمی‌شود (پیش‌فرض: روشن). روشن/خاموش‌کردن، صف موجود را پاک نمی‌کند.
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">تاریخ برش (فقط از این تاریخ به بعد ارسال می‌شود)</label>
+                            <DatePicker Value="_model.CutoverDate" ValueChanged="OnCutoverChanged" AllowClear="true" />
+                            <div class="form-text">فاکتورهای قدیمی‌تر نه ارسال می‌شوند و نه خطا می‌گیرند (وضعیت: «پیش از تاریخ برش»).</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">حالت پیش‌فرض ارسال</label>
+                            <select class="form-select" @bind="_model.DefaultMode">
+                                <option value="PerInvoice">تک‌تک فاکتورها (PerInvoice)</option>
+                                <option value="Aggregate">تجمیعی روزانه (Aggregate)</option>
+                            </select>
+                            <div class="form-text">در هر فاکتور هم می‌توان این انتخاب را عوض کرد.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">شناسهٔ عمومی خدمات</label>
+                            <input class="form-control" maxlength="20" dir="ltr" @bind="_model.GenericServiceCode"
+                                   placeholder="مثلاً 1010101010" />
+                            <div class="form-text">برای خدماتی که شناسهٔ کالا/خدمت ندارند. اگر خالی باشد، آن سند «نیازمند اصلاح» می‌شود.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">ساعت بستن بستهٔ تجمیعی</label>
+                            <input type="number" class="form-control" min="0" max="23" @bind="_model.BatchCloseHour" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">الگوی صورتحساب</label>
+                            <input class="form-control" value="الگوی اول (۱)" disabled />
+                            <div class="form-text">طبق تصمیم کارفرما ثابت است.</div>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 d-flex gap-2">
+                        <button class="btn btn-primary" disabled="@_saving" @onclick="SaveAsync">
+                            @if (_saving) { <span class="spinner-border spinner-border-sm me-2"></span> }
+                            <i class="bi bi-check2"></i> ذخیرهٔ تنظیمات
+                        </button>
+                        <button class="btn btn-outline-secondary" disabled="@_loading" @onclick="LoadAsync">
+                            <i class="bi bi-arrow-clockwise"></i> بازخوانی
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card">
+                <div class="card-header d-flex align-items-center">
+                    <i class="bi bi-inboxes me-2"></i><strong>وضعیت صف ارسال</strong>
+                    @if (_queue is not null)
+                    {
+                        <span class="badge bg-secondary ms-auto">@_queue.Total.ToString("N0") سند</span>
+                    }
+                </div>
+                <div class="card-body">
+                    @if (_queue is null)
+                    {
+                        <div class="text-muted small">وضعیت صف در دسترس نیست.</div>
+                    }
+                    else
+                    {
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                                <tr><td>در انتظار ارسال</td><td class="text-end fw-bold">@_queue.Pending.ToString("N0")</td></tr>
+                                <tr><td>در انتظار بستهٔ تجمیعی</td><td class="text-end fw-bold">@_queue.AwaitingAggregate.ToString("N0")</td></tr>
+                                <tr><td>ارسال‌شده</td><td class="text-end fw-bold text-success">@_queue.Sent.ToString("N0")</td></tr>
+                                <tr><td>نیازمند اصلاح</td><td class="text-end fw-bold text-danger">@_queue.NeedsFix.ToString("N0")</td></tr>
+                                <tr><td>ناموفق</td><td class="text-end fw-bold text-danger">@_queue.Failed.ToString("N0")</td></tr>
+                                <tr><td>خاموش (شرکت)</td><td class="text-end fw-bold text-muted">@_queue.Disabled.ToString("N0")</td></tr>
+                                <tr><td>پیش از تاریخ برش</td><td class="text-end text-muted">@_queue.SkippedBeforeCutover.ToString("N0")</td></tr>
+                            </tbody>
+                        </table>
+                        <div class="form-text mt-2">
+                            ارسال‌کنندهٔ پس‌زمینه: <strong>@(_queue.SenderActive ? "فعال" : "غیرفعال (فاز ۳)")</strong>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-body small text-muted">
+                    <div class="mb-2"><i class="bi bi-shield-lock me-1"></i>
+                        کلید/گواهی مؤدیان به‌ازای هر شرکت جداگانه تعریف می‌شود؛ نبودِ کلیدِ شرکت فعال، صف همان شرکت را متوقف می‌کند.
+                    </div>
+                    <div class="mb-2"><i class="bi bi-diagram-3 me-1"></i>
+                        صورتحساب تجمیعی فقط برای خریداران بدون شناسهٔ اقتصادی/ملی معتبر ساخته می‌شود و ردیف‌ها هرگز میانگین‌گیری نمی‌شوند.
+                    </div>
+                    <div><i class="bi bi-clock-history me-1"></i>
+                        بستن بستهٔ تجمیعی روزانه خودکار در ساعت تعیین‌شده انجام می‌شود و فاکتورهای بعد از بستن، به روز بعد می‌روند.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private MoadianShopSettingsDto? _model;
+    private MoadianShopQueueSummaryDto? _queue;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _loadError;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true; _loadError = null;
+        try
+        {
+            _model = await Shop.GetSettingsAsync();
+            if (_model is null) _loadError = "دریافت تنظیمات از سرور ممکن نشد.";
+            _queue = await Shop.GetQueueAsync();
+        }
+        catch (Exception ex)
+        {
+            _loadError = $"خطا در دریافت تنظیمات: {ex.Message}";
+        }
+        finally { _loading = false; }
+    }
+
+    private void OnCutoverChanged(DateTime? value) => _model!.CutoverDate = value;
+
+    private async Task SaveAsync()
+    {
+        if (_model is null) return;
+        _saving = true;
+        try
+        {
+            var (ok, message, data) = await Shop.SaveSettingsAsync(_model);
+            if (!ok)
+            {
+                Toast.Error(message ?? "ذخیرهٔ تنظیمات انجام نشد.");
+                return;
+            }
+            if (data is not null) _model = data;
+            Toast.Success(message ?? "تنظیمات ذخیره شد.");
+            _queue = await Shop.GetQueueAsync();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"خطا در ذخیره: {ex.Message}");
+        }
+        finally { _saving = false; }
+    }
+}

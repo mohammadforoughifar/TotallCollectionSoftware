@@ -3025,6 +3025,8 @@ public partial class InventoryService : IInventoryService
             // قفل پورسانت در لحظهٔ ثبت: نرخ و سود همین سند، دیگر با تغییر بهای تمام‌شده جابه‌جا نمی‌شود.
             if (txn.Type == TransactionType.Sale)
                 await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);
+            // فاز ۱ مؤدیان: فقط صف‌کردن داخل همان تراکنش — ارسال واقعی فاز ۳ است.
+            await Inventory.Api.Services.Moadian.MoadianShopOutbox.EnqueueForSaleAsync(_db, txn, user);
             if (ownsTransaction) await ownedTransaction!.CommitAsync();
             return savedOrder;
         }
@@ -4166,6 +4168,8 @@ public partial class InventoryService : IInventoryService
             // ویرایش فاکتور: سطر پورسانت قبلی معکوس و سطر تازه با مقادیر جدید قفل می‌شود.
             if (txn.Type == TransactionType.Sale)
                 await ShopCommissionLedger.SyncAccrualAsync(_db, savedOrder, user);
+            // فاز ۱ مؤدیان: ویرایش فاکتور فقط وضعیت صف را تازه می‌کند (رکورد تکراری نمی‌سازد).
+            await Inventory.Api.Services.Moadian.MoadianShopOutbox.EnqueueForSaleAsync(_db, txn, user);
             await trx.CommitAsync();
             return savedOrder;
         }

@@ -692,6 +692,10 @@ public partial class AppDbContext : DbContext
     public DbSet<InvoicePayment> InvoicePayments => Set<InvoicePayment>();
     public DbSet<ConnectInfo> ConnectInfos => Set<ConnectInfo>();
 
+    // ---------- پل فروشگاهی ← مؤدیان (فاز ۱) ----------
+    public DbSet<MoadianOutbox> MoadianOutbox => Set<MoadianOutbox>();
+    public DbSet<MoadianSettings> MoadianSettings => Set<MoadianSettings>();
+
     // ---------- ماژول خزانه‌داری ----------
     public DbSet<ShopOrderCashEntry> ShopOrderCashEntries => Set<ShopOrderCashEntry>();
     public DbSet<ShopCommissionEntry> ShopCommissionEntries => Set<ShopCommissionEntry>();
@@ -2076,6 +2080,8 @@ public partial class AppDbContext : DbContext
         mb.Entity<ReferrerPayment>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<Stock>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<Transaction>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<MoadianOutbox>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<MoadianSettings>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TransactionLine>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<SaleChequeCharge>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<SaleChequeChargeEvent>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);

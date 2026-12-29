@@ -1,0 +1,86 @@
+using System.ComponentModel.DataAnnotations;
+using Inventory.Shared;
+
+namespace Inventory.Api.Data;
+
+/// <summary>
+/// تنظیمات اتصال «فروشگاهی ← مؤدیان» به‌ازای هر شرکت.
+/// یک ردیف برای هر شرکت؛ نبودِ ردیف یعنی «ارسال خودکار خاموش».
+/// </summary>
+public class MoadianSettings : ICompanyOwned
+{
+    public int Id { get; set; }
+    public int? CompanyId { get; set; }
+
+    /// <summary>سوئیچ اصلی شرکت: تا روشن نشود هیچ فاکتور فروشی وارد صف نمی‌شود. پیش‌فرض روشن (تصمیم کارفرما).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>فقط فاکتورهای از این تاریخ به بعد ارسال می‌شوند (تصمیم کارفرما: از امروز به بعد).</summary>
+    public DateTime? CutoverDate { get; set; }
+
+    /// <summary>PerInvoice | Aggregate — پیش‌فرض حالت ارسال؛ کاربر در هر فاکتور می‌تواند عوض کند.</summary>
+    [MaxLength(16)] public string DefaultMode { get; set; } = "PerInvoice";
+
+    /// <summary>الگوی صورتحساب (تصمیم کارفرما: الگوی اول = ۱).</summary>
+    public int InvoicePattern { get; set; } = 1;
+
+    /// <summary>الگوی صورتحساب تجمیعی — فقط اگر کارپوشه الگوی دیگری الزام کند.</summary>
+    public int? AggregatePattern { get; set; }
+
+    /// <summary>شناسهٔ عمومی خدمات برای خدمات بدون شناسهٔ کالا.</summary>
+    [MaxLength(20)] public string? GenericServiceCode { get; set; }
+
+    /// <summary>ساعت بستن بستهٔ تجمیعی روزانه (۰ تا ۲۳).</summary>
+    public int BatchCloseHour { get; set; } = 23;
+
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>
+/// صف ارسال فاکتورهای فروشگاهی به مؤدیان (الگوی Outbox).
+/// ثبت در همین تراکنشِ ثبت فاکتور انجام می‌شود و ارسال در پس‌زمینه انجام می‌گیرد،
+/// تا قطعی اینترنت/سامانه هرگز ثبت فروش را نشکند.
+/// </summary>
+public class MoadianOutbox : ICompanyOwned
+{
+    public long Id { get; set; }
+    public int? CompanyId { get; set; }
+
+    /// <summary>خدمات‌دهندهٔ مؤدیانِ همان شرکت (CpInfo).</summary>
+    public int? CpInfoId { get; set; }
+
+    /// <summary>ShopSale | ShopSaleReturn</summary>
+    [MaxLength(24)] public string SourceType { get; set; } = "";
+
+    /// <summary>شناسهٔ سند در فروشگاهی (Transactions.Id).</summary>
+    public int SourceId { get; set; }
+
+    /// <summary>Issue | Corrective | Cancel</summary>
+    [MaxLength(16)] public string Operation { get; set; } = "Issue";
+
+    /// <summary>PerInvoice | Aggregate — انتخاب کاربر برای همین سند.</summary>
+    [MaxLength(16)] public string SubmissionMode { get; set; } = "PerInvoice";
+
+    /// <summary>
+    /// Pending | AwaitingAggregate | Sending | Sent | NeedsFix | Failed | Cancelled |
+    /// Disabled | SkippedBeforeCutover
+    /// </summary>
+    [MaxLength(24)] public string Status { get; set; } = "Pending";
+
+    public int Attempts { get; set; }
+    public DateTime? NextAttemptAt { get; set; }
+
+    [MaxLength(1000)] public string? LastError { get; set; }
+
+    /// <summary>شناسهٔ برگشتی سامانهٔ مؤدیان.</summary>
+    [MaxLength(64)] public string? ReferenceId { get; set; }
+
+    /// <summary>شناسهٔ یکتای صورتحساب (taxid) که به سامانه رفت.</summary>
+    [MaxLength(32)] public string? TaxId { get; set; }
+
+    /// <summary>سند با «شناسهٔ عمومی خدمات» ارسال شده — برای ردیابی در گزارش مالیاتی.</summary>
+    public bool UsedGenericServiceCode { get; set; }
+
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? SentAt { get; set; }
+}

@@ -277,6 +277,8 @@ public static class DbInitializer
                 // «stamp و رد» شده باشد، جدول‌ها (CPInfos و...) هرگز ساخته نمی‌شوند —
                 // نتیجه: Invalid object name 'CPInfos' در ثبت شرکت. اینجا idempotent می‌سازیم.
                 await MoadianSchemaV1.EnsureAsync(db);
+                // پل فروشگاهی ← مؤدیان: صف ارسال و تنظیمات هر شرکت (فاز ۱)
+                await MoadianShopBridgeSchemaV1.EnsureAsync(db);
                 // خدمات‌دهنده‌های مودیانِ بدون شرکت داخلی → وصل به شرکت پیش‌فرض سیستم (قابل اصلاح از فرم شرکت)
                 await MoadianCompanyAssignment.EnsureAsync(db);
                 // واحدهای قدیمیِ مشترک → کپی برای هر خدمات‌دهنده (تفکیک واحدها به‌ازای هر شرکت مودیان)
