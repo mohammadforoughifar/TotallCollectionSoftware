@@ -245,6 +245,8 @@ builder.Services.AddHttpClient("dollar", c => c.Timeout = TimeSpan.FromSeconds(2
 builder.Services.AddScoped<Inventory.Api.Services.Finance.IDollarRateService, Inventory.Api.Services.Finance.DollarRateService>();
 // ثبت خودکار نرخ دلار از tgju (روزانه/بر اساس DollarAutoRefreshHours) تا تاریخچه و نمودار خالی نماند.
 builder.Services.AddHostedService<Inventory.Api.Services.Finance.DollarRateSyncService>();
+// ارسال‌کنندهٔ صف فروشگاهی به مؤدیان (فاز ۳) — تا سوئیچ «ارسال» شرکت روشن نشود کاری نمی‌کند.
+builder.Services.AddHostedService<Inventory.Api.Services.Moadian.MoadianShopSendWorker>();
 builder.Services.AddScoped<ShopPricingService>();
 builder.Services.AddScoped<ShopCommissionService>();
 builder.Services.AddScoped<Inventory.Api.Services.Reports.IOperationsReportsService, Inventory.Api.Services.Reports.OperationsReportsService>(); // گزارش‌های بخش عملیات

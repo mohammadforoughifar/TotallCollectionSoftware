@@ -86,10 +86,16 @@ else
                                 <i class="bi bi-check-circle text-success"></i>
                             }
                         </td>
-                        <td class="text-end">
+                        <td class="text-end text-nowrap">
                             <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="() => OpenPreviewAsync(row.Id)">
                                 <i class="bi bi-eye"></i> پیش‌نمایش
                             </button>
+                            @if (row.Status is "Pending" or "Failed")
+                            {
+                                <button class="btn btn-sm btn-outline-success ms-1" disabled="@_busy" @onclick="() => AskSend(row)">
+                                    <i class="bi bi-send"></i> ارسال
+                                </button>
+                            }
                         </td>
                     </tr>
                 }
@@ -97,6 +103,35 @@ else
         </table>
     </div>
 }
+
+<Modal Visible="_sendModal" Title="ارسال به سامانهٔ مؤدیان" Size="modal-md" OnClose="() => _sendModal = false">
+    <ChildContent>
+        <div class="alert alert-warning d-flex gap-2">
+            <i class="bi bi-exclamation-triangle mt-1"></i>
+            <div>
+                این سند به‌صورت <strong>واقعی</strong> به سامانهٔ مؤدیان ارسال می‌شود و پس از پذیرش،
+                اصلاح آن فقط با صورتحساب اصلاحی/ابطالی ممکن است.
+            </div>
+        </div>
+        @if (_sendRow is not null)
+        {
+            <table class="table table-sm mb-0">
+                <tbody>
+                    <tr><td class="text-muted">سند فروشگاهی</td><td class="num">@_sendRow.ShopNumber</td></tr>
+                    <tr><td class="text-muted">خریدار</td><td>@(_sendRow.BuyerName ?? "—")</td></tr>
+                    <tr><td class="text-muted">مبلغ</td><td class="num">@(_sendRow.InvoiceAmount?.ToString("N0") ?? "—") ریال</td></tr>
+                </tbody>
+            </table>
+        }
+        <div class="form-text mt-2">اگر سوئیچ «ارسال واقعی» در تنظیمات خاموش باشد، هیچ درخواستی زده نمی‌شود.</div>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-outline-secondary" @onclick="() => _sendModal = false">انصراف</button>
+        <button class="btn btn-success" disabled="@_busy" @onclick="SendAsync">
+            <i class="bi bi-send"></i> ارسال کن
+        </button>
+    </Footer>
+</Modal>
 
 <Modal Visible="_modalOpen" Title="پیش‌نمایش صورتحساب پیشنهادی" Size="modal-xl" OnClose="CloseModal">
     <ChildContent>
@@ -230,6 +265,8 @@ else
     private bool _loading = true;
     private bool _busy;
     private bool _modalOpen;
+    private bool _sendModal;
+    private MoadianQueueRowDto? _sendRow;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -262,6 +299,29 @@ else
             else Toast.Error(message ?? "اعتبارسنجی انجام نشد.");
             await LoadAsync();
         }
+        finally { _busy = false; }
+    }
+
+    private void AskSend(MoadianQueueRowDto row)
+    {
+        _sendRow = row;
+        _sendModal = true;
+    }
+
+    private async Task SendAsync()
+    {
+        if (_sendRow is null) return;
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.SendNowAsync(_sendRow.Id);
+            if (ok) Toast.Success(message ?? "ارسال شد.");
+            else Toast.Error(message ?? "ارسال انجام نشد.");
+            _sendModal = false;
+            _sendRow = null;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا در ارسال: {ex.Message}"); }
         finally { _busy = false; }
     }
 

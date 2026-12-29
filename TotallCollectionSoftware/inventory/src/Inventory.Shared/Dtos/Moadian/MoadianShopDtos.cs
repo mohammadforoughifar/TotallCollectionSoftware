@@ -29,6 +29,20 @@ public class MoadianShopSettingsDto
 
     /// <summary>ساعت بستن بستهٔ تجمیعی روزانه (۰ تا ۲۳).</summary>
     public int BatchCloseHour { get; set; } = 23;
+
+    // ---------- فاز ۳: ارسال واقعی ----------
+
+    /// <summary>سوئیچ ارسال واقعی؛ پیش‌فرض خاموش تا هیچ چیزی بی‌اجازه به مؤدیان نرود.</summary>
+    public bool SenderEnabled { get; set; }
+
+    /// <summary>حداکثر تلاش ارسال پیش از «ناموفق قطعی».</summary>
+    public int MaxAttempts { get; set; } = 5;
+
+    /// <summary>فاصلهٔ چرخهٔ ارسال‌کنندهٔ پس‌زمینه (ثانیه؛ ۳۰ تا ۱۸۰۰).</summary>
+    public int SendIntervalSeconds { get; set; } = 120;
+
+    /// <summary>ساخت خودکار قلم اطلاعات پایهٔ مؤدیان برای کالاهای نگاشت‌نشده.</summary>
+    public bool AutoCreateTaxGoods { get; set; } = true;
 }
 
 /// <summary>شمارش صف به تفکیک وضعیت — برای کارت خلاصهٔ صفحهٔ اتصال.</summary>
@@ -45,8 +59,11 @@ public class MoadianShopQueueSummaryDto
     public int Disabled { get; set; }
     public int SkippedBeforeCutover { get; set; }
 
-    /// <summary>آیا صف ارسال در فاز ۳ فعال شده است؟ در فاز ۱ همیشه false.</summary>
+    /// <summary>آیا ارسال‌کنندهٔ پس‌زمینه برای این شرکت روشن است؟</summary>
     public bool SenderActive { get; set; }
+
+    /// <summary>تعداد اسناد ارسال‌شده در ۲۴ ساعت گذشته.</summary>
+    public int SentLast24h { get; set; }
 }
 
 /// <summary>پاسخ استاندارد endpoints پل فروشگاهی ← مؤدیان.</summary>
@@ -82,6 +99,7 @@ public class MoadianDraftLine
 {
     public int LineId { get; set; }
     public int ProductId { get; set; }
+    /// <summary>قلم اطلاعات پایهٔ مؤدیان؛ اگر خالی باشد ارسال‌کننده در صورت اجازهٔ تنظیمات آن را می‌سازد.</summary>
     public int? GoodsOrServiceId { get; set; }
     public string? Irc { get; set; }
     public string Name { get; set; } = "";
@@ -114,6 +132,7 @@ public class MoadianDraftInvoice
     public string? BuyerEconomicCode { get; set; }
     public string? BuyerNationalId { get; set; }
     public string? BuyerPersonType { get; set; }
+    public string? BuyerPostalCode { get; set; }
     /// <summary>کد inty — ۱ = الگوی اول (با افشای خریدار).</summary>
     public int InvoiceType { get; set; } = 1;
     public string PaymentType { get; set; } = "نقدی";

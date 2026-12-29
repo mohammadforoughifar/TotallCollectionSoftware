@@ -33,6 +33,23 @@ public class MoadianSettings : ICompanyOwned
     /// <summary>ساعت بستن بستهٔ تجمیعی روزانه (۰ تا ۲۳).</summary>
     public int BatchCloseHour { get; set; } = 23;
 
+    // ---------- فاز ۳: ارسال واقعی ----------
+
+    /// <summary>
+    /// سوئیچ ارسال واقعی به مؤدیان. پیش‌فرض <b>خاموش</b> است و تا مدیر آن را روشن نکند
+    /// هیچ سندی (حتی با دکمهٔ ارسال دستی) به سامانه فرستاده نمی‌شود.
+    /// </summary>
+    public bool SenderEnabled { get; set; }
+
+    /// <summary>حداکثر تلاش ارسال یک سند پیش از «ناموفق قطعی» شدن.</summary>
+    public int MaxAttempts { get; set; } = 5;
+
+    /// <summary>فاصلهٔ بررسی صف توسط ارسال‌کنندهٔ پس‌زمینه (ثانیه).</summary>
+    public int SendIntervalSeconds { get; set; } = 120;
+
+    /// <summary>اگر قلم اطلاعات پایهٔ مؤدیان برای کالا نبود، خودکار ساخته شود.</summary>
+    public bool AutoCreateTaxGoods { get; set; } = true;
+
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
 }
 
@@ -94,6 +111,9 @@ public class MoadianOutbox : ICompanyOwned
 
     /// <summary>زمان آخرین ساخت/اعتبارسنجی payload.</summary>
     public DateTime? RefreshedAt { get; set; }
+
+    /// <summary>زمان آخرین تلاش ارسال به مؤدیان.</summary>
+    public DateTime? LastAttemptAt { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? SentAt { get; set; }

@@ -51,6 +51,10 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         row.AggregatePattern = dto.AggregatePattern;
         row.GenericServiceCode = code;
         row.BatchCloseHour = dto.BatchCloseHour;
+        row.SenderEnabled = dto.SenderEnabled;
+        row.MaxAttempts = Math.Clamp(dto.MaxAttempts, 1, 20);
+        row.SendIntervalSeconds = Math.Clamp(dto.SendIntervalSeconds, 30, 1800);
+        row.AutoCreateTaxGoods = dto.AutoCreateTaxGoods;
         row.UpdatedAt = DateTime.Now;
         await db.SaveChangesAsync();
 
@@ -74,8 +78,10 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
             Cancelled         = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusCancelled),
             Disabled          = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusDisabled),
             SkippedBeforeCutover = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSkippedBeforeCutover),
-            // فاز ۱ ارسال‌کننده ندارد؛ فاز ۳ این را true می‌کند.
-            SenderActive = false
+            SentLast24h = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSent &&
+                                                  o.SentAt != null && o.SentAt > DateTime.Now.AddHours(-24)),
+            SenderActive = await db.MoadianSettings.AsNoTracking()
+                .Where(s => s.CompanyId == db.ActiveCompanyId).Select(s => s.SenderEnabled).FirstOrDefaultAsync()
         };
         return Ok(MoadianShopResult<MoadianShopQueueSummaryDto>.Ok(summary));
     }
@@ -208,6 +214,23 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
 
         return Ok(MoadianShopResult<MoadianShopQueueSummaryDto>.Ok(
             await BuildQueueSummaryAsync(), $"{rows.Count} رکورد اعتبارسنجی شد."));
+    }
+
+    /// <summary>
+    /// ارسال دستی همین سند به مؤدیان. سوئیچ «ارسال» شرکت باید روشن باشد؛
+    /// در غیر این صورت فقط پیام راهنما برمی‌گردد و هیچ درخواستی به سامانه نمی‌رود.
+    /// </summary>
+    [HttpPost("queue/{id:long}/send")]
+    public async Task<ActionResult<MoadianShopResult<MoadianQueueRowDto>>> SendNow(long id)
+    {
+        var row = await db.MoadianOutbox.FirstOrDefaultAsync(o => o.Id == id);
+        if (row is null) return NotFound(MoadianShopResult<MoadianQueueRowDto>.Fail("رکورد صف یافت نشد."));
+
+        var result = await MoadianShopSender.SendAsync(db, row);
+        var dto = await ToQueueRowAsync(row);
+
+        if (result.Success) return Ok(MoadianShopResult<MoadianQueueRowDto>.Ok(dto, result.Message));
+        return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(result.Message));
     }
 
     // ==================== نگاشت کالا و طرف حساب ====================
@@ -507,6 +530,31 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
 
     // ==================== کمکی‌های خصوصی ====================
 
+    private async Task<MoadianQueueRowDto> ToQueueRowAsync(MoadianOutbox row)
+    {
+        var txn = await db.Transactions.AsNoTracking().FirstOrDefaultAsync(t => t.Id == row.SourceId);
+        var buyer = row.BuyerName;
+        if (string.IsNullOrWhiteSpace(buyer) && txn?.PartyId is int pid)
+            buyer = await db.Parties.Where(p => p.Id == pid).Select(p => p.Name).FirstOrDefaultAsync();
+        return new MoadianQueueRowDto
+        {
+            Id = row.Id,
+            SourceId = row.SourceId,
+            SourceType = row.SourceType,
+            Operation = row.Operation,
+            SubmissionMode = row.SubmissionMode,
+            Status = row.Status,
+            CreatedAt = row.CreatedAt,
+            RefreshedAt = row.RefreshedAt,
+            ShopNumber = txn?.Number,
+            DocumentDate = txn?.Date,
+            BuyerName = buyer,
+            InvoiceAmount = row.InvoiceAmount,
+            IssueCount = row.IssueCount,
+            LastError = row.LastError
+        };
+    }
+
     private Task<CpInfo?> CurrentCpInfoAsync()
         => db.CPInfos.AsNoTracking()
             .Where(c => !c.IsDelete && c.CompanyId == db.ActiveCompanyId)
@@ -561,7 +609,10 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
             Cancelled = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusCancelled),
             Disabled = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusDisabled),
             SkippedBeforeCutover = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSkippedBeforeCutover),
-            SenderActive = false
+            SentLast24h = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSent &&
+                                                  o.SentAt != null && o.SentAt > DateTime.Now.AddHours(-24)),
+            SenderActive = await db.MoadianSettings.AsNoTracking()
+                .Where(s => s.CompanyId == db.ActiveCompanyId).Select(s => s.SenderEnabled).FirstOrDefaultAsync()
         };
     }
 
@@ -582,6 +633,10 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         InvoicePattern = s.InvoicePattern,
         AggregatePattern = s.AggregatePattern,
         GenericServiceCode = s.GenericServiceCode,
-        BatchCloseHour = s.BatchCloseHour
+        BatchCloseHour = s.BatchCloseHour,
+        SenderEnabled = s.SenderEnabled,
+        MaxAttempts = s.MaxAttempts,
+        SendIntervalSeconds = s.SendIntervalSeconds,
+        AutoCreateTaxGoods = s.AutoCreateTaxGoods
     };
 }

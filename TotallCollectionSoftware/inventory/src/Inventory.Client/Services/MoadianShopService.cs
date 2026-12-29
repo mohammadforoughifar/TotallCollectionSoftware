@@ -15,6 +15,7 @@ public interface IMoadianShopService
     Task<(bool Ok, string? Message, MoadianDraftInvoice? Data)> ValidateAsync(long id);
     Task<(bool Ok, string? Message, MoadianDraftInvoice? Data)> SetModeAsync(long id, string mode);
     Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> ValidateAllAsync();
+    Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendNowAsync(long id);
 
     // ---------- فاز ۲: نگاشت ----------
     Task<MoadianShopLookupsDto?> GetLookupsAsync();
@@ -72,6 +73,12 @@ public class MoadianShopService(IApiClient api) : IMoadianShopService
     public async Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> ValidateAllAsync()
     {
         var res = await api.PostAsync<MoadianShopResult<MoadianShopQueueSummaryDto>>($"{Base}/queue/validate-all");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendNowAsync(long id)
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianQueueRowDto>>($"{Base}/queue/{id}/send");
         return (res?.Success == true, res?.Message, res?.Data);
     }
 

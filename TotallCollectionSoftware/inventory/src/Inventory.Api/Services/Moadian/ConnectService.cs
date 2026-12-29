@@ -2772,15 +2772,9 @@ context.Customers.Any(x =>
         #region Private Methods
 
         /// <summary>نام امن برای پوشهٔ شرکت روی دیسک (بدون کاراکترهای namaجاز مسیر).</summary>
+        // قاعدهٔ نام پوشه در MoadianKeyPath است تا ارسال‌کنندهٔ صف هم همان کلید را پیدا کند.
         private static string SafeFolderName(string name)
-        {
-            if (string.IsNullOrWhiteSpace(name)) return string.Empty;
-            var invalid = Path.GetInvalidFileNameChars();
-            var chars = name.Trim().Select(c => (invalid.Contains(c) || c is ' ' or '/' or '\\' or ':') ? '-' : c).ToArray();
-            var s = new string(chars);
-            while (s.Contains("--")) s = s.Replace("--", "-");
-            return s.Trim('-');
-        }
+            => string.IsNullOrWhiteSpace(name) ? string.Empty : MoadianKeyPath.Folder(name, 0);
 
         /// <summary>پوشهٔ کلید هر شرکت (خدمات‌دهنده): wwwroot/uploads/{نام امن شرکت}</summary>
         private async Task<string> GetKeyFolderAsync(int cpinfoId)
@@ -2793,10 +2787,9 @@ context.Customers.Any(x =>
         /// <summary>مسیر کامل کلید ذخیره‌شده؛ اول مسیر جدید uploads، سپس مسیر قدیمی File/Moadian برای رکوردهای سابق.</summary>
         private async Task<string> ResolveExistingKeyPathAsync(int cpinfoId, string privateKeyPath)
         {
-            var folder = await GetKeyFolderAsync(cpinfoId);
-            var latest = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", folder, privateKeyPath);
-            if (System.IO.File.Exists(latest)) return latest;
-            return Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "File", "Moadian", privateKeyPath);
+            var companyName = await context.CPInfos.Where(c => c.Id == cpinfoId)
+                .Select(c => c.PersianName).FirstOrDefaultAsync();
+            return MoadianKeyPath.Resolve(companyName, cpinfoId, privateKeyPath);
         }
 
         private async Task<string> SaveFileAsync(IFormFile formFile, int cpinfoId)

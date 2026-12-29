@@ -96,6 +96,7 @@ public static class MoadianPayloadBuilder
         draft.BuyerNationalId = nationalId;
         draft.BuyerEconomicCode = economicCode;
         draft.BuyerPersonType = personType;
+        draft.BuyerPostalCode = postalCode;
 
         if (party is null)
         {

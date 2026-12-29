@@ -281,6 +281,8 @@ public static class DbInitializer
                 await MoadianShopBridgeSchemaV1.EnsureAsync(db);
                 // پل فروشگاهی ← مؤدیان فاز ۲: جدول‌های نگاشت کالا/مشتری + ستون‌های پیش‌نمایش صف
                 await MoadianShopBridgeSchemaV2.EnsureAsync(db);
+                // پل فروشگاهی ← مؤدیان فاز ۳: سوئیچ و پارامترهای ارسال واقعی
+                await MoadianShopBridgeSchemaV3.EnsureAsync(db);
                 // خدمات‌دهنده‌های مودیانِ بدون شرکت داخلی → وصل به شرکت پیش‌فرض سیستم (قابل اصلاح از فرم شرکت)
                 await MoadianCompanyAssignment.EnsureAsync(db);
                 // واحدهای قدیمیِ مشترک → کپی برای هر خدمات‌دهنده (تفکیک واحدها به‌ازای هر شرکت مودیان)
