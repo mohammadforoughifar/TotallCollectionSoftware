@@ -10,6 +10,12 @@ public static class MoadianShopSettingsStore
     public const string ModePerInvoice = "PerInvoice";
     public const string ModeAggregate = "Aggregate";
 
+    /// <summary>حالت ارسال: خودکار پس از ثبت فاکتور.</summary>
+    public const string SendAuto = "Auto";
+
+    /// <summary>حالت ارسال: فقط با دکمهٔ کاربر (هیچ چیز خودکار نمی‌رود).</summary>
+    public const string SendManual = "Manual";
+
     /// <summary>تنظیمات شرکت را می‌خواند و اگر نبود، ردیف پیش‌فرضِ «خاموش» می‌سازد.</summary>
     public static async Task<MoadianSettings> GetAsync(AppDbContext db, int? companyId, bool createIfMissing = true)
     {
@@ -124,6 +130,8 @@ public static class MoadianShopOutbox
                 SubmissionMode = settings.DefaultMode,
                 Status = status,
                 Attempts = 0,
+                // فاز ۶: در حالت «با دکمه»، سند تا فشردن دکمهٔ ارسال دست‌نخورده می‌ماند.
+                ManualSend = settings.SendMode == SendManual,
                 LastError = note,
                 CreatedAt = DateTime.Now
             };

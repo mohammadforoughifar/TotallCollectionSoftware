@@ -11,6 +11,7 @@
 @inject NavigationManager Nav
 @inject IShopPrintSettingsClient PrintSettingsClient
 @inject ICompanyProfileService ProfileSvc
+@inject IMoadianShopService MoadianShop
 
 <PageTitle>@PageTitleText</PageTitle>
 
@@ -194,6 +195,21 @@
                                             else
                                             {
                                                 <i class="bi bi-printer text-primary"></i>
+                                            }
+                                        </button>
+                                    }
+                                    @if (!isPurchase && CanSendToMoadian && !o.IsCancelled)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-light" title="ارسال این فاکتور به سامانهٔ مؤدیان"
+                                                aria-label="ارسال به مؤدیان" disabled="@(moadianSendingId == o.Id)"
+                                                @onclick="() => SendToMoadianAsync(o)">
+                                            @if (moadianSendingId == o.Id)
+                                            {
+                                                <span class="spinner-border spinner-border-sm text-success"></span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-send text-success"></i>
                                             }
                                         </button>
                                     }
@@ -1182,6 +1198,23 @@ else
     private int copyingId;
     /// <summary>شناسهٔ سندی که همین حالا در حال آماده‌سازی چاپ است (برای نمایش اسپینر و جلوگیری از کلیک دوباره).</summary>
     private int printingId;
+    private int moadianSendingId;
+    private bool CanSendToMoadian => Auth.IsAdmin || Auth.CanSee("Moadian");
+
+    /// <summary>ارسال دستی همین فاکتور به مؤدیان (حالت «ارسال با دکمه»).</summary>
+    private async Task SendToMoadianAsync(Order order)
+    {
+        if (moadianSendingId != 0) return;
+        moadianSendingId = order.Id;
+        try
+        {
+            var (ok, message, _) = await MoadianShop.SendSaleAsync(order.Id);
+            if (ok) Toast.Success(message ?? "فاکتور به مؤدیان ارسال شد.");
+            else Toast.Error(message ?? "ارسال به مؤدیان انجام نشد.");
+        }
+        catch (Exception ex) { Toast.Error($"خطا در ارسال به مؤدیان: {ex.Message}"); }
+        finally { moadianSendingId = 0; }
+    }
 
     /// <summary>
     /// چاپ سند فروش/خرید در قالب مستقل (A4 یا A5 بر اساس «تعریف شرکت»)؛

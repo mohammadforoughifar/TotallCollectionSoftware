@@ -40,6 +40,11 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         if (dto.BatchCloseHour is < 0 or > 23)
             return BadRequest(MoadianShopResult<MoadianShopSettingsDto>.Fail("ساعت بستن بستهٔ تجمیعی باید بین ۰ و ۲۳ باشد."));
 
+        // فاز ۶: حالت ارسال — «خودکار» یا «با دکمه».
+        var sendMode = string.IsNullOrWhiteSpace(dto.SendMode) ? MoadianShopSettingsStore.SendAuto : dto.SendMode.Trim();
+        if (sendMode is not (MoadianShopSettingsStore.SendAuto or MoadianShopSettingsStore.SendManual))
+            return BadRequest(MoadianShopResult<MoadianShopSettingsDto>.Fail("حالت ارسال باید Auto یا Manual باشد."));
+
         var code = string.IsNullOrWhiteSpace(dto.GenericServiceCode) ? null : dto.GenericServiceCode.Trim();
         if (code is { Length: > 20 }) return BadRequest(MoadianShopResult<MoadianShopSettingsDto>.Fail("شناسهٔ عمومی خدمات حداکثر ۲۰ کاراکتر است."));
 
@@ -57,7 +62,24 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         row.AutoCreateTaxGoods = dto.AutoCreateTaxGoods;
         row.InquiryEnabled = dto.InquiryEnabled;
         row.InquiryIntervalMinutes = Math.Clamp(dto.InquiryIntervalMinutes, 5, 720);
+        var modeChanged = row.SendMode != sendMode;
+        row.SendMode = sendMode;
+        row.EnforceProductMoadianFields = dto.EnforceProductMoadianFields;
         row.UpdatedAt = DateTime.Now;
+
+        // تغییر حالت ارسال، اسناد در انتظار را هم هم‌گام می‌کند:
+        // «با دکمه» → متوقف می‌شوند تا کاربر تصمیم بگیرد؛ «خودکار» → آزاد می‌شوند.
+        if (modeChanged)
+        {
+            var waiting = await db.MoadianOutbox
+                .Where(o => o.Status == MoadianShopOutbox.StatusPending
+                         || o.Status == MoadianShopOutbox.StatusAwaitingAggregate)
+                .ToListAsync();
+            var manual = sendMode == MoadianShopSettingsStore.SendManual;
+            foreach (var item in waiting.Where(o => o.ManualSend != manual))
+                item.ManualSend = manual;
+        }
+
         await db.SaveChangesAsync();
 
         return Ok(MoadianShopResult<MoadianShopSettingsDto>.Ok(ToDto(row), "تنظیمات ذخیره شد."));
@@ -142,7 +164,8 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
                 InquiredAt = o.InquiredAt,
                 ProviderStatus = o.ProviderStatus,
                 ProviderStatusCode = o.ProviderStatusCode,
-                ReferenceId = o.ReferenceId
+                ReferenceId = o.ReferenceId,
+                ManualSend = o.ManualSend
             };
         })
         .Where(r => string.IsNullOrWhiteSpace(search) ||
@@ -246,6 +269,98 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         if (result.Success) return Ok(MoadianShopResult<MoadianQueueRowDto>.Ok(dto, result.Message));
         return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(result.Message));
     }
+
+    // ==================== فاز ۶: ارسال دستی از روی فاکتور ====================
+
+    /// <summary>
+    /// ارسال یک فاکتور فروش/برگشت از فروش به مؤدیان با فشردن دکمه (حالت «با دکمه»).
+    /// <para>
+    /// اگر سند قبلاً صف نشده باشد، همین‌جا صف می‌شود (با همان قواعد تاریخ برش و سوئیچ شرکت).
+    /// اگر حالت تجمیعی باشد، بستهٔ باز همان روز بسته و ارسال می‌شود.
+    /// </para>
+    /// <para>
+    /// تا <c>SenderEnabled</c> روشن نباشد هیچ چیزی به سامانه نمی‌رود و همین پیام برگردانده می‌شود.
+    /// </para>
+    /// </summary>
+    [HttpPost("sales/{transactionId:int}/send")]
+    public async Task<ActionResult<MoadianShopResult<MoadianQueueRowDto>>> SendSale(int transactionId)
+    {
+        var txn = await db.Transactions.Include(t => t.Lines)
+            .FirstOrDefaultAsync(t => t.Id == transactionId);
+        if (txn is null) return NotFound(MoadianShopResult<MoadianQueueRowDto>.Fail("سند یافت نشد."));
+        if (txn.Type != TransactionType.Sale && txn.Type != TransactionType.SaleReturn)
+            return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail("فقط فاکتور فروش و برگشت از فروش به مؤدیان می‌رود."));
+
+        var sourceType = txn.Type == TransactionType.SaleReturn
+            ? MoadianShopOutbox.SourceSaleReturn
+            : MoadianShopOutbox.SourceSale;
+        var operation = txn.Type == TransactionType.SaleReturn
+            ? MoadianShopOutbox.OpCorrective
+            : MoadianShopOutbox.OpIssue;
+
+        var row = await db.MoadianOutbox
+            .FirstOrDefaultAsync(o => o.SourceType == sourceType && o.SourceId == txn.Id && o.Operation == operation);
+
+        if (row is null)
+        {
+            await MoadianShopOutbox.EnqueueForSaleAsync(db, txn, User?.Identity?.Name);
+            row = await db.MoadianOutbox
+                .FirstOrDefaultAsync(o => o.SourceType == sourceType && o.SourceId == txn.Id && o.Operation == operation);
+        }
+
+        if (row is null)
+            return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(
+                "این سند در صف مؤدیان قرار نگرفت (ارسال شرکت خاموش است یا سند پیش از تاریخ برش است)."));
+
+        if (row.Status == MoadianShopOutbox.StatusSent)
+            return Ok(MoadianShopResult<MoadianQueueRowDto>.Ok(await ToQueueRowAsync(row), "این سند قبلاً به مؤدیان ارسال شده است."));
+
+        if (row.Status is MoadianShopOutbox.StatusDisabled or MoadianShopOutbox.StatusSkippedBeforeCutover
+            or MoadianShopOutbox.StatusCancelled)
+            return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(row.LastError ?? "ارسال این سند مجاز نیست."));
+
+        // کاربر دکمه را زده است: از این لحظه تلاش‌های بعدی هم خودکار ادامه پیدا می‌کند.
+        row.ManualSend = false;
+        row.NextAttemptAt = null;
+        await db.SaveChangesAsync();
+
+        // ---------- حالت تجمیعی: بستن و ارسال بستهٔ همان روز ----------
+        if (row.Status == MoadianShopOutbox.StatusAwaitingAggregate)
+        {
+            if (row.AggregateBatchId is not int batchId)
+                return Ok(MoadianShopResult<MoadianQueueRowDto>.Ok(await ToQueueRowAsync(row),
+                    "این سند در حالت تجمیعی است ولی هنوز به بسته‌ای وصل نشده؛ چند لحظه بعد دوباره تلاش کنید."));
+
+            var batch = await db.MoadianAggregateBatches.FirstOrDefaultAsync(b => b.Id == batchId);
+            if (batch is null)
+                return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail("بستهٔ تجمیعی این سند یافت نشد."));
+
+            if (batch.Status == MoadianBatchStatus.Open)
+            {
+                var draft = await MoadianAggregateService.CloseBatchAsync(db, batch);
+                if (draft is null || draft.Issues.Any(i => i.IsError))
+                    return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(
+                        "بستهٔ تجمیعی این سند ایراد اعتبارسنجی دارد؛ گزارش صف را ببینید."));
+            }
+
+            var batchResult = await MoadianAggregateService.SendBatchAsync(db, batch);
+            await db.Entry(row).ReloadAsync();
+            var batchDto = await ToQueueRowAsync(row);
+
+            return batchResult.Success
+                ? Ok(MoadianShopResult<MoadianQueueRowDto>.Ok(batchDto,
+                    $"بستهٔ تجمیعی {batch.BatchDate:yyyy-MM-dd} ارسال شد."))
+                : Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(batchResult.Message));
+        }
+
+        var result = await MoadianShopSender.SendAsync(db, row);
+        var dto = await ToQueueRowAsync(row);
+
+        return result.Success
+            ? Ok(MoadianShopResult<MoadianQueueRowDto>.Ok(dto, result.Message))
+            : Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(result.Message));
+    }
+
 
     // ==================== فاز ۴: صورتحساب تجمیعی روزانه ====================
 
@@ -495,6 +610,8 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
             Sent = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSent),
             SentLast24h = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSent && o.SentAt > now.AddHours(-24)),
             StuckSending = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSending && o.LastAttemptAt < now.AddMinutes(-15)),
+            ManualPending = await q.CountAsync(o => o.ManualSend &&
+                (o.Status == MoadianShopOutbox.StatusPending || o.Status == MoadianShopOutbox.StatusAwaitingAggregate)),
 
             OldestPendingAt = await q.Where(o => o.Status == MoadianShopOutbox.StatusPending)
                 .MinAsync(o => (DateTime?)o.CreatedAt),
@@ -838,7 +955,8 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
             InquiredAt = row.InquiredAt,
             ProviderStatus = row.ProviderStatus,
             ProviderStatusCode = row.ProviderStatusCode,
-            ReferenceId = row.ReferenceId
+            ReferenceId = row.ReferenceId,
+            ManualSend = row.ManualSend
         };
     }
 
@@ -926,6 +1044,8 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         SendIntervalSeconds = s.SendIntervalSeconds,
         AutoCreateTaxGoods = s.AutoCreateTaxGoods,
         InquiryEnabled = s.InquiryEnabled,
-        InquiryIntervalMinutes = s.InquiryIntervalMinutes
+        InquiryIntervalMinutes = s.InquiryIntervalMinutes,
+        SendMode = s.SendMode,
+        EnforceProductMoadianFields = s.EnforceProductMoadianFields
     };
 }

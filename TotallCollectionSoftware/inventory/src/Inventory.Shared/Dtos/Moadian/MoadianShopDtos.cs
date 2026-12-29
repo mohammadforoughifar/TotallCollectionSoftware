@@ -49,6 +49,12 @@ public class MoadianShopSettingsDto
 
     /// <summary>فاصلهٔ استعلام (دقیقه).</summary>
     public int InquiryIntervalMinutes { get; set; } = 60;
+
+    /// <summary>Auto = ارسال خودکار بعد از ثبت فاکتور | Manual = فقط با دکمهٔ کاربر.</summary>
+    public string SendMode { get; set; } = "Auto";
+
+    /// <summary>ثبت کالا بدون شناسهٔ کالا/خدمت و کد واحد سنجش مؤدیان ممنوع باشد.</summary>
+    public bool EnforceProductMoadianFields { get; set; } = true;
 }
 
 /// <summary>شمارش صف به تفکیک وضعیت — برای کارت خلاصهٔ صفحهٔ اتصال.</summary>
@@ -189,6 +195,8 @@ public class MoadianQueueRowDto
     public string? ProviderStatus { get; set; }
     public string? ProviderStatusCode { get; set; }
     public string? ReferenceId { get; set; }
+    /// <summary>منتظر فشردن دکمهٔ «ارسال» توسط کاربر (حالت ارسال دستی).</summary>
+    public bool ManualSend { get; set; }
 }
 
 /// <summary>یک کالای فروشگاهی با وضعیت نگاشتش به مؤدیان.</summary>
@@ -357,6 +365,8 @@ public class MoadianShopHealthDto
     public int Sent { get; set; }
     public int SentLast24h { get; set; }
     public int StuckSending { get; set; }
+    /// <summary>اسنادی که منتظر فشردن دکمهٔ ارسال‌اند (حالت «با دکمه»).</summary>
+    public int ManualPending { get; set; }
 
     public DateTime? OldestPendingAt { get; set; }
     public DateTime? LastSentAt { get; set; }

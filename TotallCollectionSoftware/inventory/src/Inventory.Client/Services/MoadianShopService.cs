@@ -25,6 +25,9 @@ public interface IMoadianShopService
     Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> SendBatchAsync(int id);
     Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> InquireBatchAsync(int id);
 
+    // ---------- فاز ۶: ارسال با دکمه از روی فاکتور ----------
+    Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendSaleAsync(int transactionId);
+
     // ---------- فاز ۵: استعلام، تطبیق و سلامت ----------
     Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> InquireAsync(long id);
     Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> InquireAllAsync();
@@ -127,6 +130,12 @@ public class MoadianShopService(IApiClient api) : IMoadianShopService
     public async Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> InquireBatchAsync(int id)
     {
         var res = await api.PostAsync<MoadianShopResult<MoadianBatchRowDto>>($"{Base}/batches/{id}/inquire");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendSaleAsync(int transactionId)
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianQueueRowDto>>($"{Base}/sales/{transactionId}/send");
         return (res?.Success == true, res?.Message, res?.Data);
     }
 

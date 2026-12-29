@@ -47,13 +47,20 @@ public class ProductsController : ApiControllerBase
     /// <summary>ایجاد یا ویرایش کالا.</summary>
     [HttpPost]
     public async Task<ActionResult<Product>> Save([FromBody] Product product, [FromServices] IEffectivePermissions permissions,
-        [FromServices] ProductImageService images)
+        [FromServices] ProductImageService images, [FromServices] Data.AppDbContext db)
     {
         // گروه کالا اجباری است: کالای بدون گروه در گزارش‌های گروهی، قیمت‌گذاری و
         // سبد خرید بی‌صاحب می‌ماند. این قانون روی سرور هم اعمال می‌شود تا ورود
         // اکسل یا کلاینت قدیمی نتواند آن را دور بزند. (خدمات گروه نمی‌خواهند.)
         if (!product.IsService && string.IsNullOrWhiteSpace(product.Category))
             return BadRequest(new { message = "انتخاب گروه کالا الزامی است؛ کالا باید به یکی از گروه‌های کالا اختصاص یابد." });
+
+        // فاز ۶: اگر شرکت به مؤدیان وصل است، کالا باید شناسهٔ کالا/خدمت و کد واحد سنجش داشته باشد؛
+        // وگرنه صورتحسابش با ایراد در صف می‌ماند. این قانون روی سرور است تا ورود اکسل/کلاینت قدیمی دور نزند.
+        var moadianError = await Inventory.Api.Services.Moadian.MoadianProductRules
+            .ValidateAsync(db, product, product.CompanyId ?? db.ActiveCompanyId);
+        if (moadianError is not null)
+            return BadRequest(new { message = moadianError });
 
         var current = product.Id > 0 ? await _service.GetProductAsync(product.Id) : null;
         if ((current is null ? product.SalePrice != 0 : current.SalePrice != product.SalePrice) &&
