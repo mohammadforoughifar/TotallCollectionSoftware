@@ -1880,7 +1880,9 @@ public partial class InventoryService : IInventoryService
                 entity.SalePrice = dto.SalePrice;
                 entity.PurchasePrice = 0;
                 // خدمات هم می‌توانند قیمت دلاری داشته باشند (مثلاً خدمت ارزی)
-                entity.PriceUsd = dto.PriceUsd is > 0 ? decimal.Round(dto.PriceUsd!.Value, 4) : null;
+                // قیمت دلاری از فاکتور خرید می‌آید، نه از فرم اطلاعات پایه؛ null = «دست نزن».
+                if (dto.PriceUsd.HasValue)
+                    entity.PriceUsd = dto.PriceUsd.Value > 0 ? decimal.Round(dto.PriceUsd.Value, 4) : null;
                 entity.ReorderPoint = 0;
                 entity.MaxStock = 0;
                 entity.WarehouseId = null;
@@ -1946,7 +1948,9 @@ public partial class InventoryService : IInventoryService
                 entity.Barcode = NullIfEmpty(dto.Barcode);
                 entity.SalePrice = dto.SalePrice;
                 entity.PurchasePrice = dto.PurchasePrice;
-                entity.PriceUsd = dto.PriceUsd is > 0 ? decimal.Round(dto.PriceUsd!.Value, 4) : null;
+                // قیمت دلاری از فاکتور خرید می‌آید، نه از فرم اطلاعات پایه؛ null = «دست نزن».
+                if (dto.PriceUsd.HasValue)
+                    entity.PriceUsd = dto.PriceUsd.Value > 0 ? decimal.Round(dto.PriceUsd.Value, 4) : null;
                 entity.ReorderPoint = dto.ReorderPoint;
                 entity.MaxStock = dto.MaxStock;
                 entity.WarehouseId = dto.WarehouseId;
@@ -3013,6 +3017,8 @@ public partial class InventoryService : IInventoryService
                 await ShopMinimumProfitGuard.ValidateAsync(_db, txn, products);
             if (trackShopCash && txn.Type == TransactionType.Purchase)
                 await ShopPricingService.RecordPurchasePricesAsync(_db, txn, cmd, user);
+            // «قیمت دلاری» کالا از همین فاکتور خرید ساخته می‌شود (فرم اطلاعات پایه دیگر آن را نمی‌فرستد).
+            await ShopPricingService.SyncDollarPricesAsync(_db, txn, cmd);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();
             // پورسانتی که سود سند را منفی کند ثبت نمی‌شود.
             EnsureCommissionWithinProfit(savedOrder);
@@ -4150,6 +4156,8 @@ public partial class InventoryService : IInventoryService
                 await ShopMinimumProfitGuard.ValidateAsync(_db, txn, products, unchangedFloorLines);
             if (txn.Type == TransactionType.Purchase)
                 await ShopPricingService.RecordPurchasePricesAsync(_db, txn, cmd, user);
+            // «قیمت دلاری» کالا از همین فاکتور خرید ساخته می‌شود (فرم اطلاعات پایه دیگر آن را نمی‌فرستد).
+            await ShopPricingService.SyncDollarPricesAsync(_db, txn, cmd);
             if (txn.ShopCashLedgerEnabled)
                 await ShopOrderCashLedger.SyncAfterEditAsync(_db, txn, previousCash, user);
             var savedOrder = await GetOrderAsync(txn.Id) ?? throw new InvalidOperationException();

@@ -8,7 +8,6 @@
 @inject LayoutState Layout
 @inject IJSRuntime JS
 @inject ApiOptions ApiCfg
-@inject IShopPrintSettingsClient ShopSettings
 @using Inventory.Client.Pages.Orders
 @using Inventory.Shared.Warehousing
 
@@ -380,15 +379,6 @@
                     <label class="form-label">@(form.IsService ? "قیمت خدمت" : "قیمت فروش") <span class="pf-unit-tag">ریال</span> <span class="text-danger">@(form.IsService ? "*" : "")</span></label>
                     <input class="form-control num" value="@fSale" @oninput="@(e => fSale = PurchaseSalePriceInput.Format(e.Value?.ToString(), fSale))" inputmode="numeric" dir="ltr" placeholder="۰" />
                 </div>
-                @if (dollarEnabled)
-                {
-                    <div class="pf-field">
-                        <label class="form-label">قیمت دلاری <span class="pf-unit-tag">$</span></label>
-                        <input class="form-control num" value="@fPriceUsd" @oninput="e => fPriceUsd = PurchaseSalePriceInput.Format(e.Value?.ToString(), fPriceUsd)"
-                               inputmode="decimal" dir="ltr" placeholder="0" />
-                        <small class="text-muted" style="font-size:11px">در فاکتور با نرخ روز دلار به ریال تبدیل می‌شود</small>
-                    </div>
-                }
                 <div class="pf-field">
                     <label class="form-label">ارزش افزوده <span class="pf-unit-tag">٪</span></label>
                     <input class="form-control num" value="@fVat" @oninput="@(e => fVat = FormatMoney(e.Value))"
@@ -615,10 +605,7 @@
     private Product form = new();
     private bool showModal, saving, initialQuantityEditable = true, initialQuantityManagedByOpeningBalance;
     private string fSale = "", fPurchase = "", fReorder = "", fMax = "", fInitial = "", fVat = "0";
-    /// <summary>قیمت دلاری کالا (اختیاری) — در فاکتور با نرخ روز تبدیل می‌شود.</summary>
-    private string fPriceUsd = "";
     /// <summary>بخش دلار برای این شرکت روشن است؟ (تنظیمات فروشگاهی)</summary>
-    private bool dollarEnabled;
     private string originalFInitial = "";
     private bool editing => form.Id != 0;
 
@@ -687,13 +674,6 @@
     {
         Layout.SetTitle("کالاها");
         await LoadLookups();
-        // اول مسیر سبک و همیشه‌باز؛ اگر شکست خورد، تنظیمات کامل. هیچ‌کدام نباید صفحه را بشکند.
-        try { dollarEnabled = await ShopSettings.GetDollarEnabledAsync(); }
-        catch
-        {
-            try { dollarEnabled = (await ShopSettings.GetAsync()).DollarEnabled; }
-            catch { dollarEnabled = false; }
-        }
         await Load();
     }
 
@@ -1009,7 +989,6 @@
         initialQuantityEditable = true;
         initialQuantityManagedByOpeningBalance = false;
         fSale = fPurchase = fReorder = fMax = fInitial = "";
-        fPriceUsd = "";
         originalFInitial = fInitial;
         fVat = "0";
         prodWarehouseIdStr = "";
@@ -1042,8 +1021,6 @@
             categories.Add(new ProductCategory { Name = details.Category });
         // Do not round a pre-existing fractional price merely by opening the editor.
         fSale = Fa.MoneyExact(details.SalePrice); fPurchase = Fa.MoneyExact(details.PurchasePrice);
-        fPriceUsd = details.PriceUsd is decimal pu && pu > 0
-            ? pu.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "";
         fReorder = Fa.Digits(details.ReorderPoint.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
         fMax = Fa.Digits(details.MaxStock.ToString("#,##0.###", System.Globalization.CultureInfo.InvariantCulture));
         fInitial = details.InitialQuantity is > 0
@@ -1302,9 +1279,9 @@
 
             form.SalePrice = salePrice;
             form.PurchasePrice = purchasePrice;
-            form.PriceUsd = decimal.TryParse((fPriceUsd ?? "").Replace(",", "").Replace("٬", "").Trim(),
-                System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var priceUsd) && priceUsd > 0
-                ? decimal.Round(priceUsd, 4) : null;
+            // قیمت دلاری دیگر از این فرم نمی‌آید؛ null یعنی «مقدار موجود را دست نزن»
+            // (از فاکتور خرید محاسبه و ذخیره می‌شود).
+            form.PriceUsd = null;
             form.ReorderPoint = reorder;
             form.MaxStock = maxStock;
             form.WarehouseId = assignedWarehouseId;

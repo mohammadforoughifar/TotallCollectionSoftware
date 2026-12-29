@@ -183,6 +183,43 @@ public class ShopPricingService
         await RefreshCurrentPriceCacheAsync(db, products.Values);
     }
 
+    /// <summary>
+    /// قیمت دلاری کالا از فاکتور خرید ساخته می‌شود (نه از فرم اطلاعات پایه):
+    /// «دلار فروش» = قیمت فروش کالا در همین خرید ÷ نرخ دلار همین خرید.
+    /// فاکتور فروش بعداً همین عدد را با نرخ تاریخ فاکتور به ریال تبدیل می‌کند.
+    /// اگر نرخی در دسترس نباشد، مقدار قبلی کالا دست‌نخورده می‌ماند.
+    /// </summary>
+    public static async Task SyncDollarPricesAsync(AppDbContext db, Db.Transaction transaction, OrderCommand cmd)
+    {
+        if (transaction.Type != TransactionType.Purchase) return;
+
+        decimal? rate = cmd.DollarRate is > 0 and <= 100_000_000m ? cmd.DollarRate
+            : await db.DollarRates.AsNoTracking()
+                .Where(r => r.CreatedAt < transaction.Date.Date.AddDays(1) && r.CreatedAt > new DateTime(2000, 1, 1))
+                .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+                .Select(r => (decimal?)r.Rate)
+                .FirstOrDefaultAsync();
+        if (rate is not > 0) return;
+
+        var newPrices = cmd.Lines.Where(l => l.NewSalePrice.HasValue)
+            .GroupBy(l => l.ProductId)
+            .ToDictionary(g => g.Key, g => g.First().NewSalePrice!.Value);
+        var ids = cmd.Lines.Select(l => l.ProductId).Distinct().ToList();
+        var products = await db.Products.Where(p => ids.Contains(p.Id) && !p.IsService).ToListAsync();
+        var changed = false;
+        foreach (var p in products)
+        {
+            // بعد از RecordPurchasePricesAsync، SalePrice همان قیمت تازه است.
+            var salePrice = newPrices.TryGetValue(p.Id, out var np) && np > 0 ? np : p.SalePrice;
+            if (salePrice <= 0) continue;
+            var usd = decimal.Round(salePrice / rate.Value, 4);
+            if (p.PriceUsd == usd) continue;
+            p.PriceUsd = usd;
+            changed = true;
+        }
+        if (changed) await db.SaveChangesAsync();
+    }
+
     /// <summary>Scalar compatibility cache never jumps to a future or superseded price.</summary>
     public static async Task RefreshCurrentPriceCacheAsync(AppDbContext db, IEnumerable<Db.Product> products)
     {
