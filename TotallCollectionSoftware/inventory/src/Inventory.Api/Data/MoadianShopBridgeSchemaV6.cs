@@ -19,6 +19,7 @@ public static class MoadianShopBridgeSchemaV6
             "bit NOT NULL CONSTRAINT DF_MoadianSettings_EnforceProd DEFAULT(1)");
         await AddColumnAsync(db, "MoadianOutbox", "ManualSend",
             "bit NOT NULL CONSTRAINT DF_MoadianOutbox_ManualSend DEFAULT(0)");
+        await AddColumnAsync(db, "MoadianOutbox", "MoadianInvoiceId", "int NULL");
     }
 
     private static async Task AddColumnAsync(AppDbContext db, string table, string column, string sqlType)
@@ -39,14 +40,22 @@ IF OBJECT_ID(N'dbo.{table}', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.{table}', N'
 
         if (!await ColumnExistsAsync(db, "MoadianOutbox", "ManualSend"))
             await SafeAsync(db, "ALTER TABLE MoadianOutbox ADD COLUMN ManualSend INTEGER NOT NULL DEFAULT(0);");
+
+        if (!await ColumnExistsAsync(db, "MoadianOutbox", "MoadianInvoiceId"))
+            await SafeAsync(db, "ALTER TABLE MoadianOutbox ADD COLUMN MoadianInvoiceId INTEGER NULL;");
     }
 
     private static async Task<bool> ColumnExistsAsync(AppDbContext db, string table, string column)
     {
-        var count = await db.Database
-            .SqlQueryRaw<int>($"SELECT COUNT(*) AS Value FROM pragma_table_info('{table}') WHERE name = '{column}'")
-            .SingleAsync();
-        return count > 0;
+        try
+        {
+            var conn = db.Database.GetDbConnection();
+            if (conn.State != System.Data.ConnectionState.Open) await conn.OpenAsync();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{column}'";
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync()) > 0;
+        }
+        catch { return false; }
     }
 
     private static async Task SafeAsync(AppDbContext db, string sql)
@@ -54,10 +63,10 @@ IF OBJECT_ID(N'dbo.{table}', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.{table}', N'
         try { await db.Database.ExecuteSqlRawAsync(sql); }
         catch (Exception ex)
         {
-            var message = ex.GetBaseException().Message;
-            if (message.Contains("already exists", StringComparison.OrdinalIgnoreCase) ||
-                message.Contains("duplicate", StringComparison.OrdinalIgnoreCase)) return;
-            throw;
+            var message = ex.GetBaseException().Message ?? "";
+            if (!message.Contains("already exists", StringComparison.OrdinalIgnoreCase) &&
+                !message.Contains("duplicate", StringComparison.OrdinalIgnoreCase))
+                Console.WriteLine($"[DB] MoadianShopBridgeSchemaV6: {message}");
         }
     }
 }

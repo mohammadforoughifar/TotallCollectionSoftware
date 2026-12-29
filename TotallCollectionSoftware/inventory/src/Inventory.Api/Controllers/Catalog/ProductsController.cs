@@ -58,7 +58,8 @@ public class ProductsController : ApiControllerBase
         // فاز ۶: اگر شرکت به مؤدیان وصل است، کالا باید شناسهٔ کالا/خدمت و کد واحد سنجش داشته باشد؛
         // وگرنه صورتحسابش با ایراد در صف می‌ماند. این قانون روی سرور است تا ورود اکسل/کلاینت قدیمی دور نزند.
         var moadianError = await Inventory.Api.Services.Moadian.MoadianProductRules
-            .ValidateAsync(db, product, product.CompanyId ?? db.ActiveCompanyId);
+            .ValidateAsync(db, product.Id, db.ActiveCompanyId,
+                product.TaxCode, product.TaxUnitCode, product.Unit, product.IsService);
         if (moadianError is not null)
             return BadRequest(new { message = moadianError });
 

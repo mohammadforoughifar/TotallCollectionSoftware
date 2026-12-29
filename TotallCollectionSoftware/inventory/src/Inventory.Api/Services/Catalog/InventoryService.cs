@@ -1968,6 +1968,8 @@ public partial class InventoryService : IInventoryService
             if (taxCode is not null && await _db.Products.AnyAsync(p => p.TaxCode == taxCode && p.Id != entity.Id))
                 throw new InvalidOperationException($"شناسه مالیاتی «{taxCode}» برای کالای دیگری ثبت شده است.");
             entity.TaxCode = taxCode;
+            // کد واحد سنجش مؤدیان: کوتاه، اختیاری و مستقل از واحد فروشگاهی.
+            entity.TaxUnitCode = NullIfEmpty(dto.TaxUnitCode)?.Trim();
             entity.IsActive = dto.IsActive;
 
             if (string.IsNullOrWhiteSpace(dto.Code))

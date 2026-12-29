@@ -327,29 +327,6 @@ else if (_model is not null)
 
                     <hr />
 
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">حالت ارسال فاکتورها</label>
-                        <div class="d-flex flex-column gap-2">
-                            <div class="form-check">
-                                <input class="form-check-input" type="radio" name="mds-sendmode" id="mds-send-auto"
-                                       checked="@(_model.SendMode != "Manual")"
-                                       @onchange="() => _model.SendMode = "Auto"">
-                                <label class="form-check-label" for="mds-send-auto">
-                                    <strong>خودکار</strong> — بعد از ثبت فاکتور، سند بدون دخالت کاربر به مؤدیان می‌رود.
-                                </label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="radio" name="mds-sendmode" id="mds-send-manual"
-                                       checked="@(_model.SendMode == "Manual")"
-                                       @onchange="() => _model.SendMode = "Manual"">
-                                <label class="form-check-label" for="mds-send-manual">
-                                    <strong>با دکمه</strong> — فاکتورها در صف می‌مانند و کاربر با دکمهٔ «ارسال به مؤدیان»
-                                    (در فهرست فاکتورها یا صفحهٔ صف) هرکدام را که خواست می‌فرستد.
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
                     <div class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" id="mds-enforce-prod" @bind="_model.EnforceProductMoadianFields">
                         <label class="form-check-label" for="mds-enforce-prod">

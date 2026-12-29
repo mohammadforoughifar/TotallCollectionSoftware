@@ -291,6 +291,9 @@ public class Product
     /// <summary>شناسه مالیاتی کالا/خدمت برای صورتحساب مودیان</summary>
     public string? TaxCode { get; set; }
 
+    /// <summary>کد واحد سنجش مؤدیان (mu) — اگر خالی باشد از نام واحد کالا جست‌وجو می‌شود.</summary>
+    public string? TaxUnitCode { get; set; }
+
     /// <summary>قیمت فروش (ریال)</summary>
     public decimal SalePrice { get; set; }
 

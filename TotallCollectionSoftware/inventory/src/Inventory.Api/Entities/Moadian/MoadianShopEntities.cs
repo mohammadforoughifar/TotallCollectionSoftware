@@ -117,6 +117,12 @@ public class MoadianOutbox : ICompanyOwned
     /// <summary>شناسهٔ یکتای صورتحساب (taxid) که به سامانه رفت.</summary>
     [MaxLength(32)] public string? TaxId { get; set; }
 
+    /// <summary>
+    /// رکورد صورتحساب مؤدیان (Invoices.Id) که برای همین سند فروشگاهی ساخته/استفاده شد.
+    /// پیوند صف با ماژول مؤدیان تا استعلام وضعیت و فهرست دستی هم‌گام بمانند.
+    /// </summary>
+    public int? MoadianInvoiceId { get; set; }
+
     /// <summary>سند با «شناسهٔ عمومی خدمات» ارسال شده — برای ردیابی در گزارش مالیاتی.</summary>
     public bool UsedGenericServiceCode { get; set; }
 

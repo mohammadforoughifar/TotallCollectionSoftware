@@ -18,11 +18,17 @@ namespace Inventory.Api.Services.Moadian;
 /// </summary>
 public static class MoadianProductRules
 {
-    /// <summary>پیام خطا، یا <c>null</c> اگر کالا مجاز باشد.</summary>
-    public static async Task<string?> ValidateAsync(AppDbContext db, Product product, int? companyId)
+    /// <summary>
+    /// پیام خطا، یا <c>null</c> اگر کالا مجاز باشد.
+    /// <para>
+    /// ورودی‌ها عمداً «ساده» هستند نه رکورد کالا: همین کنترل هم از API (DTO کالا) و هم از
+    /// مسیرهای داخلی (رکورد دیتابیس) قابل استفاده است بدون وابستگی به یک تایپ خاص.
+    /// </para>
+    /// </summary>
+    public static async Task<string?> ValidateAsync(
+        AppDbContext db, int productId, int? companyId,
+        string? taxCode, string? taxUnitCode, string? unit, bool isService)
     {
-        if (product is null) return null;
-
         var settings = await MoadianShopSettingsStore.GetAsync(db, companyId, createIfMissing: false);
         if (!settings.EnforceProductMoadianFields) return null;
         if (!settings.Enabled) return null;
@@ -41,15 +47,15 @@ public static class MoadianProductRules
 
         // ---------- ۱) شناسهٔ کالا/خدمت ----------
         MoadianGoodsMap? map = null;
-        if (product.Id > 0)
-            map = await db.MoadianGoodsMaps.AsNoTracking().FirstOrDefaultAsync(m => m.ProductId == product.Id);
+        if (productId > 0)
+            map = await db.MoadianGoodsMaps.AsNoTracking().FirstOrDefaultAsync(m => m.ProductId == productId);
 
-        var irc = FirstNonEmpty(map?.IrcCode, product.TaxCode,
-            product.IsService ? settings.GenericServiceCode : null);
+        var irc = FirstNonEmpty(map?.IrcCode, taxCode,
+            isService ? settings.GenericServiceCode : null);
 
         if (string.IsNullOrWhiteSpace(irc))
         {
-            return product.IsService
+            return isService
                 ? "این شرکت به سامانهٔ مؤدیان وصل است؛ برای خدمت باید «شناسهٔ کالا/خدمت» ثبت شود یا «شناسهٔ عمومی خدمات» در تنظیمات مؤدیان فروشگاهی تعیین گردد."
                 : "این شرکت به سامانهٔ مؤدیان وصل است؛ ثبت کالا بدون «شناسهٔ کالا/خدمت» (شناسهٔ ۱۳ رقمی سازمان امور مالیاتی) مجاز نیست. آن را در فیلد «شناسهٔ کالا/خدمت مؤدیان» یا در نقشهٔ نگاشت کالا وارد کنید.";
         }
@@ -61,12 +67,12 @@ public static class MoadianProductRules
         // ---------- ۲) واحد سنجش ----------
         var unitCodes = await MoadianMappingResolver.LoadUnitCodesAsync(db, cpInfo.Id);
         string? unitByName = null;
-        if (!string.IsNullOrWhiteSpace(product.Unit))
-            unitCodes.TryGetValue(product.Unit.Trim(), out unitByName);
-        var unitCode = FirstNonEmpty(map?.UnitCode, product.TaxUnitCode, unitByName);
+        if (!string.IsNullOrWhiteSpace(unit))
+            unitCodes.TryGetValue(unit.Trim(), out unitByName);
+        var unitCode = FirstNonEmpty(map?.UnitCode, taxUnitCode, unitByName);
 
         if (string.IsNullOrWhiteSpace(unitCode))
-            return $"کد واحد سنجش مؤدیان برای واحد «{product.Unit}» پیدا نشد. یا «کد واحد سنجش» را در اطلاعات کالا وارد کنید، یا واحد کالا را به یکی از واحدهای تعریف‌شده در اطلاعات پایهٔ مؤدیان تغییر دهید.";
+            return $"کد واحد سنجش مؤدیان برای واحد «{unit}» پیدا نشد. یا «کد واحد سنجش» را در اطلاعات کالا وارد کنید، یا واحد کالا را به یکی از واحدهای تعریف‌شده در اطلاعات پایهٔ مؤدیان تغییر دهید.";
 
         return null;
     }

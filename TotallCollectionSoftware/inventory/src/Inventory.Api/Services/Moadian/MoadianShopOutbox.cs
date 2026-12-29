@@ -131,7 +131,7 @@ public static class MoadianShopOutbox
                 Status = status,
                 Attempts = 0,
                 // فاز ۶: در حالت «با دکمه»، سند تا فشردن دکمهٔ ارسال دست‌نخورده می‌ماند.
-                ManualSend = settings.SendMode == SendManual,
+                ManualSend = settings.SendMode == MoadianShopSettingsStore.SendManual,
                 LastError = note,
                 CreatedAt = DateTime.Now
             };
