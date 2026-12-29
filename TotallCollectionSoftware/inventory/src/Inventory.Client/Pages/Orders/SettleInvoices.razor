@@ -79,10 +79,10 @@
                         <tr>
                             <th>شماره</th>
                             <th>تاریخ</th>
-                            <th class="text-end">کل فاکتور</th>
-                            <th class="text-end">تسویه‌شده</th>
-                            <th class="text-end">مانده نسیه آزاد</th>
-                            <th style="width:170px">مبلغ تسویه</th>
+                            <th class="text-end">کل فاکتور (ریال)</th>
+                            <th class="text-end">تسویه‌شده (ریال)</th>
+                            <th class="text-end">مانده نسیه آزاد (ریال)</th>
+                            <th style="width:170px">مبلغ تسویه (ریال)</th>
                             <th>یادداشت</th>
                         </tr>
                     </thead>
@@ -91,13 +91,13 @@
                         {
                             <tr class="@(item.AvailableCredit <= 0 ? "table-light" : "")">
                                 <td class="num">
-                                    @item.Number
+                                    @item.Number.FaDigits()
                                     @if (item.IsOpening)
                                     {
                                         <span class="badge badge-soft-warning ms-1">ماندهٔ اول دوره</span>
                                     }
                                 </td>
-                                <td class="num">@item.Date.ToFa()</td>
+                                <td class="num">@item.Date.ToFaDate()</td>
                                 <td class="text-end num">@item.TotalAmount.Money()</td>
                                 <td class="text-end num">@item.SettledAmount.Money()</td>
                                 <td class="text-end num">@item.AvailableCredit.Money()</td>
@@ -105,7 +105,7 @@
                                     @if (item.AvailableCredit > 0)
                                     {
                                         <input class="form-control form-control-sm num text-start" inputmode="decimal" dir="ltr"
-                                               placeholder="0" value="@AmountText(item)" @oninput="e => OnAmountInput(item, e)" />
+                                               aria-label="مبلغ تسویه (ریال)" placeholder="۰" value="@AmountText(item)" @oninput="e => OnAmountInput(item, e)" />
                                     }
                                     else
                                     {
@@ -118,8 +118,8 @@
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="5" class="text-end fw-700">جمع مبلغ تسویه</td>
-                            <td class="text-end num fw-700">@TotalAllocated.Money()</td>
+                            <td colspan="5" class="text-end fw-700">جمع مبلغ تسویه (ریال)</td>
+                            <td class="text-end num fw-700">@TotalAllocated.Money() ریال</td>
                             <td></td>
                         </tr>
                     </tfoot>
@@ -216,12 +216,17 @@
         finally { loading = false; }
     }
 
+    // مبلغ تسویه حین تایپ: جداکنندهٔ سه‌رقمی + ارقام فارسی و اعشار فارسی (٫)؛
+    // تجزیهٔ نهایی در AmountOf با Fa.ParseDecimal انجام می‌شود که ارقام فارسی/عربی، ٬ و ، را می‌پذیرد.
+    private static string FaAmountInput(string? raw)
+        => Fa.Digits(Fa.FormatTyping(raw)).Replace('.', '٫');
+
     private string AmountText(ShopOrderCreditOpenItem item)
         => amountTexts.TryGetValue(item.OrderId, out var text) ? text : "";
 
     private void OnAmountInput(ShopOrderCreditOpenItem item, ChangeEventArgs e)
     {
-        amountTexts[item.OrderId] = e.Value?.ToString() ?? "";
+        amountTexts[item.OrderId] = FaAmountInput(e.Value?.ToString());
         if (!operationIds.ContainsKey(item.OrderId)) operationIds[item.OrderId] = Guid.NewGuid();
     }
 
@@ -256,7 +261,7 @@
             var amount = AmountOf(item);
             if (amount > item.AvailableCredit)
             {
-                Toast.Error($"مبلغ تسویهٔ فاکتور {item.Number} از ماندهٔ نسیهٔ آزاد بیشتر است.");
+                Toast.Error($"مبلغ تسویهٔ فاکتور {item.Number.FaDigits()} از ماندهٔ نسیهٔ آزاد بیشتر است.");
                 return;
             }
             if (direction == TransactionType.Purchase && amount != decimal.Truncate(amount))
