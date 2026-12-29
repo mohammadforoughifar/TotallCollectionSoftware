@@ -247,6 +247,8 @@ builder.Services.AddScoped<Inventory.Api.Services.Finance.IDollarRateService, In
 builder.Services.AddHostedService<Inventory.Api.Services.Finance.DollarRateSyncService>();
 // ارسال‌کنندهٔ صف فروشگاهی به مؤدیان (فاز ۳) — تا سوئیچ «ارسال» شرکت روشن نشود کاری نمی‌کند.
 builder.Services.AddHostedService<Inventory.Api.Services.Moadian.MoadianShopSendWorker>();
+// استعلام دوره‌ای وضعیت اسناد ارسال‌شده از کارپوشه (فاز ۵) — فقط خواندن.
+builder.Services.AddHostedService<Inventory.Api.Services.Moadian.MoadianShopInquiryWorker>();
 builder.Services.AddScoped<ShopPricingService>();
 builder.Services.AddScoped<ShopCommissionService>();
 builder.Services.AddScoped<Inventory.Api.Services.Reports.IOperationsReportsService, Inventory.Api.Services.Reports.OperationsReportsService>(); // گزارش‌های بخش عملیات

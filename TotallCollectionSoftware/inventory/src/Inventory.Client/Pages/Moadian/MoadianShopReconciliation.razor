@@ -1,0 +1,268 @@
+@page "/moadian/shop-reconciliation"
+@using Inventory.Shared.Dtos.Moadian
+@using Inventory.Client.Extensions
+@inject IMoadianShopService Shop
+@inject IToastService Toast
+
+<PageTitle>مودیان تیسا — تطبیق و سلامت صف</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1><i class="bi bi-clipboard-check text-primary"></i> تطبیق مالیاتی و سلامت صف</h1>
+        <p class="lead">کدام فروش به مؤدیان رفته، کدام نرفته و چرا — و وضعیت سلامت صف</p>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+        <NavLink class="btn btn-outline-secondary" href="moadian/shop-queue"><i class="bi bi-inboxes"></i> صف ارسال</NavLink>
+        <NavLink class="btn btn-outline-secondary" href="moadian/shop-batches"><i class="bi bi-layers"></i> تجمیعی</NavLink>
+        <button class="btn btn-outline-primary" disabled="@_busy" @onclick="InquireAllAsync">
+            <i class="bi bi-arrow-repeat"></i> استعلام گروهی
+        </button>
+    </div>
+</div>
+
+@if (_health is not null)
+{
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md-2">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">در انتظار ارسال</div>
+                <div class="fs-5 fw-bold num">@_health.Pending</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">تجمیعی در انتظار</div>
+                <div class="fs-5 fw-bold num">@_health.AwaitingAggregate</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">نیازمند اصلاح</div>
+                <div class="fs-5 fw-bold num text-danger">@_health.NeedsFix</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">ارسال‌شده</div>
+                <div class="fs-5 fw-bold num text-success">@_health.Sent</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">تأییدشده</div>
+                <div class="fs-5 fw-bold num text-success">@_health.Confirmed</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">رد شده / خطا</div>
+                <div class="fs-5 fw-bold num text-danger">@(_health.RejectedByBuyer + _health.RejectedWithError)</div>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body small">
+            <div class="row g-2">
+                <div class="col-md-3">
+                    ارسال‌کننده: <strong class="@(_health.SenderEnabled ? "text-success" : "text-danger")">@(_health.SenderEnabled ? "روشن" : "خاموش")</strong>
+                </div>
+                <div class="col-md-3">
+                    استعلام: <strong class="@(_health.InquiryEnabled ? "text-success" : "text-muted")">@(_health.InquiryEnabled ? "فعال" : "خاموش")</strong>
+                </div>
+                <div class="col-md-3">
+                    اتصال/کلید: <strong class="@(_health.HasConnection ? "text-success" : "text-danger")">@(_health.HasConnection ? "کامل" : "ناقص")</strong>
+                </div>
+                <div class="col-md-3">
+                    خدمات‌دهنده: <strong>@(_health.CpInfoName ?? "—")</strong>
+                </div>
+                <div class="col-md-4">
+                    قدیمی‌ترین سند در انتظار: <strong class="num">@(_health.OldestPendingAt?.ToFaDateTime() ?? "—")</strong>
+                </div>
+                <div class="col-md-4">
+                    آخرین ارسال موفق: <strong class="num">@(_health.LastSentAt?.ToFaDateTime() ?? "—")</strong>
+                </div>
+                <div class="col-md-4">
+                    آخرین استعلام: <strong class="num">@(_health.LastInquiredAt?.ToFaDateTime() ?? "—")</strong>
+                </div>
+                @if (_health.StuckSending > 0)
+                {
+                    <div class="col-12">
+                        <span class="badge bg-warning text-dark">@_health.StuckSending سند در وضعیت «در حال ارسال» گیر کرده — چرخهٔ بعدی آزاد می‌شود</span>
+                    </div>
+                }
+                @if (_health.OpenBatches > 0)
+                {
+                    <div class="col-12 text-muted">
+                        @_health.OpenBatches بستهٔ تجمیعی باز (قدیمی‌ترین: <span class="num">@(_health.OldestOpenBatchDate?.ToFaDate() ?? "—")</span>)
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+        <div>
+            <label class="form-label small mb-1">از تاریخ</label>
+            <DatePicker Value="_from" ValueChanged="OnFromChanged" AllowClear="true" />
+        </div>
+        <div>
+            <label class="form-label small mb-1">تا تاریخ</label>
+            <DatePicker Value="_to" ValueChanged="OnToChanged" AllowClear="true" />
+        </div>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="LoadReportAsync">
+            <i class="bi bi-search"></i> گزارش تطبیق
+        </button>
+        <div class="ms-auto d-flex gap-3 small">
+            @if (_report is not null)
+            {
+                <div>کل: <strong class="num">@_report.TotalCount</strong> سند — <strong class="num">@_report.TotalAmount.ToString("N0")</strong> ریال</div>
+                <div class="text-success">ارسال‌شده: <strong class="num">@_report.SentCount</strong> — <strong class="num">@_report.SentAmount.ToString("N0")</strong></div>
+                <div class="text-danger">ارسال‌نشده: <strong class="num">@_report.UnsentCount</strong> — <strong class="num">@_report.UnsentAmount.ToString("N0")</strong></div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="text-muted p-4"><span class="spinner-border spinner-border-sm me-2"></span>در حال بارگذاری…</div>
+}
+else if (_report is null)
+{
+    <div class="alert alert-secondary">بازهٔ تاریخ را انتخاب و «گزارش تطبیق» را بزنید.</div>
+}
+else if (_report.Rows.Count == 0)
+{
+    <div class="alert alert-secondary">در این بازه فروشی ثبت نشده است.</div>
+}
+else
+{
+    <div class="mb-2 d-flex flex-wrap gap-2 small">
+        @foreach (var kv in _report.CountByStatus.OrderByDescending(k => k.Value))
+        {
+            <span class="badge @StatusClass(kv.Key)">@StatusLabel(kv.Key): @kv.Value</span>
+        }
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>تاریخ</th>
+                    <th>شماره</th>
+                    <th>خریدار</th>
+                    <th class="text-end">مبلغ (ریال)</th>
+                    <th>وضعیت صف</th>
+                    <th>وضعیت مؤدیان</th>
+                    <th>علت / توضیح</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _report.Rows.OrderBy(r => r.Date))
+                {
+                    <tr class="@(row.IsSent ? "" : "table-warning")">
+                        <td class="num">@row.Date.ToFaDate()</td>
+                        <td class="num">@row.Number</td>
+                        <td>@(string.IsNullOrWhiteSpace(row.BuyerName) ? "—" : row.BuyerName)</td>
+                        <td class="text-end num">@row.Amount.ToString("N0")</td>
+                        <td><span class="badge @StatusClass(row.QueueStatus ?? "NotQueued")">@StatusLabel(row.QueueStatus ?? "NotQueued")</span></td>
+                        <td class="small">@ProviderLabel(row)</td>
+                        <td class="small text-muted">@row.Reason</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private MoadianShopHealthDto? _health;
+    private MoadianReconciliationReportDto? _report;
+    private DateTime? _from = DateTime.Today.AddDays(-30);
+    private DateTime? _to = DateTime.Today;
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadHealthAsync();
+        await LoadReportAsync();
+    }
+
+    private async Task LoadHealthAsync()
+    {
+        try { _health = await Shop.GetHealthAsync(); }
+        catch (Exception ex) { Toast.Error($"خطا در خواندن سلامت صف: {ex.Message}"); }
+    }
+
+    private async Task LoadReportAsync()
+    {
+        _loading = true;
+        try { _report = await Shop.GetReconciliationAsync(_from, _to); }
+        catch (Exception ex) { Toast.Error($"خطا در گزارش تطبیق: {ex.Message}"); }
+        finally { _loading = false; }
+    }
+
+    private void OnFromChanged(DateTime? value) => _from = value;
+    private void OnToChanged(DateTime? value) => _to = value;
+
+    private async Task InquireAllAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.InquireAllAsync();
+            if (ok) Toast.Success(message ?? "استعلام انجام شد.");
+            else Toast.Error(message ?? "استعلام انجام نشد.");
+            await LoadHealthAsync();
+            await LoadReportAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private static string ProviderLabel(MoadianReconciliationRowDto row)
+    {
+        if (string.IsNullOrWhiteSpace(row.ProviderStatus) && string.IsNullOrWhiteSpace(row.ProviderStatusCode))
+            return row.IsSent ? "استعلام نشده" : "—";
+        return (row.ProviderStatus ?? "") switch
+        {
+            "SUCCESS" => "پذیرفته‌شده",
+            "PENDING" => "در انتظار واکنش خریدار",
+            "IN_PROGRESS" => "در حال بررسی سامانه",
+            "RECEIVE_INVOICE_CONFIRM" => "تأیید خریدار",
+            "SYSTEM_CONFIRM" => "تأیید سیستمی",
+            "REJECT" => "رد شده توسط خریدار",
+            "FAILED" => "دارای خطا",
+            _ => row.ProviderStatus ?? "—"
+        };
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Pending" => "در انتظار ارسال",
+        "AwaitingAggregate" => "در انتظار بسته",
+        "Sending" => "در حال ارسال",
+        "Sent" => "ارسال‌شده",
+        "NeedsFix" => "نیازمند اصلاح",
+        "Failed" => "ناموفق",
+        "Disabled" => "ارسال خاموش",
+        "SkippedBeforeCutover" => "پیش از برش",
+        "Cancelled" => "ابطال‌شده",
+        "NotQueued" => "بدون رکورد صف",
+        _ => status
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Sent" => "bg-success",
+        "NeedsFix" or "Failed" => "bg-danger",
+        "AwaitingAggregate" or "Sending" => "bg-info text-dark",
+        "Disabled" or "SkippedBeforeCutover" => "bg-secondary",
+        "NotQueued" => "bg-dark",
+        _ => "bg-primary"
+    };
+}

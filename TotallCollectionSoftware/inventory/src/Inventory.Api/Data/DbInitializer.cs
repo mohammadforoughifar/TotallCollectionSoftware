@@ -285,6 +285,8 @@ public static class DbInitializer
                 await MoadianShopBridgeSchemaV3.EnsureAsync(db);
                 // پل فروشگاهی ← مؤدیان فاز ۴: بستهٔ تجمیعی روزانه + شناسهٔ مالیاتی مرجع
                 await MoadianShopBridgeSchemaV4.EnsureAsync(db);
+                // پل فروشگاهی ← مؤدیان فاز ۵: استعلام وضعیت و ستون‌های وضعیت سامانه
+                await MoadianShopBridgeSchemaV5.EnsureAsync(db);
                 // خدمات‌دهنده‌های مودیانِ بدون شرکت داخلی → وصل به شرکت پیش‌فرض سیستم (قابل اصلاح از فرم شرکت)
                 await MoadianCompanyAssignment.EnsureAsync(db);
                 // واحدهای قدیمیِ مشترک → کپی برای هر خدمات‌دهنده (تفکیک واحدها به‌ازای هر شرکت مودیان)

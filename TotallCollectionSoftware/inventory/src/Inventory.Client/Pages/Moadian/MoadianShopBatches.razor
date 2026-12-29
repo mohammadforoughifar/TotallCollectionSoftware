@@ -109,6 +109,12 @@ else
                                     <i class="bi bi-send"></i> ارسال
                                 </button>
                             }
+                            @if (batch.Status == "Sent")
+                            {
+                                <button class="btn btn-sm btn-outline-info ms-1" disabled="@_busy" @onclick="() => InquireOneAsync(batch.Id)">
+                                    <i class="bi bi-arrow-repeat"></i> استعلام
+                                </button>
+                            }
                         </td>
                     </tr>
                 }
@@ -278,6 +284,20 @@ else
             else Toast.Error(message ?? "ارسال بسته انجام نشد.");
             await LoadAsync();
             if (_detailOpen) _detail = await Shop.GetBatchAsync(id);
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private async Task InquireOneAsync(int id)
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.InquireBatchAsync(id);
+            if (ok) Toast.Success(message ?? "استعلام انجام شد.");
+            else Toast.Error(message ?? "استعلام انجام نشد.");
+            await LoadAsync();
         }
         catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
         finally { _busy = false; }

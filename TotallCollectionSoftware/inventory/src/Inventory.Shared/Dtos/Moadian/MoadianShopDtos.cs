@@ -43,6 +43,12 @@ public class MoadianShopSettingsDto
 
     /// <summary>ساخت خودکار قلم اطلاعات پایهٔ مؤدیان برای کالاهای نگاشت‌نشده.</summary>
     public bool AutoCreateTaxGoods { get; set; } = true;
+
+    /// <summary>استعلام دوره‌ای وضعیت از کارپوشه (فقط خواندن).</summary>
+    public bool InquiryEnabled { get; set; } = true;
+
+    /// <summary>فاصلهٔ استعلام (دقیقه).</summary>
+    public int InquiryIntervalMinutes { get; set; } = 60;
 }
 
 /// <summary>شمارش صف به تفکیک وضعیت — برای کارت خلاصهٔ صفحهٔ اتصال.</summary>
@@ -175,6 +181,14 @@ public class MoadianQueueRowDto
     public decimal? InvoiceAmount { get; set; }
     public int IssueCount { get; set; }
     public string? LastError { get; set; }
+
+    // ---------- فاز ۵ ----------
+    public DateTime? SentAt { get; set; }
+    public DateTime? InquiredAt { get; set; }
+    /// <summary>وضعیت خام سامانهٔ مؤدیان (SUCCESS/PENDING/IN_PROGRESS/REJECT/FAILED/SYSTEM_CONFIRM).</summary>
+    public string? ProviderStatus { get; set; }
+    public string? ProviderStatusCode { get; set; }
+    public string? ReferenceId { get; set; }
 }
 
 /// <summary>یک کالای فروشگاهی با وضعیت نگاشتش به مؤدیان.</summary>
@@ -289,4 +303,69 @@ public class MoadianBatchDetailDto
     public List<int> MemberSourceIds { get; set; } = new();
     public List<MoadianValidationIssue> Issues { get; set; } = new();
     public decimal MembersShopTotal { get; set; }
+}
+
+// ============================================================
+// فاز ۵ — تطبیق مالیاتی و سلامت صف
+// ============================================================
+
+/// <summary>یک سند فروش در گزارش تطبیق.</summary>
+public class MoadianReconciliationRowDto
+{
+    public int TransactionId { get; set; }
+    public string? Number { get; set; }
+    public DateTime Date { get; set; }
+    public string? BuyerName { get; set; }
+    public decimal Amount { get; set; }
+    /// <summary>وضعیت صف؛ null یعنی این سند هیچ رکورد صفی ندارد.</summary>
+    public string? QueueStatus { get; set; }
+    public string? ProviderStatus { get; set; }
+    public string? ProviderStatusCode { get; set; }
+    public string? ReferenceId { get; set; }
+    public string? Reason { get; set; }
+    public bool IsSent => QueueStatus == "Sent";
+}
+
+/// <summary>گزارش تطبیق: چه فروشی به مؤدیان رفته و چه چیزی نرفته.</summary>
+public class MoadianReconciliationReportDto
+{
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public int TotalCount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public int SentCount { get; set; }
+    public decimal SentAmount { get; set; }
+    public int UnsentCount { get; set; }
+    public decimal UnsentAmount { get; set; }
+    public Dictionary<string, int> CountByStatus { get; set; } = new();
+    public Dictionary<string, decimal> AmountByStatus { get; set; } = new();
+    public List<MoadianReconciliationRowDto> Rows { get; set; } = new();
+}
+
+/// <summary>سلامت صف و ارسال — برای پایش روزانهٔ مدیر.</summary>
+public class MoadianShopHealthDto
+{
+    public bool SenderEnabled { get; set; }
+    public bool InquiryEnabled { get; set; }
+    public string? CpInfoName { get; set; }
+    public bool HasConnection { get; set; }
+
+    public int Pending { get; set; }
+    public int AwaitingAggregate { get; set; }
+    public int NeedsFix { get; set; }
+    public int Failed { get; set; }
+    public int Sent { get; set; }
+    public int SentLast24h { get; set; }
+    public int StuckSending { get; set; }
+
+    public DateTime? OldestPendingAt { get; set; }
+    public DateTime? LastSentAt { get; set; }
+    public DateTime? LastInquiredAt { get; set; }
+
+    public int RejectedByBuyer { get; set; }
+    public int RejectedWithError { get; set; }
+    public int Confirmed { get; set; }
+
+    public int OpenBatches { get; set; }
+    public DateTime? OldestOpenBatchDate { get; set; }
 }

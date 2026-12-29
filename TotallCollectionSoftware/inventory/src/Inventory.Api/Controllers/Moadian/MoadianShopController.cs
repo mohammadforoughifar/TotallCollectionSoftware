@@ -55,6 +55,8 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         row.MaxAttempts = Math.Clamp(dto.MaxAttempts, 1, 20);
         row.SendIntervalSeconds = Math.Clamp(dto.SendIntervalSeconds, 30, 1800);
         row.AutoCreateTaxGoods = dto.AutoCreateTaxGoods;
+        row.InquiryEnabled = dto.InquiryEnabled;
+        row.InquiryIntervalMinutes = Math.Clamp(dto.InquiryIntervalMinutes, 5, 720);
         row.UpdatedAt = DateTime.Now;
         await db.SaveChangesAsync();
 
@@ -135,7 +137,12 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
                 BuyerName = buyer,
                 InvoiceAmount = o.InvoiceAmount,
                 IssueCount = o.IssueCount,
-                LastError = o.LastError
+                LastError = o.LastError,
+                SentAt = o.SentAt,
+                InquiredAt = o.InquiredAt,
+                ProviderStatus = o.ProviderStatus,
+                ProviderStatusCode = o.ProviderStatusCode,
+                ReferenceId = o.ReferenceId
             };
         })
         .Where(r => string.IsNullOrWhiteSpace(search) ||
@@ -350,6 +357,163 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         ClosedAt = b.ClosedAt,
         SentAt = b.SentAt
     };
+
+    // ==================== فاز ۵: استعلام، تطبیق و سلامت ====================
+
+    /// <summary>استعلام وضعیت یک سند ارسال‌شده از کارپوشه.</summary>
+    [HttpPost("queue/{id:long}/inquire")]
+    public async Task<ActionResult<MoadianShopResult<MoadianQueueRowDto>>> Inquire(long id)
+    {
+        var row = await db.MoadianOutbox.FirstOrDefaultAsync(o => o.Id == id);
+        if (row is null) return NotFound(MoadianShopResult<MoadianQueueRowDto>.Fail("رکورد صف یافت نشد."));
+
+        var result = await MoadianShopInquiryService.InquireAsync(db, row);
+        var dto = await ToQueueRowAsync(row);
+        return Ok(result.Ok
+            ? MoadianShopResult<MoadianQueueRowDto>.Ok(dto, result.Message)
+            : MoadianShopResult<MoadianQueueRowDto>.Fail(result.Message));
+    }
+
+    /// <summary>استعلام گروهی اسناد ارسال‌شدهٔ شرکت فعال (حداکثر ۵۰ سند در هر فراخوانی).</summary>
+    [HttpPost("queue/inquire-all")]
+    public async Task<ActionResult<MoadianShopResult<MoadianShopQueueSummaryDto>>> InquireAll()
+    {
+        var (checkedCount, failed) = await MoadianShopInquiryService.InquirePendingAsync(db, db.ActiveCompanyId, 50);
+        return Ok(MoadianShopResult<MoadianShopQueueSummaryDto>.Ok(
+            await BuildQueueSummaryAsync(),
+            checkedCount == 0 ? "سندی برای استعلام نبود." : $"{checkedCount} سند استعلام شد (ناموفق: {failed})."));
+    }
+
+    /// <summary>استعلام وضعیت صورتحساب یک بستهٔ تجمیعی.</summary>
+    [HttpPost("batches/{id:int}/inquire")]
+    public async Task<ActionResult<MoadianShopResult<MoadianBatchRowDto>>> InquireBatch(int id)
+    {
+        var batch = await db.MoadianAggregateBatches.FirstOrDefaultAsync(b => b.Id == id);
+        if (batch is null) return NotFound(MoadianShopResult<MoadianBatchRowDto>.Fail("بسته یافت نشد."));
+        if (string.IsNullOrWhiteSpace(batch.ReferenceId))
+            return Ok(MoadianShopResult<MoadianBatchRowDto>.Fail("این بسته ارسال نشده است."));
+
+        // استعلام بسته با همان مسیر اسناد عضو انجام می‌شود (ReferenceId مشترک است).
+        var member = await db.MoadianOutbox.FirstOrDefaultAsync(o => o.AggregateBatchId == batch.Id);
+        if (member is null)
+            return Ok(MoadianShopResult<MoadianBatchRowDto>.Fail("سند عضوی برای این بسته یافت نشد."));
+
+        var result = await MoadianShopInquiryService.InquireAsync(db, member);
+        return Ok(MoadianShopResult<MoadianBatchRowDto>.Ok(ToBatchDto(batch), result.Message));
+    }
+
+    /// <summary>گزارش تطبیق فروش‌های فروشگاهی با ارسال‌های مؤدیان در یک بازه.</summary>
+    [HttpGet("reports/reconciliation")]
+    public async Task<ActionResult<MoadianShopResult<MoadianReconciliationReportDto>>> GetReconciliation(
+        [FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null)
+    {
+        var end = (to ?? DateTime.Today).Date.AddDays(1).AddTicks(-1);
+        var start = (from ?? end.AddDays(-30)).Date;
+
+        var sales = await db.Transactions.AsNoTracking()
+            .Where(t => t.Type == TransactionType.Sale && t.Date >= start && t.Date <= end)
+            .OrderBy(t => t.Date).ThenBy(t => t.Id)
+            .Select(t => new { t.Id, t.Number, t.Date, t.PartyId, t.Amount })
+            .ToListAsync();
+
+        var txIds = sales.Select(s => s.Id).ToList();
+        var rows = await db.MoadianOutbox.AsNoTracking()
+            .Where(o => o.SourceType == MoadianShopOutbox.SourceSale && o.Operation == MoadianShopOutbox.OpIssue
+                     && txIds.Contains(o.SourceId))
+            .ToListAsync();
+        var rowBySource = rows.GroupBy(r => r.SourceId).ToDictionary(g => g.Key, g => g.First());
+
+        var partyIds = sales.Where(s => s.PartyId != null).Select(s => s.PartyId!.Value).Distinct().ToList();
+        var partyNames = await db.Parties.AsNoTracking()
+            .Where(p => partyIds.Contains(p.Id)).Select(p => new { p.Id, p.Name }).ToListAsync();
+        var nameById = partyNames.ToDictionary(p => p.Id, p => p.Name);
+
+        var report = new MoadianReconciliationReportDto { From = start, To = end };
+
+        foreach (var sale in sales)
+        {
+            rowBySource.TryGetValue(sale.Id, out var row);
+            var status = row?.Status ?? "NotQueued";
+            var item = new MoadianReconciliationRowDto
+            {
+                TransactionId = sale.Id,
+                Number = sale.Number,
+                Date = sale.Date,
+                BuyerName = sale.PartyId is int pid && nameById.TryGetValue(pid, out var pn) ? pn : null,
+                Amount = sale.Amount,
+                QueueStatus = row is null ? null : row.Status,
+                ProviderStatus = row?.ProviderStatus,
+                ProviderStatusCode = row?.ProviderStatusCode,
+                ReferenceId = row?.ReferenceId,
+                Reason = row is null ? "این سند هیچ رکورد صفی ندارد."
+                    : status switch
+                    {
+                        MoadianShopOutbox.StatusDisabled => "ارسال این شرکت خاموش است.",
+                        MoadianShopOutbox.StatusSkippedBeforeCutover => "سند پیش از تاریخ برش است.",
+                        MoadianShopOutbox.StatusNeedsFix => row.LastError,
+                        MoadianShopOutbox.StatusFailed => row.LastError,
+                        _ => null
+                    }
+            };
+            report.Rows.Add(item);
+
+            report.TotalCount++;
+            report.TotalAmount += sale.Amount;
+            report.CountByStatus.TryGetValue(status, out var c);
+            report.CountByStatus[status] = c + 1;
+            report.AmountByStatus.TryGetValue(status, out var a);
+            report.AmountByStatus[status] = a + sale.Amount;
+
+            if (item.IsSent) { report.SentCount++; report.SentAmount += sale.Amount; }
+            else { report.UnsentCount++; report.UnsentAmount += sale.Amount; }
+        }
+
+        return Ok(MoadianShopResult<MoadianReconciliationReportDto>.Ok(report));
+    }
+
+    /// <summary>سلامت صف و ارسال برای پایش روزانه.</summary>
+    [HttpGet("health")]
+    public async Task<ActionResult<MoadianShopResult<MoadianShopHealthDto>>> GetHealth()
+    {
+        var settings = await db.MoadianSettings.AsNoTracking().FirstOrDefaultAsync(s => s.CompanyId == db.ActiveCompanyId);
+        var cpInfo = await CurrentCpInfoAsync();
+        var q = db.MoadianOutbox.AsNoTracking();
+        var now = DateTime.Now;
+
+        var health = new MoadianShopHealthDto
+        {
+            SenderEnabled = settings?.SenderEnabled ?? false,
+            InquiryEnabled = settings?.InquiryEnabled ?? true,
+            CpInfoName = cpInfo?.PersianName,
+            HasConnection = cpInfo is not null && await db.ConnectInfos.AsNoTracking()
+                .AnyAsync(c => !c.IsDelete && c.CpInfo == cpInfo.Id && c.PrivateKeyPath != null && c.TaxMemoryID != null),
+
+            Pending = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusPending),
+            AwaitingAggregate = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusAwaitingAggregate),
+            NeedsFix = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusNeedsFix),
+            Failed = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusFailed),
+            Sent = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSent),
+            SentLast24h = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSent && o.SentAt > now.AddHours(-24)),
+            StuckSending = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSending && o.LastAttemptAt < now.AddMinutes(-15)),
+
+            OldestPendingAt = await q.Where(o => o.Status == MoadianShopOutbox.StatusPending)
+                .MinAsync(o => (DateTime?)o.CreatedAt),
+            LastSentAt = await q.Where(o => o.SentAt != null).MaxAsync(o => o.SentAt),
+            LastInquiredAt = await q.Where(o => o.InquiredAt != null).MaxAsync(o => o.InquiredAt),
+
+            RejectedByBuyer = await q.CountAsync(o => o.ProviderStatusCode == "8"),
+            RejectedWithError = await q.CountAsync(o => o.ProviderStatusCode == "5"),
+            Confirmed = await q.CountAsync(o => o.ProviderStatusCode == "7"),
+
+            OpenBatches = await db.MoadianAggregateBatches.AsNoTracking()
+                .CountAsync(b => b.Status == MoadianBatchStatus.Open),
+            OldestOpenBatchDate = await db.MoadianAggregateBatches.AsNoTracking()
+                .Where(b => b.Status == MoadianBatchStatus.Open)
+                .MinAsync(b => (DateTime?)b.BatchDate)
+        };
+
+        return Ok(MoadianShopResult<MoadianShopHealthDto>.Ok(health));
+    }
 
     // ==================== نگاشت کالا و طرف حساب ====================
 
@@ -669,7 +833,12 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
             BuyerName = buyer,
             InvoiceAmount = row.InvoiceAmount,
             IssueCount = row.IssueCount,
-            LastError = row.LastError
+            LastError = row.LastError,
+            SentAt = row.SentAt,
+            InquiredAt = row.InquiredAt,
+            ProviderStatus = row.ProviderStatus,
+            ProviderStatusCode = row.ProviderStatusCode,
+            ReferenceId = row.ReferenceId
         };
     }
 
@@ -755,6 +924,8 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         SenderEnabled = s.SenderEnabled,
         MaxAttempts = s.MaxAttempts,
         SendIntervalSeconds = s.SendIntervalSeconds,
-        AutoCreateTaxGoods = s.AutoCreateTaxGoods
+        AutoCreateTaxGoods = s.AutoCreateTaxGoods,
+        InquiryEnabled = s.InquiryEnabled,
+        InquiryIntervalMinutes = s.InquiryIntervalMinutes
     };
 }

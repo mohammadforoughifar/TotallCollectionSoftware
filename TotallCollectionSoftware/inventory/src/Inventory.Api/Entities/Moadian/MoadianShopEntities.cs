@@ -50,6 +50,14 @@ public class MoadianSettings : ICompanyOwned
     /// <summary>اگر قلم اطلاعات پایهٔ مؤدیان برای کالا نبود، خودکار ساخته شود.</summary>
     public bool AutoCreateTaxGoods { get; set; } = true;
 
+    // ---------- فاز ۵: استعلام وضعیت ----------
+
+    /// <summary>استعلام دوره‌ای وضعیت اسناد ارسال‌شده از کارپوشه (فقط خواندن).</summary>
+    public bool InquiryEnabled { get; set; } = true;
+
+    /// <summary>فاصلهٔ استعلام (دقیقه).</summary>
+    public int InquiryIntervalMinutes { get; set; } = 60;
+
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
 }
 
@@ -120,6 +128,17 @@ public class MoadianOutbox : ICompanyOwned
 
     /// <summary>شناسهٔ مالیاتی صورتحساب مرجع (برای برگشت از فروش/اصلاحی).</summary>
     [MaxLength(32)] public string? ReferenceTaxId { get; set; }
+
+    // ---------- فاز ۵: وضعیت برگشتی سامانه ----------
+
+    /// <summary>وضعیت خام برگشتی سامانه: SUCCESS | PENDING | IN_PROGRESS | SYSTEM_CONFIRM | REJECT | FAILED</summary>
+    [MaxLength(32)] public string? ProviderStatus { get; set; }
+
+    /// <summary>کد وضعیت محلی معادل (۲ در انتظار بررسی، ۴ در انتظار واکنش، ۵ خطا، ۷ تأیید، ۸ رد).</summary>
+    [MaxLength(8)] public string? ProviderStatusCode { get; set; }
+
+    public DateTime? InquiredAt { get; set; }
+    public int InquiryAttempts { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? SentAt { get; set; }

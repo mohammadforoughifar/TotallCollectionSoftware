@@ -23,6 +23,13 @@ public interface IMoadianShopService
     Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> CloseTodayBatchAsync();
     Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> CloseBatchAsync(int id);
     Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> SendBatchAsync(int id);
+    Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> InquireBatchAsync(int id);
+
+    // ---------- فاز ۵: استعلام، تطبیق و سلامت ----------
+    Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> InquireAsync(long id);
+    Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> InquireAllAsync();
+    Task<MoadianReconciliationReportDto?> GetReconciliationAsync(DateTime? from = null, DateTime? to = null);
+    Task<MoadianShopHealthDto?> GetHealthAsync();
 
     // ---------- فاز ۲: نگاشت ----------
     Task<MoadianShopLookupsDto?> GetLookupsAsync();
@@ -116,6 +123,35 @@ public class MoadianShopService(IApiClient api) : IMoadianShopService
         var res = await api.PostAsync<MoadianShopResult<MoadianBatchRowDto>>($"{Base}/batches/{id}/send");
         return (res?.Success == true, res?.Message, res?.Data);
     }
+
+    public async Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> InquireBatchAsync(int id)
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianBatchRowDto>>($"{Base}/batches/{id}/inquire");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> InquireAsync(long id)
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianQueueRowDto>>($"{Base}/queue/{id}/inquire");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> InquireAllAsync()
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianShopQueueSummaryDto>>($"{Base}/queue/inquire-all");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
+    public async Task<MoadianReconciliationReportDto?> GetReconciliationAsync(DateTime? from = null, DateTime? to = null)
+    {
+        var query = $"{Base}/reports/reconciliation";
+        if (from.HasValue) query += $"?from={from.Value:yyyy-MM-dd}";
+        if (to.HasValue) query += (from.HasValue ? "&" : "?") + $"to={to.Value:yyyy-MM-dd}";
+        return (await api.GetAsync<MoadianShopResult<MoadianReconciliationReportDto>>(query))?.Data;
+    }
+
+    public async Task<MoadianShopHealthDto?> GetHealthAsync()
+        => (await api.GetAsync<MoadianShopResult<MoadianShopHealthDto>>($"{Base}/health"))?.Data;
 
     public async Task<MoadianShopLookupsDto?> GetLookupsAsync()
         => (await api.GetAsync<MoadianShopResult<MoadianShopLookupsDto>>($"{Base}/lookups"))?.Data;

@@ -304,6 +304,35 @@ public static class MoadianShopSender
     }
 
     /// <summary>
+    /// کار دلخواهی را زیر قفل سراسری SDK اجرا می‌کند. استعلام وضعیت هم باید از همین قفل
+    /// استفاده کند، چون SDK یک نمونهٔ سراسری است و Init شرکت دیگر، کلید قبلی را باطل می‌کند.
+    /// </summary>
+    internal static async Task<T> WithSdkLockAsync<T>(Func<Task<T>> action)
+    {
+        await SdkGate.WaitAsync();
+        try { return await action(); }
+        finally { SdkGate.Release(); }
+    }
+
+    /// <summary>راه‌اندازی SDK با کلید همین شرکت. خروجی null یعنی موفق.</summary>
+    internal static string? InitSdk(ConnectInfo connection, string keyPath)
+    {
+        try
+        {
+            TaxApiService.Instance.Init(
+                connection.TaxMemoryID!.Trim(),
+                new Pkcs8SignatoryConfig(keyPath, null),
+                new NormalProperties(ClientType.SELF_TSP),
+                connection.WebServiceAddress!);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"مقداردهی اولیهٔ SDK ناموفق بود: {ex.Message}";
+        }
+    }
+
+    /// <summary>
     /// ارسال یک «پیش‌نویس» با رکورد صورتحساب آماده — برای بستهٔ تجمیعی که عضو صفِ تکی نیست.
     /// قفل سراسری SDK این‌جا هم گرفته می‌شود.
     /// </summary>

@@ -121,6 +121,24 @@ else if (_model is not null)
                         </div>
                     </div>
 
+                    <hr />
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="mds-inquiry" @bind="_model.InquiryEnabled">
+                                <label class="form-check-label" for="mds-inquiry">
+                                    استعلام خودکار وضعیت از کارپوشه
+                                    <div class="small text-muted">فقط خواندن؛ هیچ ارسالی نمی‌کند. وضعیت تأیید/رد خریدار و خطاها را هم‌گام می‌کند.</div>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">فاصلهٔ استعلام (دقیقه)</label>
+                            <input type="number" class="form-control" min="5" max="720" @bind="_model.InquiryIntervalMinutes" />
+                        </div>
+                    </div>
+
                     <div class="mt-4 d-flex gap-2">
                         <button class="btn btn-primary" disabled="@_saving" @onclick="SaveAsync">
                             @if (_saving) { <span class="spinner-border spinner-border-sm me-2"></span> }
