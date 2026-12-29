@@ -95,10 +95,11 @@ class RepairReceiptPaperContracts(unittest.TestCase):
             for state in ('warranty', 'no-warranty'):
                 html = (PREVIEW / f'receipt-{state}-{width}mm.html').read_text(encoding='utf-8')
                 markers = [
-                    '<section class="party">', '<div class="devices">',
+                    '<section class="meta"', '<div class="devices">',
                     '<h2>شرح خدمات و قطعات</h2>', '<div class="delivered">',
                     '<section class="grand-total">',
                 ]
+                self.assertNotIn('<section class="party">', html)
                 if state == 'warranty':
                     markers.append('<div class="terms warranty-terms">')
                 else:
