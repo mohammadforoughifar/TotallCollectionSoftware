@@ -1199,7 +1199,7 @@ else
     /// <summary>شناسهٔ سندی که همین حالا در حال آماده‌سازی چاپ است (برای نمایش اسپینر و جلوگیری از کلیک دوباره).</summary>
     private int printingId;
     private int moadianSendingId;
-    private bool CanSendToMoadian => Auth.IsAdmin || Auth.CanSee("Moadian");
+    private bool CanSendToMoadian => Auth.IsAdmin || Auth.Has("MoadianShop.Send") || Auth.Has("MoadianShop.View");
 
     /// <summary>ارسال دستی همین فاکتور به مؤدیان (حالت «ارسال با دکمه»).</summary>
     private async Task SendToMoadianAsync(Order order)

@@ -561,7 +561,7 @@
         // می‌سازد، پس همیشه با منو یکی است.
         new() { Title = "فروشگاهی کایر — دسترسی هر بخش (خرید، فروش، بیجک، تعمیرات، تسویه، اطلاعات پایه و گزارش‌ها)", Icon = "bi-shop", Modules = new[] { ShopSections.Module } },
 
-        new() { Title = "فروشگاهی کایر — فروش، مالی و مودیان", Icon = "bi-cash-coin", Modules = new[] { "Orders", "GoodsIssues", "Expenses", "Parties", "Customers", "Suppliers", "SalesVisit", "Moadian", "ShopGuide" } },
+        new() { Title = "فروشگاهی کایر — فروش، مالی و مودیان", Icon = "bi-cash-coin", Modules = new[] { "Orders", "GoodsIssues", "Expenses", "Parties", "Customers", "Suppliers", "SalesVisit", "Moadian", "MoadianShop", "ShopGuide" } },
 
         new() { Title = "معرف‌ها و پنل معرف", Icon = "bi-person-badge", Modules = new[] { "Referrers", "ReferrerWallets", "ReferrerPanel" } },
         new() { Title = "اطلاعات پایه و انبار", Icon = "bi-box-seam", Modules = new[] { "Products", "Stock", "Warehouses", "SystemCompanies", "SystemDepartments" } },
@@ -608,6 +608,7 @@
         ["Suppliers"] = "تأمین‌کنندگان",
         ["SalesVisit"] = "فروش و ویزیتوری (سفارش میدانی)",
         ["Moadian"] = "مودیان تیسا (صورتحساب الکترونیکی)",
+        ["MoadianShop"] = "پل فروشگاهی ← مؤدیان (ارسال فروش فروشگاه به سامانه)",
         ["ShopGuide"] = "راهنمای فروشگاهی کایر (فقط مشاهده)",
         ["Expenses"] = "هزینه‌ها",
         ["Dollar"] = "دلار (ارز) — مشاهده، ثبت، ویرایش، حذف، خروجی",
@@ -773,6 +774,13 @@
         ["Moadian.InvoiceSend"] = "ارسال صورتحساب به سامانه مودیان",
         ["Moadian.InvoiceStatus"] = "به‌روزرسانی وضعیت ارسال",
         ["Moadian.InvoiceInquiry"] = "استعلام وضعیت و مشاهده خطاها",
+        // ---------- پل فروشگاهی ← مؤدیان — مستقل از صورتحساب دستی ----------
+        ["MoadianShop.View"] = "مشاهدهٔ صف ارسال، پیش‌نمایش و وضعیت اسناد فروشگاهی",
+        ["MoadianShop.Settings"] = "تنظیمات ارسال فروشگاهی (سوئیچ، حالت خودکار/با دکمه، تاریخ برش، فاصلهٔ استعلام)",
+        ["MoadianShop.Maps"] = "نقشهٔ نگاشت کالا، واحد سنجش و طرف حساب فروشگاهی",
+        ["MoadianShop.Send"] = "ارسال به مؤدیان: تک‌سند، دکمهٔ ارسال از روی فاکتور و بستهٔ تجمیعی",
+        ["MoadianShop.Inquiry"] = "استعلام وضعیت اسناد از کارپوشه",
+        ["MoadianShop.Reports"] = "گزارش تطبیق فروش‌ها و داشبورد سلامت صف",
         // دستور کار و بخش پروژهٔ آن — معنای اکشن‌ها با CRUD عمومی فرق دارد
         ["WorkOrders.View"] = "مشاهدهٔ دستور کار و نمایش در منو",
         ["WorkOrders.Create"] = "ساخت دستور کار (حداقل برای خود)",

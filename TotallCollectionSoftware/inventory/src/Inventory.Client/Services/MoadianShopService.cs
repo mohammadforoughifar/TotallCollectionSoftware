@@ -33,6 +33,7 @@ public interface IMoadianShopService
     Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> InquireAllAsync();
     Task<MoadianReconciliationReportDto?> GetReconciliationAsync(DateTime? from = null, DateTime? to = null);
     Task<MoadianShopHealthDto?> GetHealthAsync();
+    Task<MoadianShopLinkStatusDto?> GetLinkStatusAsync();
 
     // ---------- فاز ۲: نگاشت ----------
     Task<MoadianShopLookupsDto?> GetLookupsAsync();
@@ -158,6 +159,9 @@ public class MoadianShopService(IApiClient api) : IMoadianShopService
         if (to.HasValue) query += (from.HasValue ? "&" : "?") + $"to={to.Value:yyyy-MM-dd}";
         return (await api.GetAsync<MoadianShopResult<MoadianReconciliationReportDto>>(query))?.Data;
     }
+
+    public async Task<MoadianShopLinkStatusDto?> GetLinkStatusAsync()
+        => (await api.GetAsync<MoadianShopResult<MoadianShopLinkStatusDto>>($"{Base}/link-status"))?.Data;
 
     public async Task<MoadianShopHealthDto?> GetHealthAsync()
         => (await api.GetAsync<MoadianShopResult<MoadianShopHealthDto>>($"{Base}/health"))?.Data;

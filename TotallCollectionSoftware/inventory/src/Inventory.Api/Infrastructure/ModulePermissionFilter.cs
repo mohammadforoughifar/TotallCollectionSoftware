@@ -70,7 +70,43 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
             ["Orders.ReturnChequeOrder"] = new("Orders", "Update"),
             ["Orders.RefundCredit"] = new("Orders", "Update"),
             ["Orders.AllocateCredit"] = new("Orders", "Update"),
-            ["Orders.CancelChequeOrder"] = new("Orders", "Delete")
+            ["Orders.CancelChequeOrder"] = new("Orders", "Delete"),
+
+            // ================== پل فروشگاهی ← مؤدیان (ماژول MoadianShop) ==================
+            // خواندنِ صف/پیش‌نمایش/فهرست‌ها = View (قاعدهٔ GET). این‌ها سطح دقیق‌تری دارند:
+            ["MoadianShop.SaveSettings"] = new("MoadianShop", "Settings"),
+
+            // اعتبارسنجی و انتخاب حالت، بخشی از آماده‌سازی ارسال است
+            ["MoadianShop.Validate"] = new("MoadianShop", "Send"),
+            ["MoadianShop.ValidateAll"] = new("MoadianShop", "Send"),
+            ["MoadianShop.SetMode"] = new("MoadianShop", "Send"),
+
+            // ارسال (تک‌سند، از روی فاکتور، و بستهٔ تجمیعی)
+            ["MoadianShop.SendNow"] = new("MoadianShop", "Send"),
+            ["MoadianShop.SendSale"] = new("MoadianShop", "Send"),
+            ["MoadianShop.SendBatch"] = new("MoadianShop", "Send"),
+            ["MoadianShop.CloseBatch"] = new("MoadianShop", "Send"),
+            ["MoadianShop.CloseTodayBatch"] = new("MoadianShop", "Send"),
+
+            // استعلام وضعیت از کارپوشه (فقط خواندن از سامانه)
+            ["MoadianShop.Inquire"] = new("MoadianShop", "Inquiry"),
+            ["MoadianShop.InquireAll"] = new("MoadianShop", "Inquiry"),
+            ["MoadianShop.InquireBatch"] = new("MoadianShop", "Inquiry"),
+
+            // گزارش تطبیق و داشبورد سلامت
+            ["MoadianShop.GetReconciliation"] = new("MoadianShop", "Reports"),
+            ["MoadianShop.GetHealth"] = new("MoadianShop", "Reports"),
+
+            // نگاشت کالا/طرف حساب و کشویی‌های اطلاعات پایهٔ مؤدیان
+            ["MoadianShop.GetLookups"] = new("MoadianShop", "Maps"),
+            ["MoadianShop.GetGoodsMaps"] = new("MoadianShop", "Maps"),
+            ["MoadianShop.SaveGoodsMap"] = new("MoadianShop", "Maps"),
+            ["MoadianShop.GetPartyMaps"] = new("MoadianShop", "Maps"),
+            ["MoadianShop.SavePartyMap"] = new("MoadianShop", "Maps"),
+            ["MoadianShop.AutoLink"] = new("MoadianShop", "Maps"),
+
+            // وضعیت اتصال/سال مالی (خواندنی، از ماژول مؤدیان)
+            ["MoadianShop.GetLinkStatus"] = new("MoadianShop", "View")
         };
 
     public ModulePermissionFilter(IEffectivePermissions permissions, AppDbContext db, string module, string readAction)

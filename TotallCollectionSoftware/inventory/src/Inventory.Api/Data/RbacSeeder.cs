@@ -120,6 +120,13 @@ public static class RbacSeeder
         // Connection: اتصال/حافظه مالیاتی/کلید | Goods: کالا/خدمت | Units: واحد | Customers: مشتری
         // InvoiceCreate/Update/Delete/Send/Preview/Status/Inquiry: چرخهٔ صورتحساب | Diagnose: عیب‌یابی
         ["Moadian"] = new[] { "View", "Company", "FiscalYear", "Connection", "Goods", "Units", "Customers", "InvoiceCreate", "InvoiceUpdate", "InvoiceDelete", "InvoiceSend", "InvoicePreview", "InvoiceStatus", "InvoiceInquiry", "Diagnose" },
+        // ================== پل فروشگاهی ← مؤدیان ==================
+        // View: مشاهدهٔ صف/پیش‌نمایش | Settings: تنظیمات ارسال شرکت | Maps: نقشهٔ نگاشت کالا و طرف حساب
+        // Send: ارسال دستی/بستهٔ تجمیعی و اعتبارسنجی | Inquiry: استعلام وضعیت از کارپوشه
+        // Reports: گزارش تطبیق و داشبورد سلامت صف
+        // توجه: این مجوزها مستقل از مجوزهای ماژول «Moadian» (صورتحساب دستی) هستند تا مدیر
+        // بتواند فقط «اتصال فروشگاهی به مؤدیان» را به نقش بدهد، بدون دادن کل ماژول مؤدیان.
+        ["MoadianShop"] = new[] { "View", "Settings", "Maps", "Send", "Inquiry", "Reports" },
         // ShopGuide: راهنمای کاربری «سامانه فروشگاهی» — فقط مشاهده (بدون دسترسی به اسناد)
         ["ShopGuide"] = new[] { "View" },
         // ================== ماژول انبارگردانی و بارکد ==================
@@ -348,6 +355,12 @@ public static class RbacSeeder
 
             Console.WriteLine($"[RBAC] {newPermissions.Count} پرمیشن جدید اضافه شد (داشبوردها/گزارش‌ها/معرف).");
         }
+
+        // ================== مهاجرت پل فروشگاهی ← مؤدیان ==================
+        // تا پیش از افزودن ماژول MoadianShop، صفحه‌های پل فروشگاهی با «دسترسی کامل مؤدیان»
+        // (داشتن هر ۱۵ سطح ماژول Moadian) باز می‌شدند. برای اینکه ارتقا دسترسی کسی را نشکند،
+        // همان نقش‌ها یک‌بار همهٔ سطوح MoadianShop را می‌گیرند؛ از این پس مدیریت آن صریح است.
+        await GrantShopBridgeToFullMoadianRolesAsync(db);
 
         // ================== مهاجرت مودیان: تفکیک مجوزهای قدیمی به جدید ==================
         // نگاشت قدیم → جدید (برای DBهای موجود که قبلاً با ۸ مجوز مودیان کار می‌کردند)
@@ -705,6 +718,55 @@ public static class RbacSeeder
     /// اطمینان قابل پاک‌سازی است. رخدادِ migration در لاگ ثبت می‌شود تا انتخاب‌های
     /// صریح بعدی مدیر دوباره حذف نشوند.
     /// </summary>
+    /// <summary>
+    /// نقش‌هایی که «دسترسی کامل مؤدیان» دارند (هر ۱۵ سطح ماژول Moadian) یک‌بار همهٔ سطوح
+    /// <c>MoadianShop</c> را می‌گیرند تا افزودن مجوز تازه، دسترسی موجود را قطع نکند.
+    /// نقش‌های محدود (مثلاً فقط InvoiceSend) چیزی نمی‌گیرند و مدیر باید صریح تیک بزند.
+    /// </summary>
+    private static async Task GrantShopBridgeToFullMoadianRolesAsync(AppDbContext db)
+    {
+        var levels = new[] { "View", "Company", "FiscalYear", "Connection", "Goods", "Units", "Customers",
+            "InvoiceCreate", "InvoiceUpdate", "InvoiceDelete", "InvoiceSend", "InvoicePreview",
+            "InvoiceStatus", "InvoiceInquiry", "Diagnose" };
+
+        var shopPerms = await db.Permissions.Where(p => p.Module == "MoadianShop").ToListAsync();
+        if (shopPerms.Count == 0) return;
+
+        var moadianPerms = await db.Permissions.Where(p => p.Module == "Moadian").ToListAsync();
+        var levelIds = moadianPerms.Where(p => levels.Contains(p.Action)).Select(p => p.Id).ToHashSet();
+        if (levelIds.Count == 0) return;
+
+        var grants = await db.RolePermissions
+            .Where(rp => rp.Permission.Module == "Moadian" || rp.Permission.Module == "MoadianShop")
+            .Select(rp => new { rp.RoleId, rp.PermissionId, rp.Permission.Module })
+            .ToListAsync();
+
+        var fullRoleIds = grants
+            .Where(g => g.Module == "Moadian" && levelIds.Contains(g.PermissionId))
+            .GroupBy(g => g.RoleId)
+            .Where(g => g.Select(x => x.PermissionId).Distinct().Count() == levelIds.Count)
+            .Select(g => g.Key)
+            .ToList();
+        if (fullRoleIds.Count == 0) return;
+
+        var added = 0;
+        foreach (var roleId in fullRoleIds)
+        {
+            var owned = grants.Where(g => g.RoleId == roleId && g.Module == "MoadianShop")
+                .Select(g => g.PermissionId).ToHashSet();
+            foreach (var perm in shopPerms.Where(p => !owned.Contains(p.Id)))
+            {
+                db.RolePermissions.Add(new RolePermission { RoleId = roleId, PermissionId = perm.Id });
+                added++;
+            }
+        }
+        if (added > 0)
+        {
+            await db.SaveChangesAsync();
+            Console.WriteLine($"[RBAC] {added} مجوز «پل فروشگاهی ← مؤدیان» به نقش‌های دارای دسترسی کامل مؤدیان داده شد.");
+        }
+    }
+
     private static async Task RemoveFormerImplicitPermissionsFromMoadianOnlyRolesAsync(AppDbContext db)
     {
         const string migrationAction = "MoadianImplicitAccessCleanupV1";
