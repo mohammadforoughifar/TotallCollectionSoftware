@@ -5,6 +5,8 @@ using TaxCollectData.Library.Abstraction;
 using TaxCollectData.Library.Business;
 using TaxCollectData.Library.Dto.Config;
 using TaxCollectData.Library.Dto.Content;
+using TaxCollectData.Library.Dto.Properties;
+using TaxCollectData.Library.Enums;
 
 namespace Inventory.Api.Services.Moadian;
 

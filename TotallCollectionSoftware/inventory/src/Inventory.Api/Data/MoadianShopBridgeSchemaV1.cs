@@ -55,6 +55,7 @@ BEGIN
         [LastError] nvarchar(1000) NULL,
         [ReferenceId] nvarchar(64) NULL,
         [TaxId] nvarchar(32) NULL,
+        [MoadianInvoiceId] int NULL,
         [UsedGenericServiceCode] bit NOT NULL CONSTRAINT DF_MoadianOutbox_Generic DEFAULT(0),
         [CreatedAt] datetime2 NOT NULL CONSTRAINT DF_MoadianOutbox_Created DEFAULT(GETDATE()),
         [SentAt] datetime2 NULL
@@ -67,6 +68,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE [object_id]=OBJECT_ID(N'dbo.Moadi
     EXEC(N'CREATE INDEX [IX_MoadianOutbox_Queue] ON [dbo].[MoadianOutbox]([Status],[NextAttemptAt]) INCLUDE([CompanyId],[CreatedAt]);');
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE [object_id]=OBJECT_ID(N'dbo.MoadianOutbox') AND [name]=N'IX_MoadianOutbox_Company')
     EXEC(N'CREATE INDEX [IX_MoadianOutbox_Company] ON [dbo].[MoadianOutbox]([CompanyId],[Status]);');
+IF OBJECT_ID(N'dbo.MoadianOutbox', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.MoadianOutbox', N'MoadianInvoiceId') IS NULL
+    ALTER TABLE dbo.MoadianOutbox ADD MoadianInvoiceId int NULL;
 ");
 
         // ستون‌های وضعیت روی خود سند فروشگاهی — تا فهرست فاکتورها بدون join نشان بدهد.
@@ -110,6 +113,7 @@ CREATE TABLE IF NOT EXISTS MoadianOutbox (
     LastError TEXT NULL,
     ReferenceId TEXT NULL,
     TaxId TEXT NULL,
+    MoadianInvoiceId INTEGER NULL,
     UsedGenericServiceCode INTEGER NOT NULL DEFAULT(0),
     CreatedAt TEXT NOT NULL DEFAULT (datetime('now')),
     SentAt TEXT NULL
@@ -118,6 +122,8 @@ CREATE TABLE IF NOT EXISTS MoadianOutbox (
         await SafeAsync(db, "CREATE INDEX IF NOT EXISTS IX_MoadianOutbox_Queue ON MoadianOutbox (Status, NextAttemptAt);");
         await SafeAsync(db, "CREATE INDEX IF NOT EXISTS IX_MoadianOutbox_Company ON MoadianOutbox (CompanyId, Status);");
 
+        if (!await ColumnExistsAsync(db, "MoadianOutbox", "MoadianInvoiceId"))
+            await SafeAsync(db, "ALTER TABLE MoadianOutbox ADD COLUMN MoadianInvoiceId INTEGER NULL;");
         if (!await ColumnExistsAsync(db, "Transactions", "MoadianStatus"))
             await SafeAsync(db, "ALTER TABLE Transactions ADD COLUMN MoadianStatus TEXT NULL;");
         if (!await ColumnExistsAsync(db, "Transactions", "MoadianInvoiceId"))

@@ -58,7 +58,7 @@ public sealed class BackupPlansController : ControllerBase
     {
         SqlServerInfo info;
         try { info = await _runner.DetectAsync(); }
-        catch (Exception ex)
+        catch (Exception)
         {
             return Ok(new BackupEnvironmentDto
             {
