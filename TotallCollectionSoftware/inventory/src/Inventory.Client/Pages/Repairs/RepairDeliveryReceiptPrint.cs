@@ -48,19 +48,15 @@ public static class RepairDeliveryReceiptPrint
         sb.Append("</div></div>")
             .Append("<div class=\"invoice-stamp document-heading\"><span>فیش تحویل دستگاه</span><strong>").Append(Esc(repair.Number)).Append("</strong></div></header>");
 
-        // ---------- مشخصات پذیرش و ترخیص ----------
+        // ---------- مشخصات پذیرش، ترخیص و تحویل‌گیرنده ----------
         sb.Append("<section class=\"meta\" aria-label=\"اطلاعات پذیرش و تحویل\">");
         Meta(sb, "تاریخ و ساعت پذیرش", repair.ReceivedAt.ToFaDateTime().FaDigits());
         Meta(sb, "تاریخ تحویل دستگاه", deliveryDate.ToFaDateTime().FaDigits());
         Meta(sb, "وضعیت", repair.DeliveredAt.HasValue ? "تحویل شده" : "آماده تحویل");
-        sb.Append("</section>");
-
-        // ---------- مشتری ----------
-        sb.Append("<section class=\"party\"><div class=\"party-icon\">م</div><div class=\"party-info\"><div class=\"eyebrow\">تحویل‌گیرنده / صاحب دستگاه</div><strong>")
-            .Append(Esc(repair.PartyName ?? "مشتری")).Append("</strong>");
+        Meta(sb, "تحویل‌گیرنده", repair.PartyName ?? "مشتری");
         if (!string.IsNullOrWhiteSpace(phone))
-            sb.Append("<span class=\"phone\" dir=\"ltr\">").Append(Esc(phone)).Append("</span>");
-        sb.Append("</div></section>");
+            Meta(sb, "شماره تحویل‌گیرنده", phone, true);
+        sb.Append("</section>");
 
         // ---------- بخش ۱: دستگاه‌ها و متعلقات ----------
         SectionHead(sb, 1, "دستگاه‌های تحویل‌شده", devices.Count.Num() + " دستگاه");
@@ -186,8 +182,9 @@ public static class RepairDeliveryReceiptPrint
         sb.Append("</div>");
     }
 
-    private static void Meta(StringBuilder sb, string label, string value)
-        => sb.Append("<div class=\"meta-item\"><span>").Append(Esc(label)).Append("</span><strong>").Append(Esc(value)).Append("</strong></div>");
+    private static void Meta(StringBuilder sb, string label, string value, bool ltr = false)
+        => sb.Append("<div class=\"meta-item\"><span>").Append(Esc(label)).Append("</span><strong")
+            .Append(ltr ? " dir=\"ltr\"" : "").Append(">").Append(Esc(value)).Append("</strong></div>");
 
     private static void SectionHead(StringBuilder sb, int step, string title, string sub)
         => sb.Append("<section class=\"section\"><div class=\"section-head\"><span class=\"step\">").Append(step.Num())
@@ -251,6 +248,8 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; margin:2mm 0; border-top:1px solid #111; border-bottom:1px solid #111; }
 .thermal .meta-item { display:block; padding:1mm; border:0; border-bottom:1px dotted #999; border-radius:0; background:transparent; }
 .thermal .meta-item:last-child { border-bottom:0; }
+.thermal .meta-item:last-child:nth-child(odd) { grid-column:1 / -1; }
+.thermal .meta-item:nth-last-child(-n+2) { border-bottom:0; }
 .thermal .meta-item span,.thermal .eyebrow { display:block; color:#333; font-size:11px; line-height:1.4; }
 .thermal .meta-item strong { display:block; margin-top:.5mm; color:#111; font-size:12px; font-weight:700; line-height:1.45; overflow-wrap:anywhere; }
 .thermal-58 .meta-item strong { font-size:11px; }

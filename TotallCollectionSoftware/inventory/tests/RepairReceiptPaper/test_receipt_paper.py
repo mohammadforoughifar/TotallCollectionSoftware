@@ -84,7 +84,7 @@ class RepairReceiptPaperContracts(unittest.TestCase):
     def test_delivery_sections_follow_thermal_receipt_order(self):
         builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
         builder_markers = (
-            'class=\\"party\\"', 'SectionHead(sb, 1,', 'SectionHead(sb, 2,',
+            'SectionHead(sb, 1,', 'SectionHead(sb, 2,',
             'class=\\"delivered\\"', 'class=\\"grand-total\\"',
             'class=\\"terms warranty-terms\\"', 'class=\\"terms declaration\\"',
             'class=\\"signatures\\"',
@@ -106,6 +106,12 @@ class RepairReceiptPaperContracts(unittest.TestCase):
                 markers.extend(('<div class="terms declaration">', '<section class="signatures">'))
                 positions = [html.index(marker) for marker in markers]
                 self.assertEqual(positions, sorted(positions), f'{state} {width}mm')
+
+    def test_recipient_is_merged_into_acceptance_meta(self):
+        builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
+        self.assertIn('Meta(sb, "تحویل‌گیرنده"', builder)
+        self.assertIn('Meta(sb, "شماره تحویل‌گیرنده", phone, true)', builder)
+        self.assertNotIn('تحویل‌گیرنده / صاحب دستگاه', builder)
 
     def test_compact_delivery_receipt_keeps_proof_and_shop_blocks(self):
         builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
