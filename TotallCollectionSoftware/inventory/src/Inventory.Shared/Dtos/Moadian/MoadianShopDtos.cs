@@ -59,3 +59,182 @@ public class MoadianShopResult<T>
     public static MoadianShopResult<T> Ok(T data, string? message = null) => new() { Success = true, Data = data, Message = message };
     public static MoadianShopResult<T> Fail(string message) => new() { Success = false, Message = message };
 }
+
+// ============================================================
+// فاز ۲ — پیش‌نمایش صورتحساب، اعتبارسنجی و نگاشت
+// ============================================================
+
+/// <summary>یک ایراد/هشدار اعتبارسنجی پیش از ارسال به مؤدیان.</summary>
+public class MoadianValidationIssue
+{
+    /// <summary>کد ماشینی ایراد (برای گروه‌بندی و تست خودکار).</summary>
+    public string Code { get; set; } = "";
+    /// <summary>Error = مانع ارسال | Warning = ارسال ممکن است ولی باید دیده شود.</summary>
+    public string Severity { get; set; } = "Error";
+    public string Message { get; set; } = "";
+    public int? LineNumber { get; set; }
+    public int? ProductId { get; set; }
+    public bool IsError => Severity == "Error";
+}
+
+/// <summary>یک ردیف صورتحساب پیشنهادی — با همان صورتحساب‌بندی مؤدیان.</summary>
+public class MoadianDraftLine
+{
+    public int LineId { get; set; }
+    public int ProductId { get; set; }
+    public int? GoodsOrServiceId { get; set; }
+    public string? Irc { get; set; }
+    public string Name { get; set; } = "";
+    public string? UnitCode { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal BeforeDiscount { get; set; }
+    public decimal Discount { get; set; }
+    public decimal AfterDiscount { get; set; }
+    public decimal VatRate { get; set; }
+    public decimal VatAmount { get; set; }
+    public decimal Total { get; set; }
+    public bool UsedGenericServiceCode { get; set; }
+}
+
+/// <summary>صورتحساب پیشنهادی که از سند فروشگاهی ساخته می‌شود (فاز ۲).</summary>
+public class MoadianDraftInvoice
+{
+    public int TransactionId { get; set; }
+    public string? ShopNumber { get; set; }
+    public DateTime Date { get; set; }
+    public string Subject { get; set; } = "فروش";
+    public int? CpInfoId { get; set; }
+    public string? CpInfoName { get; set; }
+    public string? SellerEconomicCode { get; set; }
+    public string? FiscalYearTitle { get; set; }
+    public int? NumberInvoice { get; set; }
+    public int? CustomerId { get; set; }
+    public string? BuyerName { get; set; }
+    public string? BuyerEconomicCode { get; set; }
+    public string? BuyerNationalId { get; set; }
+    public string? BuyerPersonType { get; set; }
+    /// <summary>کد inty — ۱ = الگوی اول (با افشای خریدار).</summary>
+    public int InvoiceType { get; set; } = 1;
+    public string PaymentType { get; set; } = "نقدی";
+    /// <summary>کد setm مؤدیان: ۱ نقدی، ۲ نسیه، ۳ نقدی و غیرنقدی.</summary>
+    public int SettlementType { get; set; } = 1;
+    public string? Description { get; set; }
+    public string SubmissionMode { get; set; } = "PerInvoice";
+
+    public List<MoadianDraftLine> Lines { get; set; } = new();
+    public decimal TotalBeforeDiscount { get; set; }
+    public decimal TotalDiscount { get; set; }
+    public decimal TotalAfterDiscount { get; set; }
+    public decimal TotalVat { get; set; }
+    public decimal TotalPayable { get; set; }
+
+    /// <summary>مبلغ سند در دفتر فروشگاهی — برای مقایسهٔ حسابرسی.</summary>
+    public decimal ShopAmount { get; set; }
+
+    public bool IsReady { get; set; }
+    public bool UsedGenericServiceCode { get; set; }
+    /// <summary>بیش از ۱۲ روز از تاریخ سند گذشته → نیازمند قاعدهٔ ماده ۹.</summary>
+    public bool NeedsArticle9 { get; set; }
+    public List<MoadianValidationIssue> Issues { get; set; } = new();
+}
+
+/// <summary>یک ردیف فهرست صف (بدون payload، برای صفحهٔ صف).</summary>
+public class MoadianQueueRowDto
+{
+    public long Id { get; set; }
+    public int SourceId { get; set; }
+    public string SourceType { get; set; } = "";
+    public string Operation { get; set; } = "";
+    public string SubmissionMode { get; set; } = "";
+    public string Status { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime? RefreshedAt { get; set; }
+    public string? ShopNumber { get; set; }
+    public DateTime? DocumentDate { get; set; }
+    public string? BuyerName { get; set; }
+    public decimal? InvoiceAmount { get; set; }
+    public int IssueCount { get; set; }
+    public string? LastError { get; set; }
+}
+
+/// <summary>یک کالای فروشگاهی با وضعیت نگاشتش به مؤدیان.</summary>
+public class MoadianGoodsMapRowDto
+{
+    public int ProductId { get; set; }
+    public string ProductName { get; set; } = "";
+    public string? ProductUnit { get; set; }
+    public bool IsService { get; set; }
+    public int? GoodsOrServiceId { get; set; }
+    public string? IrcCode { get; set; }
+    public string? UnitCode { get; set; }
+    public string? TaxName { get; set; }
+    /// <summary>map | product | goods | generic | none</summary>
+    public string IrcSource { get; set; } = "none";
+    public string UnitSource { get; set; } = "none";
+    public bool IsReady => IrcSource is not "none" && UnitSource is not "none";
+}
+
+/// <summary>یک طرف حساب فروشگاهی با وضعیت نگاشتش به مشتری مؤدیان.</summary>
+public class MoadianPartyMapRowDto
+{
+    public int PartyId { get; set; }
+    public string PartyName { get; set; } = "";
+    public string? Phone { get; set; }
+    public int? CustomerId { get; set; }
+    public string? EconomicCode { get; set; }
+    public string? NationalId { get; set; }
+    public string? PersonType { get; set; }
+    public string? PostalCode { get; set; }
+    /// <summary>map | party | customer | none</summary>
+    public string NationalIdSource { get; set; } = "none";
+    public bool IsReady { get; set; }
+}
+
+/// <summary>ورودی ذخیرهٔ نگاشت کالا.</summary>
+public class MoadianGoodsMapInput
+{
+    public int ProductId { get; set; }
+    public int? GoodsOrServiceId { get; set; }
+    public string? IrcCode { get; set; }
+    public string? UnitCode { get; set; }
+    public string? TaxName { get; set; }
+}
+
+/// <summary>ورودی ذخیرهٔ نگاشت طرف حساب.</summary>
+public class MoadianPartyMapInput
+{
+    public int PartyId { get; set; }
+    public int? CustomerId { get; set; }
+    public string? EconomicCode { get; set; }
+    public string? NationalId { get; set; }
+    public string? PersonType { get; set; }
+    public string? PostalCode { get; set; }
+    public string? TaxAddress { get; set; }
+}
+
+/// <summary>گزینه‌های اطلاعات پایهٔ مؤدیان برای کشویی‌های نگاشت.</summary>
+public class MoadianShopLookupsDto
+{
+    public List<MoadianLookupItem> Goods { get; set; } = new();
+    public List<MoadianLookupItem> Customers { get; set; } = new();
+    public List<MoadianLookupItem> Units { get; set; } = new();
+}
+
+public class MoadianLookupItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Code { get; set; }
+    public string? Extra { get; set; }
+}
+
+/// <summary>نتیجهٔ «پیوند خودکار» نگاشت‌ها.</summary>
+public class MoadianAutoLinkResultDto
+{
+    public int GoodsLinked { get; set; }
+    public int PartiesLinked { get; set; }
+    public int GoodsUnmatched { get; set; }
+    public int PartiesUnmatched { get; set; }
+    public string Message { get; set; } = "";
+}

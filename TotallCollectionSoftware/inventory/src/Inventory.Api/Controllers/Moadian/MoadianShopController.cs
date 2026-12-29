@@ -1,5 +1,6 @@
 using Inventory.Api.Data;
 using Inventory.Api.Services.Moadian;
+using Inventory.Shared;
 using Inventory.Shared.Dtos.Moadian;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -77,6 +78,498 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
             SenderActive = false
         };
         return Ok(MoadianShopResult<MoadianShopQueueSummaryDto>.Ok(summary));
+    }
+
+
+    // ==================== فاز ۲: فهرست صف، پیش‌نمایش و اعتبارسنجی ====================
+
+    /// <summary>فهرست رکوردهای صف با اطلاعات سند مبدأ (برای صفحهٔ صف).</summary>
+    [HttpGet("queue/list")]
+    public async Task<ActionResult<MoadianShopResult<List<MoadianQueueRowDto>>>> GetQueueList(
+        [FromQuery] string? status = null, [FromQuery] string? search = null, [FromQuery] int take = 100)
+    {
+        take = Math.Clamp(take, 1, 500);
+        var q = db.MoadianOutbox.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(status) && status != "all")
+            q = q.Where(o => o.Status == status);
+
+        var rows = await q.OrderByDescending(o => o.Id).Take(take).ToListAsync();
+        var sourceIds = rows.Select(r => r.SourceId).Distinct().ToList();
+        var txns = await db.Transactions.AsNoTracking()
+            .Where(t => sourceIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.Number, t.Date, t.PartyId })
+            .ToListAsync();
+        var txnById = txns.ToDictionary(t => t.Id);
+
+        var partyIds = txns.Where(t => t.PartyId != null).Select(t => t.PartyId!.Value).Distinct().ToList();
+        var partyNames = await db.Parties.AsNoTracking()
+            .Where(p => partyIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.Name })
+            .ToListAsync();
+        var partyNameById = partyNames.ToDictionary(p => p.Id, p => p.Name);
+
+        var list = rows.Select(o =>
+        {
+            txnById.TryGetValue(o.SourceId, out var txn);
+            string? buyer = o.BuyerName;
+            if (string.IsNullOrWhiteSpace(buyer) && txn?.PartyId is int pid && partyNameById.TryGetValue(pid, out var pn))
+                buyer = pn;
+            return new MoadianQueueRowDto
+            {
+                Id = o.Id,
+                SourceId = o.SourceId,
+                SourceType = o.SourceType,
+                Operation = o.Operation,
+                SubmissionMode = o.SubmissionMode,
+                Status = o.Status,
+                CreatedAt = o.CreatedAt,
+                RefreshedAt = o.RefreshedAt,
+                ShopNumber = txn?.Number,
+                DocumentDate = txn?.Date,
+                BuyerName = buyer,
+                InvoiceAmount = o.InvoiceAmount,
+                IssueCount = o.IssueCount,
+                LastError = o.LastError
+            };
+        })
+        .Where(r => string.IsNullOrWhiteSpace(search) ||
+                    (r.ShopNumber ?? "").Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    (r.BuyerName ?? "").Contains(search, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+        return Ok(MoadianShopResult<List<MoadianQueueRowDto>>.Ok(list));
+    }
+
+    /// <summary>پیش‌نمایش صورتحساب پیشنهادی برای یک رکورد صف (بدون ذخیره).</summary>
+    [HttpGet("queue/{id:long}/preview")]
+    public async Task<ActionResult<MoadianShopResult<MoadianDraftInvoice>>> Preview(long id, [FromQuery] string? mode = null)
+    {
+        var row = await db.MoadianOutbox.FirstOrDefaultAsync(o => o.Id == id);
+        if (row is null) return NotFound(MoadianShopResult<MoadianDraftInvoice>.Fail("رکورد صف یافت نشد."));
+
+        var draft = await MoadianQueueValidation.PreviewAsync(db, row, mode);
+        if (draft is null) return NotFound(MoadianShopResult<MoadianDraftInvoice>.Fail("سند مبدأ این رکورد یافت نشد."));
+        return Ok(MoadianShopResult<MoadianDraftInvoice>.Ok(draft));
+    }
+
+    /// <summary>اعتبارسنجی مجدد یک رکورد صف و ذخیرهٔ نتیجه (payload + ایرادها + وضعیت).</summary>
+    [HttpPost("queue/{id:long}/validate")]
+    public async Task<ActionResult<MoadianShopResult<MoadianDraftInvoice>>> Validate(long id)
+    {
+        var row = await db.MoadianOutbox.FirstOrDefaultAsync(o => o.Id == id);
+        if (row is null) return NotFound(MoadianShopResult<MoadianDraftInvoice>.Fail("رکورد صف یافت نشد."));
+
+        if (row.Status is MoadianShopOutbox.StatusDisabled or MoadianShopOutbox.StatusSkippedBeforeCutover)
+            return BadRequest(MoadianShopResult<MoadianDraftInvoice>.Fail(
+                "این سند به‌خاطر خاموش‌بودن ارسال یا تاریخ برش در صف نیست؛ ابتدا تنظیمات شرکت را اصلاح کنید."));
+
+        var draft = await MoadianQueueValidation.RefreshAsync(db, row);
+        if (draft is null) return NotFound(MoadianShopResult<MoadianDraftInvoice>.Fail("سند مبدأ این رکورد یافت نشد."));
+        return Ok(MoadianShopResult<MoadianDraftInvoice>.Ok(draft, row.Status));
+    }
+
+    /// <summary>
+    /// تغییر حالت ارسال همین سند (تک‌فاکتور ↔ تجمیعی) — تصمیم ADR-6: کاربر در هر سند انتخاب می‌کند.
+    /// پس از تغییر، اعتبارسنجی و وضعیت از نو محاسبه می‌شود.
+    /// </summary>
+    [HttpPost("queue/{id:long}/mode")]
+    public async Task<ActionResult<MoadianShopResult<MoadianDraftInvoice>>> SetMode(long id, [FromQuery] string mode)
+    {
+        var normalized = (mode ?? "").Trim();
+        if (normalized is not ("PerInvoice" or "Aggregate"))
+            return BadRequest(MoadianShopResult<MoadianDraftInvoice>.Fail("حالت ارسال باید PerInvoice یا Aggregate باشد."));
+
+        var row = await db.MoadianOutbox.FirstOrDefaultAsync(o => o.Id == id);
+        if (row is null) return NotFound(MoadianShopResult<MoadianDraftInvoice>.Fail("رکورد صف یافت نشد."));
+
+        if (row.Status is MoadianShopOutbox.StatusSent or MoadianShopOutbox.StatusSending or MoadianShopOutbox.StatusCancelled)
+            return BadRequest(MoadianShopResult<MoadianDraftInvoice>.Fail("این سند در وضعیت پایانی است و حالتش تغییر نمی‌کند."));
+
+        row.SubmissionMode = normalized;
+        var draft = await MoadianQueueValidation.RefreshAsync(db, row);
+        if (draft is null) return NotFound(MoadianShopResult<MoadianDraftInvoice>.Fail("سند مبدأ این رکورد یافت نشد."));
+        return Ok(MoadianShopResult<MoadianDraftInvoice>.Ok(draft,
+            normalized == "Aggregate" ? "حالت به تجمیعی تغییر کرد." : "حالت به تک‌فاکتور تغییر کرد."));
+    }
+
+    /// <summary>اعتبارسنجی گروهی همهٔ رکوردهای بازِ صف (حداکثر ۵۰۰ رکورد در هر فراخوانی).</summary>
+    [HttpPost("queue/validate-all")]
+    public async Task<ActionResult<MoadianShopResult<MoadianShopQueueSummaryDto>>> ValidateAll()
+    {
+        var rows = await db.MoadianOutbox
+            .Where(o => o.Status == MoadianShopOutbox.StatusPending
+                     || o.Status == MoadianShopOutbox.StatusAwaitingAggregate
+                     || o.Status == MoadianShopOutbox.StatusNeedsFix
+                     || o.Status == MoadianShopOutbox.StatusFailed)
+            .OrderBy(o => o.Id).Take(500).ToListAsync();
+
+        foreach (var row in rows)
+            await MoadianQueueValidation.RefreshAsync(db, row);
+
+        return Ok(MoadianShopResult<MoadianShopQueueSummaryDto>.Ok(
+            await BuildQueueSummaryAsync(), $"{rows.Count} رکورد اعتبارسنجی شد."));
+    }
+
+    // ==================== نگاشت کالا و طرف حساب ====================
+
+    /// <summary>اطلاعات پایهٔ مؤدیان برای کشویی‌های نگاشت.</summary>
+    [HttpGet("lookups")]
+    public async Task<ActionResult<MoadianShopResult<MoadianShopLookupsDto>>> GetLookups()
+    {
+        var cpInfo = await CurrentCpInfoAsync();
+        if (cpInfo is null) return NotFound(MoadianShopResult<MoadianShopLookupsDto>.Fail("خدمات‌دهندهٔ مؤدیان برای شرکت فعال تعریف نشده است."));
+
+        var goods = await db.GoodsOrServices.AsNoTracking()
+            .Where(g => !g.IsDelete && g.CpInfo == cpInfo.Id)
+            .OrderBy(g => g.Name).Take(2000)
+            .Select(g => new MoadianLookupItem { Id = g.Id, Name = g.Name ?? "", Code = g.UniqueIdentifier, Extra = g.UnitOfMeasurement })
+            .ToListAsync();
+
+        var customers = await db.Customers.AsNoTracking()
+            .Where(c => !c.IsDelete && c.CpInfoId == cpInfo.Id)
+            .OrderBy(c => c.Name).Take(2000)
+            .Select(c => new MoadianLookupItem { Id = c.Id, Name = c.Name ?? "", Code = c.NationalID, Extra = c.EconomicNumber })
+            .ToListAsync();
+
+        var units = await db.UnitOfMeasurements.AsNoTracking()
+            .Where(u => !u.IsDelete && (u.CpInfo == cpInfo.Id || u.CpInfo == null))
+            .OrderBy(u => u.Name).Take(500)
+            .Select(u => new MoadianLookupItem { Id = u.Id, Name = u.Name ?? "", Code = u.Code })
+            .ToListAsync();
+
+        return Ok(MoadianShopResult<MoadianShopLookupsDto>.Ok(new MoadianShopLookupsDto
+        {
+            Goods = goods, Customers = customers, Units = units
+        }));
+    }
+
+    /// <summary>فهرست کالاها با وضعیت نگاشت.</summary>
+    [HttpGet("maps/goods")]
+    public async Task<ActionResult<MoadianShopResult<List<MoadianGoodsMapRowDto>>>> GetGoodsMaps(
+        [FromQuery] string? search = null, [FromQuery] bool onlyNotReady = false, [FromQuery] int take = 300)
+    {
+        take = Math.Clamp(take, 1, 1000);
+        var cpInfo = await CurrentCpInfoAsync();
+        if (cpInfo is null) return NotFound(MoadianShopResult<List<MoadianGoodsMapRowDto>>.Fail("خدمات‌دهندهٔ مؤدیان برای شرکت فعال تعریف نشده است."));
+
+        var q = db.Products.AsNoTracking().Where(p => p.IsActive || p.TaxCode != null);
+        if (!string.IsNullOrWhiteSpace(search))
+            q = q.Where(p => p.Name.Contains(search) || (p.TaxCode != null && p.TaxCode.Contains(search)));
+
+        var products = await q.OrderBy(p => p.Name).Take(take)
+            .Select(p => new { p.Id, p.Name, p.Unit, p.IsService })
+            .ToListAsync();
+
+        var settings = await MoadianShopSettingsStore.GetAsync(db, db.ActiveCompanyId);
+        var resolutions = await MoadianMappingResolver.ResolveGoodsAsync(
+            db, cpInfo.Id, products.Select(p => p.Id).ToList(), settings.GenericServiceCode);
+        var productIdsForMaps = products.Select(p => p.Id).ToList();
+        var maps = await db.MoadianGoodsMaps.AsNoTracking()
+            .Where(m => productIdsForMaps.Contains(m.ProductId))
+            .ToListAsync();
+        var mapByProduct = maps.GroupBy(m => m.ProductId).ToDictionary(g => g.Key, g => g.First());
+
+        var rows = products.Select(p =>
+        {
+            resolutions.TryGetValue(p.Id, out var res);
+            mapByProduct.TryGetValue(p.Id, out var map);
+            return new MoadianGoodsMapRowDto
+            {
+                ProductId = p.Id,
+                ProductName = p.Name,
+                ProductUnit = p.Unit,
+                IsService = p.IsService,
+                GoodsOrServiceId = res?.GoodsOrServiceId,
+                IrcCode = res?.Irc,
+                UnitCode = res?.UnitCode,
+                TaxName = res?.Name,
+                IrcSource = res?.IrcSource ?? "none",
+                UnitSource = res?.UnitSource ?? "none"
+            };
+        })
+        .Where(r => !onlyNotReady || !r.IsReady)
+        .ToList();
+
+        return Ok(MoadianShopResult<List<MoadianGoodsMapRowDto>>.Ok(rows));
+    }
+
+    /// <summary>ذخیرهٔ نگاشت یک کالا (ایجاد/به‌روزرسانی/حذف نگاشت با مقادیر خالی).</summary>
+    [HttpPut("maps/goods")]
+    public async Task<ActionResult<MoadianShopResult<MoadianGoodsMapRowDto>>> SaveGoodsMap([FromBody] MoadianGoodsMapInput input)
+    {
+        if (input is null || input.ProductId <= 0)
+            return BadRequest(MoadianShopResult<MoadianGoodsMapRowDto>.Fail("کالا انتخاب نشده است."));
+
+        var product = await db.Products.FirstOrDefaultAsync(p => p.Id == input.ProductId);
+        if (product is null) return NotFound(MoadianShopResult<MoadianGoodsMapRowDto>.Fail("کالا یافت نشد."));
+
+        var map = await db.MoadianGoodsMaps.FirstOrDefaultAsync(m => m.ProductId == input.ProductId);
+        var hasValue = input.GoodsOrServiceId is > 0
+                       || !string.IsNullOrWhiteSpace(input.IrcCode)
+                       || !string.IsNullOrWhiteSpace(input.UnitCode)
+                       || !string.IsNullOrWhiteSpace(input.TaxName);
+
+        if (!hasValue)
+        {
+            // خالی‌کردن فرم = حذف نگاشت و برگشت به شناسهٔ خود کالا
+            if (map is not null) db.MoadianGoodsMaps.Remove(map);
+            await db.SaveChangesAsync();
+            return Ok(MoadianShopResult<MoadianGoodsMapRowDto>.Ok(
+                new MoadianGoodsMapRowDto { ProductId = product.Id, ProductName = product.Name }, "نگاشت حذف شد."));
+        }
+
+        map ??= new MoadianGoodsMap { ProductId = input.ProductId };
+        if (map.Id == 0) db.MoadianGoodsMaps.Add(map);
+
+        map.GoodsOrServiceId = input.GoodsOrServiceId is > 0 ? input.GoodsOrServiceId : null;
+        map.IrcCode = Clean(input.IrcCode, 20);
+        map.UnitCode = Clean(input.UnitCode, 20);
+        map.TaxName = Clean(input.TaxName, 200);
+        map.UpdatedAt = DateTime.Now;
+        await db.SaveChangesAsync();
+
+        // صف‌های نیازمند اصلاحِ همین کالا خودکار بازبینی می‌شوند (حداکثر ۵۰ سند)
+        await RevalidateAffectedAsync(input.ProductId);
+        return Ok(MoadianShopResult<MoadianGoodsMapRowDto>.Ok(null, "نگاشت کالا ذخیره شد."));
+    }
+
+    /// <summary>فهرست طرف حساب‌ها با وضعیت نگاشت.</summary>
+    [HttpGet("maps/parties")]
+    public async Task<ActionResult<MoadianShopResult<List<MoadianPartyMapRowDto>>>> GetPartyMaps(
+        [FromQuery] string? search = null, [FromQuery] bool onlyNotReady = false, [FromQuery] int take = 300)
+    {
+        take = Math.Clamp(take, 1, 1000);
+        var cpInfo = await CurrentCpInfoAsync();
+        if (cpInfo is null) return NotFound(MoadianShopResult<List<MoadianPartyMapRowDto>>.Fail("خدمات‌دهندهٔ مؤدیان برای شرکت فعال تعریف نشده است."));
+
+        var q = db.Parties.AsNoTracking().Where(p => p.Type == PartyType.Customer);
+        if (!string.IsNullOrWhiteSpace(search))
+            q = q.Where(p => p.Name.Contains(search) || (p.TaxId != null && p.TaxId.Contains(search)));
+
+        var parties = await q.OrderBy(p => p.Name).Take(take).ToListAsync();
+        var ids = parties.Select(p => p.Id).ToList();
+        var maps = await db.MoadianPartyMaps.AsNoTracking().Where(m => ids.Contains(m.PartyId)).ToListAsync();
+        var mapByParty = maps.GroupBy(m => m.PartyId).ToDictionary(g => g.Key, g => g.First());
+
+        // کل مشتریان مؤدیان یک‌بار خوانده می‌شوند تا حل نگاشت ۳۰۰ طرف حساب به N+1 تبدیل نشود.
+        var customers = await db.Customers.AsNoTracking()
+            .Where(c => !c.IsDelete && c.CpInfoId == cpInfo.Id).ToListAsync();
+        var customersById = customers.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
+        var customersByNationalId = customers
+            .Where(c => !string.IsNullOrWhiteSpace(c.NationalID))
+            .GroupBy(c => c.NationalID!.Trim())
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var rows = new List<MoadianPartyMapRowDto>();
+        foreach (var party in parties)
+        {
+            mapByParty.TryGetValue(party.Id, out var map);
+
+            Customer? customer = null;
+            if (map?.CustomerId is int customerId) customersById.TryGetValue(customerId, out customer);
+            if (customer is null && !string.IsNullOrWhiteSpace(party.TaxId))
+                customersByNationalId.TryGetValue(party.TaxId!.Trim(), out customer);
+
+            var nationalId = Clean(map?.NationalId, 20) ?? Clean(customer?.NationalID, 20) ?? Clean(party.TaxId, 20);
+            var economicCode = Clean(map?.EconomicCode, 20) ?? Clean(customer?.EconomicNumber, 20);
+            var personType = Clean(map?.PersonType, 30) ?? Clean(customer?.Type, 30);
+            var postalCode = Clean(map?.PostalCode, 20) ?? Clean(customer?.PostalCode, 20) ?? Clean(party.PostalCode, 20);
+            var source = !string.IsNullOrWhiteSpace(map?.NationalId) ? "map"
+                : !string.IsNullOrWhiteSpace(customer?.NationalID) ? "customer"
+                : !string.IsNullOrWhiteSpace(party.TaxId) ? "party" : "none";
+
+            var row = new MoadianPartyMapRowDto
+            {
+                PartyId = party.Id,
+                PartyName = party.Name,
+                Phone = party.Phone,
+                CustomerId = customer?.Id,
+                EconomicCode = economicCode,
+                NationalId = nationalId,
+                PersonType = personType,
+                PostalCode = postalCode,
+                NationalIdSource = source,
+                IsReady = MoadianInvoiceRules.ValidateBuyerIdentity(
+                    personType ?? MoadianPersonType.Real, nationalId, economicCode, 1) is null
+            };
+            rows.Add(row);
+        }
+
+        if (onlyNotReady) rows = rows.Where(r => !r.IsReady).ToList();
+        return Ok(MoadianShopResult<List<MoadianPartyMapRowDto>>.Ok(rows));
+    }
+
+    /// <summary>ذخیرهٔ نگاشت یک طرف حساب.</summary>
+    [HttpPut("maps/parties")]
+    public async Task<ActionResult<MoadianShopResult<MoadianPartyMapRowDto>>> SavePartyMap([FromBody] MoadianPartyMapInput input)
+    {
+        if (input is null || input.PartyId <= 0)
+            return BadRequest(MoadianShopResult<MoadianPartyMapRowDto>.Fail("طرف حساب انتخاب نشده است."));
+
+        var party = await db.Parties.FirstOrDefaultAsync(p => p.Id == input.PartyId);
+        if (party is null) return NotFound(MoadianShopResult<MoadianPartyMapRowDto>.Fail("طرف حساب یافت نشد."));
+
+        var map = await db.MoadianPartyMaps.FirstOrDefaultAsync(m => m.PartyId == input.PartyId);
+        var hasValue = input.CustomerId is > 0
+                       || !string.IsNullOrWhiteSpace(input.EconomicCode)
+                       || !string.IsNullOrWhiteSpace(input.NationalId)
+                       || !string.IsNullOrWhiteSpace(input.PersonType)
+                       || !string.IsNullOrWhiteSpace(input.PostalCode);
+
+        if (!hasValue)
+        {
+            if (map is not null) db.MoadianPartyMaps.Remove(map);
+            await db.SaveChangesAsync();
+            return Ok(MoadianShopResult<MoadianPartyMapRowDto>.Ok(null, "نگاشت حذف شد."));
+        }
+
+        var personType = Clean(input.PersonType, 30);
+        if (personType is not null && !MoadianPersonType.All.Contains(personType))
+            return BadRequest(MoadianShopResult<MoadianPartyMapRowDto>.Fail(
+                $"نوع شخص «{personType}» مجاز نیست؛ یکی از: {string.Join("، ", MoadianPersonType.All)}"));
+
+        map ??= new MoadianPartyMap { PartyId = input.PartyId };
+        if (map.Id == 0) db.MoadianPartyMaps.Add(map);
+
+        map.CustomerId = input.CustomerId is > 0 ? input.CustomerId : null;
+        map.EconomicCode = Clean(input.EconomicCode, 20);
+        map.NationalId = Clean(input.NationalId, 20);
+        map.PersonType = personType;
+        map.PostalCode = Clean(input.PostalCode, 20);
+        map.TaxAddress = Clean(input.TaxAddress, 250);
+        map.UpdatedAt = DateTime.Now;
+        await db.SaveChangesAsync();
+
+        await RevalidateAffectedPartyAsync(input.PartyId);
+        return Ok(MoadianShopResult<MoadianPartyMapRowDto>.Ok(null, "نگاشت طرف حساب ذخیره شد."));
+    }
+
+    /// <summary>پیوند خودکار: کالاها بر اساس شناسهٔ کالای ثبت‌شده و مشتریان بر اساس کد ملی/شناسهٔ ملی.</summary>
+    [HttpPost("maps/auto-link")]
+    public async Task<ActionResult<MoadianShopResult<MoadianAutoLinkResultDto>>> AutoLink()
+    {
+        var cpInfo = await CurrentCpInfoAsync();
+        if (cpInfo is null) return NotFound(MoadianShopResult<MoadianAutoLinkResultDto>.Fail("خدمات‌دهندهٔ مؤدیان برای شرکت فعال تعریف نشده است."));
+
+        var result = new MoadianAutoLinkResultDto();
+
+        var goods = await db.GoodsOrServices.AsNoTracking()
+            .Where(g => !g.IsDelete && g.CpInfo == cpInfo.Id && g.UniqueIdentifier != null)
+            .ToListAsync();
+        var goodsByIrc = goods
+            .Where(g => !string.IsNullOrWhiteSpace(g.UniqueIdentifier))
+            .GroupBy(g => g.UniqueIdentifier!.Trim())
+            .ToDictionary(g => g.Key, g => g.First().Id);
+
+        var products = await db.Products.AsNoTracking()
+            .Where(p => p.TaxCode != null && p.TaxCode != "")
+            .Select(p => new { p.Id, p.TaxCode })
+            .ToListAsync();
+        var existingGoodsMaps = (await db.MoadianGoodsMaps.ToListAsync()).GroupBy(m => m.ProductId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        foreach (var product in products)
+        {
+            if (existingGoodsMaps.ContainsKey(product.Id)) continue;
+            if (!goodsByIrc.TryGetValue(product.TaxCode!.Trim(), out var goodsId)) { result.GoodsUnmatched++; continue; }
+            db.MoadianGoodsMaps.Add(new MoadianGoodsMap { ProductId = product.Id, GoodsOrServiceId = goodsId, UpdatedAt = DateTime.Now });
+            result.GoodsLinked++;
+        }
+
+        var customers = await db.Customers.AsNoTracking()
+            .Where(c => !c.IsDelete && c.CpInfoId == cpInfo.Id && c.NationalID != null)
+            .ToListAsync();
+        var customerByNationalId = customers
+            .Where(c => !string.IsNullOrWhiteSpace(c.NationalID))
+            .GroupBy(c => c.NationalID!.Trim())
+            .ToDictionary(g => g.Key, g => g.First().Id);
+
+        var parties = await db.Parties.AsNoTracking()
+            .Where(p => p.Type == PartyType.Customer && p.TaxId != null && p.TaxId != "")
+            .Select(p => new { p.Id, p.TaxId })
+            .ToListAsync();
+        var existingPartyMaps = (await db.MoadianPartyMaps.ToListAsync()).GroupBy(m => m.PartyId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        foreach (var party in parties)
+        {
+            if (existingPartyMaps.ContainsKey(party.Id)) continue;
+            if (!customerByNationalId.TryGetValue(party.TaxId!.Trim(), out var customerId)) { result.PartiesUnmatched++; continue; }
+            db.MoadianPartyMaps.Add(new MoadianPartyMap { PartyId = party.Id, CustomerId = customerId, UpdatedAt = DateTime.Now });
+            result.PartiesLinked++;
+        }
+
+        await db.SaveChangesAsync();
+        result.Message = $"{result.GoodsLinked} کالا و {result.PartiesLinked} طرف حساب پیوند خودکار شدند؛ " +
+                         $"{result.GoodsUnmatched} کالا و {result.PartiesUnmatched} طرف حساب هم‌شناسه پیدا نکردند.";
+        return Ok(MoadianShopResult<MoadianAutoLinkResultDto>.Ok(result, result.Message));
+    }
+
+    // ==================== کمکی‌های خصوصی ====================
+
+    private Task<CpInfo?> CurrentCpInfoAsync()
+        => db.CPInfos.AsNoTracking()
+            .Where(c => !c.IsDelete && c.CompanyId == db.ActiveCompanyId)
+            .OrderBy(c => c.Id).FirstOrDefaultAsync();
+
+    private async Task RevalidateAffectedAsync(int productId)
+    {
+        var sourceIds = await db.Transactions.AsNoTracking()
+            .Where(t => t.Lines.Any(l => l.ProductId == productId))
+            .OrderByDescending(t => t.Id).Take(20).Select(t => t.Id).ToListAsync();
+
+        var rows = await db.MoadianOutbox
+            .Where(o => sourceIds.Contains(o.SourceId)
+                     && (o.Status == MoadianShopOutbox.StatusNeedsFix
+                      || o.Status == MoadianShopOutbox.StatusPending
+                      || o.Status == MoadianShopOutbox.StatusAwaitingAggregate))
+            .Take(50).ToListAsync();
+
+        foreach (var row in rows)
+            await MoadianQueueValidation.RefreshAsync(db, row);
+    }
+
+    private async Task RevalidateAffectedPartyAsync(int partyId)
+    {
+        var sourceIds = await db.Transactions.AsNoTracking()
+            .Where(t => t.PartyId == partyId)
+            .OrderByDescending(t => t.Id).Take(20).Select(t => t.Id).ToListAsync();
+
+        var rows = await db.MoadianOutbox
+            .Where(o => sourceIds.Contains(o.SourceId)
+                     && (o.Status == MoadianShopOutbox.StatusNeedsFix
+                      || o.Status == MoadianShopOutbox.StatusPending
+                      || o.Status == MoadianShopOutbox.StatusAwaitingAggregate))
+            .Take(50).ToListAsync();
+
+        foreach (var row in rows)
+            await MoadianQueueValidation.RefreshAsync(db, row);
+    }
+
+    private async Task<MoadianShopQueueSummaryDto> BuildQueueSummaryAsync()
+    {
+        var q = db.MoadianOutbox.AsNoTracking();
+        return new MoadianShopQueueSummaryDto
+        {
+            Total = await q.CountAsync(),
+            Pending = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusPending),
+            AwaitingAggregate = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusAwaitingAggregate),
+            Sending = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSending),
+            Sent = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSent),
+            NeedsFix = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusNeedsFix),
+            Failed = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusFailed),
+            Cancelled = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusCancelled),
+            Disabled = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusDisabled),
+            SkippedBeforeCutover = await q.CountAsync(o => o.Status == MoadianShopOutbox.StatusSkippedBeforeCutover),
+            SenderActive = false
+        };
+    }
+
+    private static string? Clean(string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var t = value.Trim();
+        return t.Length <= max ? t : t[..max];
     }
 
     private static MoadianShopSettingsDto ToDto(MoadianSettings s) => new()

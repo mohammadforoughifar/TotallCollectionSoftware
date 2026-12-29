@@ -1,0 +1,350 @@
+@page "/moadian/shop-queue"
+@using Inventory.Shared.Dtos.Moadian
+@using Inventory.Client.Extensions
+@inject IMoadianShopService Shop
+@inject IToastService Toast
+
+<PageTitle>مودیان تیسا — صف ارسال فروشگاهی</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1><i class="bi bi-inboxes text-primary"></i> صف ارسال فاکتورهای فروش به مؤدیان</h1>
+        <p class="lead">پیش‌نمایش صورتحساب پیشنهادی و ایرادهای هر سند پیش از ارسال (فاز ۲ — بدون ارسال)</p>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+        <NavLink class="btn btn-outline-secondary" href="moadian/shop-maps">
+            <i class="bi bi-diagram-3"></i> نقشهٔ نگاشت
+        </NavLink>
+        <NavLink class="btn btn-outline-secondary" href="moadian/shop-settings">
+            <i class="bi bi-sliders2"></i> تنظیمات
+        </NavLink>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="ValidateAllAsync">
+            <i class="bi bi-check2-all"></i> اعتبارسنجی همه
+        </button>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+        <div>
+            <label class="form-label small mb-1">جستجو (شمارهٔ سند / خریدار)</label>
+            <input class="form-control form-control-sm" @bind="_search" @bind:event="oninput" @onkeydown="OnSearchKey" style="min-width:220px" />
+        </div>
+        <div class="ms-auto d-flex flex-wrap gap-1">
+            @foreach (var tab in Tabs)
+            {
+                <button class="btn btn-sm @(_status == tab.Code ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick="() => SelectStatusAsync(tab.Code)">
+                    @tab.Title
+                </button>
+            }
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="text-muted p-4"><span class="spinner-border spinner-border-sm me-2"></span>در حال بارگذاری…</div>
+}
+else if (_rows.Count == 0)
+{
+    <div class="alert alert-secondary">در این وضعیت رکوردی نیست. فاکتور فروش تازه ثبت کنید تا در صف بنشیند.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>تاریخ سند</th>
+                    <th>شماره</th>
+                    <th>خریدار</th>
+                    <th class="text-end">مبلغ (ریال)</th>
+                    <th>حالت</th>
+                    <th>وضعیت</th>
+                    <th class="text-center">ایراد</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _rows)
+                {
+                    <tr>
+                        <td class="num">@(row.DocumentDate?.ToFaDate() ?? "—")</td>
+                        <td class="num">@row.ShopNumber</td>
+                        <td>@(string.IsNullOrWhiteSpace(row.BuyerName) ? "—" : row.BuyerName)</td>
+                        <td class="text-end num">@(row.InvoiceAmount?.ToString("N0") ?? "—")</td>
+                        <td class="small">@(row.SubmissionMode == "Aggregate" ? "تجمیعی" : "تک‌فاکتور")</td>
+                        <td><span class="badge @StatusClass(row.Status)">@StatusLabel(row.Status)</span></td>
+                        <td class="text-center">
+                            @if (row.IssueCount > 0)
+                            {
+                                <span class="badge bg-danger">@row.IssueCount</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-check-circle text-success"></i>
+                            }
+                        </td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-primary" disabled="@_busy" @onclick="() => OpenPreviewAsync(row.Id)">
+                                <i class="bi bi-eye"></i> پیش‌نمایش
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<Modal Visible="_modalOpen" Title="پیش‌نمایش صورتحساب پیشنهادی" Size="modal-xl" OnClose="CloseModal">
+    <ChildContent>
+        @if (_preview is null)
+        {
+            <div class="text-muted p-3"><span class="spinner-border spinner-border-sm me-2"></span>در حال ساخت…</div>
+        }
+        else
+        {
+            <div class="row g-2 small mb-3">
+                <div class="col-md-3"><span class="text-muted">موضوع:</span> <strong>@_preview.Subject</strong></div>
+                <div class="col-md-3"><span class="text-muted">تاریخ:</span> <strong class="num">@_preview.Date.ToFaDate()</strong></div>
+                <div class="col-md-3"><span class="text-muted">شمارهٔ پیشنهادی:</span> <strong class="num">@_preview.NumberInvoice</strong></div>
+                <div class="col-md-3"><span class="text-muted">فروشنده:</span> <strong>@_preview.CpInfoName</strong></div>
+                <div class="col-md-3"><span class="text-muted">خریدار:</span> <strong>@(_preview.BuyerName ?? "—")</strong></div>
+                <div class="col-md-3"><span class="text-muted">شناسهٔ ملی:</span> <strong class="num">@(_preview.BuyerNationalId ?? "—")</strong></div>
+                <div class="col-md-3"><span class="text-muted">شمارهٔ اقتصادی:</span> <strong class="num">@(_preview.BuyerEconomicCode ?? "—")</strong></div>
+                <div class="col-md-3"><span class="text-muted">تسویه:</span> <strong>@_preview.PaymentType</strong></div>
+                <div class="col-md-3"><span class="text-muted">سال مالی:</span> <strong>@(_preview.FiscalYearTitle ?? "—")</strong></div>
+            </div>
+
+            @if (_preview.Issues.Count > 0)
+            {
+                <div class="mb-3">
+                    @foreach (var issue in _preview.Issues)
+                    {
+                        <div class="alert @(issue.IsError ? "alert-danger" : "alert-warning") py-2 mb-1 small">
+                            <i class="bi @(issue.IsError ? "bi-x-octagon" : "bi-exclamation-triangle") me-1"></i>
+                            <span class="badge bg-secondary me-1">@issue.Code</span>@issue.Message
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="alert alert-success py-2 small"><i class="bi bi-check2-circle me-1"></i>بدون ایراد — آمادهٔ ارسال (در فاز ۳).</div>
+            }
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>#</th>
+                            <th>کالا/خدمت</th>
+                            <th>شناسه</th>
+                            <th>واحد</th>
+                            <th class="text-end">مقدار</th>
+                            <th class="text-end">قیمت واحد</th>
+                            <th class="text-end">قبل تخفیف</th>
+                            <th class="text-end">تخفیف</th>
+                            <th class="text-end">ارزش افزوده</th>
+                            <th class="text-end">جمع</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @{ var i = 0; }
+                        @foreach (var line in _preview.Lines)
+                        {
+                            i++;
+                            <tr>
+                                <td class="num">@i</td>
+                                <td>@line.Name</td>
+                                <td class="num">
+                                    @line.Irc
+                                    @if (line.UsedGenericServiceCode) { <span class="badge bg-info text-dark ms-1">عمومی</span> }
+                                </td>
+                                <td class="num">@line.UnitCode</td>
+                                <td class="text-end num">@line.Quantity.ToString("N3")</td>
+                                <td class="text-end num">@line.UnitPrice.ToString("N0")</td>
+                                <td class="text-end num">@line.BeforeDiscount.ToString("N0")</td>
+                                <td class="text-end num">@line.Discount.ToString("N0")</td>
+                                <td class="text-end num">@line.VatAmount.ToString("N0") <span class="text-muted">(@line.VatRate.ToString("N2")٪)</span></td>
+                                <td class="text-end num fw-bold">@line.Total.ToString("N0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="table-light fw-bold">
+                            <td colspan="6" class="text-end">جمع کل</td>
+                            <td class="text-end num">@_preview.TotalBeforeDiscount.ToString("N0")</td>
+                            <td class="text-end num">@_preview.TotalDiscount.ToString("N0")</td>
+                            <td class="text-end num">@_preview.TotalVat.ToString("N0")</td>
+                            <td class="text-end num">@_preview.TotalPayable.ToString("N0")</td>
+                        </tr>
+                        <tr>
+                            <td colspan="6" class="text-end text-muted">مبلغ سند فروشگاهی</td>
+                            <td colspan="4" class="text-end num @(_preview.ShopAmount == _preview.TotalPayable ? "" : "text-danger")">
+                                @_preview.ShopAmount.ToString("N0")
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <div class="me-auto d-flex gap-2 align-items-center">
+            <span class="small text-muted">حالت ارسال:</span>
+            <button class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="SetPerInvoiceAsync">
+                تک‌فاکتور
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="SetAggregateAsync">
+                تجمیعی
+            </button>
+        </div>
+        <button class="btn btn-outline-secondary" @onclick="CloseModal">بستن</button>
+        <button class="btn btn-primary" disabled="@(_busy || _previewRowId is null)" @onclick="RevalidateAsync">
+            <i class="bi bi-arrow-repeat"></i> اعتبارسنجی مجدد
+        </button>
+    </Footer>
+</Modal>
+
+@code {
+    // همان الگوی MoadianInvoices: تاپل ثابت، بدون نوع تودرتو در Razor
+    private static readonly (string Code, string Title)[] Tabs =
+    {
+        ("all", "همه"),
+        ("Pending", "در انتظار"),
+        ("AwaitingAggregate", "تجمیعی"),
+        ("NeedsFix", "نیازمند اصلاح"),
+        ("Sent", "ارسال‌شده"),
+        ("Disabled", "خاموش"),
+        ("SkippedBeforeCutover", "پیش از برش")
+    };
+
+    private List<MoadianQueueRowDto> _rows = new();
+    private MoadianDraftInvoice? _preview;
+    private long? _previewRowId;
+    private string _status = "all";
+    private string? _search;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _modalOpen;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _rows = await Shop.GetQueueListAsync(_status, _search, 200); }
+        catch (Exception ex) { Toast.Error($"خطا در خواندن صف: {ex.Message}"); }
+        finally { _loading = false; }
+    }
+
+    private async Task SelectStatusAsync(string code)
+    {
+        _status = code;
+        await LoadAsync();
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await LoadAsync();
+    }
+
+    private async Task ValidateAllAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.ValidateAllAsync();
+            if (ok) Toast.Success(message ?? "اعتبارسنجی انجام شد.");
+            else Toast.Error(message ?? "اعتبارسنجی انجام نشد.");
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenPreviewAsync(long id)
+    {
+        _preview = null;
+        _previewRowId = id;
+        _modalOpen = true;
+        try { _preview = await Shop.PreviewAsync(id); }
+        catch (Exception ex) { Toast.Error($"خطا در پیش‌نمایش: {ex.Message}"); }
+    }
+
+    private async Task RevalidateAsync()
+    {
+        if (_previewRowId is not long id) return;
+        _busy = true;
+        try
+        {
+            var (ok, message, data) = await Shop.ValidateAsync(id);
+            if (!ok) { Toast.Error(message ?? "اعتبارسنجی انجام نشد."); return; }
+            if (data is not null) _preview = data;
+            Toast.Success(data is null ? (message ?? "به‌روزرسانی شد.") : IssueSummary(data));
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private Task SetPerInvoiceAsync() => SetModeAsync("PerInvoice");
+    private Task SetAggregateAsync() => SetModeAsync("Aggregate");
+
+    private async Task SetModeAsync(string mode)
+    {
+        if (_previewRowId is not long id) return;
+        _busy = true;
+        try
+        {
+            var (ok, message, data) = await Shop.SetModeAsync(id, mode);
+            if (!ok) { Toast.Error(message ?? "تغییر حالت انجام نشد."); return; }
+            if (data is not null) _preview = data;
+            Toast.Success(message ?? "حالت ارسال تغییر کرد.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private static string IssueSummary(MoadianDraftInvoice draft)
+    {
+        var errors = draft.Issues.Count(x => x.IsError);
+        var warnings = draft.Issues.Count - errors;
+        return errors == 0
+            ? $"بدون ایراد؛ {warnings} هشدار."
+            : $"{errors} ایراد و {warnings} هشدار.";
+    }
+
+    private void CloseModal()
+    {
+        _modalOpen = false;
+        _preview = null;
+        _previewRowId = null;
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Pending" => "در انتظار ارسال",
+        "AwaitingAggregate" => "در انتظار بستهٔ تجمیعی",
+        "Sending" => "در حال ارسال",
+        "Sent" => "ارسال‌شده",
+        "NeedsFix" => "نیازمند اصلاح",
+        "Failed" => "ناموفق",
+        "Cancelled" => "ابطال‌شده",
+        "Disabled" => "ارسال خاموش",
+        "SkippedBeforeCutover" => "پیش از تاریخ برش",
+        _ => status
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Sent" => "bg-success",
+        "NeedsFix" or "Failed" => "bg-danger",
+        "AwaitingAggregate" => "bg-info text-dark",
+        "Disabled" or "SkippedBeforeCutover" => "bg-secondary",
+        _ => "bg-primary"
+    };
+}

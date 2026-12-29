@@ -81,6 +81,20 @@ public class MoadianOutbox : ICompanyOwned
     /// <summary>سند با «شناسهٔ عمومی خدمات» ارسال شده — برای ردیابی در گزارش مالیاتی.</summary>
     public bool UsedGenericServiceCode { get; set; }
 
+    /// <summary>تعداد ایرادهای اعتبارسنجیِ آخرین ساخت payload (فاز ۲).</summary>
+    public int IssueCount { get; set; }
+
+    /// <summary>مبلغ کل صورتحساب پیشنهادی (ریال) — برای نمایش در فهرست صف بدون ساخت دوبارهٔ payload.</summary>
+    public decimal? InvoiceAmount { get; set; }
+
+    [MaxLength(200)] public string? BuyerName { get; set; }
+
+    /// <summary>payload آمادهٔ ارسال (JSON) که آخرین اعتبارسنجی ساخت — فاز ۳ همین را می‌فرستد.</summary>
+    public string? PayloadJson { get; set; }
+
+    /// <summary>زمان آخرین ساخت/اعتبارسنجی payload.</summary>
+    public DateTime? RefreshedAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? SentAt { get; set; }
 }

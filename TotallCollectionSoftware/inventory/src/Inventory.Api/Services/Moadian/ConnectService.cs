@@ -1995,18 +1995,14 @@ context.Customers.Any(x =>
         /// ۱ = با افشای اطلاعات خریدار | ۲ و ۳ = بدون افشای اطلاعات خریدار.
         /// مقدار صفر/نامعتبر (رکوردهای قدیمی) به‌عنوان نوع ۱ در نظر گرفته می‌شود.
         /// </summary>
-        private static int SafeInvoiceType(int typePattern) => typePattern is 2 or 3 ? typePattern : 1;
+        private static int SafeInvoiceType(int typePattern) => MoadianInvoiceRules.SafeInvoiceType(typePattern);
 
         /// <summary>نوع ۲/۳ افشای اطلاعات خریدار ندارند و تسویهٔ آن‌ها همیشه نقدی است.</summary>
-        private static bool IsNoBuyerDisclosureType(int type) => type is 2 or 3;
+        private static bool IsNoBuyerDisclosureType(int type) => MoadianInvoiceRules.IsNoBuyerDisclosureType(type);
 
         /// <summary>اعتبارسنجی قبل از ارسال: صورتحساب نوع ۲/۳ فقط با تسویهٔ نقدی قابل ارسال است.</summary>
         private static string? ValidateSettlementForType(int typePattern, int pamentType)
-        {
-            if (IsNoBuyerDisclosureType(SafeInvoiceType(typePattern)) && pamentType != 1)
-                return "صورتحساب نوع دوم/سوم (بدون افشای اطلاعات خریدار) فقط با نوع پرداخت «نقدی» قابل ارسال است؛ نوع پرداخت را «نقدی» کنید.";
-            return null;
-        }
+            => MoadianInvoiceRules.ValidateSettlementForType(typePattern, pamentType);
 
         /// <summary>
         /// اعتبارسنجی شناسهٔ خریدار پیش از ارسال.
@@ -2019,28 +2015,10 @@ context.Customers.Any(x =>
         ///   • حقوقی و مشارکت مدنی → شناسه ۱۱ رقمی + شمارهٔ اقتصادی الزامی
         ///   • حقیقی و اتباع غیرایرانی → شناسه ۱۰ رقمی (+ کد پستی در نوع اول)
         /// </summary>
+        // قاعدهٔ اصلی در MoadianInvoiceRules است تا فرم دستی و پل فروشگاهی یک نسخه داشته باشند.
         private static string? ValidateBuyerIdentity(
             string? customerType, string? nationalId, string? economicNumber, int invoiceType)
-        {
-            // نوع ۲/۳ اطلاعات خریدار را افشا نمی‌کند → بررسی لازم نیست
-            if (IsNoBuyerDisclosureType(invoiceType)) return null;
-
-            var type = MoadianPersonType.Normalize(customerType);
-            var id = (nationalId ?? "").Trim();
-            var econ = (economicNumber ?? "").Trim();
-
-            if (id.Length == 0)
-                return $"شناسهٔ خریدار ({MoadianPersonType.IdLabel(type)}) برای صورتحساب نوع اول الزامی است.";
-
-            var expected = MoadianPersonType.IdLength(type);
-            if (!id.All(char.IsDigit) || id.Length != expected)
-                return $"برای «{type}» مقدار {MoadianPersonType.IdLabel(type)} باید دقیقاً {expected} رقم عددی باشد (مقدار فعلی: «{id}»).";
-
-            if (MoadianPersonType.NeedsEconomicNumber(type) && econ.Length == 0)
-                return $"برای خریدار «{type}» درج «شماره اقتصادی» الزامی است.";
-
-            return null;
-        }
+            => MoadianInvoiceRules.ValidateBuyerIdentity(customerType, nationalId, economicNumber, invoiceType);
 
         /// <summary>تبدیل رشتهٔ «نوع اول/دوم/سوم» فرم به کد عددی؛ خالی/نامشخص -> ۱ (نوع اول).
         /// نرمال‌سازی می‌شود تا فاصله/نیم‌فاصله یا ارسال کد عددی («2»/«3») هم درست تشخیص داده شود.</summary>

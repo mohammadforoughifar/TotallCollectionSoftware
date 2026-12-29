@@ -1,0 +1,363 @@
+@page "/moadian/shop-maps"
+@using Inventory.Shared.Dtos.Moadian
+@inject IMoadianShopService Shop
+@inject IToastService Toast
+
+<PageTitle>مودیان تیسا — نقشهٔ نگاشت کالا و مشتری</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1><i class="bi bi-diagram-3 text-primary"></i> نقشهٔ نگاشت کالا و مشتری</h1>
+        <p class="lead">هر کالای فروشگاهی به یک قلم مؤدیان و هر طرف حساب به یک مشتری مؤدیان وصل می‌شود</p>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+        <NavLink class="btn btn-outline-secondary" href="moadian/shop-queue">
+            <i class="bi bi-inboxes"></i> صف ارسال
+        </NavLink>
+        <button class="btn btn-success" disabled="@_busy" @onclick="AutoLinkAsync">
+            <i class="bi bi-magic"></i> پیوند خودکار
+        </button>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body d-flex flex-wrap gap-2 align-items-end">
+        <div class="btn-group btn-group-sm">
+            <button class="btn @(_tab == "goods" ? "btn-primary" : "btn-outline-secondary")" @onclick="() => SwitchTabAsync("goods")">
+                کالاها @(_goods.Count > 0 ? $"({_goods.Count})" : "")
+            </button>
+            <button class="btn @(_tab == "parties" ? "btn-primary" : "btn-outline-secondary")" @onclick="() => SwitchTabAsync("parties")">
+                مشتریان @(_parties.Count > 0 ? $"({_parties.Count})" : "")
+            </button>
+        </div>
+        <div>
+            <input class="form-control form-control-sm" placeholder="جستجو…" @bind="_search" @bind:event="oninput" @onkeydown="OnSearchKey" style="min-width:220px" />
+        </div>
+        <div class="form-check form-switch ms-2">
+            <input class="form-check-input" type="checkbox" id="onlyNotReady" @bind="_onlyNotReady" @bind:after="LoadAsync">
+            <label class="form-check-label small" for="onlyNotReady">فقط نگاشت‌نشده‌ها</label>
+        </div>
+        <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="LoadAsync">
+            <i class="bi bi-arrow-clockwise"></i> بازخوانی
+        </button>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="text-muted p-4"><span class="spinner-border spinner-border-sm me-2"></span>در حال بارگذاری…</div>
+}
+else if (_tab == "goods")
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>کالا</th>
+                    <th>واحد</th>
+                    <th>شناسهٔ کالا/خدمت</th>
+                    <th>منبع</th>
+                    <th>کد واحد مؤدیان</th>
+                    <th class="text-center">وضعیت</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _goods)
+                {
+                    <tr>
+                        <td>@row.ProductName @if (row.IsService) { <span class="badge bg-light text-dark border ms-1">خدمت</span> }</td>
+                        <td class="num">@row.ProductUnit</td>
+                        <td class="num">@(row.IrcCode ?? "—")</td>
+                        <td class="small">@SourceLabel(row.IrcSource)</td>
+                        <td class="num">@(row.UnitCode ?? "—")</td>
+                        <td class="text-center">
+                            @if (row.IsReady) { <i class="bi bi-check-circle text-success"></i> }
+                            else { <i class="bi bi-exclamation-triangle text-danger"></i> }
+                        </td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => EditGoods(row)">
+                                <i class="bi bi-pencil"></i> نگاشت
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (_goods.Count == 0) { <div class="alert alert-secondary">کالایی با این شرط پیدا نشد.</div> }
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>طرف حساب</th>
+                    <th>تلفن</th>
+                    <th>شناسهٔ ملی</th>
+                    <th>شمارهٔ اقتصادی</th>
+                    <th>نوع شخص</th>
+                    <th>منبع</th>
+                    <th class="text-center">وضعیت</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _parties)
+                {
+                    <tr>
+                        <td>@row.PartyName</td>
+                        <td class="num">@row.Phone</td>
+                        <td class="num">@(row.NationalId ?? "—")</td>
+                        <td class="num">@(row.EconomicCode ?? "—")</td>
+                        <td>@(row.PersonType ?? "—")</td>
+                        <td class="small">@SourceLabel(row.NationalIdSource)</td>
+                        <td class="text-center">
+                            @if (row.IsReady) { <i class="bi bi-check-circle text-success"></i> }
+                            else { <i class="bi bi-exclamation-triangle text-danger"></i> }
+                        </td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => EditParty(row)">
+                                <i class="bi bi-pencil"></i> نگاشت
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (_parties.Count == 0) { <div class="alert alert-secondary">طرف حسابی با این شرط پیدا نشد.</div> }
+}
+
+<Modal Visible="_goodsModal" Title="نگاشت کالا به مؤدیان" Size="modal-lg" OnClose="() => _goodsModal = false">
+    <ChildContent>
+        @if (_goodsEdit is not null)
+        {
+            <div class="mb-2"><span class="text-muted">کالا:</span> <strong>@_goodsEdit.ProductName</strong> <span class="text-muted small">(واحد: @_goodsEdit.ProductUnit)</span></div>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">قلم اطلاعات پایهٔ مؤدیان</label>
+                    <select class="form-select" @bind="_goodsForm.GoodsOrServiceId">
+                        <option value="0">— انتخاب از اطلاعات پایه —</option>
+                        @foreach (var g in _lookups?.Goods ?? new())
+                        {
+                            <option value="@g.Id">@g.Name @(string.IsNullOrWhiteSpace(g.Code) ? "" : $"({g.Code})")</option>
+                        }
+                    </select>
+                    <div class="form-text">انتخاب قلم مؤدیان، نام و واحد را از همان‌جا می‌آورد.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">شناسهٔ کالا/خدمت (irc)</label>
+                    <input class="form-control" dir="ltr" maxlength="20" @bind="_goodsForm.IrcCode" />
+                    <div class="form-text">اگر پر شود، بر شناسهٔ کالا و قلم مؤدیان اولویت دارد.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">کد واحد سنجش (mu)</label>
+                    <select class="form-select" @bind="_goodsForm.UnitCode">
+                        <option value="">— پیش‌فرض (از واحد کالا) —</option>
+                        @foreach (var u in _lookups?.Units ?? new())
+                        {
+                            <option value="@u.Code">@u.Name (@u.Code)</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">نام در صورتحساب</label>
+                    <input class="form-control" maxlength="200" @bind="_goodsForm.TaxName" />
+                </div>
+            </div>
+            <div class="alert alert-info small mt-3 mb-0">
+                خالی گذاشتن همهٔ فیلدها و ذخیره = حذف نگاشت و برگشت به شناسهٔ ثبت‌شده روی خود کالا.
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-outline-secondary" @onclick="() => _goodsModal = false">انصراف</button>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="SaveGoodsAsync">ذخیره</button>
+    </Footer>
+</Modal>
+
+<Modal Visible="_partyModal" Title="نگاشت طرف حساب به مشتری مؤدیان" Size="modal-lg" OnClose="() => _partyModal = false">
+    <ChildContent>
+        @if (_partyEdit is not null)
+        {
+            <div class="mb-2"><span class="text-muted">طرف حساب:</span> <strong>@_partyEdit.PartyName</strong></div>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label">مشتری اطلاعات پایهٔ مؤدیان</label>
+                    <select class="form-select" @bind="_partyForm.CustomerId">
+                        <option value="0">— انتخاب از اطلاعات پایه —</option>
+                        @foreach (var c in _lookups?.Customers ?? new())
+                        {
+                            <option value="@c.Id">@c.Name @(string.IsNullOrWhiteSpace(c.Code) ? "" : $"({c.Code})")</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">نوع شخص</label>
+                    <select class="form-select" @bind="_partyForm.PersonType">
+                        <option value="">— پیش‌فرض —</option>
+                        <option value="حقیقی">حقیقی</option>
+                        <option value="حقوقی">حقوقی</option>
+                        <option value="مشارکت مدنی">مشارکت مدنی</option>
+                        <option value="اتباع غیرایرانی">اتباع غیرایرانی</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">شناسهٔ ملی / کد ملی</label>
+                    <input class="form-control" dir="ltr" maxlength="20" @bind="_partyForm.NationalId" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">شمارهٔ اقتصادی</label>
+                    <input class="form-control" dir="ltr" maxlength="20" @bind="_partyForm.EconomicCode" />
+                    <div class="form-text">برای اشخاص حقوقی الزامی است.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">کد پستی</label>
+                    <input class="form-control" dir="ltr" maxlength="20" @bind="_partyForm.PostalCode" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">نشانی مالیاتی</label>
+                    <input class="form-control" maxlength="250" @bind="_partyForm.TaxAddress" />
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-outline-secondary" @onclick="() => _partyModal = false">انصراف</button>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="SavePartyAsync">ذخیره</button>
+    </Footer>
+</Modal>
+
+@code {
+    private string _tab = "goods";
+    private string? _search;
+    private bool _onlyNotReady;
+    private bool _loading = true;
+    private bool _busy;
+
+    private List<MoadianGoodsMapRowDto> _goods = new();
+    private List<MoadianPartyMapRowDto> _parties = new();
+    private MoadianShopLookupsDto? _lookups;
+
+    private bool _goodsModal;
+    private bool _partyModal;
+    private MoadianGoodsMapRowDto? _goodsEdit;
+    private MoadianPartyMapRowDto? _partyEdit;
+    private MoadianGoodsMapInput _goodsForm = new();
+    private MoadianPartyMapInput _partyForm = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _lookups = await Shop.GetLookupsAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            if (_tab == "goods") _goods = await Shop.GetGoodsMapsAsync(_search, _onlyNotReady, 300);
+            else _parties = await Shop.GetPartyMapsAsync(_search, _onlyNotReady, 300);
+        }
+        catch (Exception ex) { Toast.Error($"خطا در خواندن نگاشت‌ها: {ex.Message}"); }
+        finally { _loading = false; }
+    }
+
+    private async Task SwitchTabAsync(string tab)
+    {
+        _tab = tab;
+        await LoadAsync();
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await LoadAsync();
+    }
+
+    private void EditGoods(MoadianGoodsMapRowDto row)
+    {
+        _goodsEdit = row;
+        _goodsForm = new MoadianGoodsMapInput
+        {
+            ProductId = row.ProductId,
+            GoodsOrServiceId = row.GoodsOrServiceId,
+            IrcCode = row.IrcSource is "map" or "goods" or "product" ? row.IrcCode : null,
+            UnitCode = row.UnitSource is "map" or "product" ? row.UnitCode : null,
+            TaxName = null
+        };
+        _goodsModal = true;
+    }
+
+    private async Task SaveGoodsAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message) = await Shop.SaveGoodsMapAsync(_goodsForm);
+            if (!ok) { Toast.Error(message ?? "ذخیرهٔ نگاشت انجام نشد."); return; }
+            Toast.Success(message ?? "ذخیره شد.");
+            _goodsModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private void EditParty(MoadianPartyMapRowDto row)
+    {
+        _partyEdit = row;
+        _partyForm = new MoadianPartyMapInput
+        {
+            PartyId = row.PartyId,
+            CustomerId = row.CustomerId,
+            NationalId = row.NationalIdSource is "map" or "customer" or "party" ? row.NationalId : null,
+            EconomicCode = row.EconomicCode,
+            PersonType = row.PersonType,
+            PostalCode = row.PostalCode
+        };
+        _partyModal = true;
+    }
+
+    private async Task SavePartyAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message) = await Shop.SavePartyMapAsync(_partyForm);
+            if (!ok) { Toast.Error(message ?? "ذخیرهٔ نگاشت انجام نشد."); return; }
+            Toast.Success(message ?? "ذخیره شد.");
+            _partyModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private async Task AutoLinkAsync()
+    {
+        _busy = true;
+        try
+        {
+            var (ok, message, _) = await Shop.AutoLinkAsync();
+            if (ok) Toast.Success(message ?? "پیوند خودکار انجام شد.");
+            else Toast.Error(message ?? "پیوند خودکار انجام نشد.");
+            await LoadAsync();
+        }
+        catch (Exception ex) { Toast.Error($"خطا: {ex.Message}"); }
+        finally { _busy = false; }
+    }
+
+    private static string SourceLabel(string source) => source switch
+    {
+        "map" => "نگاشت دستی",
+        "goods" => "اطلاعات پایهٔ مؤدیان",
+        "product" => "خود کالا",
+        "customer" => "مشتری مؤدیان",
+        "party" => "طرف حساب",
+        "generic" => "شناسهٔ عمومی خدمات",
+        _ => "تعیین‌نشده"
+    };
+}

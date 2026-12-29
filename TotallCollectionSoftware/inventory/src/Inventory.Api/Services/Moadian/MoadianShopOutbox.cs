@@ -84,8 +84,11 @@ public static class MoadianShopOutbox
                 .FirstOrDefaultAsync(o => o.SourceType == sourceType && o.SourceId == txn.Id && o.Operation == operation);
             if (existing is not null)
             {
-                // فقط وضعیت آینه روی سند را تازه می‌کنیم؛ رکورد صف و تاریخچه‌اش دست‌نخورده می‌ماند.
-                if (txn.MoadianStatus != existing.Status)
+                // ویرایش فاکتور: مبالغ عوض شده‌اند، پس payload و ایرادها باید از نو ساخته شوند.
+                // وضعیت‌های پایانی (ارسال‌شده/ابطالی) دست‌نخورده می‌مانند.
+                if (existing.Status is StatusPending or StatusAwaitingAggregate or StatusNeedsFix or StatusFailed)
+                    await MoadianQueueValidation.RefreshAsync(db, existing);
+                else if (txn.MoadianStatus != existing.Status)
                 {
                     txn.MoadianStatus = existing.Status;
                     await db.SaveChangesAsync();
@@ -108,47 +111,10 @@ public static class MoadianShopOutbox
                 note = $"سند پیش از تاریخ برش ({settings.CutoverDate:yyyy-MM-dd}) است.";
             }
 
-            // خدمات/کالا بدون کد: خدمات با «شناسهٔ عمومی خدمات» مجازند؛ کالای انباردار بدون کد مانع است.
-            var usedGeneric = false;
-            if (status == StatusPending)
-            {
-                var productIds = txn.Lines.Select(l => l.ProductId).Distinct().ToList();
-                var products = await db.Products.Where(p => productIds.Contains(p.Id))
-                    .Select(p => new { p.Id, p.IsService, p.TaxCode }).ToListAsync();
-                var byId = products.ToDictionary(p => p.Id);
-
-                var blocked = txn.Lines
-                    .Where(l => byId.TryGetValue(l.ProductId, out var p) && string.IsNullOrWhiteSpace(p.TaxCode) && !p.IsService)
-                    .Select(l => l.ProductId).Distinct().ToList();
-
-                if (blocked.Count > 0)
-                {
-                    status = StatusNeedsFix;
-                    note = "کالای بدون شناسهٔ کالا/خدمت در سند وجود دارد.";
-                }
-                else
-                {
-                    var serviceWithoutCode = txn.Lines
-                        .Any(l => byId.TryGetValue(l.ProductId, out var p) && p.IsService && string.IsNullOrWhiteSpace(p.TaxCode));
-                    if (serviceWithoutCode)
-                    {
-                        if (string.IsNullOrWhiteSpace(settings.GenericServiceCode))
-                        {
-                            status = StatusNeedsFix;
-                            note = "خدمت بدون کد و «شناسهٔ عمومی خدمات» در تنظیمات خالی است.";
-                        }
-                        else usedGeneric = true;
-                    }
-                }
-            }
-
-            if (status == StatusPending && string.Equals(settings.DefaultMode, MoadianShopSettingsStore.ModeAggregate, StringComparison.OrdinalIgnoreCase))
-                status = StatusAwaitingAggregate;
-
             var cpInfoId = await db.CPInfos.Where(c => !c.IsDelete && c.CompanyId == companyId)
                 .OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefaultAsync();
 
-            db.MoadianOutbox.Add(new MoadianOutbox
+            var row = new MoadianOutbox
             {
                 CompanyId = companyId,
                 CpInfoId = cpInfoId,
@@ -159,13 +125,22 @@ public static class MoadianShopOutbox
                 Status = status,
                 Attempts = 0,
                 LastError = note,
-                UsedGenericServiceCode = usedGeneric,
                 CreatedAt = DateTime.Now
-            });
-            txn.MoadianStatus = status;
-            // رکورد صف باید در همان تراکنشِ ثبت فاکتور بنشیند؛ صدازننده بعد از این متد
-            // دیگر SaveChanges ندارد، پس خودمان ذخیره می‌کنیم.
-            await db.SaveChangesAsync();
+            };
+            db.MoadianOutbox.Add(row);
+
+            if (status is StatusPending or StatusAwaitingAggregate)
+            {
+                // فاز ۲: payload فقط ساخته و اعتبارسنجی می‌شود؛ ارسال در فاز ۳.
+                // وضعیت واقعی (Pending/AwaitingAggregate/NeedsFix) از دل اعتبارسنجی درمی‌آید.
+                await db.SaveChangesAsync();          // رکورد صف اول ثبت شود تا کلید یکتا حفظ شود
+                await MoadianQueueValidation.RefreshAsync(db, row);
+            }
+            else
+            {
+                txn.MoadianStatus = status;
+                await db.SaveChangesAsync();
+            }
         }
         catch (Exception ex)
         {

@@ -695,6 +695,8 @@ public partial class AppDbContext : DbContext
     // ---------- پل فروشگاهی ← مؤدیان (فاز ۱) ----------
     public DbSet<MoadianOutbox> MoadianOutbox => Set<MoadianOutbox>();
     public DbSet<MoadianSettings> MoadianSettings => Set<MoadianSettings>();
+    public DbSet<MoadianGoodsMap> MoadianGoodsMaps => Set<MoadianGoodsMap>();
+    public DbSet<MoadianPartyMap> MoadianPartyMaps => Set<MoadianPartyMap>();
 
     // ---------- ماژول خزانه‌داری ----------
     public DbSet<ShopOrderCashEntry> ShopOrderCashEntries => Set<ShopOrderCashEntry>();
@@ -2082,6 +2084,8 @@ public partial class AppDbContext : DbContext
         mb.Entity<Transaction>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<MoadianOutbox>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<MoadianSettings>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<MoadianGoodsMap>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
+        mb.Entity<MoadianPartyMap>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<TransactionLine>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<SaleChequeCharge>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<SaleChequeChargeEvent>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
