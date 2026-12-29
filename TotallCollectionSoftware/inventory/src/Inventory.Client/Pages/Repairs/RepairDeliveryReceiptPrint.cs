@@ -228,7 +228,7 @@ public static class RepairDeliveryReceiptPrint
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Regular.woff2') format('woff2'); font-weight:400; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Medium.woff2') format('woff2'); font-weight:500; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight:700; font-display:swap; }
-@page { size:__RECEIPT_PAPER__; margin:1mm 0mm; }
+@page { size:__RECEIPT_PAPER__; margin:0; }
 * { box-sizing:border-box; }
 html,body { margin:0; padding:0; background:#fff; }
 body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-size:14px; line-height:1.5; }
@@ -357,12 +357,12 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal.receipt-compact .signature-proof-title { font-size:12px; line-height:1.2; }
 .thermal.receipt-compact .signature-proof-declaration,.thermal.receipt-compact .signature-proof-summary,.thermal.receipt-compact .signature-proof-meta { font-size:9.5px; line-height:1.2; }
 .thermal.receipt-compact .signature-proof-summary { margin-top:.25mm; }
-.thermal.receipt-compact .signature-proof-image { max-height:8mm; margin:.5mm 0; }
+.thermal.receipt-compact .signature-proof-image { max-height:18mm; margin:1mm 0; }
 .thermal.receipt-compact .signature-proof-meta { margin-top:.25mm; }
-.thermal.receipt-compact .signature-proof-empty { height:7mm; padding-top:1mm; }
+.thermal.receipt-compact .signature-proof-empty { height:10mm; padding-top:3mm; }
 .thermal.receipt-compact .signatures { gap:3mm; margin-top:1mm; }
-.thermal.receipt-compact .signatures .signature-box { height:14mm; }
-.thermal.receipt-compact .signatures .shop-signature-space { height:8mm; }
+.thermal.receipt-compact .signatures .signature-box { height:18mm; }
+.thermal.receipt-compact .signatures .shop-signature-space { height:11mm; }
 .thermal.receipt-compact .signatures span { padding-top:.5mm; font-size:10px; }
 .thermal.receipt-compact footer { margin-top:1mm; padding-top:.5mm; font-size:10px; }
 @media print {

@@ -36,7 +36,7 @@ class RepairReceiptPaperContracts(unittest.TestCase):
         self.assertIn('if (value is "80" or "80mm") return 80;', builder)
         self.assertIn('sheet thermal thermal-', builder)
         self.assertNotIn('public const string Css = RepairInvoicePrint.Css', builder)
-        self.assertIn('@page { size:__RECEIPT_PAPER__; margin:1mm 0mm; }', builder)
+        self.assertIn('@page { size:__RECEIPT_PAPER__; margin:0; }', builder)
         self.assertIn('font-size:14px', builder)
 
     def test_shared_chooser_keeps_default_and_supports_custom_widths(self):
@@ -120,12 +120,10 @@ class RepairReceiptPaperContracts(unittest.TestCase):
     def test_compact_delivery_receipt_keeps_proof_and_shop_blocks(self):
         builder = read('Pages/Repairs/RepairDeliveryReceiptPrint.cs')
         self.assertIn('receipt-compact', builder)
-        self.assertIn('.thermal.receipt-compact .signature-proof-image', builder)
-        self.assertIn('max-height:8mm', builder)
+        self.assertIn('.thermal.receipt-compact .signature-proof-image { max-height:18mm; margin:1mm 0; }', builder)
         self.assertIn('padding:0 1mm; color:#111', builder)
-        self.assertIn('.thermal.receipt-compact .signatures .signature-box', builder)
-        self.assertIn('height:14mm', builder)
-        self.assertIn('.thermal.receipt-compact .signatures .shop-signature-space', builder)
+        self.assertIn('.thermal.receipt-compact .signatures .signature-box { height:18mm; }', builder)
+        self.assertIn('.thermal.receipt-compact .signatures .shop-signature-space { height:11mm; }', builder)
         self.assertIn('{thermalWidth}mm 280mm', builder)
         self.assertEqual(builder.count('AppendSignatureProof(sb,'), 2)
 
