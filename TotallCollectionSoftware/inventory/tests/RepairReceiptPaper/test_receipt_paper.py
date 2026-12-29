@@ -104,7 +104,8 @@ class RepairReceiptPaperContracts(unittest.TestCase):
                     markers.append('<div class="terms warranty-terms">')
                 else:
                     self.assertNotIn('<div class="terms warranty-terms">', html)
-                markers.extend(('<div class="terms declaration">', '<section class="signatures">'))
+                markers.extend(('<div class="terms declaration">', '<section class="signature-proofs">', '<section class="signatures">'))
+                self.assertIn('shop-signature', html)
                 positions = [html.index(marker) for marker in markers]
                 self.assertEqual(positions, sorted(positions), f'{state} {width}mm')
 
