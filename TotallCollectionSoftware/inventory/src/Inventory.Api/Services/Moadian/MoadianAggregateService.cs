@@ -262,6 +262,11 @@ public static class MoadianAggregateService
     public static async Task<int> CloseDueBatchesAsync(AppDbContext db, DateTime now)
     {
         var settingsByCompany = await db.MoadianSettings.AsNoTracking().ToListAsync();
+        // فاز ۶: در حالت «ارسال با دکمه» هیچ بسته‌ای خودکار بسته نمی‌شود؛ کاربر خودش می‌بندد.
+        var manualCompanies = settingsByCompany
+            .Where(s => s.SendMode == MoadianShopSettingsStore.SendManual)
+            .Select(s => s.CompanyId ?? 0)
+            .ToHashSet();
         var closeHourByCompany = settingsByCompany
             .GroupBy(s => s.CompanyId ?? db.ActiveCompanyId ?? 0)
             .ToDictionary(g => g.Key, g => Math.Clamp(g.First().BatchCloseHour, 0, 23));
@@ -272,6 +277,7 @@ public static class MoadianAggregateService
         var closed = 0;
         foreach (var batch in open)
         {
+            if (manualCompanies.Contains(batch.CompanyId ?? 0)) continue;
             var hour = closeHourByCompany.TryGetValue(batch.CompanyId ?? 0, out var h) ? h : 23;
             var deadline = batch.BatchDate.Date.AddHours(hour);
             if (now < deadline) continue;

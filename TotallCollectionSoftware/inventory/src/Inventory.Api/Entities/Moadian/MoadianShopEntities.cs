@@ -58,6 +58,20 @@ public class MoadianSettings : ICompanyOwned
     /// <summary>فاصلهٔ استعلام (دقیقه).</summary>
     public int InquiryIntervalMinutes { get; set; } = 60;
 
+    // ---------- فاز ۶: کنترل ارسال و الزام اطلاعات کالا ----------
+
+    /// <summary>
+    /// حالت ارسال: <c>Auto</c> = بعد از ثبت فاکتور خودکار به مؤدیان می‌رود؛
+    /// <c>Manual</c> = هیچ سندی خودبه‌خود نمی‌رود و کاربر با دکمهٔ «ارسال» آن را می‌فرستد.
+    /// </summary>
+    [MaxLength(16)] public string SendMode { get; set; } = "Auto";
+
+    /// <summary>
+    /// اگر شرکت به مؤدیان وصل است، ثبت کالا بدون «شناسهٔ کالا/خدمت» و «کد واحد سنجش» پذیرفته نشود.
+    /// پیش‌فرض روشن؛ برای واردکردن انبوه کالاهای قدیمی می‌توان موقتاً خاموشش کرد.
+    /// </summary>
+    public bool EnforceProductMoadianFields { get; set; } = true;
+
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
 }
 
@@ -103,6 +117,12 @@ public class MoadianOutbox : ICompanyOwned
     /// <summary>شناسهٔ یکتای صورتحساب (taxid) که به سامانه رفت.</summary>
     [MaxLength(32)] public string? TaxId { get; set; }
 
+    /// <summary>
+    /// رکورد صورتحساب مؤدیان (Invoices.Id) که برای همین سند فروشگاهی ساخته/استفاده شد.
+    /// پیوند صف با ماژول مؤدیان تا استعلام وضعیت و فهرست دستی هم‌گام بمانند.
+    /// </summary>
+    public int? MoadianInvoiceId { get; set; }
+
     /// <summary>سند با «شناسهٔ عمومی خدمات» ارسال شده — برای ردیابی در گزارش مالیاتی.</summary>
     public bool UsedGenericServiceCode { get; set; }
 
@@ -142,6 +162,12 @@ public class MoadianOutbox : ICompanyOwned
 
     public DateTime? InquiredAt { get; set; }
     public int InquiryAttempts { get; set; }
+
+    /// <summary>
+    /// این سند منتظر تصمیم کاربر است و ارسال‌کنندهٔ پس‌زمینه آن را برنمی‌دارد
+    /// (حالت ارسال «با دکمه»). با فشردن «ارسال» خودکار پایین می‌آید.
+    /// </summary>
+    public bool ManualSend { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? SentAt { get; set; }

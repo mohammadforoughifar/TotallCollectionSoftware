@@ -49,6 +49,12 @@ public class MoadianShopSettingsDto
 
     /// <summary>فاصلهٔ استعلام (دقیقه).</summary>
     public int InquiryIntervalMinutes { get; set; } = 60;
+
+    /// <summary>Auto = ارسال خودکار بعد از ثبت فاکتور | Manual = فقط با دکمهٔ کاربر.</summary>
+    public string SendMode { get; set; } = "Auto";
+
+    /// <summary>ثبت کالا بدون شناسهٔ کالا/خدمت و کد واحد سنجش مؤدیان ممنوع باشد.</summary>
+    public bool EnforceProductMoadianFields { get; set; } = true;
 }
 
 /// <summary>شمارش صف به تفکیک وضعیت — برای کارت خلاصهٔ صفحهٔ اتصال.</summary>
@@ -189,6 +195,8 @@ public class MoadianQueueRowDto
     public string? ProviderStatus { get; set; }
     public string? ProviderStatusCode { get; set; }
     public string? ReferenceId { get; set; }
+    /// <summary>منتظر فشردن دکمهٔ «ارسال» توسط کاربر (حالت ارسال دستی).</summary>
+    public bool ManualSend { get; set; }
 }
 
 /// <summary>یک کالای فروشگاهی با وضعیت نگاشتش به مؤدیان.</summary>
@@ -306,6 +314,53 @@ public class MoadianBatchDetailDto
 }
 
 // ============================================================
+// وضعیت اتصال پل فروشگاهی ← مؤدیان (فاز ۶)
+// ============================================================
+
+/// <summary>
+/// «چه چیزی از ماژول مؤدیان می‌آید و چه چیزی از فروشگاهی» — یک نگاه، همهٔ پیش‌نیازها.
+/// <para>
+/// اتصال، حافظهٔ مالیاتی، کلید و سال مالی فقط در ماژول مؤدیان پر می‌شوند و این‌جا فقط
+/// خوانده می‌شوند. کالا، واحد سنجش و مشتریان از خود فروشگاهی خوانده می‌شوند و در
+/// «نقشهٔ نگاشت» به اطلاعات پایهٔ مؤدیان وصل می‌شوند.
+/// </para>
+/// </summary>
+public class MoadianShopLinkStatusDto
+{
+    // ---------- از ماژول مؤدیان (فقط خواندنی) ----------
+    public bool HasCpInfo { get; set; }
+    public string? CpInfoName { get; set; }
+    public string? EconomicNumber { get; set; }
+    public string? NationalId { get; set; }
+
+    public bool HasConnection { get; set; }
+    /// <summary>شناسهٔ حافظهٔ مالیاتی با پوشاندن ارقام میانی (برای نمایش امن).</summary>
+    public string? TaxMemoryIdMasked { get; set; }
+    public string? WebServiceAddress { get; set; }
+    public bool HasPrivateKeyFile { get; set; }
+    public string? PrivateKeyPath { get; set; }
+
+    public bool HasFiscalYear { get; set; }
+    public string? FiscalYearTitle { get; set; }
+    public DateTime? FiscalYearStart { get; set; }
+    public DateTime? FiscalYearEnd { get; set; }
+
+    /// <summary>تعداد اقلام اطلاعات پایهٔ مؤدیان برای همین خدمات‌دهنده.</summary>
+    public int TaxGoodsCount { get; set; }
+    public int TaxUnitsCount { get; set; }
+    public int TaxCustomersCount { get; set; }
+
+    // ---------- از فروشگاهی ----------
+    public int ShopGoodsCount { get; set; }
+    public int ShopPartiesCount { get; set; }
+    public int ShopGoodsMapped { get; set; }
+    public int ShopPartiesMapped { get; set; }
+
+    /// <summary>آیا همهٔ پیش‌نیازهای سمت مؤدیان برقرار است؟</summary>
+    public bool IsReady => HasCpInfo && HasConnection && HasPrivateKeyFile && HasFiscalYear;
+}
+
+// ============================================================
 // فاز ۵ — تطبیق مالیاتی و سلامت صف
 // ============================================================
 
@@ -357,6 +412,8 @@ public class MoadianShopHealthDto
     public int Sent { get; set; }
     public int SentLast24h { get; set; }
     public int StuckSending { get; set; }
+    /// <summary>اسنادی که منتظر فشردن دکمهٔ ارسال‌اند (حالت «با دکمه»).</summary>
+    public int ManualPending { get; set; }
 
     public DateTime? OldestPendingAt { get; set; }
     public DateTime? LastSentAt { get; set; }

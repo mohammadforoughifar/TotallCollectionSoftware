@@ -422,8 +422,14 @@
             <div class="pf-sec"><span>سایر</span></div>
             <div class="pf-row">
                 <div class="pf-field">
-                    <label class="form-label">شناسه مالیاتی</label>
-                    <input class="form-control font-monospace" @bind="form.TaxCode" dir="ltr" maxlength="20" />
+                    <label class="form-label">شناسهٔ کالا/خدمت مؤدیان (IRC)</label>
+                    <input class="form-control font-monospace" @bind="form.TaxCode" dir="ltr" maxlength="20" placeholder="۱۳ رقمی" />
+                    <div class="fs-8 text-muted mt-1">اگر شرکت به سامانهٔ مؤدیان وصل است، این فیلد برای هر کالا الزامی است.</div>
+                </div>
+                <div class="pf-field">
+                    <label class="form-label">کد واحد سنجش مؤدیان (mu)</label>
+                    <input class="form-control font-monospace" @bind="form.TaxUnitCode" dir="ltr" maxlength="20" placeholder="مثلاً 1627" />
+                    <div class="fs-8 text-muted mt-1">اگر خالی باشد، از نام واحد کالا در «واحدهای مؤدیان» جست‌وجو می‌شود.</div>
                 </div>
                 @if (!form.IsService)
                 {

@@ -23,10 +23,10 @@
 <div class="card mb-3">
     <div class="card-body d-flex flex-wrap gap-2 align-items-end">
         <div class="btn-group btn-group-sm">
-            <button class="btn @(_tab == "goods" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => SwitchTabAsync("goods")'>
+            <button class="btn @(_tab == "goods" ? "btn-primary" : "btn-outline-secondary")" @onclick="ShowGoodsAsync">
                 کالاها @(_goods.Count > 0 ? $"({_goods.Count})" : "")
             </button>
-            <button class="btn @(_tab == "parties" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => SwitchTabAsync("parties")'>
+            <button class="btn @(_tab == "parties" ? "btn-primary" : "btn-outline-secondary")" @onclick="ShowPartiesAsync">
                 مشتریان @(_parties.Count > 0 ? $"({_parties.Count})" : "")
             </button>
         </div>
@@ -265,6 +265,9 @@ else
         catch (Exception ex) { Toast.Error($"خطا در خواندن نگاشت‌ها: {ex.Message}"); }
         finally { _loading = false; }
     }
+
+    private Task ShowGoodsAsync() => SwitchTabAsync("goods");
+    private Task ShowPartiesAsync() => SwitchTabAsync("parties");
 
     private async Task SwitchTabAsync(string tab)
     {

@@ -1,4 +1,5 @@
 @page "/moadian/shop-settings"
+@using Microsoft.AspNetCore.Components
 @using Inventory.Shared.Dtos.Moadian
 @inject IMoadianShopService Shop
 @inject IToastService Toast
@@ -31,6 +32,104 @@ else if (_loadError is not null)
 }
 else if (_model is not null)
 {
+    @if (_link is not null)
+    {
+        <div class="card mb-3">
+            <div class="card-header d-flex align-items-center gap-2">
+                <i class="bi bi-link-45deg text-primary"></i>
+                <strong>چه چیزی از کجا می‌آید؟</strong>
+                <span class="badge ms-auto @(_link.IsReady ? "bg-success" : "bg-warning text-dark")">
+                    @(_link.IsReady ? "پیش‌نیازها کامل است" : "پیش‌نیاز ناقص")
+                </span>
+            </div>
+            <div class="card-body">
+                <div class="row g-4">
+                    <div class="col-lg-6">
+                        <div class="small text-muted mb-2">
+                            <i class="bi bi-receipt"></i>
+                            از <strong>ماژول مؤدیان</strong> (اینجا فقط خوانده می‌شود — در همان ماژول پر کنید)
+                        </div>
+                        <table class="table table-sm mb-2">
+                            <tbody>
+                                <tr>
+                                    <td>خدمات‌دهنده / شرکت مؤدیان</td>
+                                    <td class="text-end">
+                                        @StatusIcon(_link.HasCpInfo)
+                                        @(_link.HasCpInfo ? _link.CpInfoName : "ثبت نشده")
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>شناسهٔ حافظهٔ مالیاتی</td>
+                                    <td class="text-end num">@StatusIcon(_link.HasConnection) @(_link.TaxMemoryIdMasked ?? "—")</td>
+                                </tr>
+                                <tr>
+                                    <td>فایل کلید خصوصی</td>
+                                    <td class="text-end">
+                                        @StatusIcon(_link.HasPrivateKeyFile)
+                                        @(_link.HasPrivateKeyFile ? "موجود" : "روی سرور یافت نشد")
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>آدرس وب‌سرویس</td>
+                                    <td class="text-end small">@StatusIcon(!string.IsNullOrWhiteSpace(_link.WebServiceAddress)) @(_link.WebServiceAddress ?? "—")</td>
+                                </tr>
+                                <tr>
+                                    <td>سال مالی جاری</td>
+                                    <td class="text-end">
+                                        @StatusIcon(_link.HasFiscalYear)
+                                        @if (_link.HasFiscalYear)
+                                        {
+                                            <span>@_link.FiscalYearTitle</span>
+                                            <span class="text-muted small">(@_link.FiscalYearStart.ToFaDate() تا @_link.FiscalYearEnd.ToFaDate())</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-danger">سال مالی امروز تعریف نشده</span>
+                                        }
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="d-flex gap-2">
+                            <a class="btn btn-sm btn-outline-primary" href="moadian/connection"><i class="bi bi-key"></i> اتصال و کلید در ماژول مؤدیان</a>
+                            <a class="btn btn-sm btn-outline-primary" href="moadian/basic-info/company" target="_blank"><i class="bi bi-calendar-range"></i> سال مالی</a>
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="small text-muted mb-2">
+                            <i class="bi bi-shop"></i>
+                            از <strong>خود فروشگاهی</strong> (کالا، واحد سنجش و طرف حساب)
+                        </div>
+                        <table class="table table-sm mb-2">
+                            <tbody>
+                                <tr>
+                                    <td>کالا و خدمت فروشگاهی</td>
+                                    <td class="text-end num">@_link.ShopGoodsCount کالا — <span class="text-muted">@_link.ShopGoodsMapped نگاشت‌شده</span></td>
+                                </tr>
+                                <tr>
+                                    <td>طرف حساب فروشگاهی</td>
+                                    <td class="text-end num">@_link.ShopPartiesCount طرف حساب — <span class="text-muted">@_link.ShopPartiesMapped نگاشت‌شده</span></td>
+                                </tr>
+                                <tr>
+                                    <td>اطلاعات پایهٔ مؤدیان (مقصد نگاشت)</td>
+                                    <td class="text-end num">@_link.TaxGoodsCount کالا · @_link.TaxUnitsCount واحد · @_link.TaxCustomersCount مشتری</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="d-flex gap-2">
+                            <a class="btn btn-sm btn-outline-secondary" href="moadian/shop-maps"><i class="bi bi-diagram-3"></i> نقشهٔ نگاشت کالا و مشتری</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="products"><i class="bi bi-box-seam"></i> اطلاعات کالاها</a>
+                        </div>
+                        <div class="fs-8 text-muted mt-2">
+                            واحد سنجش: اگر «کد واحد سنجش مؤدیان» روی کالا خالی باشد، از واحدهای تعریف‌شده در ماژول مؤدیان
+                            با تطبیق نام واحد پیدا می‌شود.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
     <div class="row g-3">
         <div class="col-lg-7">
             <div class="card">
@@ -122,6 +221,122 @@ else if (_model is not null)
                     </div>
 
                     <hr />
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">حالت ارسال فاکتورها</label>
+                        <div class="d-flex flex-column gap-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="mds-sendmode" id="mds-send-auto"
+                                       checked="@(!IsManualSend)" @onchange="SetAutoSend" />
+                                <label class="form-check-label" for="mds-send-auto">
+                                    <strong>خودکار</strong> — بعد از ثبت فاکتور، سند بدون دخالت کاربر به مؤدیان می‌رود.
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="mds-sendmode" id="mds-send-manual"
+                                       checked="@IsManualSend" @onchange="SetManualSend" />
+                                <label class="form-check-label" for="mds-send-manual">
+                                    <strong>با دکمه</strong> — فاکتورها در صف می‌مانند و کاربر با دکمهٔ «ارسال به مؤدیان»
+                                    (در فهرست فاکتورها یا صفحهٔ صف) هرکدام را که خواست می‌فرستد.
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="mds-enabled" @bind="_model.Enabled">
+                        <label class="form-check-label" for="mds-enabled">
+                            <strong>ارسال خودکار فاکتورهای فروش این شرکت به مؤدیان</strong>
+                            <div class="small text-muted">
+                                خاموش = هیچ صف و ارسالی انجام نمی‌شود (پیش‌فرض: روشن). روشن/خاموش‌کردن، صف موجود را پاک نمی‌کند.
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">تاریخ برش (فقط از این تاریخ به بعد ارسال می‌شود)</label>
+                            <DatePicker Value="_model.CutoverDate" ValueChanged="OnCutoverChanged" AllowClear="true" />
+                            <div class="form-text">فاکتورهای قدیمی‌تر نه ارسال می‌شوند و نه خطا می‌گیرند (وضعیت: «پیش از تاریخ برش»).</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">حالت پیش‌فرض ارسال</label>
+                            <select class="form-select" @bind="_model.DefaultMode">
+                                <option value="PerInvoice">تک‌تک فاکتورها (PerInvoice)</option>
+                                <option value="Aggregate">تجمیعی روزانه (Aggregate)</option>
+                            </select>
+                            <div class="form-text">در هر فاکتور هم می‌توان این انتخاب را عوض کرد.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">شناسهٔ عمومی خدمات</label>
+                            <input class="form-control" maxlength="20" dir="ltr" @bind="_model.GenericServiceCode"
+                                   placeholder="مثلاً 1010101010" />
+                            <div class="form-text">برای خدماتی که شناسهٔ کالا/خدمت ندارند. اگر خالی باشد، آن سند «نیازمند اصلاح» می‌شود.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">ساعت بستن بستهٔ تجمیعی</label>
+                            <input type="number" class="form-control" min="0" max="23" @bind="_model.BatchCloseHour" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">الگوی صورتحساب عادی</label>
+                            <input class="form-control" value="الگوی اول (۱)" disabled />
+                            <div class="form-text">طبق تصمیم کارفرما ثابت است.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">کد الگوی تجمیعی (inp)</label>
+                            <input type="number" class="form-control" min="1" max="9" @bind="_model.AggregatePattern" placeholder="—" />
+                            <div class="form-text">تا از کارپوشه دریافت نشود، ارسال بستهٔ تجمیعی انجام نمی‌شود.</div>
+                        </div>
+                    </div>
+
+                    <hr />
+
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="mds-sender" @bind="_model.SenderEnabled">
+                        <label class="form-check-label" for="mds-sender">
+                            <strong class="text-danger">ارسال واقعی به سامانهٔ مؤدیان</strong>
+                            <div class="small text-muted">
+                                پیش‌فرض <b>خاموش</b> است. تا روشن نشود هیچ سندی — حتی با دکمهٔ «ارسال» در صفحهٔ صف —
+                                به سامانه فرستاده نمی‌شود. پس از روشن‌کردن، ارسال‌کنندهٔ پس‌زمینه هر
+                                <span class="num">@_model.SendIntervalSeconds</span> ثانیه صف را بررسی می‌کند.
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">حداکثر تلاش ارسال</label>
+                            <input type="number" class="form-control" min="1" max="20" @bind="_model.MaxAttempts" />
+                            <div class="form-text">پس از این تعداد، سند «ناموفق قطعی» می‌شود.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">فاصلهٔ بررسی صف (ثانیه)</label>
+                            <input type="number" class="form-control" min="30" max="1800" @bind="_model.SendIntervalSeconds" />
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check form-switch mt-4">
+                                <input class="form-check-input" type="checkbox" id="mds-autogoods" @bind="_model.AutoCreateTaxGoods">
+                                <label class="form-check-label" for="mds-autogoods">
+                                    ساخت خودکار قلم اطلاعات پایهٔ مؤدیان
+                                    <div class="small text-muted">اگر برای کالا قلمی نباشد، از نام/شناسه/واحد همان کالا ساخته می‌شود.</div>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr />
+
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="mds-enforce-prod" @bind="_model.EnforceProductMoadianFields">
+                        <label class="form-check-label" for="mds-enforce-prod">
+                            الزام اطلاعات مؤدیانی کالا
+                            <div class="small text-muted">
+                                اگر شرکت به مؤدیان وصل است، ثبت کالا بدون «شناسهٔ کالا/خدمت» و «کد واحد سنجش» ممکن نباشد.
+                                برای واردکردن انبوه کالاهای قدیمی می‌توانید موقتاً خاموشش کنید.
+                            </div>
+                        </label>
+                    </div>
 
                     <div class="row g-3">
                         <div class="col-md-6">
@@ -220,6 +435,7 @@ else if (_model is not null)
             _model = await Shop.GetSettingsAsync();
             if (_model is null) _loadError = "دریافت تنظیمات از سرور ممکن نشد.";
             _queue = await Shop.GetQueueAsync();
+            _link = await Shop.GetLinkStatusAsync();
         }
         catch (Exception ex)
         {
@@ -229,6 +445,18 @@ else if (_model is not null)
     }
 
     private void OnCutoverChanged(DateTime? value) => _model!.CutoverDate = value;
+
+    private MoadianShopLinkStatusDto? _link;
+
+    private static MarkupString StatusIcon(bool ok) => new(ok
+        ? "<i class='bi bi-check-circle-fill text-success me-1'></i>"
+        : "<i class='bi bi-exclamation-triangle-fill text-danger me-1'></i>");
+
+    private const string SendModeAuto = "Auto";
+    private const string SendModeManual = "Manual";
+    private bool IsManualSend => _model is not null && _model.SendMode == SendModeManual;
+    private void SetAutoSend() { if (_model is not null) _model.SendMode = SendModeAuto; }
+    private void SetManualSend() { if (_model is not null) _model.SendMode = SendModeManual; }
 
     private async Task SaveAsync()
     {
@@ -245,6 +473,7 @@ else if (_model is not null)
             if (data is not null) _model = data;
             Toast.Success(message ?? "تنظیمات ذخیره شد.");
             _queue = await Shop.GetQueueAsync();
+            _link = await Shop.GetLinkStatusAsync();
         }
         catch (Exception ex)
         {

@@ -85,6 +85,12 @@
                 <div class="col-md-4">
                     آخرین استعلام: <strong class="num">@(_health.LastInquiredAt?.ToFaDateTime() ?? "—")</strong>
                 </div>
+                @if (_health.ManualPending > 0)
+                {
+                    <div class="col-12">
+                        <span class="badge bg-warning text-dark">@_health.ManualPending سند منتظر فشردن دکمهٔ «ارسال» است</span>
+                    </div>
+                }
                 @if (_health.StuckSending > 0)
                 {
                     <div class="col-12">

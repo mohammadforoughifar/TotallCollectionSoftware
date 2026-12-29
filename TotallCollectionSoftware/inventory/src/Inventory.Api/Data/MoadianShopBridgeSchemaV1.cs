@@ -72,6 +72,31 @@ IF OBJECT_ID(N'dbo.MoadianOutbox', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Moadia
     ALTER TABLE dbo.MoadianOutbox ADD MoadianInvoiceId int NULL;
 ");
 
+        // اگر جدول از قبل وجود داشته باشد ولی شکل دیگری داشته باشد (مثلاً نسخهٔ طراحی قدیمی
+        // مؤدیان)، ستون‌های پایه هم تکمیل می‌شوند تا «Invalid column name» رخ ندهد.
+        await SafeAsync(db, @"
+IF OBJECT_ID(N'dbo.MoadianSettings', N'U') IS NOT NULL
+BEGIN
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'CompanyId') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [CompanyId] int NULL;
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'Enabled') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [Enabled] bit NOT NULL CONSTRAINT DF_MoadianSettings_Enabled DEFAULT(1);
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'CutoverDate') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [CutoverDate] datetime2 NULL;
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'DefaultMode') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [DefaultMode] nvarchar(16) NOT NULL CONSTRAINT DF_MoadianSettings_Mode DEFAULT('PerInvoice');
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'InvoicePattern') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [InvoicePattern] int NOT NULL CONSTRAINT DF_MoadianSettings_Pattern DEFAULT(1);
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'AggregatePattern') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [AggregatePattern] int NULL;
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'GenericServiceCode') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [GenericServiceCode] nvarchar(20) NULL;
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'BatchCloseHour') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [BatchCloseHour] int NOT NULL CONSTRAINT DF_MoadianSettings_BatchHour DEFAULT(23);
+    IF COL_LENGTH(N'dbo.MoadianSettings', N'UpdatedAt') IS NULL
+        ALTER TABLE dbo.MoadianSettings ADD [UpdatedAt] datetime2 NOT NULL CONSTRAINT DF_MoadianSettings_Updated DEFAULT(GETDATE());
+END;");
+
         // ستون‌های وضعیت روی خود سند فروشگاهی — تا فهرست فاکتورها بدون join نشان بدهد.
         await SafeAsync(db, @"
 IF OBJECT_ID(N'dbo.Transactions', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.Transactions', N'MoadianStatus') IS NULL
@@ -97,6 +122,22 @@ CREATE TABLE IF NOT EXISTS MoadianSettings (
     UpdatedAt TEXT NOT NULL DEFAULT (datetime('now'))
 );");
         await SafeAsync(db, "CREATE UNIQUE INDEX IF NOT EXISTS UX_MoadianSettings_Company ON MoadianSettings (CompanyId);");
+
+        // همان تکمیل ستون‌های پایه برای دیتابیس‌های SQLite با جدول هم‌نامِ قدیمی.
+        foreach (var (name, ddl) in new[]
+        {
+            ("CompanyId", "ALTER TABLE MoadianSettings ADD COLUMN CompanyId INTEGER NULL;"),
+            ("Enabled", "ALTER TABLE MoadianSettings ADD COLUMN Enabled INTEGER NOT NULL DEFAULT(1);"),
+            ("CutoverDate", "ALTER TABLE MoadianSettings ADD COLUMN CutoverDate TEXT NULL;"),
+            ("DefaultMode", "ALTER TABLE MoadianSettings ADD COLUMN DefaultMode TEXT NOT NULL DEFAULT('PerInvoice');"),
+            ("InvoicePattern", "ALTER TABLE MoadianSettings ADD COLUMN InvoicePattern INTEGER NOT NULL DEFAULT(1);"),
+            ("AggregatePattern", "ALTER TABLE MoadianSettings ADD COLUMN AggregatePattern INTEGER NULL;"),
+            ("GenericServiceCode", "ALTER TABLE MoadianSettings ADD COLUMN GenericServiceCode TEXT NULL;"),
+            ("BatchCloseHour", "ALTER TABLE MoadianSettings ADD COLUMN BatchCloseHour INTEGER NOT NULL DEFAULT(23);"),
+            ("UpdatedAt", "ALTER TABLE MoadianSettings ADD COLUMN UpdatedAt TEXT NOT NULL DEFAULT (datetime('now'));")
+        })
+            if (!await ColumnExistsAsync(db, "MoadianSettings", name))
+                await SafeAsync(db, ddl);
 
         await SafeAsync(db, @"
 CREATE TABLE IF NOT EXISTS MoadianOutbox (

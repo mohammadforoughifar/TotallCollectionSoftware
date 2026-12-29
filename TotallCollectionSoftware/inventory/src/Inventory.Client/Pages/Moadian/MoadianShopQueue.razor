@@ -76,7 +76,13 @@ else
                         <td>@(string.IsNullOrWhiteSpace(row.BuyerName) ? "—" : row.BuyerName)</td>
                         <td class="text-end num">@(row.InvoiceAmount?.ToString("N0") ?? "—")</td>
                         <td class="small">@(row.SubmissionMode == "Aggregate" ? "تجمیعی" : "تک‌فاکتور")</td>
-                        <td><span class="badge @StatusClass(row.Status)">@StatusLabel(row.Status)</span></td>
+                        <td>
+                            <span class="badge @StatusClass(row.Status)">@StatusLabel(row.Status)</span>
+                            @if (row.ManualSend)
+                            {
+                                <span class="badge bg-warning text-dark ms-1" title="در حالت «ارسال با دکمه» — با دکمهٔ ارسال می‌رود">منتظر ارسال دستی</span>
+                            }
+                        </td>
                         <td class="small">@ProviderLabel(row)</td>
                         <td class="text-center">
                             @if (row.IssueCount > 0)

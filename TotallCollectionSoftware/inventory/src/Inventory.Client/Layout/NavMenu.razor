@@ -717,7 +717,7 @@
     @* ============ سامانه مودیان (صورتحساب الکترونیکی) ============ *@
     @* گروه مودیان فقط با «مشاهدهٔ مودیان» باز نمی‌شود: نقش‌هایی مثل «مدیر سال مالی»
        سطح دیده‌بانی ندارند ولی باید به اطلاعات پایه و فرم سال مالی برسند. *@
-    @if (CanSeeMoadian || CanSeeMoadianBasicInfo)
+    @if (CanSeeMoadian || CanSeeMoadianBasicInfo || CanSeeMoadianShop)
     {
         <div class="nav-group group-moadian">
             <button type="button" class="nav-section-title nav-toggle @(gMoadian ? "open" : "")" @onclick="() => gMoadian = !gMoadian">
@@ -738,21 +738,37 @@
                         <NavLink class="nav-link" href="moadian/invoices/new" @onclick="NotifyClose">
                             <i class="bi bi-journal-plus"></i><span>صورتحساب جدید</span>
                         </NavLink>
-                        <NavLink class="nav-link" href="moadian/shop-settings" @onclick="NotifyClose">
-                            <i class="bi bi-sliders2"></i><span>تنظیمات ارسال فروشگاهی</span>
-                        </NavLink>
-                        <NavLink class="nav-link" href="moadian/shop-queue" @onclick="NotifyClose">
-                            <i class="bi bi-inboxes"></i><span>صف ارسال فروشگاهی</span>
-                        </NavLink>
-                        <NavLink class="nav-link" href="moadian/shop-maps" @onclick="NotifyClose">
-                            <i class="bi bi-diagram-3"></i><span>نقشهٔ نگاشت کالا و مشتری</span>
-                        </NavLink>
-                        <NavLink class="nav-link" href="moadian/shop-batches" @onclick="NotifyClose">
-                            <i class="bi bi-layers"></i><span>صورتحساب تجمیعی روزانه</span>
-                        </NavLink>
-                        <NavLink class="nav-link" href="moadian/shop-reconciliation" @onclick="NotifyClose">
-                            <i class="bi bi-clipboard-check"></i><span>تطبیق و سلامت صف</span>
-                        </NavLink>
+                    }
+                    @* پل فروشگاهی ← مؤدیان: مجوز مستقل MoadianShop — هر آیتم با سطح خودش *@
+                    @if (CanSeeMoadianShop)
+                    {
+                        @if (CanShopSettings)
+                        {
+                            <NavLink class="nav-link" href="moadian/shop-settings" @onclick="NotifyClose">
+                                <i class="bi bi-sliders2"></i><span>تنظیمات ارسال فروشگاهی</span>
+                            </NavLink>
+                        }
+                        @if (CanShopSend)
+                        {
+                            <NavLink class="nav-link" href="moadian/shop-queue" @onclick="NotifyClose">
+                                <i class="bi bi-inboxes"></i><span>صف ارسال فروشگاهی</span>
+                            </NavLink>
+                            <NavLink class="nav-link" href="moadian/shop-batches" @onclick="NotifyClose">
+                                <i class="bi bi-layers"></i><span>صورتحساب تجمیعی روزانه</span>
+                            </NavLink>
+                        }
+                        @if (CanShopMaps)
+                        {
+                            <NavLink class="nav-link" href="moadian/shop-maps" @onclick="NotifyClose">
+                                <i class="bi bi-diagram-3"></i><span>نقشهٔ نگاشت کالا و مشتری</span>
+                            </NavLink>
+                        }
+                        @if (CanShopReports)
+                        {
+                            <NavLink class="nav-link" href="moadian/shop-reconciliation" @onclick="NotifyClose">
+                                <i class="bi bi-clipboard-check"></i><span>تطبیق و سلامت صف</span>
+                            </NavLink>
+                        }
                     }
                     @if (CanSeeMoadianBasicInfo)
                     {
@@ -1069,6 +1085,14 @@
 
     /// <summary>مشاهدهٔ مودیان (داشبورد، صورت‌حساب‌ها، راهنما).</summary>
     private bool CanSeeMoadian => Auth.IsAdmin || Auth.CanSee("Moadian");
+
+    // ---------- پل فروشگاهی ← مؤدیان (ماژول مستقل MoadianShop) ----------
+    private bool HasShop(string action) => Auth.IsAdmin || Auth.Has($"MoadianShop.{action}");
+    private bool CanSeeMoadianShop => Auth.IsAdmin || Auth.HasModule("MoadianShop");
+    private bool CanShopSettings => HasShop("Settings") || HasShop("View");
+    private bool CanShopSend => HasShop("Send") || HasShop("View");
+    private bool CanShopMaps => HasShop("Maps") || HasShop("View");
+    private bool CanShopReports => HasShop("Reports") || HasShop("View");
 
     /// <summary>دسترسی به «اطلاعات پایه» — یا با مشاهدهٔ مودیان یا با هر سطح اطلاعات پایه.</summary>
     private bool CanSeeMoadianBasicInfo => CanSeeMoadian

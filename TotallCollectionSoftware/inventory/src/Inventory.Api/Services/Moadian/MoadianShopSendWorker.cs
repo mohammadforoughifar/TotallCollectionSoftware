@@ -102,6 +102,9 @@ public class MoadianShopSendWorker : BackgroundService
             {
                 await MoadianAggregateService.AssignAwaitingRowsAsync(db, settings, settings.CompanyId);
 
+                // فاز ۶: در حالت «با دکمه» بسته‌های بسته‌شده هم خودکار نمی‌روند.
+                if (settings.SendMode == MoadianShopSettingsStore.SendManual) continue;
+
                 var closedBatches = await db.MoadianAggregateBatches
                     .Where(b => (settings.CompanyId == null || b.CompanyId == settings.CompanyId)
                              && b.Status == MoadianBatchStatus.Closed)
@@ -127,6 +130,8 @@ public class MoadianShopSendWorker : BackgroundService
             .Where(o => companyIds.Contains(o.CompanyId ?? 0)
                      && o.Status == MoadianShopOutbox.StatusPending
                      && o.Operation == MoadianShopOutbox.OpIssue
+                     // فاز ۶: اسناد «منتظر ارسال دستی» را برندار؛ فقط با دکمهٔ کاربر می‌روند.
+                     && !o.ManualSend
                      && (o.NextAttemptAt == null || o.NextAttemptAt <= now))
             .OrderBy(o => o.Id)
             .Take(BatchSize)

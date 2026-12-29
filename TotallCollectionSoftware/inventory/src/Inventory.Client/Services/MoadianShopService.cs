@@ -25,11 +25,15 @@ public interface IMoadianShopService
     Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> SendBatchAsync(int id);
     Task<(bool Ok, string? Message, MoadianBatchRowDto? Data)> InquireBatchAsync(int id);
 
+    // ---------- فاز ۶: ارسال با دکمه از روی فاکتور ----------
+    Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendSaleAsync(int transactionId);
+
     // ---------- فاز ۵: استعلام، تطبیق و سلامت ----------
     Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> InquireAsync(long id);
     Task<(bool Ok, string? Message, MoadianShopQueueSummaryDto? Data)> InquireAllAsync();
     Task<MoadianReconciliationReportDto?> GetReconciliationAsync(DateTime? from = null, DateTime? to = null);
     Task<MoadianShopHealthDto?> GetHealthAsync();
+    Task<MoadianShopLinkStatusDto?> GetLinkStatusAsync();
 
     // ---------- فاز ۲: نگاشت ----------
     Task<MoadianShopLookupsDto?> GetLookupsAsync();
@@ -130,6 +134,12 @@ public class MoadianShopService(IApiClient api) : IMoadianShopService
         return (res?.Success == true, res?.Message, res?.Data);
     }
 
+    public async Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> SendSaleAsync(int transactionId)
+    {
+        var res = await api.PostAsync<MoadianShopResult<MoadianQueueRowDto>>($"{Base}/sales/{transactionId}/send");
+        return (res?.Success == true, res?.Message, res?.Data);
+    }
+
     public async Task<(bool Ok, string? Message, MoadianQueueRowDto? Data)> InquireAsync(long id)
     {
         var res = await api.PostAsync<MoadianShopResult<MoadianQueueRowDto>>($"{Base}/queue/{id}/inquire");
@@ -149,6 +159,9 @@ public class MoadianShopService(IApiClient api) : IMoadianShopService
         if (to.HasValue) query += (from.HasValue ? "&" : "?") + $"to={to.Value:yyyy-MM-dd}";
         return (await api.GetAsync<MoadianShopResult<MoadianReconciliationReportDto>>(query))?.Data;
     }
+
+    public async Task<MoadianShopLinkStatusDto?> GetLinkStatusAsync()
+        => (await api.GetAsync<MoadianShopResult<MoadianShopLinkStatusDto>>($"{Base}/link-status"))?.Data;
 
     public async Task<MoadianShopHealthDto?> GetHealthAsync()
         => (await api.GetAsync<MoadianShopResult<MoadianShopHealthDto>>($"{Base}/health"))?.Data;
