@@ -31,7 +31,7 @@ public static class RepairDeliveryReceiptPrint
         // A4/A5 belongs to invoices. This receipt has its own thermal-only stylesheet.
         var css = ThermalCss(thermalWidth);
         sb.Append("<style>").Append(css);
-        sb.Append("</style></head><body><main class=\"sheet thermal thermal-").Append(thermalWidth).Append("\">");
+        sb.Append("</style></head><body><main class=\"sheet thermal thermal-").Append(thermalWidth).Append(" receipt-compact\">");
 
         // ---------- سربرگ ----------
         sb.Append("<header class=\"header\"><div class=\"brand\">").Append(CompanyMark(profile)).Append("<div class=\"brand-copy\"><div class=\"company\">")
@@ -231,11 +231,11 @@ public static class RepairDeliveryReceiptPrint
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Regular.woff2') format('woff2'); font-weight:400; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Medium.woff2') format('woff2'); font-weight:500; font-display:swap; }
 @font-face { font-family:'Vazirmatn'; src:url('__FONT_BASE__fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight:700; font-display:swap; }
-@page { size:__RECEIPT_PAPER__; margin:3mm 0mm; }
+@page { size:__RECEIPT_PAPER__; margin:1mm 0mm; }
 * { box-sizing:border-box; }
 html,body { margin:0; padding:0; background:#fff; }
 body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-size:14px; line-height:1.5; }
-.sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; min-width:0; margin:0 auto; padding:1mm; color:#111; background:#fff; font-size:14px; line-height:1.35; }
+.sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; min-width:0; margin:0 auto; padding:0 1mm; color:#111; background:#fff; font-size:14px; line-height:1.35; }
 .sheet.thermal * { min-width:0; }
 .thermal .header { display:block; padding:0 0 2mm; border-bottom:2px solid #111; }
 .thermal .brand { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1mm; text-align:center; }
@@ -314,9 +314,61 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal .signatures span { position:static; display:block; padding-top:1mm; color:#111; font-size:11px; line-height:1.4; }
 .thermal footer { margin-top:2mm; padding-top:1mm; border-top:1px solid #111; color:#111; text-align:center; font-size:11px; line-height:1.4; }
 .thermal footer span { padding:0 1mm; color:#555; }
+/* Keep the complete delivery receipt, including both proofs and the shop seal,
+   on the established 280 mm roll instead of pushing the last block to page two. */
+.thermal.receipt-compact { font-size:12px; line-height:1.2; }
+.thermal.receipt-compact .header { padding-bottom:1mm; }
+.thermal.receipt-compact .brand { gap:.5mm; }
+.thermal.receipt-compact .mark { width:8mm; height:7mm; font-size:16px; }
+.thermal.receipt-compact .mark.company-logo { width:12mm; height:8mm; }
+.thermal.receipt-compact .company { font-size:16px; line-height:1.2; }
+.thermal.receipt-compact .document-heading { margin-top:1mm; padding:.5mm 0; }
+.thermal.receipt-compact .document-heading span { font-size:11px; }
+.thermal.receipt-compact .document-heading strong { margin-top:.5mm; font-size:14px; }
+.thermal.receipt-compact .meta { margin:1mm 0; }
+.thermal.receipt-compact .meta-item { padding:.5mm; }
+.thermal.receipt-compact .meta-item span,.thermal.receipt-compact .eyebrow { font-size:10px; line-height:1.2; }
+.thermal.receipt-compact .meta-item strong { margin-top:.25mm; font-size:11px; line-height:1.2; }
+.thermal.receipt-compact .party { margin-bottom:1mm; padding:.5mm 0; }
+.thermal.receipt-compact .party-info strong { margin-top:.5mm; font-size:14px; }
+.thermal.receipt-compact .phone { margin-top:.5mm; font-size:11px; }
+.thermal.receipt-compact .section { margin-top:1mm; }
+.thermal.receipt-compact .section-head { gap:1mm; margin-bottom:.5mm; }
+.thermal.receipt-compact .section-head h2 { font-size:13px; line-height:1.2; }
+.thermal.receipt-compact .step { width:5mm; height:5mm; font-size:10px; }
+.thermal.receipt-compact .device { margin-bottom:.5mm; padding-bottom:.5mm; }
+.thermal.receipt-compact .device-title { margin-bottom:.5mm; font-size:13px; }
+.thermal.receipt-compact .device-no { width:5mm; height:5mm; }
+.thermal.receipt-compact .device-detail { gap:.5mm 1mm; padding-top:.5mm; font-size:11px; line-height:1.2; }
+.thermal.receipt-compact table tr { gap:.5mm 1mm; padding:.5mm 0; }
+.thermal.receipt-compact table td { font-size:11px; line-height:1.2; }
+.thermal.receipt-compact table td:nth-child(2) { font-size:13px; }
+.thermal.receipt-compact table .subline { margin-top:.5mm; font-size:10px; }
+.thermal.receipt-compact table .total-cell { padding-top:.5mm; font-size:13px; }
+.thermal.receipt-compact .grand-total { gap:.5mm; margin-top:1mm; padding:.5mm 0; }
+.thermal.receipt-compact .grand-total span { font-size:13px; }
+.thermal.receipt-compact .grand-total div small { margin-top:.5mm; font-size:10px; }
+.thermal.receipt-compact .grand-total strong { font-size:19px; line-height:1.2; }
+.thermal.receipt-compact .grand-total strong small { font-size:11px; }
+.thermal.receipt-compact .delivered,.thermal.receipt-compact .terms { margin-top:1mm; padding:.5mm 0; font-size:10px; line-height:1.2; }
+.thermal.receipt-compact .terms b { margin-bottom:.5mm; font-size:11px; }
+.thermal.receipt-compact .terms div + div { margin-top:.5mm; }
+.thermal.receipt-compact .signature-proofs { gap:1mm; margin-top:1mm; }
+.thermal.receipt-compact .signature-proof { padding-top:.5mm; }
+.thermal.receipt-compact .signature-proof-title { font-size:12px; line-height:1.2; }
+.thermal.receipt-compact .signature-proof-declaration,.thermal.receipt-compact .signature-proof-summary,.thermal.receipt-compact .signature-proof-meta { font-size:9.5px; line-height:1.2; }
+.thermal.receipt-compact .signature-proof-summary { margin-top:.25mm; }
+.thermal.receipt-compact .signature-proof-image { max-height:8mm; margin:.5mm 0; }
+.thermal.receipt-compact .signature-proof-meta { margin-top:.25mm; }
+.thermal.receipt-compact .signature-proof-empty { height:7mm; padding-top:1mm; }
+.thermal.receipt-compact .signatures { gap:3mm; margin-top:1mm; }
+.thermal.receipt-compact .signatures .signature-box { height:14mm; }
+.thermal.receipt-compact .signatures .shop-signature-space { height:8mm; }
+.thermal.receipt-compact .signatures span { padding-top:.5mm; font-size:10px; }
+.thermal.receipt-compact footer { margin-top:1mm; padding-top:.5mm; font-size:10px; }
 @media print {
  html,body { margin:0; padding:0; background:#fff; }
- .sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; margin:0; padding:1mm; }
+ .sheet.thermal { width:__WIDTH__mm; max-width:__WIDTH__mm; margin:0; padding:0 1mm; }
  .thermal .device,.thermal table tr,.thermal .grand-total,.thermal .delivered,.thermal .terms,.thermal .signatures { break-inside:avoid; page-break-inside:avoid; }
 }
 ";
