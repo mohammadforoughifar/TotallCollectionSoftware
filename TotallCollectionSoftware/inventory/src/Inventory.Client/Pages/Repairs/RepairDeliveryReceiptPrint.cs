@@ -127,8 +127,20 @@ public static class RepairDeliveryReceiptPrint
         sb.Append("<div class=\"terms declaration\"><b>اقرارنامه و تاییدیه تحویل دستگاه:</b>")
             .Append("<div>مشتری تأیید می‌کند دستگاه و لوازم همراه را <b>روشن، تست‌شده، سالم و بدون آسیب ظاهری</b> تحویل گرفته است.</div></div>");
 
-        // ---------- امضاها ----------
-        sb.Append("<section class=\"signatures\"><div><span>امضای مشتری</span></div><div><span>مهر و امضای فنی</span></div></section>");
+        // ---------- هر دو امضای مشتری: دریافت و تحویل ----------
+        var signatureNoun = devices.Count > 1 ? "دستگاه‌ها" : "دستگاه";
+        sb.Append("<section class=\"signature-proofs\">");
+        AppendSignatureProof(sb, "دریافت دستگاه", repair.ReceivedSignature,
+            $"این {signatureNoun} با مشخصات زیر را از شما دریافت کردیم.");
+        AppendSignatureProof(sb, "تحویل بعد از تعمیر", repair.DeliverySignature,
+            $"این {signatureNoun} با مشخصات زیر را تحویل گرفتیم.");
+        sb.Append("</section>");
+
+        // ---------- مهر و امضای فنی و فروشگاه در انتهای فیش ----------
+        sb.Append("<section class=\"signatures\">")
+            .Append("<div class=\"signature-box\"><span>مهر و امضای فنی</span></div>")
+            .Append("<div class=\"signature-box shop-signature\"><span>مهر و امضای فروشگاه</span>")
+            .Append("<div class=\"shop-signature-space\" aria-label=\"جای مهر و امضای فروشگاه\"></div></div></section>");
         sb.Append("<footer>با تشکر از اعتماد شما</footer>");
         sb.Append("</main></body></html>");
         return sb.ToString();
@@ -146,6 +158,33 @@ public static class RepairDeliveryReceiptPrint
     private static string ThermalCss(int thermalWidth) => Css
         .Replace("__RECEIPT_PAPER__", $"{thermalWidth}mm 280mm")
         .Replace("__WIDTH__", thermalWidth.ToString());
+
+    private static bool IsSignatureImage(string? value)
+        => value?.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase) == true
+           || value?.StartsWith("data:image/jpeg;base64,", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static void AppendSignatureProof(StringBuilder sb, string title, RepairSignatureDto? signature, string declaration)
+    {
+        sb.Append("<div class=\"signature-proof\"><div class=\"signature-proof-title\">").Append(Esc(title)).Append("</div>");
+        sb.Append("<div class=\"signature-proof-declaration\">").Append(Esc(declaration)).Append("</div>");
+        if (!string.IsNullOrWhiteSpace(signature?.DeviceSummary))
+            sb.Append("<div class=\"signature-proof-summary\">").Append(Esc(signature.DeviceSummary)).Append("</div>");
+
+        if (signature is not null && IsSignatureImage(signature.DataUrl))
+        {
+            sb.Append("<img class=\"signature-proof-image\" src=\"").Append(Esc(signature.DataUrl))
+                .Append("\" alt=\"").Append(Esc(title)).Append("\">");
+            sb.Append("<div class=\"signature-proof-meta\">").Append(Esc(signature.SignerName ?? "مشتری"));
+            if (signature.SignedAt.HasValue)
+                sb.Append(" · ").Append(Esc(signature.SignedAt.Value.ToFaDateTime().FaDigits()));
+            sb.Append("</div>");
+        }
+        else
+        {
+            sb.Append("<div class=\"signature-proof-empty\"><span>امضا ثبت نشده است</span></div>");
+        }
+        sb.Append("</div>");
+    }
 
     private static void Meta(StringBuilder sb, string label, string value)
         => sb.Append("<div class=\"meta-item\"><span>").Append(Esc(label)).Append("</span><strong>").Append(Esc(value)).Append("</strong></div>");
@@ -259,9 +298,19 @@ body { color:#111; font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif; font-si
 .thermal .terms div + div { margin-top:1mm; }
 .thermal .warranty-terms { padding:1mm 0; border:0; border-top:1px dashed #777; background:transparent; }
 .thermal .warranty-terms b { color:#111; }
+.thermal .signature-proofs { display:flex; flex-direction:column; gap:2mm; margin-top:2mm; }
+.thermal .signature-proof { border-top:1px dashed #777; padding-top:1mm; break-inside:avoid; page-break-inside:avoid; }
+.thermal .signature-proof-title { color:#111; font-size:13px; font-weight:800; line-height:1.35; }
+.thermal .signature-proof-declaration,.thermal .signature-proof-summary,.thermal .signature-proof-meta { color:#333; font-size:10px; line-height:1.35; overflow-wrap:anywhere; }
+.thermal .signature-proof-summary { margin-top:.5mm; }
+.thermal .signature-proof-image { display:block; width:100%; max-height:18mm; object-fit:contain; margin:1mm 0; }
+.thermal .signature-proof-meta { margin-top:.5mm; }
+.thermal .signature-proof-empty { height:10mm; border-bottom:1px dashed #999; color:#555; font-size:10px; text-align:center; padding-top:3mm; }
 .thermal .signatures { display:flex; flex-direction:row; gap:4mm; margin-top:3mm; }
 .thermal-80 .signatures { flex-direction:row; gap:6mm; }
 .thermal .signatures div { flex:1; height:9mm; border-top:1px dashed #777; text-align:center; }
+.thermal .signatures .signature-box { height:18mm; }
+.thermal .signatures .shop-signature-space { flex:none; height:11mm; border-top:0; }
 .thermal .signatures span { position:static; display:block; padding-top:1mm; color:#111; font-size:11px; line-height:1.4; }
 .thermal footer { margin-top:2mm; padding-top:1mm; border-top:1px solid #111; color:#111; text-align:center; font-size:11px; line-height:1.4; }
 .thermal footer span { padding:0 1mm; color:#555; }

@@ -38,6 +38,17 @@ public class Technician
     public int ActiveRepairs { get; set; }
 }
 
+/// <summary>امضای ثبت‌شدهٔ مشتری در یک مرحله از چرخهٔ تعمیر.</summary>
+public class RepairSignatureDto
+{
+    public string? SignerName { get; set; }
+    /// <summary>snapshot مشخصات دستگاه در لحظهٔ امضا؛ سرور آن را بازنویسی می‌کند.</summary>
+    public string? DeviceSummary { get; set; }
+    /// <summary>PNG/JPEG data-url حاصل از بوم امضا.</summary>
+    public string? DataUrl { get; set; }
+    public DateTime? SignedAt { get; set; }
+}
+
 /// <summary>پذیرش دستگاه تعمیری.</summary>
 public class RepairOrderDto
 {
@@ -81,6 +92,11 @@ public class RepairOrderDto
 
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>امضای مشتری هنگام دریافت دستگاه از او.</summary>
+    public RepairSignatureDto? ReceivedSignature { get; set; }
+    /// <summary>امضای مجدد مشتری هنگام تحویل دستگاه پس از تعمیر.</summary>
+    public RepairSignatureDto? DeliverySignature { get; set; }
 
     /// <summary>دستگاه‌های این پذیرش؛ مبلغ برآوردی و مشخصات هر دستگاه مستقل است.</summary>
     public List<RepairDeviceDto> Devices { get; set; } = new();
@@ -172,4 +188,7 @@ public class RepairInvoiceRequest
 
     /// <summary>پیش‌دریافت نقدی در حالت نسیه</summary>
     public decimal CashAmount { get; set; }
+
+    /// <summary>امضای تحویل مشتری؛ در جریان عادی تحویل از فرم تبلت ارسال می‌شود.</summary>
+    public RepairSignatureDto? DeliverySignature { get; set; }
 }

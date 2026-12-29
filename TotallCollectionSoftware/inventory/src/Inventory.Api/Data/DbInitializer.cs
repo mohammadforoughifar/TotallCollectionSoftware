@@ -117,6 +117,7 @@ public static class DbInitializer
                     await DocArchivePwaSchemaV1.EnsureAsync(db);
                     // کارت‌های دستگاه تعمیرات + انتقال خودکار پذیرش‌های تک‌دستگاهی قدیمی
                     await RepairDeviceSchemaV1.EnsureAsync(db);
+                    await RepairSignatureSchemaV1.EnsureAsync(db);
                     await RepairSmsSchemaV1.EnsureAsync(db);
                     await CompanySmsSettingsSchemaV1.EnsureAsync(db);
                     await RepairSmsPermissionRevisionSchemaV1.EnsureAsync(db);
@@ -221,6 +222,7 @@ public static class DbInitializer
                     await DocArchivePwaSchemaV1.EnsureAsync(db);
                     // کارت‌های دستگاه تعمیرات + انتقال خودکار پذیرش‌های تک‌دستگاهی قدیمی
                     await RepairDeviceSchemaV1.EnsureAsync(db);
+                    await RepairSignatureSchemaV1.EnsureAsync(db);
                     await RepairSmsSchemaV1.EnsureAsync(db);
                     await CompanySmsSettingsSchemaV1.EnsureAsync(db);
                     await RepairSmsPermissionRevisionSchemaV1.EnsureAsync(db);

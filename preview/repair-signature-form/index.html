@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>پیش‌نمای فرم امضای تعمیرات</title>
+<link rel="stylesheet" href="../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/css/bootstrap.min.css">
+<link rel="stylesheet" href="../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/icons/bootstrap-icons.css">
+<style>
+@font-face { font-family:Vazirmatn; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Regular.woff2') format('woff2'); font-weight:400; font-display:swap; }
+@font-face { font-family:Vazirmatn; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Medium.woff2') format('woff2'); font-weight:500; font-display:swap; }
+@font-face { font-family:Vazirmatn; src:url('../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/fonts/Vazirmatn-Bold.woff2') format('woff2'); font-weight:700; font-display:swap; }
+:root { --ink:#172033; --muted:#64748b; --line:#dbe3ee; --brand:#3730a3; --brand-2:#4f46e5; --soft:#f5f7ff; --success:#15803d; }
+* { box-sizing:border-box; }
+body { margin:0; background:#eef2f7; color:var(--ink); font-family:Vazirmatn,Tahoma,'Segoe UI',sans-serif; font-size:14px; line-height:1.65; }
+.preview-banner { padding:9px 18px; background:#e8eefc; color:#1e3a8a; text-align:center; font-size:12px; border-bottom:1px solid #cbd8f5; }
+.preview-shell { max-width:1180px; margin:0 auto; padding:25px 20px 42px; }
+.page-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:18px; }
+.page-head h1 { margin:0; font-size:25px; line-height:1.45; font-weight:700; }
+.page-head p { margin:5px 0 0; color:var(--muted); font-size:13px; }
+.preview-badge { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:#e0e7ff; color:#3730a3; font-size:11px; font-weight:700; white-space:nowrap; }
+.mode-switch { display:flex; gap:6px; padding:5px; margin-bottom:17px; border:1px solid var(--line); border-radius:12px; background:#fff; width:max-content; max-width:100%; }
+.mode-switch button { border:0; border-radius:8px; padding:9px 17px; background:transparent; color:var(--muted); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+.mode-switch button.active { background:var(--brand); color:#fff; box-shadow:0 2px 5px #3730a322; }
+.form-card { overflow:hidden; border:1px solid var(--line); border-radius:15px; background:#fff; box-shadow:0 5px 20px #17203309; }
+.form-card-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 20px; border-bottom:1px solid var(--line); background:linear-gradient(135deg,#fff,#f8faff); }
+.form-card-head h2 { margin:0; font-size:17px; font-weight:700; }
+.form-card-head p { margin:2px 0 0; color:var(--muted); font-size:12px; }
+.order-number { direction:ltr; color:var(--brand); font-weight:700; }
+.form-body { padding:20px; }
+.section-title { display:flex; align-items:center; gap:8px; margin:0 0 13px; color:#334155; font-size:14px; font-weight:700; }
+.section-title:not(:first-child) { margin-top:23px; padding-top:19px; border-top:1px dashed var(--line); }
+.section-title .badge-soft { padding:3px 9px; border-radius:999px; background:#e0e7ff; color:var(--brand); font-size:11px; }
+.section-title .add-device { margin-right:auto; border:0; background:transparent; color:var(--brand); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.form-label { margin-bottom:5px; color:#475569; font-size:12px; font-weight:500; }
+.form-control,.form-select { min-height:39px; border-color:#cbd5e1; border-radius:8px; font-size:13px; }
+.form-control:focus,.form-select:focus { border-color:#818cf8; box-shadow:0 0 0 .2rem #4f46e51a; }
+.device-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; }
+.device-card { padding:14px; border:1px solid var(--line); border-radius:11px; background:#fbfcfe; }
+.device-card-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+.device-number { display:inline-grid; place-items:center; width:25px; height:25px; border-radius:7px; background:#e0e7ff; color:var(--brand); font-size:12px; font-weight:700; }
+.device-card-head h3 { margin:0; font-size:13px; font-weight:700; }
+.device-card-head .device-type { margin-right:auto; color:var(--muted); font-size:11px; }
+.device-card .form-label { font-size:11px; }
+.device-card .form-control { min-height:35px; padding:5px 9px; font-size:12px; }
+textarea.form-control { min-height:57px; resize:vertical; }
+.repair-signature-pad { margin-top:23px; padding:17px; border:1px solid #c7d2fe; border-radius:12px; background:#fff; }
+.signature-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; }
+.signature-head label { margin:0; color:#334155; font-size:14px; font-weight:700; }
+.signature-head label i { margin-left:5px; color:var(--brand); }
+.signature-state { padding:4px 10px; border-radius:999px; background:#f1f5f9; color:var(--muted); font-size:11px; white-space:nowrap; }
+.signature-state.signed { background:#dcfce7; color:var(--success); }
+.signature-declaration { margin:0 0 9px; color:var(--muted); font-size:12px; }
+.signature-summary { margin-bottom:11px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:#475569; font-size:12px; line-height:1.9; }
+.signature-summary div + div { margin-top:3px; }
+.signature-summary b { color:#334155; }
+.signature-hint { margin-bottom:6px; color:var(--muted); font-size:11px; }
+.canvas-wrap { overflow:hidden; border:2px dashed #94a3b8; border-radius:10px; background:#fff; touch-action:none; }
+.signature-canvas { display:block; width:100%; height:auto; background:#fff; touch-action:none; cursor:crosshair; }
+.signature-actions { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; color:var(--muted); font-size:11px; }
+.signature-actions b { color:#334155; }
+.signature-buttons { display:flex; gap:7px; }
+.signature-buttons button { border:1px solid #cbd5e1; border-radius:7px; padding:5px 10px; background:#fff; color:#475569; font:inherit; font-size:11px; cursor:pointer; }
+.signature-buttons button:hover { background:#f1f5f9; }
+.form-footer { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:14px 20px; border-top:1px solid var(--line); background:#fbfcfe; }
+.form-footer .hint { color:var(--muted); font-size:11px; }
+.form-footer .actions { display:flex; gap:8px; }
+.form-footer .btn { font-size:12px; }
+.delivery-note { margin-bottom:17px; padding:12px 14px; border:1px solid #bbf7d0; border-radius:9px; background:#f0fdf4; color:#166534; font-size:12px; }
+.preview-note { margin:14px 3px 0; color:var(--muted); font-size:11px; text-align:center; }
+[hidden] { display:none !important; }
+@media (max-width:760px) { .preview-shell { padding:17px 10px 28px; } .page-head { flex-direction:column; } .page-head h1 { font-size:21px; } .form-body { padding:14px; } .device-grid { grid-template-columns:1fr; } .mode-switch { width:100%; } .mode-switch button { flex:1; padding:8px 7px; font-size:11px; } .form-card-head,.form-footer { padding:13px 14px; } .form-footer { align-items:flex-start; flex-direction:column; } .signature-head,.signature-actions { align-items:flex-start; flex-direction:column; } .signature-buttons { width:100%; } .signature-buttons button { flex:1; } }
+</style>
+</head>
+<body>
+<div class="preview-banner">پیش‌نمای بصری و تعاملی · داده‌ها نمونه‌اند و در پایگاه‌داده یا فاکتور واقعی ثبت نمی‌شوند.</div>
+<main class="preview-shell">
+  <div class="page-head">
+    <div><h1>فرم پذیرش و امضای تعمیرات</h1><p>نمونهٔ لپ‌تاپ و موبایل در یک پذیرش؛ دو مرحلهٔ مستقل امضا</p></div>
+    <span class="preview-badge"><i class="bi bi-pen"></i> پیش‌نمای رابط کاربری</span>
+  </div>
+
+  <div class="mode-switch" role="tablist" aria-label="مراحل فرم تعمیرات">
+    <button type="button" id="intakeTab" class="active" role="tab" aria-selected="true" aria-controls="intakePanel">۱. پذیرش و دریافت دستگاه</button>
+    <button type="button" id="deliveryTab" role="tab" aria-selected="false" aria-controls="deliveryPanel">۲. تحویل پس از تعمیر</button>
+  </div>
+
+  <section class="form-card" id="intakePanel" role="tabpanel" aria-labelledby="intakeTab">
+    <div class="form-card-head">
+      <div><h2>پذیرش تعمیرات و امضای دریافت</h2><p>اطلاعات مشتری، دستگاه‌ها و تأیید مشخصات قبل از ثبت</p></div>
+      <span class="order-number">RP-0042</span>
+    </div>
+    <div class="form-body">
+      <h3 class="section-title"><i class="bi bi-person-vcard text-primary"></i> اطلاعات پذیرش</h3>
+      <div class="row g-3">
+        <div class="col-md-4"><label class="form-label" for="customer">مشتری</label><select class="form-select" id="customer"><option>سارا محمدی</option><option>علی رضایی</option></select></div>
+        <div class="col-md-4"><label class="form-label" for="technician">تعمیرکار</label><select class="form-select" id="technician"><option>آرش کریمی — لپ‌تاپ و کامپیوتر</option><option>بدون تعیین</option></select></div>
+        <div class="col-md-4"><label class="form-label" for="receivedAt">تاریخ ورود</label><input class="form-control" id="receivedAt" value="۱۴۰۴/۱۰/۰۶ — ۱۰:۳۰" dir="rtl"></div>
+      </div>
+
+      <h3 class="section-title"><i class="bi bi-pc-display-horizontal text-primary"></i> دستگاه‌های پذیرش‌شده <span class="badge-soft">۲ دستگاه</span><button type="button" class="add-device" id="addDevice"><i class="bi bi-plus-lg"></i> افزودن دستگاه</button></h3>
+      <div class="device-grid">
+        <article class="device-card">
+          <div class="device-card-head"><span class="device-number">۱</span><h3>دستگاه ۱</h3><span class="device-type">لپ‌تاپ</span></div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label">نوع دستگاه</label><input class="form-control" value="لپ‌تاپ"></div>
+            <div class="col-6"><label class="form-label">برند و مدل</label><input class="form-control" value="Dell Inspiron 15"></div>
+            <div class="col-6"><label class="form-label">سریال دستگاه</label><input class="form-control" value="DL-1042" dir="ltr"></div>
+            <div class="col-6"><label class="form-label">لوازم همراه</label><input class="form-control" value="شارژر و کیف"></div>
+            <div class="col-12"><label class="form-label">ایراد اعلامی مشتری</label><textarea class="form-control">روشن نمی‌شود و نیاز به عیب‌یابی دارد.</textarea></div>
+          </div>
+        </article>
+        <article class="device-card">
+          <div class="device-card-head"><span class="device-number">۲</span><h3>دستگاه ۲</h3><span class="device-type">موبایل</span></div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label">نوع دستگاه</label><input class="form-control" value="موبایل"></div>
+            <div class="col-6"><label class="form-label">برند و مدل</label><input class="form-control" value="Samsung Galaxy S23"></div>
+            <div class="col-6"><label class="form-label">سریال دستگاه</label><input class="form-control" value="SM-2088" dir="ltr"></div>
+            <div class="col-6"><label class="form-label">لوازم همراه</label><input class="form-control" value="قاب سیلیکونی"></div>
+            <div class="col-12"><label class="form-label">ایراد اعلامی مشتری</label><textarea class="form-control">شکستگی قاب و نیاز به تعویض گلس.</textarea></div>
+          </div>
+        </article>
+      </div>
+
+      <div class="repair-signature-pad" id="intakePad">
+        <div class="signature-head"><label><i class="bi bi-pen"></i>امضای دریافت دستگاه از مشتری</label><span class="signature-state" id="intakeState">در انتظار امضا</span></div>
+        <p class="signature-declaration">این دستگاه‌ها با مشخصات زیر را از شما دریافت کردیم.</p>
+        <div class="signature-summary">
+          <div><b>لپ‌تاپ Dell Inspiron 15</b> (سریال: DL-1042، لوازم همراه: شارژر و کیف، ایراد اعلامی: روشن نمی‌شود)</div>
+          <div><b>موبایل Samsung Galaxy S23</b> (سریال: SM-2088، لوازم همراه: قاب سیلیکونی، ایراد اعلامی: شکستگی قاب)</div>
+        </div>
+        <div class="signature-hint">با انگشت یا قلم روی بوم امضا کنید</div>
+        <div class="canvas-wrap"><canvas class="signature-canvas" id="intakeCanvas" width="640" height="220" aria-label="امضای دریافت دستگاه"></canvas></div>
+        <div class="signature-actions"><span>امضا برای: <b id="intakeSigner">سارا محمدی</b></span><div class="signature-buttons"><button type="button" id="sampleIntake"><i class="bi bi-stars"></i> نمونه امضا</button><button type="button" id="clearIntake"><i class="bi bi-eraser"></i> پاک کردن بوم</button></div></div>
+      </div>
+    </div>
+    <div class="form-footer"><span class="hint">امضا با مشخصات همین دو دستگاه ثبت می‌شود.</span><div class="actions"><button type="button" class="btn btn-light" id="cancelIntake">انصراف</button><button type="button" class="btn btn-primary" id="saveIntake"><i class="bi bi-check2"></i> ذخیرهٔ نمایشی</button></div></div>
+  </section>
+
+  <section class="form-card" id="deliveryPanel" role="tabpanel" aria-labelledby="deliveryTab" hidden>
+    <div class="form-card-head"><div><h2>تحویل دستگاه و امضای مجدد مشتری</h2><p>تأیید نهایی دستگاه‌ها پس از انجام تعمیر</p></div><span class="order-number">RP-0042</span></div>
+    <div class="form-body">
+      <div class="delivery-note"><i class="bi bi-check2-circle ms-1"></i> تعمیرات ثبت شد؛ اکنون مشتری باید دستگاه‌ها و لوازم همراه را دوباره تأیید کند.</div>
+      <div class="row g-3 mb-3">
+        <div class="col-md-6"><label class="form-label">انبار برداشت قطعات</label><select class="form-select"><option>انبار مرکزی</option></select></div>
+        <div class="col-md-6"><label class="form-label">روش تسویه</label><select class="form-select"><option>نقدی</option><option>نسیه</option></select></div>
+      </div>
+      <div class="repair-signature-pad" id="deliveryPad">
+        <div class="signature-head"><label><i class="bi bi-pen"></i>امضای تحویل دستگاه به مشتری</label><span class="signature-state" id="deliveryState">در انتظار امضا</span></div>
+        <p class="signature-declaration">این دستگاه‌ها با مشخصات زیر را تحویل گرفتیم.</p>
+        <div class="signature-summary">
+          <div><b>لپ‌تاپ Dell Inspiron 15</b> (سریال: DL-1042، لوازم همراه: شارژر و کیف، ایراد اعلامی: روشن نمی‌شود)</div>
+          <div><b>موبایل Samsung Galaxy S23</b> (سریال: SM-2088، لوازم همراه: قاب سیلیکونی، ایراد اعلامی: شکستگی قاب)</div>
+        </div>
+        <div class="signature-hint">با انگشت یا قلم روی بوم امضا کنید</div>
+        <div class="canvas-wrap"><canvas class="signature-canvas" id="deliveryCanvas" width="640" height="220" aria-label="امضای تحویل دستگاه"></canvas></div>
+        <div class="signature-actions"><span>امضا برای: <b id="deliverySigner">سارا محمدی</b></span><div class="signature-buttons"><button type="button" id="sampleDelivery"><i class="bi bi-stars"></i> نمونه امضا</button><button type="button" id="clearDelivery"><i class="bi bi-eraser"></i> پاک کردن بوم</button></div></div>
+      </div>
+    </div>
+    <div class="form-footer"><span class="hint">این امضا مستقل از امضای دریافت اولیه ذخیره می‌شود.</span><div class="actions"><button type="button" class="btn btn-light" id="cancelDelivery">انصراف</button><button type="button" class="btn btn-success" id="saveDelivery"><i class="bi bi-box-arrow-up"></i> تحویل نمایشی</button></div></div>
+  </section>
+  <p class="preview-note">برای دیدن حالت امضا شده، «نمونه امضا» را بزنید؛ می‌توانید روی بوم هم با ماوس یا لمس بنویسید.</p>
+</main>
+<script src="../../TotallCollectionSoftware/inventory/src/Inventory.Client/wwwroot/js/signature-pad.js"></script>
+<script>
+(function () {
+  const intakeTab = document.getElementById('intakeTab');
+  const deliveryTab = document.getElementById('deliveryTab');
+  const intakePanel = document.getElementById('intakePanel');
+  const deliveryPanel = document.getElementById('deliveryPanel');
+  const pads = {
+    intake: { canvas: document.getElementById('intakeCanvas'), state: document.getElementById('intakeState') },
+    delivery: { canvas: document.getElementById('deliveryCanvas'), state: document.getElementById('deliveryState') }
+  };
+  let active = 'intake';
+
+  Object.keys(pads).forEach(function (key) {
+    const pad = pads[key];
+    if (window.sigPadInit(pad.canvas)) window.sigPadClear(pad.canvas);
+    pad.canvas.addEventListener('pointerup', function () { updateState(key); });
+    pad.canvas.addEventListener('pointercancel', function () { updateState(key); });
+  });
+
+  function updateState(key) {
+    const pad = pads[key];
+    const empty = window.sigPadEmpty ? window.sigPadEmpty(pad.canvas) : true;
+    pad.state.textContent = empty ? 'در انتظار امضا' : 'امضا ثبت شد';
+    pad.state.classList.toggle('signed', !empty);
+  }
+
+  function showTab(key) {
+    active = key;
+    const intake = key === 'intake';
+    intakePanel.hidden = !intake;
+    deliveryPanel.hidden = intake;
+    intakeTab.classList.toggle('active', intake);
+    deliveryTab.classList.toggle('active', !intake);
+    intakeTab.setAttribute('aria-selected', String(intake));
+    deliveryTab.setAttribute('aria-selected', String(!intake));
+  }
+
+  intakeTab.addEventListener('click', function () { showTab('intake'); });
+  deliveryTab.addEventListener('click', function () { showTab('delivery'); });
+
+  function sample(key) {
+    const canvas = pads[key].canvas;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#1e3a8a';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(105, 142);
+    ctx.bezierCurveTo(145, 45, 177, 185, 218, 91);
+    ctx.bezierCurveTo(245, 35, 252, 166, 300, 113);
+    ctx.bezierCurveTo(338, 69, 350, 155, 405, 102);
+    ctx.bezierCurveTo(445, 62, 470, 132, 532, 82);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(165, 164); ctx.quadraticCurveTo(330, 185, 485, 148); ctx.stroke();
+    updateState(key);
+  }
+
+  document.getElementById('sampleIntake').addEventListener('click', function () { sample('intake'); });
+  document.getElementById('sampleDelivery').addEventListener('click', function () { sample('delivery'); });
+  document.getElementById('clearIntake').addEventListener('click', function () { window.sigPadClear(pads.intake.canvas); updateState('intake'); });
+  document.getElementById('clearDelivery').addEventListener('click', function () { window.sigPadClear(pads.delivery.canvas); updateState('delivery'); });
+
+  document.getElementById('customer').addEventListener('change', function (event) {
+    document.getElementById('intakeSigner').textContent = event.target.value;
+    document.getElementById('deliverySigner').textContent = event.target.value;
+  });
+  document.getElementById('saveIntake').addEventListener('click', function () {
+    document.getElementById('intakeState').textContent = window.sigPadEmpty(pads.intake.canvas) ? 'برای ذخیرهٔ واقعی امضا لازم است' : 'آمادهٔ ذخیره (نمایشی)';
+  });
+  document.getElementById('saveDelivery').addEventListener('click', function () {
+    document.getElementById('deliveryState').textContent = window.sigPadEmpty(pads.delivery.canvas) ? 'برای تحویل، امضا لازم است' : 'آمادهٔ تحویل (نمایشی)';
+  });
+  ['cancelIntake', 'cancelDelivery', 'addDevice'].forEach(function (id) {
+    document.getElementById(id).addEventListener('click', function () { /* visual preview only */ });
+  });
+  updateState('intake');
+  updateState('delivery');
+})();
+</script>
+</body>
+</html>

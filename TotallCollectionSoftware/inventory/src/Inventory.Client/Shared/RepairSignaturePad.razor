@@ -1,0 +1,98 @@
+@inject IJSRuntime JS
+@* بوم امضای مشتری برای پذیرش و تحویل تعمیرات؛ از sigPadInit مشترک استفاده می‌کند. *@
+<div class="repair-signature-pad border rounded p-3 mb-3 bg-white">
+    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+        <label class="form-label fw-700 mb-0"><i class="bi bi-pen ms-1"></i>@Title</label>
+        @if (!string.IsNullOrWhiteSpace(ExistingDataUrl))
+        {
+            <span class="badge text-bg-success"><i class="bi bi-check2"></i> امضا ثبت شده است</span>
+        }
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Declaration))
+    {
+        <p class="fs-8 text-muted mb-2" style="white-space:pre-line">@Declaration</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(DeviceSummary))
+    {
+        <div class="fs-8 border rounded p-2 mb-2 bg-light">@DeviceSummary</div>
+    }
+    <div class="fs-8 text-muted mb-1">با انگشت یا قلم روی بوم امضا کنید</div>
+    <div style="position:relative; touch-action:none;">
+        <canvas @ref="_canvas" width="640" height="220" aria-label="@Title"
+                style="display:block;width:100%;height:auto;border:2px dashed #94a3b8;border-radius:10px;background:#fff;touch-action:none;cursor:crosshair;"></canvas>
+    </div>
+    <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
+        <span class="fs-8 text-muted">امضا برای: <b>@SignerName</b></span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Clear">
+            <i class="bi bi-eraser ms-1"></i>پاک کردن بوم
+        </button>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(ExistingDataUrl))
+    {
+        <div class="mt-2 pt-2 border-top">
+            <div class="fs-8 text-muted mb-1">امضای قبلی؛ برای جایگزینی روی بوم بالا امضا کنید.</div>
+            <img src="@ExistingDataUrl" alt="امضای ثبت‌شدهٔ قبلی" style="display:block;max-width:100%;max-height:110px;object-fit:contain;" />
+            @if (ExistingSignedAt is { } existingSignedAt)
+            {
+                <div class="fs-8 text-muted mt-1">تاریخ ثبت: @existingSignedAt.ToFaDateTime()</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "امضای مشتری";
+    [Parameter] public string Declaration { get; set; } = "";
+    [Parameter] public string DeviceSummary { get; set; } = "";
+    [Parameter] public string SignerName { get; set; } = "";
+    [Parameter] public string? ExistingDataUrl { get; set; }
+    [Parameter] public DateTime? ExistingSignedAt { get; set; }
+
+    private ElementReference _canvas;
+    private bool _initialized;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await EnsureInitializedAsync();
+    }
+
+    private async Task EnsureInitializedAsync()
+    {
+        if (_initialized) return;
+        try
+        {
+            var initialized = await JS.InvokeAsync<bool>("sigPadInit", _canvas);
+            if (!initialized) return;
+            await JS.InvokeVoidAsync("sigPadClear", _canvas);
+            _initialized = true;
+        }
+        catch (JSException)
+        {
+            _initialized = false;
+        }
+    }
+
+    /// <summary>null یعنی هنوز روی بوم امضا کشیده نشده است.</summary>
+    public async Task<string?> GetDataUrlAsync()
+    {
+        await EnsureInitializedAsync();
+        if (!_initialized) return null;
+        try
+        {
+            if (await JS.InvokeAsync<bool>("sigPadEmpty", _canvas)) return null;
+            return await JS.InvokeAsync<string?>("sigPadToBase64", _canvas);
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+    }
+
+    private async Task Clear()
+    {
+        await EnsureInitializedAsync();
+        if (!_initialized) return;
+        try { await JS.InvokeVoidAsync("sigPadClear", _canvas); }
+        catch (JSException) { }
+    }
+}
