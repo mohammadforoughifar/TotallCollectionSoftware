@@ -127,7 +127,7 @@ public static class RepairDeliveryReceiptPrint
         var signatureNoun = devices.Count > 1 ? "دستگاه‌ها" : "دستگاه";
         sb.Append("<section class=\"signature-proofs\">");
         AppendSignatureProof(sb, "دریافت دستگاه", repair.ReceivedSignature,
-            $"این {signatureNoun} با مشخصات زیر را از شما دریافت کردیم.");
+            $"این {signatureNoun} با این مشخصات به فروشگاه تحویل داده شده.");
         AppendSignatureProof(sb, "تحویل بعد از تعمیر", repair.DeliverySignature,
             $"این {signatureNoun} با مشخصات زیر را تحویل گرفتیم.");
         sb.Append("</section>");

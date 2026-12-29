@@ -2000,7 +2000,7 @@ else
         var noun = DevicesFor(r).Count > 1 ? "دستگاه‌ها" : "دستگاه";
         return delivery
             ? $"این {noun} با مشخصات زیر را تحویل گرفتیم."
-            : $"این {noun} با مشخصات زیر را از شما دریافت کردیم.";
+            : $"این {noun} با این مشخصات به فروشگاه تحویل داده شده.";
     }
 
     private static string SignatureDeviceSummary(RepairOrderDto r)

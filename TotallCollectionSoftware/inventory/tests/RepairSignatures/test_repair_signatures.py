@@ -58,9 +58,12 @@ class RepairSignatureContracts(unittest.TestCase):
         receipt = read(CLIENT / 'Pages/Repairs/RepairDeliveryReceiptPrint.cs')
         for marker in ('signature-proof-image', 'signature-proof-summary',
                        'signature.SignerName', 'signature.SignedAt', 'repair.ReceivedSignature',
-                       'repair.DeliverySignature', 'مهر و امضای فروشگاه', 'shop-signature-space'):
+                       'repair.DeliverySignature', 'مهر و امضای فروشگاه', 'shop-signature-space',
+                       'با این مشخصات به فروشگاه تحویل داده شده'):
             self.assertIn(marker, receipt)
         self.assertEqual(receipt.count('AppendSignatureProof(sb,'), 2)
+        self.assertIn('با این مشخصات به فروشگاه تحویل داده شده',
+                      read(CLIENT / 'Pages/Repairs/Repairs.razor'))
         # The ordinary no-signature roll remains the established regression default.
         self.assertIn('{thermalWidth}mm 280mm', receipt)
         self.assertIn('ThermalCss(thermalWidth)', receipt)
