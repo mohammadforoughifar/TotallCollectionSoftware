@@ -146,9 +146,6 @@ public class MoadianOutbox : ICompanyOwned
     /// <summary>بستهٔ تجمیعی که این سند عضو آن است (فاز ۴).</summary>
     public int? AggregateBatchId { get; set; }
 
-    /// <summary>شناسهٔ رکورد صورتحساب مؤدیان که برای این ردیف صف ساخته یا ارسال شده است.</summary>
-    public int? MoadianInvoiceId { get; set; }
-
     /// <summary>شناسهٔ مالیاتی صورتحساب مرجع (برای برگشت از فروش/اصلاحی).</summary>
     [MaxLength(32)] public string? ReferenceTaxId { get; set; }
 
