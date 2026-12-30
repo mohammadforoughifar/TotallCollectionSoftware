@@ -1671,6 +1671,12 @@
         public bool? OriginalDiscountIsAmount { get; set; }
         public decimal? OriginalVatValue { get; set; }
         public decimal? OriginalVatAmount { get; set; }
+        /// <summary>
+        /// سودی که سرور برای همین سطرِ ثبت‌شده حساب کرده است. وقتی سطر در ویرایش تغییر نکرده،
+        /// همین عدد باید نمایش داده شود تا ستون سود فرم و «سود سند» فهرست/جزئیات فاکتور
+        /// دقیقاً یکی باشند (بازمحاسبهٔ سمت کلاینت می‌تواند با گرد کردن یا برگشتی‌ها فرق کند).
+        /// </summary>
+        public decimal? RecordedProfit { get; set; }
         public string QtyText { get; set; } = "1";
         public string PriceText { get; set; } = "";
         public string NewSalePriceText { get; set; } = "";
@@ -2825,9 +2831,22 @@
     private decimal totalGross => TotalLines.Sum(l => l.Gross);
     private decimal totalLineDiscount => TotalLines.Sum(l => l.DiscountAmount);
 
-    /// <summary>سود سطر: (مبلغ پس از تخفیف − بهای تمام‌شدهٔ روش انتخابی × مقدار). خدمات = کل مبلغ.</summary>
+    /// <summary>
+    /// سود سطر: (مبلغ پس از تخفیف − بهای تمام‌شدهٔ روش انتخابی × مقدار). خدمات = کل مبلغ.
+    /// <para>
+    /// سطرِ ثبت‌شده‌ای که در ویرایش تغییر نکرده، همان سودی را نشان می‌دهد که سرور روی سند
+    /// ثبت کرده است؛ پس ستون سود فرم و «سود سند» فهرست/جزئیات فاکتور همیشه برابرند. فقط
+    /// سطر تازه یا سطری که کاربر تغییر داده، دوباره با همان منطق سرور (بهای ثبت‌شده یا
+    /// پیش‌نمایش روش قیمت‌گذاری) محاسبه می‌شود.
+    /// </para>
+    /// </summary>
     private decimal LineProfit(LineVm l)
     {
+        // سطر بدون تغییر: عدد ثبت‌شدهٔ سرور، نه بازمحاسبهٔ کلاینت.
+        if (IsEdit && l.Id > 0 && l.SameOriginalBasis && l.SameOriginalDiscount &&
+            l.RecordedProfit is decimal recorded)
+            return recorded;
+
         var p = products.FirstOrDefault(x => x.Id == l.ProductId);
         if (p is null) return 0;
         if (p.IsService)
@@ -2864,8 +2883,12 @@
     {
         if (Type != TransactionType.Sale || l.ProductId <= 0 || l.Qty <= 0 || !date.HasValue) return null;
         if (IsServiceProduct(l.ProductId) || warehouseId <= 0) return null;
-        var others = lines.Where(x => x != l && x.ProductId == l.ProductId && x.Qty > 0)
-            .OrderBy(x => x.CostKey)
+        // سطرِ ثبت‌شده در تاریخچهٔ سرور هست؛ اگر دوباره به‌عنوان سطر تازه اضافه شود، مقدارش
+        // دو بار مصرف می‌شود و بهای سطرهای تازهٔ همین فاکتور غلط می‌شود. سطر ثبت‌شده بهای
+        // خودش را از UnitCost ثبت‌شده می‌گیرد، پس پیش‌نمایش فقط برای سطرهای تازه لازم است.
+        if (l.Id > 0) return null;
+        var others = lines.Where(x => x != l && x.Id == 0 && x.ProductId == l.ProductId && x.Qty > 0)
+            .OrderByDescending(x => x.CostKey)
             .Select(x => new SaleCostPreview.UnsavedLine(x.CostKey, x.ProductId, x.Qty));
         var estimate = saleCost.Estimate(l.ProductId, warehouseId, date.Value, l.CostKey, l.Qty, others);
         // سطر سود می‌خواهد ولی تاریخچه‌اش هرگز خواسته نشده — بعد از رندر یک‌بار خواسته می‌شود.
@@ -3116,6 +3139,7 @@
                         OriginalDiscountIsAmount = l.DiscountIsAmount,
                         OriginalVatValue = l.VatValue,
                         OriginalVatAmount = l.VatAmount,
+                        RecordedProfit = l.Profit,
                         QtyText = FormatQuantity(ExactDecimal(l.Quantity)),
                         PriceText = PurchaseSalePriceInput.Format(ExactDecimal(l.Price)),
                         Unit = l.Unit,
