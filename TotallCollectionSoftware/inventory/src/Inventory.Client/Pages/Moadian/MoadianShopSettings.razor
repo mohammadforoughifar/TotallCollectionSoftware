@@ -141,9 +141,11 @@ else if (_model is not null)
                     <div class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" id="mds-enabled" @bind="_model.Enabled">
                         <label class="form-check-label" for="mds-enabled">
-                            <strong>ارسال خودکار فاکتورهای فروش این شرکت به مؤدیان</strong>
+                            <strong>۱) فعال‌بودن پل مؤدیان برای این شرکت (ثبت در صف)</strong>
                             <div class="small text-muted">
-                                خاموش = هیچ صف و ارسالی انجام نمی‌شود (پیش‌فرض: روشن). روشن/خاموش‌کردن، صف موجود را پاک نمی‌کند.
+                                خاموش = هیچ فاکتوری وارد صف نمی‌شود و هیچ ارسالی هم انجام نمی‌شود (پیش‌فرض: روشن).
+                                روشن‌بودنِ این سوئیچ <b>به‌تنهایی هیچ سندی به سامانه نمی‌فرستد</b>؛ فقط صف و اعتبارسنجی را فعال می‌کند.
+                                روشن/خاموش‌کردن، صف موجود را پاک نمی‌کند.
                             </div>
                         </label>
                     </div>
@@ -190,10 +192,11 @@ else if (_model is not null)
                     <div class="form-check form-switch mb-2">
                         <input class="form-check-input" type="checkbox" id="mds-sender" @bind="_model.SenderEnabled">
                         <label class="form-check-label" for="mds-sender">
-                            <strong class="text-danger">ارسال واقعی به سامانهٔ مؤدیان</strong>
+                            <strong class="text-danger">۲) ارسال واقعی به سامانهٔ مؤدیان (کلید نهایی)</strong>
                             <div class="small text-muted">
-                                پیش‌فرض <b>خاموش</b> است. تا روشن نشود هیچ سندی — حتی با دکمهٔ «ارسال» در صفحهٔ صف —
-                                به سامانه فرستاده نمی‌شود. پس از روشن‌کردن، ارسال‌کنندهٔ پس‌زمینه هر
+                                پیش‌فرض <b>خاموش</b> است. اگر سوئیچ ۱ روشن و این سوئیچ خاموش باشد، اسناد در صف
+                                ساخته، اعتبارسنجی و پیش‌نمایش می‌شوند ولی <b>هیچ بایتی به مؤدیان نمی‌رود</b>
+                                (حالت تمرینی). تا این سوئیچ روشن نشود حتی دکمهٔ «ارسال» در صفحهٔ صف هم ارسال نمی‌کند. پس از روشن‌کردن، ارسال‌کنندهٔ پس‌زمینه هر
                                 <span class="num">@_model.SendIntervalSeconds</span> ثانیه صف را بررسی می‌کند.
                             </div>
                         </label>
@@ -238,88 +241,6 @@ else if (_model is not null)
                                 <label class="form-check-label" for="mds-send-manual">
                                     <strong>با دکمه</strong> — فاکتورها در صف می‌مانند و کاربر با دکمهٔ «ارسال به مؤدیان»
                                     (در فهرست فاکتورها یا صفحهٔ صف) هرکدام را که خواست می‌فرستد.
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="form-check form-switch mb-3">
-                        <input class="form-check-input" type="checkbox" id="mds-enabled" @bind="_model.Enabled">
-                        <label class="form-check-label" for="mds-enabled">
-                            <strong>ارسال خودکار فاکتورهای فروش این شرکت به مؤدیان</strong>
-                            <div class="small text-muted">
-                                خاموش = هیچ صف و ارسالی انجام نمی‌شود (پیش‌فرض: روشن). روشن/خاموش‌کردن، صف موجود را پاک نمی‌کند.
-                            </div>
-                        </label>
-                    </div>
-
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label class="form-label">تاریخ برش (فقط از این تاریخ به بعد ارسال می‌شود)</label>
-                            <DatePicker Value="_model.CutoverDate" ValueChanged="OnCutoverChanged" AllowClear="true" />
-                            <div class="form-text">فاکتورهای قدیمی‌تر نه ارسال می‌شوند و نه خطا می‌گیرند (وضعیت: «پیش از تاریخ برش»).</div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">حالت پیش‌فرض ارسال</label>
-                            <select class="form-select" @bind="_model.DefaultMode">
-                                <option value="PerInvoice">تک‌تک فاکتورها (PerInvoice)</option>
-                                <option value="Aggregate">تجمیعی روزانه (Aggregate)</option>
-                            </select>
-                            <div class="form-text">در هر فاکتور هم می‌توان این انتخاب را عوض کرد.</div>
-                        </div>
-
-                        <div class="col-md-6">
-                            <label class="form-label">شناسهٔ عمومی خدمات</label>
-                            <input class="form-control" maxlength="20" dir="ltr" @bind="_model.GenericServiceCode"
-                                   placeholder="مثلاً 1010101010" />
-                            <div class="form-text">برای خدماتی که شناسهٔ کالا/خدمت ندارند. اگر خالی باشد، آن سند «نیازمند اصلاح» می‌شود.</div>
-                        </div>
-                        <div class="col-md-3">
-                            <label class="form-label">ساعت بستن بستهٔ تجمیعی</label>
-                            <input type="number" class="form-control" min="0" max="23" @bind="_model.BatchCloseHour" />
-                        </div>
-                        <div class="col-md-3">
-                            <label class="form-label">الگوی صورتحساب عادی</label>
-                            <input class="form-control" value="الگوی اول (۱)" disabled />
-                            <div class="form-text">طبق تصمیم کارفرما ثابت است.</div>
-                        </div>
-                        <div class="col-md-3">
-                            <label class="form-label">کد الگوی تجمیعی (inp)</label>
-                            <input type="number" class="form-control" min="1" max="9" @bind="_model.AggregatePattern" placeholder="—" />
-                            <div class="form-text">تا از کارپوشه دریافت نشود، ارسال بستهٔ تجمیعی انجام نمی‌شود.</div>
-                        </div>
-                    </div>
-
-                    <hr />
-
-                    <div class="form-check form-switch mb-2">
-                        <input class="form-check-input" type="checkbox" id="mds-sender" @bind="_model.SenderEnabled">
-                        <label class="form-check-label" for="mds-sender">
-                            <strong class="text-danger">ارسال واقعی به سامانهٔ مؤدیان</strong>
-                            <div class="small text-muted">
-                                پیش‌فرض <b>خاموش</b> است. تا روشن نشود هیچ سندی — حتی با دکمهٔ «ارسال» در صفحهٔ صف —
-                                به سامانه فرستاده نمی‌شود. پس از روشن‌کردن، ارسال‌کنندهٔ پس‌زمینه هر
-                                <span class="num">@_model.SendIntervalSeconds</span> ثانیه صف را بررسی می‌کند.
-                            </div>
-                        </label>
-                    </div>
-
-                    <div class="row g-3">
-                        <div class="col-md-4">
-                            <label class="form-label">حداکثر تلاش ارسال</label>
-                            <input type="number" class="form-control" min="1" max="20" @bind="_model.MaxAttempts" />
-                            <div class="form-text">پس از این تعداد، سند «ناموفق قطعی» می‌شود.</div>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">فاصلهٔ بررسی صف (ثانیه)</label>
-                            <input type="number" class="form-control" min="30" max="1800" @bind="_model.SendIntervalSeconds" />
-                        </div>
-                        <div class="col-md-4">
-                            <div class="form-check form-switch mt-4">
-                                <input class="form-check-input" type="checkbox" id="mds-autogoods" @bind="_model.AutoCreateTaxGoods">
-                                <label class="form-check-label" for="mds-autogoods">
-                                    ساخت خودکار قلم اطلاعات پایهٔ مؤدیان
-                                    <div class="small text-muted">اگر برای کالا قلمی نباشد، از نام/شناسه/واحد همان کالا ساخته می‌شود.</div>
                                 </label>
                             </div>
                         </div>
