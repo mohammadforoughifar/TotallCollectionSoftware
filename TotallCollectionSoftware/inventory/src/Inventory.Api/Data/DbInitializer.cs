@@ -293,6 +293,8 @@ public static class DbInitializer
                 // پل فروشگاهی ← مؤدیان فاز ۵: استعلام وضعیت و ستون‌های وضعیت سامانه
                 await MoadianShopBridgeSchemaV5.EnsureAsync(db);
                 await MoadianShopBridgeSchemaV6.EnsureAsync(db);
+                // فاز ۷: نوع صورتحساب فروش خرد (اول / دوم بدون افشای خریدار)
+                await MoadianShopBridgeSchemaV7.EnsureAsync(db);
                 // خدمات‌دهنده‌های مودیانِ بدون شرکت داخلی → وصل به شرکت پیش‌فرض سیستم (قابل اصلاح از فرم شرکت)
                 await MoadianCompanyAssignment.EnsureAsync(db);
                 // واحدهای قدیمیِ مشترک → کپی برای هر خدمات‌دهنده (تفکیک واحدها به‌ازای هر شرکت مودیان)

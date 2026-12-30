@@ -151,6 +151,10 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         if (dto.InvoicePattern < 1)
             return BadRequest(MoadianShopResult<MoadianShopSettingsDto>.Fail("الگوی صورتحساب باید عددی بزرگ‌تر از صفر باشد."));
 
+        if (dto.RetailInvoicePattern is not (1 or 2))
+            return BadRequest(MoadianShopResult<MoadianShopSettingsDto>.Fail(
+                "نوع صورتحساب فروش خرد باید ۱ (نوع اول) یا ۲ (نوع دوم، بدون افشای خریدار) باشد."));
+
         if (dto.BatchCloseHour is < 0 or > 23)
             return BadRequest(MoadianShopResult<MoadianShopSettingsDto>.Fail("ساعت بستن بستهٔ تجمیعی باید بین ۰ و ۲۳ باشد."));
 
@@ -178,6 +182,7 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         row.CutoverDate = dto.CutoverDate?.Date;
         row.DefaultMode = mode;
         row.InvoicePattern = dto.InvoicePattern;
+        row.RetailInvoicePattern = dto.RetailInvoicePattern;
         row.AggregatePattern = dto.AggregatePattern;
         row.GenericServiceCode = code;
         row.BatchCloseHour = dto.BatchCloseHour;
@@ -1178,6 +1183,7 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         InquiryEnabled = s.InquiryEnabled,
         InquiryIntervalMinutes = s.InquiryIntervalMinutes,
         SendMode = s.SendMode,
+        RetailInvoicePattern = s.RetailInvoicePattern,
         EnforceProductMoadianFields = s.EnforceProductMoadianFields
     };
 }

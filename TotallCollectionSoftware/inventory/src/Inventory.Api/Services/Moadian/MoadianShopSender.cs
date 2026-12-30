@@ -400,6 +400,9 @@ public static class MoadianShopSender
             Tsstam = line.Total
         }).ToList();
 
+        // صورتحساب نوع دوم/سوم اطلاعات خریدار را افشا نمی‌کند (مطابق منطق ماژول مؤدیان).
+        var hideBuyer = MoadianInvoiceRules.IsNoBuyerDisclosureType(draft.InvoiceType);
+
         var header = new InvoiceHeaderDto
         {
             Taxid = taxId,
@@ -412,10 +415,10 @@ public static class MoadianShopSender
             Inp = options.Inp,
             Ins = options.Ins,
             Tins = cpInfo.EconomicNumber,
-            Tinb = draft.BuyerEconomicCode,
-            Bid = draft.BuyerNationalId,
-            Tob = MoadianPersonType.TobOf(draft.BuyerPersonType),
-            Bpc = draft.BuyerPostalCode,
+            Tinb = hideBuyer ? null : draft.BuyerEconomicCode,
+            Bid = hideBuyer ? null : draft.BuyerNationalId,
+            Tob = hideBuyer ? (int?)null : MoadianPersonType.TobOf(draft.BuyerPersonType),
+            Bpc = hideBuyer ? null : draft.BuyerPostalCode,
             Tprdis = body.Sum(x => x.Prdis),
             Tdis = body.Sum(x => x.Dis),
             Tadis = body.Sum(x => x.Adis),

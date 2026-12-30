@@ -22,6 +22,11 @@ public class MoadianShopSettingsDto
     /// <summary>الگوی صورتحساب (پیش‌فرض ۱ = الگوی اول).</summary>
     public int InvoicePattern { get; set; } = 1;
 
+    /// <summary>
+    /// نوع صورتحساب فروش خرد (خریدار بدون شناسه): ۱ = نوع اول (الزام شناسه)، ۲ = نوع دوم بدون افشای خریدار (نقدی).
+    /// </summary>
+    public int RetailInvoicePattern { get; set; } = 1;
+
     public int? AggregatePattern { get; set; }
 
     /// <summary>شناسهٔ عمومی خدمات برای خدمات بدون شناسهٔ کالا/خدمت.</summary>

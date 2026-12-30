@@ -200,6 +200,18 @@ else if (_model is not null)
                             <input class="form-control" value="الگوی اول (۱)" disabled />
                             <div class="form-text">طبق تصمیم کارفرما ثابت است.</div>
                         </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label" for="mds-retail-pattern">نوع صورتحساب فروش خرد</label>
+                            <select id="mds-retail-pattern" class="form-select" @bind="_model.RetailInvoicePattern">
+                                <option value="1">نوع اول — شناسهٔ خریدار الزامی</option>
+                                <option value="2">نوع دوم — بدون افشای خریدار</option>
+                            </select>
+                            <div class="form-text">
+                                خریدارِ بدون شناسهٔ اقتصادی/ملی: با «نوع اول» سند «نیازمند اصلاح» می‌شود؛
+                                با «نوع دوم» ارسال می‌شود ولی <b>فقط با تسویهٔ نقدی</b>.
+                            </div>
+                        </div>
                         <div class="col-md-3">
                             <label class="form-label" for="mds-agg-pattern">کد الگوی تجمیعی (inp)@(_model.DefaultMode == "Aggregate" ? " — الزامی در حالت تجمیعی" : "")</label>
                             <input id="mds-agg-pattern" type="number" class="form-control" min="1" max="9" @bind="_model.AggregatePattern" placeholder="—" />

@@ -26,6 +26,7 @@ public static class MoadianPayloadBuilder
     public const string IssueNoFiscalYear    = "NoFiscalYear";
     public const string IssueNoBuyer         = "NoBuyer";
     public const string IssueBuyerIdentity   = "BuyerIdentity";
+    public const string IssueRetailType2     = "RetailInvoiceType2";
     public const string IssueBuyerPostal     = "BuyerPostalCode";
     public const string IssueIrcMissing      = "IrcMissing";
     public const string IssueUnitMissing     = "UnitMissing";
@@ -115,9 +116,20 @@ public static class MoadianPayloadBuilder
         else
         {
             var identityError = MoadianInvoiceRules.ValidateBuyerIdentity(personType, nationalId, economicCode, draft.InvoiceType);
-            if (identityError is not null)
+            if (identityError is not null && settings.RetailInvoicePattern == 2)
+            {
+                // فروش خرد: شرکت انتخاب کرده است که خریدارِ بدون شناسه با «صورتحساب نوع دوم»
+                // (بدون افشای اطلاعات خریدار) برود. شرط سامانه: فقط تسویهٔ نقدی —
+                // بررسی تسویه در گام ۶ همین متد انجام و در صورت نسیه، خطا ثبت می‌شود.
+                draft.InvoiceType = 2;
+                if (string.IsNullOrWhiteSpace(draft.BuyerName)) draft.BuyerName = "مصرف‌کنندهٔ نهایی";
+                Add(draft, IssueRetailType2,
+                    "این سند با «صورتحساب نوع دوم (بدون افشای اطلاعات خریدار)» ساخته شد، چون خریدار شناسهٔ اقتصادی/ملی معتبر ندارد. نوع دوم فقط با تسویهٔ نقدی مجاز است.",
+                    "Warning");
+            }
+            else if (identityError is not null)
                 Add(draft, IssueBuyerIdentity,
-                    identityError + " اگر خریدار شناسه ندارد (فروش خرد)، حالت ارسال این سند را «تجمیعی» کنید.");
+                    identityError + " اگر خریدار شناسه ندارد (فروش خرد)، یا حالت ارسال این سند را «تجمیعی» کنید، یا در تنظیمات «نوع صورتحساب فروش خرد» را روی «نوع دوم» بگذارید.");
             else if (string.IsNullOrWhiteSpace(postalCode))
                 Add(draft, IssueBuyerPostal, "کد پستی خریدار خالی است؛ برای صورتحساب نوع اول درج آن الزامی است.", "Warning");
         }

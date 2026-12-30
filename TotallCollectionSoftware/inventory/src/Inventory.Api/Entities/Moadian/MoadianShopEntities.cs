@@ -72,6 +72,13 @@ public class MoadianSettings : ICompanyOwned
     /// </summary>
     public bool EnforceProductMoadianFields { get; set; } = true;
 
+    /// <summary>
+    /// نوع صورتحساب برای «فروش خرد» (خریدار بدون شناسهٔ اقتصادی/ملی):
+    /// ۱ = نوع اول (شناسهٔ خریدار الزامی است؛ نبودش خطا می‌شود — رفتار پیش‌فرض)
+    /// ۲ = نوع دوم بدون افشای اطلاعات خریدار (فقط با تسویهٔ نقدی مجاز است)
+    /// </summary>
+    public int RetailInvoicePattern { get; set; } = 1;
+
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
 }
 

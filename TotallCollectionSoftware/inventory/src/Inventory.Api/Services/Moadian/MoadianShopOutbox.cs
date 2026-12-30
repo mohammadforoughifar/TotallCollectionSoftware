@@ -31,6 +31,8 @@ public static class MoadianShopSettingsStore
             CutoverDate = DateTime.Today,
             DefaultMode = ModePerInvoice,
             InvoicePattern = 1,
+            // فروش خرد: پیش‌فرض «نوع اول» تا رفتار فعلی هیچ شرکتی عوض نشود.
+            RetailInvoicePattern = 1,
             BatchCloseHour = 23,
             UpdatedAt = DateTime.Now
         };
