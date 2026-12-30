@@ -416,6 +416,13 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         if (txn.Type != TransactionType.Sale && txn.Type != TransactionType.SaleReturn)
             return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail("فقط فاکتور فروش و برگشت از فروش به مؤدیان می‌رود."));
 
+        // تا وقتی اتصال مؤدیان برای «شرکت فعال» ثبت نشده، ارسال انجام نمی‌شود
+        // (دکمهٔ ارسال در فهرست فاکتورها هم در همین حالت غیرفعال است؛ اینجا مرز نهایی است).
+        var (linkReady, linkReason) = await CheckLinkAsync();
+        if (!linkReady)
+            return Ok(MoadianShopResult<MoadianQueueRowDto>.Fail(
+                $"برای شرکت فعال هنوز اتصال مؤدیان ثبت نشده است؛ ابتدا این مورد را در ماژول مؤدیان تکمیل کنید: {linkReason}"));
+
         var sourceType = txn.Type == TransactionType.SaleReturn
             ? MoadianShopOutbox.SourceSaleReturn
             : MoadianShopOutbox.SourceSale;

@@ -198,10 +198,11 @@
                                             }
                                         </button>
                                     }
-                                    @if (!isPurchase && CanSendToMoadian && !o.IsCancelled)
+                                    @if (!isPurchase && CanUseMoadianSend && !o.IsCancelled)
                                     {
-                                        <button type="button" class="btn btn-sm btn-light" title="ارسال این فاکتور به سامانهٔ مؤدیان"
-                                                aria-label="ارسال به مؤدیان" disabled="@(moadianSendingId == o.Id)"
+                                        <button type="button" class="btn btn-sm btn-light" title="@MoadianSendTitle"
+                                                aria-label="ارسال به مؤدیان"
+                                                disabled="@(!MoadianSendEnabled || moadianSendingId == o.Id)"
                                                 @onclick="() => SendToMoadianAsync(o)">
                                             @if (moadianSendingId == o.Id)
                                             {
@@ -209,7 +210,7 @@
                                             }
                                             else
                                             {
-                                                <i class="bi bi-send text-success"></i>
+                                                <i class="@MoadianSendIconClass"></i>
                                             }
                                         </button>
                                     }
@@ -1048,6 +1049,8 @@ else
             Layout.SetTitle(PageTitleText);
         }
         var version = routeVersion;
+        // وضعیت اتصال مؤدیان شرکت فعال: آیکن ارسال بدون آن غیرفعال می‌ماند.
+        if (!isPurchase) await RefreshMoadianLinkAsync();
         await LoadLookups(version);
         if (routeVersion == version) await Load();
     }
@@ -1199,7 +1202,63 @@ else
     /// <summary>شناسهٔ سندی که همین حالا در حال آماده‌سازی چاپ است (برای نمایش اسپینر و جلوگیری از کلیک دوباره).</summary>
     private int printingId;
     private int moadianSendingId;
-    private bool CanSendToMoadian => Auth.IsAdmin || Auth.Has("MoadianShop.Send") || Auth.Has("MoadianShop.View");
+    /// <summary>اجازهٔ دیدنِ آیکن ارسال به مؤدیان (مجوز نقش، مستقل از آمادگی اتصال).</summary>
+    private bool CanUseMoadianSend => Auth.IsAdmin || Auth.Has("MoadianShop.Send") || Auth.Has("MoadianShop.View");
+
+    /// <summary>
+    /// وضعیت اتصال مؤدیان برای «شرکت فعلی». تا وقتی اتصال این شرکت ثبت نشده، آیکن ارسال
+    /// باید غیرفعال بماند تا کاربر سراغ دکمه‌ای نرود که آخرش خطا می‌دهد.
+    /// </summary>
+    private bool moadianLinkReady;
+    private string? moadianLinkMissing;
+    private bool moadianLinkLoaded;
+    private DateTime moadianLinkCheckedAt = DateTime.MinValue;
+
+    /// <summary>اگر وضعیت اتصال هنوز خوانده نشده باشد (یا از ۳۰ ثانیه گذشته باشد) تازه می‌شود.</summary>
+    private async Task RefreshMoadianLinkAsync(bool force = false)
+    {
+        if (!CanUseMoadianSend) return;
+        if (!force && moadianLinkLoaded && DateTime.Now - moadianLinkCheckedAt < TimeSpan.FromSeconds(30)) return;
+        moadianLinkCheckedAt = DateTime.Now;
+        try
+        {
+            var status = await MoadianShop.GetLinkStatusAsync();
+            moadianLinkLoaded = true;
+            if (status is null)
+            {
+                // نبودِ پاسخ (شبکه/دسترسی) دلیلِ قطعی بر نبود اتصال نیست؛ مانع کاربر نمی‌شویم
+                // و بررسی نهایی در سرور انجام می‌شود.
+                moadianLinkReady = true;
+                moadianLinkMissing = null;
+                return;
+            }
+
+            moadianLinkReady = status.IsReady;
+            if (status.IsReady) moadianLinkMissing = null;
+            else if (!status.HasCpInfo) moadianLinkMissing = "اطلاعات خدمات‌دهندهٔ مؤدیان برای این شرکت ثبت نشده است";
+            else if (!status.HasConnection) moadianLinkMissing = "اتصال مؤدیان این شرکت (شناسهٔ حافظهٔ مالیاتی و کلید خصوصی) ثبت نشده است";
+            else if (!status.HasPrivateKeyFile) moadianLinkMissing = "فایل کلید خصوصی روی سرور پیدا نشد";
+            else if (!status.HasFiscalYear) moadianLinkMissing = "سال مالی جاری در ماژول مؤدیان ثبت نشده است";
+            else moadianLinkMissing = "پیش‌نیازهای مؤدیان این شرکت کامل نیست";
+        }
+        catch
+        {
+            moadianLinkLoaded = true;
+            moadianLinkReady = true;
+            moadianLinkMissing = null;
+        }
+    }
+
+    /// <summary>آیا دکمهٔ ارسال به مؤدیان واقعاً کار می‌کند؟ (مجوز + آمادگی اتصال شرکت)</summary>
+    private bool MoadianSendEnabled => CanUseMoadianSend && moadianLinkReady;
+
+    /// <summary>کلاس آیکن دکمه: سبز وقتی ارسال ممکن است، خاکستری وقتی اتصال شرکت کامل نیست.</summary>
+    private string MoadianSendIconClass => MoadianSendEnabled ? "bi bi-send text-success" : "bi bi-send text-secondary";
+
+    /// <summary>راهنمای دکمه؛ وقتی اتصال شرکت ناقص است، دقیقاً می‌گوید چه چیزی کم است.</summary>
+    private string MoadianSendTitle => !moadianLinkReady
+        ? $"ارسال به مؤدیان غیرفعال است — {moadianLinkMissing ?? "اتصال مؤدیان این شرکت ثبت نشده است"}؛ ابتدا در ماژول مؤدیان تکمیل کنید."
+        : "ارسال این فاکتور به سامانهٔ مؤدیان";
 
     /// <summary>ارسال دستی همین فاکتور به مؤدیان (حالت «ارسال با دکمه»).</summary>
     private async Task SendToMoadianAsync(Order order)
@@ -1210,7 +1269,12 @@ else
         {
             var (ok, message, _) = await MoadianShop.SendSaleAsync(order.Id);
             if (ok) Toast.Success(message ?? "فاکتور به مؤدیان ارسال شد.");
-            else Toast.Error(message ?? "ارسال به مؤدیان انجام نشد.");
+            else
+            {
+                Toast.Error(message ?? "ارسال به مؤدیان انجام نشد.");
+                // اگر علت، نبودِ اتصال شرکت بود، وضعیت دکمه هم به‌روز شود تا دفعهٔ بعد خاکستری باشد.
+                await RefreshMoadianLinkAsync(force: true);
+            }
         }
         catch (Exception ex) { Toast.Error($"خطا در ارسال به مؤدیان: {ex.Message}"); }
         finally { moadianSendingId = 0; }
