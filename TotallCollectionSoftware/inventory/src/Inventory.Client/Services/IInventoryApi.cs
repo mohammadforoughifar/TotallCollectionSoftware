@@ -147,6 +147,9 @@ public interface IOrderService
     Task<Order> CreateAsync(OrderCommand cmd);
     Task<Order> UpdateAsync(int id, OrderCommand cmd);
 
+    /// <summary>ثبت تحویل فاکتور فروش به مشتری همراه امضای الکترونیکی (الزامی).</summary>
+    Task<Order> DeliverAsync(int id, OrderDeliveryCommand cmd);
+
     /// <summary>وضعیت ویرایش یک سند ماندهٔ اول دوره؛ منبع فعال/غیرفعال بودن دکمهٔ ویرایش.</summary>
     Task<OpeningBalanceEditState> GetOpeningEditStateAsync(int id);
 

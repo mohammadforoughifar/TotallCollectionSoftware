@@ -380,6 +380,11 @@ public class OrderService : IOrderService
     public Task<Order> UpdateAsync(int id, OrderCommand cmd)
         => _api.PutAsync<Order>($"api/orders/{id}", cmd);
 
+    // تصویر امضا چند صد کیلوبایت است؛ از مهلت طولانی استفاده می‌کنیم تا در
+    // اتصال کند، درخواست پیش از رسیدن به سرور لغو نشود.
+    public Task<Order> DeliverAsync(int id, OrderDeliveryCommand cmd)
+        => _api.PostLongAsync<Order>($"api/orders/{id}/deliver", cmd);
+
     public Task<OpeningBalanceEditState> GetOpeningEditStateAsync(int id)
         => _api.GetAsync<OpeningBalanceEditState>($"api/orders/{id}/opening-edit-state");
 

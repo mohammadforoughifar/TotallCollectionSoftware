@@ -77,6 +77,8 @@ public static class DbInitializer
                     await SaleChequeCompanyOwnershipSchemaV1.EnsureAsync(db);
                     await ShopOrderCashSchemaV1.EnsureAsync(db);
                     await TrsChequeOpeningSchemaV1.EnsureAsync(db);
+                    await OrderDeliverySchemaV1.EnsureAsync(db);
+                    await OrderDeliverySchemaV1.EnsureAsync(db);
                     await ShopOrderCreditSchemaV1.EnsureAsync(db);
                     await ShopTradeInSchemaV1.EnsureAsync(db);
                     await ShopWarrantySchemaV1.EnsureAsync(db);

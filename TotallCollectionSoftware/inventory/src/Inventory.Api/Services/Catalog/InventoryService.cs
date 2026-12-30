@@ -258,7 +258,7 @@ public partial class InventoryService : IInventoryService
         decimal total = 0;
         foreach (var t in txns)
         {
-            var order = await ToOrderDtoAsync(t, charges.GetValueOrDefault(t.Id)); // شامل محاسبه سود و پورسانت
+            var order = await ToOrderDtoAsync(t, charges.GetValueOrDefault(t.Id), includeDeliverySignature: false); // شامل محاسبه سود و پورسانت
             // Never turn unknown rates into zero or treat a newly recorded sale's
             // estimated goods cost as a definite, payable wallet liability. Old
             // documents retain their prior estimated wallet behavior.
@@ -3050,7 +3050,68 @@ public partial class InventoryService : IInventoryService
             .Include(x => x.Cheques).Include(x => x.Installments)
             .FirstOrDefaultAsync(x => x.Id == id);
         if (t is null) return null;
-        return await ToOrderDtoAsync(t);
+        // جزئیات سند: تصویر امضای تحویل (برای نمایش و چاپ فیش تحویل) لازم است.
+        return await ToOrderDtoAsync(t, includeDeliverySignature: true);
+    }
+
+    // ============ تحویل فاکتور به مشتری ============
+
+    /// <summary>
+    /// ثبت تحویل فاکتور فروش به مشتری همراه امضای الکترونیکی. سند باید فروش باشد،
+    /// ابطال‌نشده باشد و قبلاً تحویل داده نشده باشد؛ امضا الزامی است و تصویرش
+    /// (PNG/JPEG data-url) اعتبارسنجی می‌شود.
+    /// </summary>
+    public async Task<Order> DeliverOrderAsync(int id, OrderDeliveryCommand cmd, string? user = null)
+    {
+        ArgumentNullException.ThrowIfNull(cmd);
+        if (cmd.Signature is null || string.IsNullOrWhiteSpace(cmd.Signature.DataUrl))
+            throw new InvalidOperationException("برای تحویل فاکتور، امضای الکترونیکی مشتری الزامی است.");
+        ValidateDeliverySignatureDataUrl(cmd.Signature.DataUrl);
+
+        await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var t = await _db.Transactions.Include(x => x.Lines).Include(x => x.Cheques).Include(x => x.Installments)
+            .FirstOrDefaultAsync(x => x.Id == id)
+            ?? throw new InvalidOperationException("سند یافت نشد.");
+        if (t.Type != TransactionType.Sale)
+            throw new InvalidOperationException("تحویل فقط برای فاکتور فروش ثبت می‌شود؛ سند خرید و برگشت خارج از این قابلیت هستند.");
+        var isCancelled = await _db.SaleChequeCancellations.IgnoreQueryFilters().AnyAsync(c => c.SaleTransactionId == t.Id);
+        if (isCancelled)
+            throw new InvalidOperationException("فاکتور ابطال‌شده تحویل داده نمی‌شود.");
+        if (t.Delivered)
+            throw new InvalidOperationException("این فاکتور قبلاً تحویل داده شده است.");
+
+        var partyName = t.PartyId.HasValue
+            ? await _db.Parties.AsNoTracking().Where(p => p.Id == t.PartyId && p.CompanyId == t.CompanyId)
+                .Select(p => p.Name).FirstOrDefaultAsync()
+            : null;
+        var signerName = string.IsNullOrWhiteSpace(cmd.Signature.SignerName) ? partyName : cmd.Signature.SignerName.Trim();
+
+        t.Delivered = true;
+        t.DeliveredAt = DateTime.Now;
+        t.DeliveryReceiverName = string.IsNullOrWhiteSpace(cmd.ReceiverName) ? signerName : cmd.ReceiverName.Trim();
+        t.DeliveryNote = string.IsNullOrWhiteSpace(cmd.Note) ? null : cmd.Note.Trim();
+        t.DeliverySignatureDataUrl = cmd.Signature.DataUrl;
+        t.DeliverySignatureSignerName = signerName ?? "مشتری";
+        t.DeliverySignatureDeviceSummary = BuildDeliverySignatureSummary(t, partyName);
+        t.DeliverySignatureSignedAt = DateTime.Now;
+        await _db.SaveChangesAsync();
+        await trx.CommitAsync();
+
+        return await GetOrderAsync(t.Id) ?? throw new InvalidOperationException("سند تحویل‌شده یافت نشد.");
+    }
+
+    /// <summary>snapshot اطلاعات تحویل در لحظهٔ امضا؛ برای اثبات و بدون وابستگی به تغییرات بعدی.</summary>
+    private static string BuildDeliverySignatureSummary(Db.Transaction t, string? partyName) =>
+        $"فاکتور {t.Number} — مبلغ {t.Amount:0} ریال — طرف حساب: {partyName ?? "—"}";
+
+    private static void ValidateDeliverySignatureDataUrl(string dataUrl)
+    {
+        var isPng = dataUrl.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase);
+        var isJpeg = dataUrl.StartsWith("data:image/jpeg;base64,", StringComparison.OrdinalIgnoreCase);
+        if (!isPng && !isJpeg)
+            throw new InvalidOperationException("فرمت امضا نامعتبر است؛ تصویر PNG یا JPEG لازم است.");
+        if (dataUrl.Length > 2_000_000)
+            throw new InvalidOperationException("حجم تصویر امضا بیش از حد مجاز است.");
     }
 
     // ============ ویرایش مانده‌های اول دوره (ماژول افتتاح حساب) ============
@@ -3478,7 +3539,8 @@ public partial class InventoryService : IInventoryService
         var chargeBySale = await _db.SaleChequeCharges.AsNoTracking().Where(c => saleIds.Contains(c.TransactionId))
             .ToDictionaryAsync(c => c.TransactionId, c => c.Amount);
         var items = new List<Order>();
-        foreach (var t in pageItems) items.Add(await ToOrderDtoAsync(t, chargeBySale.GetValueOrDefault(t.Id)));
+        // فهرست اسناد به تصویر امضا نیاز ندارد؛ فقط پرچم تحویل و زمانش را نشان می‌دهد.
+        foreach (var t in pageItems) items.Add(await ToOrderDtoAsync(t, chargeBySale.GetValueOrDefault(t.Id), includeDeliverySignature: false));
 
         return new PagedResult<Order> { Items = items, TotalCount = total };
     }
@@ -3500,7 +3562,13 @@ public partial class InventoryService : IInventoryService
                 PaymentMethod = t.PaymentMethod, DueDate = t.DueDate,
                 CashAmount = t.CashAmount, SettledAmount = t.SettledAmount,
                 ShopCashLedgerEnabled = t.ShopCashLedgerEnabled,
-                IsCancelled = _db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id)
+                IsCancelled = _db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id),
+                // رکورد افتتاحیه خارج از چرخهٔ تحویل است؛ ستون تحویل را از دیتابیس می‌خوانیم
+                // تا مقادیر پیش‌فرض DTO (که برای اسناد عادی «تحویل‌شده» است) روی آن نیفتد.
+                Delivered = t.Delivered,
+                DeliveredAt = t.DeliveredAt,
+                DeliveryReceiverName = t.DeliveryReceiverName,
+                DeliveryNote = t.DeliveryNote
             }).ToListAsync();
         if (orders.Count == 0) return new PagedResult<Order> { Items = orders, TotalCount = total };
 
@@ -3536,7 +3604,7 @@ public partial class InventoryService : IInventoryService
         return new PagedResult<Order> { Items = orders, TotalCount = total };
     }
 
-    private async Task<Order> ToOrderDtoAsync(Db.Transaction t, decimal? knownChequeIncome = null)
+    private async Task<Order> ToOrderDtoAsync(Db.Transaction t, decimal? knownChequeIncome = null, bool includeDeliverySignature = true)
     {
         var chargeRow = t.Type == TransactionType.Sale
             ? await _db.SaleChequeCharges.AsNoTracking().FirstOrDefaultAsync(c => c.TransactionId == t.Id)
@@ -3596,6 +3664,24 @@ public partial class InventoryService : IInventoryService
         var order = new Order
         {
             Id = t.Id,
+            // تحویل فاکتور: سند ابطال‌شده هرگز «تحویل‌شده» نمایش داده نمی‌شود، حتی اگر
+            // ستون دیتابیس در رکورد قدیمی مقدار دیگری داشته باشد.
+            Delivered = t.Delivered && cancelRecord is null,
+            DeliveredAt = cancelRecord is null ? t.DeliveredAt : null,
+            DeliveryReceiverName = cancelRecord is null ? t.DeliveryReceiverName : null,
+            DeliveryNote = cancelRecord is null ? t.DeliveryNote : null,
+            // تصویر امضا فقط در جزئیات سند بارگذاری می‌شود؛ در فهرست (و گزارش‌ها) نه،
+            // چون data-url تصویر سنگین است و فهرست بدون آن ساخته می‌شود.
+            DeliverySignature = includeDeliverySignature
+                ? new OrderDeliverySignatureDto
+                {
+                    DataUrl = t.DeliverySignatureDataUrl,
+                    SignerName = t.DeliverySignatureSignerName,
+                    DeviceSummary = t.DeliverySignatureDeviceSummary,
+                    SignedAt = t.DeliverySignatureSignedAt
+                }
+                : null,
+            HasDeliverySignature = cancelRecord is null && !string.IsNullOrWhiteSpace(t.DeliverySignatureDataUrl),
             IssuedChequeIncomeAmount = chargeRow?.InitialAmount ?? 0m,
             ChequeIncomeAmount = chequeIncome,
             HasChequeCharge = chargeRow is not null,
@@ -4260,7 +4346,8 @@ public partial class InventoryService : IInventoryService
             .OrderByDescending(x => x.Date).ThenByDescending(x => x.Id)
             .FirstOrDefaultAsync();
         if (t is null) return null;
-        return await ToOrderDtoAsync(t);
+        // سند خرید خارج از چرخهٔ تحویل است؛ تصویر امضای تحویل اینجا لازم نیست.
+        return await ToOrderDtoAsync(t, includeDeliverySignature: false);
     }
 
     /// <summary>
