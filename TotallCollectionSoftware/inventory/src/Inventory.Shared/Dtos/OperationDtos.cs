@@ -841,6 +841,13 @@ public class ShopChequeItem
     public string? BounceReason { get; set; }
     public string? Note { get; set; }
     public int DaysOverdue { get; set; }
+
+    /// <summary>
+    /// چک اول دوره: چکی که در ویزارد افتتاح حساب و مانده‌های اولیه ثبت شده و در دفتر چک خزانه
+    /// می‌نشیند. در مدیریت اقساط و خزانه‌داری با نشان «چک اول دوره» نمایش داده می‌شود؛
+    /// عملیات وصول/برگشت روی آن در همین صفحه انجام نمی‌شود (در دفتر چک خزانه انجام می‌شود).
+    /// </summary>
+    public bool IsOpening { get; set; }
 }
 
 /// <summary>مدل مدیریت اقساط در سامانه فروشگاهی</summary>

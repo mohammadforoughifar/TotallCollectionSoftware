@@ -91,7 +91,7 @@ public class TrsChequeService : ITrsChequeService
     public Task<PagedResult<TrsCheque>> GetAllAsync(ChequeKind? kind = null, ChequeStatus? status = null,
         int? partyId = null, int? trsAccountId = null, string? search = null,
         DateTime? from = null, DateTime? to = null, bool onlyOpen = false,
-        int page = 1, int pageSize = 15)
+        int page = 1, int pageSize = 15, ChequeSource? source = null, bool? isOpening = null)
     {
         var q = $"api/trs/cheques?search={Uri.EscapeDataString(search ?? "")}&page={page}&pageSize={pageSize}";
         if (kind is not null) q += $"&kind={kind}";
@@ -101,6 +101,8 @@ public class TrsChequeService : ITrsChequeService
         if (from is not null) q += $"&from={from:yyyy-MM-dd}";
         if (to is not null) q += $"&to={to:yyyy-MM-dd}";
         if (onlyOpen) q += "&onlyOpen=true";
+        if (source is not null) q += $"&source={source}";
+        if (isOpening is not null) q += $"&isOpening={(isOpening.Value ? "true" : "false")}";
         return _api.GetAsync<PagedResult<TrsCheque>>(q);
     }
 

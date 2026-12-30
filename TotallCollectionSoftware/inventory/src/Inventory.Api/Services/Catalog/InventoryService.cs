@@ -5840,6 +5840,9 @@ public partial class InventoryService : IInventoryService
     {
         var today = DateTime.Today;
         var cheques = await _db.Cheques.AsNoTracking().ToListAsync();
+        // چک‌های اول دوره در دفتر چک خزانه ثبت شده‌اند؛ در همین داشبورد هم شمرده می‌شوند
+        // تا شاخص‌ها با فهرست چک‌ها (که این دسته را هم نشان می‌دهد) هم‌خوان بمانند.
+        var openingCheques = await _db.TrsCheques.AsNoTracking().Where(c => c.IsOpening).ToListAsync();
         var installments = await _db.Installments.AsNoTracking().ToListAsync();
 
         var cancelledIds = (await _db.SaleChequeCancellations.AsNoTracking()
@@ -5849,18 +5852,22 @@ public partial class InventoryService : IInventoryService
         var cleared = cheques.Where(c => c.IsCleared || c.Status == ChequeStatus.Cleared).ToList();
         var bounced = cheques.Where(c => c.Status == ChequeStatus.Bounced && !cancelledIds.Contains(c.TransactionId)).ToList();
 
+        var inHandOpening = openingCheques.Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection).ToList();
+        var clearedOpening = openingCheques.Where(c => c.Status == ChequeStatus.Cleared).ToList();
+        var bouncedOpening = openingCheques.Where(c => c.Status == ChequeStatus.Bounced).ToList();
+
         var pendingInst = installments.Where(i => !i.IsPaid && !cancelledIds.Contains(i.TransactionId)).ToList();
         var paidInst = installments.Where(i => i.IsPaid).ToList();
         var overdueInst = installments.Where(i => !i.IsPaid && i.DueDate.Date < today && !cancelledIds.Contains(i.TransactionId)).ToList();
 
         return new ShopCreditSummary
         {
-            InHandChequesCount = inHand.Count,
-            InHandChequesTotal = inHand.Sum(x => x.Amount),
-            ClearedChequesCount = cleared.Count,
-            ClearedChequesTotal = cleared.Sum(x => x.Amount),
-            BouncedChequesCount = bounced.Count,
-            BouncedChequesTotal = bounced.Sum(x => x.Amount),
+            InHandChequesCount = inHand.Count + inHandOpening.Count,
+            InHandChequesTotal = inHand.Sum(x => x.Amount) + inHandOpening.Sum(x => x.Amount),
+            ClearedChequesCount = cleared.Count + clearedOpening.Count,
+            ClearedChequesTotal = cleared.Sum(x => x.Amount) + clearedOpening.Sum(x => x.Amount),
+            BouncedChequesCount = bounced.Count + bouncedOpening.Count,
+            BouncedChequesTotal = bounced.Sum(x => x.Amount) + bouncedOpening.Sum(x => x.Amount),
 
             PendingInstallmentsCount = pendingInst.Count,
             PendingInstallmentsTotal = pendingInst.Sum(x => x.Amount),
@@ -5958,7 +5965,80 @@ public partial class InventoryService : IInventoryService
             result.Add(item);
         }
 
-        return result;
+        // چک‌های اول دوره در دفتر چک خزانه ثبت می‌شوند، نه در جدول چک فاکتور؛ بدون این بخش
+        // در مدیریت اقساط و خزانه‌داری پنهان می‌مانند. با نشان «چک اول دوره» برگردانده می‌شوند.
+        {
+            var opening = await _db.TrsCheques.AsNoTracking()
+                .Where(c => c.IsOpening)
+                .OrderBy(c => c.DueDate)
+                .ToListAsync();
+
+            var openingPartyIds = opening.Select(c => c.PartyId).Where(id => id is > 0).Select(id => id!.Value).Distinct().ToList();
+            var openingParties = openingPartyIds.Count == 0
+                ? new Dictionary<int, Db.Party>()
+                : await _db.Parties.AsNoTracking().Where(p => openingPartyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+
+            foreach (var c in opening)
+            {
+                // نوع چک اول دوره از خود چک به دست می‌آید؛ فیلتر نوع سند همین‌جا اعمال می‌شود.
+                var openingTxnType = c.Kind == ChequeKind.Issued ? TransactionType.Purchase : TransactionType.Sale;
+                if (txnType.HasValue && txnType.Value != openingTxnType) continue;
+
+                if (status.HasValue)
+                {
+                    var matches = status.Value switch
+                    {
+                        ChequeStatus.Cleared => c.Status == ChequeStatus.Cleared,
+                        ChequeStatus.Bounced => c.Status == ChequeStatus.Bounced,
+                        ChequeStatus.Cancelled => c.Status == ChequeStatus.Cancelled,
+                        _ => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection
+                    };
+                    if (!matches) continue;
+                }
+
+                Db.Party? openingParty = null;
+                if (c.PartyId is > 0) openingParties.TryGetValue(c.PartyId.Value, out openingParty);
+                var openingItem = new ShopChequeItem
+                {
+                    Id = c.Id,
+                    TransactionId = 0,
+                    HasChequeCharge = false,
+                    OrderNumber = "مانده اول دوره",
+                    TransactionType = openingTxnType,
+                    PartyId = c.PartyId ?? 0,
+                    PartyName = openingParty?.Name ?? (c.OwnerName ?? "—"),
+                    PartyMobile = openingParty?.Mobile,
+                    PartyPhone = openingParty?.Phone,
+                    Number = c.Number,
+                    TrsAccountId = c.TrsAccountId,
+                    BankName = c.BankName,
+                    AccountInfo = c.BranchName,
+                    OwnerName = c.OwnerName,
+                    Amount = c.Amount,
+                    DueDate = c.DueDate,
+                    IsCleared = c.Status == ChequeStatus.Cleared,
+                    ClearedAt = c.StatusDate,
+                    Status = c.Status,
+                    Note = c.Description,
+                    DaysOverdue = c.DueDate.Date < today ? (int)(today - c.DueDate.Date).TotalDays : 0,
+                    IsOpening = true
+                };
+
+                if (!string.IsNullOrWhiteSpace(search))
+                {
+                    var s = search.Trim().ToLower();
+                    bool match = openingItem.Number.ToLower().Contains(s) ||
+                                 openingItem.PartyName.ToLower().Contains(s) ||
+                                 (openingItem.BankName != null && openingItem.BankName.ToLower().Contains(s)) ||
+                                 PhoneSearch.Matches(s, openingItem.PartyMobile, openingItem.PartyPhone);
+                    if (!match) continue;
+                }
+
+                result.Add(openingItem);
+            }
+        }
+
+        return result.OrderBy(c => c.DueDate).ToList();
     }
 
     public async Task<List<ShopInstallmentItem>> GetShopInstallmentsAsync(bool? isPaid, string? search)

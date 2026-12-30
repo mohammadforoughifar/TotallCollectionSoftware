@@ -46,10 +46,14 @@ public interface ITrsVoucherService
 /// <summary>چک‌های دریافتی و پرداختی.</summary>
 public interface ITrsChequeService
 {
+    /// <summary>
+    /// دفتر چک: چک‌های خزانه و چک‌های وابسته به فاکتور خرید/فروش کنار هم.
+    /// <paramref name="source"/> منبع را محدود می‌کند و <paramref name="isOpening"/> فقط چک‌های اول دوره را.
+    /// </summary>
     Task<PagedResult<TrsCheque>> GetAllAsync(ChequeKind? kind = null, ChequeStatus? status = null,
         int? partyId = null, int? trsAccountId = null, string? search = null,
         DateTime? from = null, DateTime? to = null, bool onlyOpen = false,
-        int page = 1, int pageSize = 15);
+        int page = 1, int pageSize = 15, ChequeSource? source = null, bool? isOpening = null);
 
     Task<TrsCheque> GetAsync(int id);
     Task<TrsCheque> SaveAsync(TrsCheque cheque);

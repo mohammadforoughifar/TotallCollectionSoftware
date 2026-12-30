@@ -183,6 +183,25 @@ public class TrsCheque : ICompanyOwned
     [MaxLength(120)] public string? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
+    /// <summary>
+    /// چک اول دوره: در ویزارد افتتاح حساب و مانده‌های اولیه ثبت شده است. فقط نشانگر نمایش و
+    /// فیلتر است؛ هیچ قاعدهٔ مالی دیگری به آن وابسته نیست.
+    /// </summary>
+    public bool IsOpening { get; set; }
+
+    // ---------- فقط برای نمایش دفتر جامع (ستون نیست) ----------
+    /// <summary>منبع ردیف: خزانه یا چک وابسته به فاکتور خرید/فروش.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public ChequeSource Source { get; set; } = ChequeSource.Treasury;
+
+    /// <summary>شمارهٔ فاکتوری که چک وابسته به آن ثبت شده است.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? OrderNumber { get; set; }
+
+    /// <summary>شناسهٔ سند فاکتوری که چک وابسته به آن ثبت شده است.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public int? OrderTransactionId { get; set; }
+
     public List<TrsChequeAction> Actions { get; set; } = new();
 }
 

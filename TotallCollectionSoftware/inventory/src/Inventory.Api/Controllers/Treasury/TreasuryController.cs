@@ -170,8 +170,9 @@ public class TrsChequesController : RbacControllerBase
         [FromQuery] DateTime? to = null,
         [FromQuery] bool onlyOpen = false,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 15, [FromQuery] int? skip = null, [FromQuery] int? take = null)
-        => Ok(await _svc.GetChequesAsync(kind, status, partyId, trsAccountId, search, from, to, onlyOpen, Paging.ToPage(skip, take, page), Paging.ToPageSize(take, pageSize)));
+        [FromQuery] int pageSize = 15, [FromQuery] int? skip = null, [FromQuery] int? take = null,
+        [FromQuery] ChequeSource? source = null, [FromQuery] bool? isOpening = null)
+        => Ok(await _svc.GetChequesAsync(kind, status, partyId, trsAccountId, search, from, to, onlyOpen, Paging.ToPage(skip, take, page), Paging.ToPageSize(take, pageSize), source, isOpening));
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<TrsCheque>> Get(int id)

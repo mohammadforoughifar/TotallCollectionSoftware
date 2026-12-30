@@ -37,9 +37,14 @@ public interface ITreasuryService
     Task<TrsOpenInvoicesResult> GetOpenInvoicesAsync(int partyId, TreasuryKind kind);
 
     // ---------- چک ----------
+    /// <summary>
+    /// فهرست دفتر چک. علاوه بر چک‌های خزانه، چک‌های وابسته به فاکتور خرید/فروش هم برگردانده
+    /// می‌شوند تا دفتر جامع اسناد دریافتی/پرداختی همهٔ چک‌ها را نشان دهد؛ هر ردیف
+    /// <see cref="TrsCheque.Source"/> خودش را دارد.
+    /// </summary>
     Task<PagedResult<TrsCheque>> GetChequesAsync(ChequeKind? kind, ChequeStatus? status, int? partyId,
         int? trsAccountId, string? search, DateTime? from, DateTime? to, bool onlyOpen,
-        int page, int pageSize);
+        int page, int pageSize, ChequeSource? source = null, bool? isOpening = null);
     Task<TrsCheque?> GetChequeAsync(int id);
     Task<TrsCheque> SaveChequeAsync(TrsCheque dto, string? user);
     Task<TrsCheque> RunChequeActionAsync(TrsChequeCommand cmd, string? user);

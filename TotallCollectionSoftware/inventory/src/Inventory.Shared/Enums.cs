@@ -472,6 +472,23 @@ public enum ChequeKind
     Issued = 1
 }
 
+/// <summary>
+/// منبع ثبت چک در دفترهای مالی.
+/// <para>
+/// دو جدول مستقل چک داریم: <c>Cheques</c> (چک وابسته به فاکتور خرید/فروش) و
+/// <c>TrsCheques</c> (دفتر چک خزانه). هر دو فهرست باید هر دو منبع را نشان دهند،
+/// پس هر ردیف منبعش را مشخص می‌کند تا کاربر بداند کدام دفتر، کدام فهرست است.
+/// </para>
+/// </summary>
+public enum ChequeSource
+{
+    /// <summary>دفتر چک خزانه (ثبت دستی یا چک اول دوره)</summary>
+    Treasury = 0,
+
+    /// <summary>چک وابسته به فاکتور خرید/فروش</summary>
+    Invoice = 1
+}
+
 /// <summary>وضعیت (چرخه عمر) چک</summary>
 public enum ChequeStatus
 {

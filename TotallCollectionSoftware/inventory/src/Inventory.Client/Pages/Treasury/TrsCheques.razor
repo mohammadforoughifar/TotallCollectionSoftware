@@ -99,6 +99,22 @@
                 </select>
             </div>
             <div class="col-6 col-md-2">
+                <label class="fin-label">منبع چک</label>
+                <select class="form-select form-select-sm fin-input" value="@(source?.ToString() ?? "")" @onchange="OnSource">
+                    <option value="">همه منابع</option>
+                    <option value="Treasury">دفتر چک خزانه</option>
+                    <option value="Invoice">اسناد فاکتور خرید و فروش</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="fin-label">دسته چک</label>
+                <select class="form-select form-select-sm fin-input" value="@(isOpening?.ToString().ToLower() ?? "")" @onchange="OnIsOpening">
+                    <option value="">همه چک‌ها</option>
+                    <option value="true">فقط چک‌های اول دوره</option>
+                    <option value="false">به‌جز چک اول دوره</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
                 <label class="fin-label">سررسید از</label>
                 <DatePicker Value="from" ValueChanged="OnFrom" AllowClear="true" />
             </div>
@@ -183,9 +199,34 @@
                                         <i class="bi @(ch.Kind == ChequeKind.Received ? "bi-arrow-down-left" : "bi-arrow-up-right") me-1"></i>
                                         @(ch.Kind == ChequeKind.Received ? "دریافتی" : "پرداختی")
                                     </span>
+                                    @if (ch.IsOpening)
+                                    {
+                                        <div class="mt-1">
+                                            <span class="badge bg-amber-subtle text-amber border border-amber-subtle rounded-pill px-2 fs-9"
+                                                  title="این چک در بخش افتتاح حساب و مانده‌های اولیه ثبت شده است">
+                                                <i class="bi bi-box-arrow-in-right me-1"></i>چک اول دوره
+                                            </span>
+                                        </div>
+                                    }
+                                    else if (ch.Source == ChequeSource.Invoice)
+                                    {
+                                        <div class="mt-1">
+                                            <span class="badge bg-indigo-subtle text-indigo border border-indigo-subtle rounded-pill px-2 fs-9"
+                                                  title="این چک در فاکتور خرید/فروش ثبت شده است">
+                                                <i class="bi bi-receipt me-1"></i>چک فاکتور
+                                            </span>
+                                        </div>
+                                    }
                                 </td>
                                 <td>
                                     <div class="num fw-800 text-dark">@ch.Number.FaDigits()</div>
+                                    @if (ch.Source == ChequeSource.Invoice && !string.IsNullOrWhiteSpace(ch.OrderNumber))
+                                    {
+                                        <a class="fs-9 num text-indigo fw-700" href="@($"/orders/{(ch.Kind == ChequeKind.Issued ? "purchase" : "sale")}")"
+                                           title="مشاهده در فهرست فاکتورها">
+                                            <i class="bi bi-receipt me-1"></i>فاکتور @ch.OrderNumber
+                                        </a>
+                                    }
                                     @if (!string.IsNullOrWhiteSpace(ch.SayadId))
                                     {
                                         <div class="fs-9 text-muted num" dir="ltr" style="text-align:right">صیاد: @ch.SayadId</div>
@@ -219,20 +260,31 @@
                                 <td class="fs-8 text-secondary">@(ch.TrsAccountName ?? "—")</td>
                                 <td class="text-center">
                                     <div class="d-flex gap-1 justify-content-center">
-                                        <button class="btn btn-sm btn-outline-secondary fin-btn-pill fs-9 py-1 px-2" @onclick="() => OpenDetail(ch)" title="پرونده چک">
-                                            <i class="bi bi-clock-history"></i> پرونده
-                                        </button>
-                                        @if (ch.IsOpen || ch.Status == ChequeStatus.Bounced)
+                                        @if (ch.Source == ChequeSource.Treasury)
                                         {
-                                            <button class="btn btn-sm btn-outline-success fin-btn-pill fs-9 py-1 px-2.5" @onclick="() => OpenAction(ch)" title="عملیات چک">
-                                                <i class="bi bi-lightning-charge me-1"></i> عملیات
+                                            <button class="btn btn-sm btn-outline-secondary fin-btn-pill fs-9 py-1 px-2" @onclick="() => OpenDetail(ch)" title="پرونده چک">
+                                                <i class="bi bi-clock-history"></i> پرونده
                                             </button>
+                                            @if (ch.IsOpen || ch.Status == ChequeStatus.Bounced)
+                                            {
+                                                <button class="btn btn-sm btn-outline-success fin-btn-pill fs-9 py-1 px-2.5" @onclick="() => OpenAction(ch)" title="عملیات چک">
+                                                    <i class="bi bi-lightning-charge me-1"></i> عملیات
+                                                </button>
+                                            }
+                                            @if (ch.Status == ChequeStatus.InHand && ch.TrsVoucherId is null)
+                                            {
+                                                <button class="btn btn-sm btn-light text-danger fin-btn-pill fs-9 py-1 px-2" @onclick="() => Delete(ch)" title="حذف">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            }
                                         }
-                                        @if (ch.Status == ChequeStatus.InHand && ch.TrsVoucherId is null)
+                                        else
                                         {
-                                            <button class="btn btn-sm btn-light text-danger fin-btn-pill fs-9 py-1 px-2" @onclick="() => Delete(ch)" title="حذف">
-                                                <i class="bi bi-trash"></i>
-                                            </button>
+                                            <a class="btn btn-sm btn-outline-secondary fin-btn-pill fs-9 py-1 px-2"
+                                               href="@($"/orders/{(ch.Kind == ChequeKind.Issued ? "purchase" : "sale")}")"
+                                               title="مشاهده در فهرست فاکتورها">
+                                                <i class="bi bi-receipt"></i> فاکتور
+                                            </a>
                                         }
                                     </div>
                                 </td>
@@ -950,6 +1002,9 @@
     private string search = "";
     private DateTime? from, to;
     private bool onlyOpen;
+    // منبع چک و دستهٔ «چک اول دوره»: دفتر جامع اسناد، چک‌های خزانه و چک‌های فاکتور خرید/فروش را کنار هم نشان می‌دهد.
+    private ChequeSource? source;
+    private bool? isOpening;
 
     private int page = 1, pageSize = 15, total;
     private bool loading = true, saving;
@@ -992,7 +1047,7 @@
         loading = true;
         try
         {
-            var res = await ChequeSvc.GetAllAsync(kind, status, null, null, search, from, to, onlyOpen, page, pageSize);
+            var res = await ChequeSvc.GetAllAsync(kind, status, null, null, search, from, to, onlyOpen, page, pageSize, source, isOpening);
             if (version != loadVersion) return;
             items = res.Items;
             total = res.TotalCount;
@@ -1042,6 +1097,22 @@
         await Load();
     }
 
+    private async Task OnSource(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString();
+        source = string.IsNullOrEmpty(raw) ? null : Enum.Parse<ChequeSource>(raw);
+        page = 1;
+        await Load();
+    }
+
+    private async Task OnIsOpening(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString();
+        isOpening = string.IsNullOrEmpty(raw) ? null : bool.Parse(raw);
+        page = 1;
+        await Load();
+    }
+
     private async Task OnFrom(DateTime? d) { from = d; page = 1; await Load(); }
     private async Task OnTo(DateTime? d) { to = d; page = 1; await Load(); }
 
@@ -1056,7 +1127,8 @@
 
     private async Task Reset()
     {
-        search = ""; status = null; from = null; to = null; onlyOpen = false; page = 1;
+        search = ""; status = null; from = null; to = null; onlyOpen = false;
+        source = null; isOpening = null; page = 1;
         await Load();
     }
 
