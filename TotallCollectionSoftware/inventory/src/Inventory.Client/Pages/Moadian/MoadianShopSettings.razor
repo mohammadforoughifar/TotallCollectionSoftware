@@ -32,6 +32,26 @@ else if (_loadError is not null)
 }
 else if (_model is not null)
 {
+    @if (_model.DefaultMode == "Aggregate" && (_model.AggregatePattern is null || _model.AggregatePattern <= 0))
+    {
+        <div class="alert alert-warning d-flex gap-2 align-items-start">
+            <i class="bi bi-exclamation-triangle mt-1"></i>
+            <div>
+                <strong>کد الگوی صورتحساب تجمیعی (inp) تعیین نشده است.</strong>
+                حالت ارسال پیش‌فرض این شرکت «تجمیعی روزانه» است، ولی بدون این کد هیچ بستهٔ تجمیعی به مؤدیان
+                نمی‌رود (اسناد در صف می‌مانند و از دست نمی‌روند). دو راه دارید:
+                <div class="mt-2">
+                    ۱) کد الگوی تجمیعی را از <strong>کارپوشهٔ مالیاتی</strong> بگیرید و در فیلد
+                    <a href="#mds-agg-pattern" class="alert-link">«کد الگوی تجمیعی (inp)»</a> پایین وارد و ذخیره کنید.
+                </div>
+                <div class="mt-1">
+                    ۲) یا اگر صورتحساب تجمیعی نمی‌خواهید، حالت پیش‌فرض را
+                    <strong>«تک‌تک فاکتورها (PerInvoice)»</strong> بگذارید تا اسناد تک‌تک ارسال شوند.
+                </div>
+            </div>
+        </div>
+    }
+
     @if (_link is not null)
     {
         <div class="card mb-3">
@@ -181,8 +201,8 @@ else if (_model is not null)
                             <div class="form-text">طبق تصمیم کارفرما ثابت است.</div>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">کد الگوی تجمیعی (inp)</label>
-                            <input type="number" class="form-control" min="1" max="9" @bind="_model.AggregatePattern" placeholder="—" />
+                            <label class="form-label" for="mds-agg-pattern">کد الگوی تجمیعی (inp)@(_model.DefaultMode == "Aggregate" ? " — الزامی در حالت تجمیعی" : "")</label>
+                            <input id="mds-agg-pattern" type="number" class="form-control" min="1" max="9" @bind="_model.AggregatePattern" placeholder="—" />
                             <div class="form-text">تا از کارپوشه دریافت نشود، ارسال بستهٔ تجمیعی انجام نمی‌شود.</div>
                         </div>
                     </div>
