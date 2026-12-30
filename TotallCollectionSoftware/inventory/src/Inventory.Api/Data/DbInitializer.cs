@@ -47,6 +47,8 @@ public static class DbInitializer
                 {
                     await OrderVatSchemaV1.EnsureAsync(db);
                     await OrderTrackingSchemaV1.EnsureAsync(db);
+                    // شمارهٔ سند یکتا: اصلاح تکراری‌های قدیمی و ایندکس یکتا
+                    await DocumentNumberSchemaV1.EnsureAsync(db);
                     await SaleChequeChargeSchemaV1.EnsureAsync(db);
                     await SaleChequeCalculatorSchemaV1.EnsureAsync(db);
                     await SaleChequeAccountsSnapshotSchemaV1.EnsureAsync(db);
@@ -153,6 +155,8 @@ public static class DbInitializer
                 {
                     await OrderVatSchemaV1.EnsureAsync(db);
                     await OrderTrackingSchemaV1.EnsureAsync(db);
+                    // شمارهٔ سند یکتا: اصلاح تکراری‌های قدیمی و ایندکس یکتا
+                    await DocumentNumberSchemaV1.EnsureAsync(db);
                     await SaleChequeChargeSchemaV1.EnsureAsync(db);
                     await SaleChequeCalculatorSchemaV1.EnsureAsync(db);
                     await SaleChequeAccountsSnapshotSchemaV1.EnsureAsync(db);

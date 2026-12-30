@@ -2775,6 +2775,8 @@ public partial class InventoryService : IInventoryService
 
         var date = cmd.Date == default ? DateTime.Now : cmd.Date;
 
+        // شمارهٔ سند داخل همان تراکنش سریال‌پذیر گرفته می‌شود تا دو اصلاح هم‌زمان شمارهٔ یکسان نگیرند.
+        await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var txn = new Db.Transaction
         {
             Number = await GenerateNumberAsync(TransactionType.Adjustment),
@@ -2786,7 +2788,6 @@ public partial class InventoryService : IInventoryService
         };
         txn.Lines.Add(new Db.TransactionLine { ProductId = cmd.ProductId, Quantity = cmd.Quantity, Price = p.PurchasePrice, Description = "اصلاح موجودی" });
 
-        await using var trx = await _db.Database.BeginTransactionAsync();
         _db.Transactions.Add(txn);
         await _db.SaveChangesAsync();  // ابتدا سند ذخیره می‌شود تا در بازمحاسبه دیده شود
         await RecalcStockAsync(cmd.WarehouseId, cmd.ProductId);
@@ -5757,19 +5758,7 @@ public partial class InventoryService : IInventoryService
         throw new InvalidOperationException("تسویه نسیه از مسیر قدیمی حساب و تاریخ گردش ندارد؛ از گزینه نسیه و سوابق در فهرست فاکتورها استفاده کنید.");
     }
 
-    private async Task<string> GenerateNumberAsync(TransactionType type)
-    {
-        var prefix = type switch
-        {
-            TransactionType.Purchase => "PR",
-            TransactionType.Sale => "SL",
-            TransactionType.SaleReturn => "SR",
-            TransactionType.Initial => "INIT",
-            _ => "ADJ"
-        };
-        var count = await _db.Transactions.CountAsync(t => t.Type == type);
-        return $"{prefix}-{count + 1:0000}";
-    }
+    private Task<string> GenerateNumberAsync(TransactionType type) => DocumentNumbers.NextAsync(_db, type);
 
     /// <summary>بازسازی موجودی و قیمت میانگین یک کالا در یک انبار بر اساس کل اسناد (فقط در حافظه؛ ذخیره توسط فراخواننده).</summary>
     private async Task RecalcStockAsync(int warehouseId, int productId)

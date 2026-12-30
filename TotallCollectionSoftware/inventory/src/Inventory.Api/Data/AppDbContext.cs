@@ -811,6 +811,8 @@ public partial class AppDbContext : DbContext
         mb.Entity<Product>().HasIndex(p => new { p.CompanyId, p.Code }).IsUnique();
         mb.Entity<Transaction>().HasIndex(t => t.Type);
         mb.Entity<Transaction>().HasIndex(t => t.Date);
+        // شمارهٔ سند در هر شرکت یکتاست؛ جلوی دو سند با شمارهٔ یکسان را در خود پایگاه‌داده می‌گیرد.
+        mb.Entity<Transaction>().HasIndex(t => new { t.CompanyId, t.Number }).IsUnique();
         mb.Entity<Transaction>().HasOne<Transaction>().WithMany().HasForeignKey(t => t.ReturnOfOrderId).OnDelete(DeleteBehavior.Restrict);
         mb.Entity<Transaction>().Property(t => t.ReturnBalanceAfter).HasPrecision(19, 2);
         mb.Entity<Transaction>().HasIndex(t => t.ReturnOperationId).IsUnique().HasFilter("[ReturnOperationId] IS NOT NULL");

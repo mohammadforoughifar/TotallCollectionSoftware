@@ -56,9 +56,7 @@ public partial class InventoryService
             var doc = plan.Document;
             if (doc.Amount != cmd.ConfirmedTotalCredit)
                 throw new InvalidOperationException("مبلغ برگشت تغییر کرده است؛ دوباره پیش‌نمایش بگیرید.");
-            var prefix = doc.Type == TransactionType.SaleReturn ? "SR" : "PRR";
-            var seq = await _db.Transactions.CountAsync(t => t.Type == doc.Type);
-            do { doc.Number = $"{prefix}-{++seq:0000}"; } while (await _db.Transactions.AnyAsync(t => t.Number == doc.Number));
+            doc.Number = await DocumentNumbers.NextAsync(_db, doc.Type);
             doc.ReturnOperationId = cmd.OperationId;
             doc.ReturnBalanceAfter = plan.Preview.BalanceAfter;
             doc.ReturnedBy = actor;
