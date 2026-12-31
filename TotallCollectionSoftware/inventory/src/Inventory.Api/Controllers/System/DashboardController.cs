@@ -102,7 +102,7 @@ public class DashboardController : ControllerBase
     [RequirePermission("Orders", "Update")]
     public async Task<IActionResult> ResetCheque(int chequeId)
     {
-        await _inventory.ResetChequeAsync(chequeId);
+        await _inventory.ResetChequeAsync(chequeId, (User.Identity?.Name ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
         return Ok(new { ok = true });
     }
 

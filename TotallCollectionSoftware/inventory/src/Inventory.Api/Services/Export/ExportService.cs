@@ -788,7 +788,7 @@ public class ExportService : IExportService
         AddPeriod(spec, q);
 
         var open = page.Items.Where(c =>
-            c.Status is ChequeStatus.InHand or ChequeStatus.InCollection).ToList();
+            c.Status is ChequeStatus.InHand or ChequeStatus.InCollection or ChequeStatus.Returned).ToList();
 
         spec.Summary.Add(new ExportMeta("تعداد چک", Fa.Digits(page.TotalCount.ToString())));
         spec.Summary.Add(new ExportMeta("جمع مبلغ", Fa.Money(page.Items.Sum(x => x.Amount))));
@@ -803,9 +803,9 @@ public class ExportService : IExportService
             {
                 Style = c.Status switch
                 {
-                    ChequeStatus.Bounced => ExportRowStyle.Danger,
+                    ChequeStatus.Bounced or ChequeStatus.Returned => ExportRowStyle.Danger,
                     ChequeStatus.Cleared => ExportRowStyle.Success,
-                    ChequeStatus.Cancelled => ExportRowStyle.Muted,
+                    ChequeStatus.Cancelled or ChequeStatus.Refunded => ExportRowStyle.Muted,
                     _ => ExportRowStyle.Normal
                 }
             });

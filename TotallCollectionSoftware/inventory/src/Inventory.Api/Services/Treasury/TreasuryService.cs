@@ -1643,7 +1643,7 @@ public class TreasuryService : ITreasuryService
             if (from is not null) treasuryQ = treasuryQ.Where(c => c.DueDate >= from.Value.Date);
             if (to is not null) treasuryQ = treasuryQ.Where(c => c.DueDate <= to.Value.Date.AddDays(1).AddTicks(-1));
             if (onlyOpen)
-                treasuryQ = treasuryQ.Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection);
+                treasuryQ = treasuryQ.Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection || c.Status == ChequeStatus.Returned);
             // چک اول دوره فقط در دفتر خزانه معنا دارد؛ فیلتر «فقط اول دوره» چک‌های فاکتور را حذف می‌کند.
             if (isOpening is not null) treasuryQ = treasuryQ.Where(c => c.IsOpening == isOpening.Value);
             if (term is not null)
@@ -1675,7 +1675,7 @@ public class TreasuryService : ITreasuryService
             if (to is not null) invoiceQ = invoiceQ.Where(x => x.c.DueDate <= to.Value.Date.AddDays(1).AddTicks(-1));
             if (onlyOpen)
                 invoiceQ = invoiceQ.Where(x => !x.c.IsCleared
-                                               && (x.c.Status == ChequeStatus.InHand || x.c.Status == ChequeStatus.InCollection));
+                                               && (x.c.Status == ChequeStatus.InHand || x.c.Status == ChequeStatus.InCollection || x.c.Status == ChequeStatus.Returned));
             if (term is not null)
                 invoiceQ = invoiceQ.Where(x => x.c.Number.Contains(term)
                                                || (x.c.BankName ?? "").Contains(term)
@@ -1694,7 +1694,7 @@ public class TreasuryService : ITreasuryService
         if (treasuryQ is not null)
         {
             rows.AddRange(await treasuryQ
-                .OrderBy(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection ? 0 : 1)
+                .OrderBy(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection || c.Status == ChequeStatus.Returned ? 0 : 1)
                 .ThenBy(c => c.DueDate)
                 .Take(limit)
                 .Select(c => new TrsCheque
@@ -2430,7 +2430,7 @@ public class TreasuryService : ITreasuryService
 
         // ---------- چک‌ها ----------
         var open = _db.TrsCheques.AsNoTracking()
-            .Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection);
+            .Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection || c.Status == ChequeStatus.Returned);
 
         d.ReceivedChequeTotal = (await open.Where(c => c.Kind == ChequeKind.Received).Select(c => c.Amount).ToListAsync()).Sum();
         d.IssuedChequeTotal = (await open.Where(c => c.Kind == ChequeKind.Issued).Select(c => c.Amount).ToListAsync()).Sum();

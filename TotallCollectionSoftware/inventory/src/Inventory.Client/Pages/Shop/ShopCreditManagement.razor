@@ -418,7 +418,10 @@
                                                     <button class="btn btn-sm btn-success fin-btn-pill fs-9 py-1 px-2.5" title="وصول چک" @onclick="() => ConfirmClearCheque(c)">
                                                         <i class="bi bi-check-lg me-1"></i> وصول شد
                                                     </button>
-                                                    <button class="btn btn-sm btn-light fin-btn-pill fs-9 py-1 px-2" title="بازگردانی" @onclick="() => ResetCheque(c)">
+                                                }
+                                                @if (c.Status == ChequeStatus.Bounced || c.Status == ChequeStatus.Returned)
+                                                {
+                                                    <button class="btn btn-sm btn-light fin-btn-pill fs-9 py-1 px-2" title="اصلاح ثبت: بازگردانی به نزد ما" @onclick="() => ResetCheque(c)">
                                                         <i class="bi bi-arrow-counterclockwise"></i>
                                                     </button>
                                                 }
@@ -1676,7 +1679,7 @@
         try
         {
             if (c.HasChequeCharge)
-                await OrderSvc.ChangeChequeStatusAsync(c.Id, new SaleChequeStatusCommand { OperationId = Guid.NewGuid(), Bounced = false });
+                await OrderSvc.ChangeChequeStatusAsync(c.Id, new SaleChequeStatusCommand { OperationId = Guid.NewGuid(), Target = ChequeStatus.InHand });
             else
                 await DashboardSvc.ResetChequeAsync(c.Id);
             Toast.Info($"وضعیت چک {c.Number} به در جریان بازگردانده شد.");

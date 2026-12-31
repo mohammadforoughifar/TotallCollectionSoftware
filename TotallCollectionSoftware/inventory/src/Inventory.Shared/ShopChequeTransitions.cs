@@ -40,6 +40,12 @@ public static class ShopChequeTransitions
     public static bool IsGenericTarget(ChequeStatus to) =>
         to is ChequeStatus.InCollection or ChequeStatus.Bounced or ChequeStatus.Returned or ChequeStatus.Refunded;
 
+    /// <summary>
+    /// اصلاح اشتباه ثبت (بازگردانی به «نزد ما»): فقط برای برگشت‌خورده و عودت‌شده،
+    /// و فقط وقتی چک هیچ خرجی نداشته باشد. این یک انتقال عادی نیست و در تاریخچه با دلیل «اصلاح ثبت» می‌آید.
+    /// </summary>
+    public static bool IsCorrectionReset(ChequeStatus from) => from is ChequeStatus.Bounced or ChequeStatus.Returned;
+
     /// <summary>چک هنوز نزد دارنده/بانک و باز است (برای فهرست‌ها و مانده‌ها).</summary>
     public static bool IsOpen(ChequeStatus s) =>
         s is ChequeStatus.InHand or ChequeStatus.InCollection or ChequeStatus.Bounced or ChequeStatus.Returned;

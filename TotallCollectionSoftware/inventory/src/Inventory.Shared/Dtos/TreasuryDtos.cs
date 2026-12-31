@@ -365,11 +365,13 @@ public class TrsCheque
         ChequeStatus.Cleared => Kind == ChequeKind.Received ? "وصول شده" : "پاس شده",
         ChequeStatus.Bounced => "برگشتی",
         ChequeStatus.Endorsed => "خرج شده",
+        ChequeStatus.Returned => "عودت شده",
+        ChequeStatus.Refunded => "مستردشده",
         _ => "ابطال شده"
     };
 
     /// <summary>وضعیت باز است؟ (هنوز تعیین تکلیف نشده)</summary>
-    public bool IsOpen => Status is ChequeStatus.InHand or ChequeStatus.InCollection;
+    public bool IsOpen => Status is ChequeStatus.InHand or ChequeStatus.InCollection or ChequeStatus.Returned;
 
     /// <summary>روز تا سررسید — منفی یعنی سررسید گذشته است</summary>
     public int DaysToDue => (int)(DueDate.Date - DateTime.Now.Date).TotalDays;

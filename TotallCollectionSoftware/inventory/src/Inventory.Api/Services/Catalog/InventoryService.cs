@@ -5456,7 +5456,8 @@ public partial class InventoryService : IInventoryService
         ArgumentNullException.ThrowIfNull(cmd);
         if (cmd.OperationId == Guid.Empty) throw new InvalidOperationException("شناسه عملیات الزامی است.");
         var target = cmd.Target ?? (cmd.Bounced ? ChequeStatus.Bounced : throw new InvalidOperationException("وضعیت مقصد چک مشخص نشده است."));
-        if (!ShopChequeTransitions.IsGenericTarget(target))
+        var isCorrection = target == ChequeStatus.InHand;
+        if (!isCorrection && !ShopChequeTransitions.IsGenericTarget(target))
             throw new InvalidOperationException($"تغییر به وضعیت «{ShopChequeTransitions.Label(target)}» از این مسیر انجام نمی‌شود.");
         var reason = target == ChequeStatus.Bounced
             ? (string.IsNullOrWhiteSpace(cmd.Reason) ? "عدم موجودی کافی" : cmd.Reason.Trim())
@@ -5481,9 +5482,16 @@ public partial class InventoryService : IInventoryService
         await SaleChequeSettlementLedger.EnsureSettledAmountConsistentAsync(_db, sale);
         if (cheque.IsCleared || await _db.SaleChequeReceipts.AnyAsync(r => r.ChequeId == cheque.Id && r.ReversalDate == null))
             throw new InvalidOperationException("ابتدا وصول چک را لغو کنید.");
-        if (!ShopChequeTransitions.CanMove(cheque.Status, target))
+        if (isCorrection)
+        {
+            if (!ShopChequeTransitions.IsCorrectionReset(cheque.Status) || await _db.ShopExpenseCheques.AnyAsync(x => x.SourceChequeId == cheque.Id))
+                throw new InvalidOperationException("بازگردانی فقط برای چک برگشت‌خورده یا عودت‌شده بدون سابقه هزینه مجاز است.");
+            reason = "اصلاح ثبت (بازگردانی به نزد ما)";
+        }
+        else if (!ShopChequeTransitions.CanMove(cheque.Status, target))
             throw new InvalidOperationException($"تغییر وضعیت از «{ShopChequeTransitions.Label(cheque.Status)}» به «{ShopChequeTransitions.Label(target)}» مجاز نیست.");
         var oldStatus = cheque.Status;
+        if (isCorrection) { cheque.BouncedAt = null; cheque.BounceReason = null; }
         if (target == ChequeStatus.Bounced)
         {
             cheque.BouncedAt = DateTime.Now;
@@ -5821,6 +5829,7 @@ public partial class InventoryService : IInventoryService
         if (!ShopChequeTransitions.CanMove(c.Status, target))
             throw new InvalidOperationException($"تغییر وضعیت از «{ShopChequeTransitions.Label(c.Status)}» به «{ShopChequeTransitions.Label(target)}» مجاز نیست.");
         var note = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (target == ChequeStatus.Returned && note is null) note = "عودت توسط بانک";
         var oldStatus = c.Status;
         if (target == ChequeStatus.Bounced)
         {
@@ -5839,22 +5848,29 @@ public partial class InventoryService : IInventoryService
     }
 
     /// <summary>بازگردانی وضعیت چک به در جریان (InHand).</summary>
-    public async Task ResetChequeAsync(int chequeId)
+    public async Task ResetChequeAsync(int chequeId, string? user)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var c = await _db.Cheques.FindAsync(chequeId)
             ?? throw new InvalidOperationException("چک یافت نشد.");
-        if (c.Status is ChequeStatus.Cancelled or ChequeStatus.Refunded or ChequeStatus.Endorsed)
-            throw new InvalidOperationException("این چک نهایی شده و قابل بازگردانی نیست.");
         if (await _db.SaleChequeCharges.AnyAsync(x => x.TransactionId == c.TransactionId))
             throw new InvalidOperationException("وضعیت چک این فاکتور از گردش اختصاصی تغییر می‌کند.");
         if (c.IsCleared || c.Status == ChequeStatus.Cleared || await _db.SaleChequeReceipts.AnyAsync(r => r.ChequeId == c.Id && r.ReversalDate == null))
             throw new InvalidOperationException("ابتدا وصول چک را از مسیر لغو وصول با حفظ گردش بانکی لغو کنید.");
-        c.IsCleared = false;
-        c.ClearedAt = null;
+        if (!ShopChequeTransitions.IsCorrectionReset(c.Status))
+            throw new InvalidOperationException("بازگردانی فقط برای چک برگشت‌خورده یا عودت‌شده و به‌عنوان اصلاح ثبت مجاز است.");
+        if (await _db.ShopExpenseCheques.AnyAsync(x => x.SourceChequeId == c.Id))
+            throw new InvalidOperationException("این چک در هزینه‌ها استفاده شده است و قابل بازگردانی نیست.");
+        var oldStatus = c.Status;
         c.Status = ChequeStatus.InHand;
         c.BouncedAt = null;
         c.BounceReason = null;
+        _db.SaleChequeStatusEvents.Add(new Db.SaleChequeStatusEvent
+        {
+            CompanyId = c.CompanyId, OperationId = Guid.NewGuid(), ChequeId = c.Id,
+            PreviousStatus = oldStatus, NewStatus = ChequeStatus.InHand, CreatedAt = DateTime.Now, CreatedBy = user,
+            Reason = "اصلاح ثبت (بازگردانی به نزد ما)"
+        });
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -6013,6 +6029,10 @@ public partial class InventoryService : IInventoryService
                 q = q.Where(c => c.Status == ChequeStatus.Bounced);
             else if (status.Value == ChequeStatus.Cancelled)
                 q = q.Where(c => c.Status == ChequeStatus.Cancelled);
+            else if (status.Value == ChequeStatus.Returned)
+                q = q.Where(c => c.Status == ChequeStatus.Returned);
+            else if (status.Value == ChequeStatus.Refunded)
+                q = q.Where(c => c.Status == ChequeStatus.Refunded);
             else
                 q = q.Where(c => !c.IsCleared && c.Status != ChequeStatus.Cleared && c.Status != ChequeStatus.Bounced && c.Status is not (ChequeStatus.Cancelled or ChequeStatus.Refunded) && c.Status != ChequeStatus.Endorsed);
         }
@@ -6113,7 +6133,9 @@ public partial class InventoryService : IInventoryService
                         ChequeStatus.Cleared => c.Status == ChequeStatus.Cleared,
                         ChequeStatus.Bounced => c.Status == ChequeStatus.Bounced,
                         ChequeStatus.Cancelled => c.Status == ChequeStatus.Cancelled,
-                        _ => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection
+                        ChequeStatus.Returned => c.Status == ChequeStatus.Returned,
+                        ChequeStatus.Refunded => c.Status == ChequeStatus.Refunded,
+                        _ => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection || c.Status == ChequeStatus.Returned
                     };
                     if (!matches) continue;
                 }
