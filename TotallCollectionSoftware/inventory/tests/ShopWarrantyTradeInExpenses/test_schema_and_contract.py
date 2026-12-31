@@ -165,14 +165,7 @@ class SourceContractTests(unittest.TestCase):
     def test_cheque_issuance_and_received_clearance_are_not_bank_receipts(self):
         s = source('src/Inventory.Api/Services/Finance/ShopExpenseChequeService.cs')
         created = s[s.index('public async Task<int> CreateAsync'):s.index('public async Task ChangeStatusAsync')]
-        # ثبت چک هزینه هیچ گردش صوری بانکی برای خودِ چک نمی‌سازد؛ پاس‌شدن در ChangeStatusAsync
-        # سند پرداخت واقعی می‌زند. تنها استثنا: بخش نقدی/کارتِ «پرداخت ترکیبی» که پرداختِ
-        # واقعی و آنی است (همان مسیر هزینهٔ عادی) و با موجودی‌سنجی تاریخ‌دار همراه است.
-        self.assertEqual(created.count('new TrsVoucher {'), 1)
-        cash_part = created[created.index('expense.PaymentVoucher = new TrsVoucher'):]
-        self.assertIn('Kind = TreasuryKind.Payment', cash_part)
-        self.assertIn('EnsureAvailableOnAndAfterAsync(_db, cashAccount.Id, expense.Date.Date, cashAmount)', created)
-        self.assertIn('EnsureAvailableOnAndAfterAsync(_db, cashAccount.Id, expense.Date.Date, 0m)', created)
+        self.assertNotIn('new TrsVoucher', created)
         self.assertIn('ChequeStatus.Endorsed', created)
         status = s[s.index('public async Task ChangeStatusAsync'):]
         self.assertIn('PayMethod.Cheque', status)

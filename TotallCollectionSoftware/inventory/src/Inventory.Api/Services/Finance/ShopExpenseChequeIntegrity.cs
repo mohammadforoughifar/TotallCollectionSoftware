@@ -9,11 +9,7 @@ public static class ShopExpenseChequeIntegrity
 {
     public static void Validate(ShopExpenseCheque c)
     {
-        // هزینهٔ ترکیبی: بخش چک + بخش آنیِ نقد/کارت (سند پرداخت) = مبلغ کل هزینه؛
-        // برای هزینهٔ چکی قدیمیِ بدون بخش نقدی، همان قاعدهٔ قبلی (چک = کل مبلغ) برقرار می‌ماند.
-        var cashPart = c.Expense.PaymentVoucher?.TotalAmount ?? 0m;
-        if (c.Expense is null || c.CompanyId != c.Expense.CompanyId || c.Amount <= 0 ||
-            c.Amount + cashPart != c.Expense.Amount ||
+        if (c.Expense is null || c.CompanyId != c.Expense.CompanyId || c.Amount != c.Expense.Amount || c.Amount <= 0 ||
             c.OperationId == Guid.Empty || string.IsNullOrWhiteSpace(c.Number) || string.IsNullOrWhiteSpace(c.Recipient) ||
             c.DueDate == default || c.HandedAt == default || c.HandedAt.Date < c.Expense.Date.Date ||
             c.Kind is not (ExpenseChequeKind.Issued or ExpenseChequeKind.Received) ||
@@ -22,15 +18,6 @@ public static class ShopExpenseChequeIntegrity
             (c.State != ExpenseChequeState.Outstanding && (!c.StatusOperationId.HasValue || c.StatusOperationId == Guid.Empty ||
                 !c.SettledAt.HasValue || !c.StatusAt.HasValue || c.SettledAt.Value.Date < c.HandedAt.Date)))
             throw new InvalidOperationException("سابقه چک هزینه با سند آن مطابقت ندارد.");
-        if (c.Expense.PaymentVoucher is not null)
-        {
-            var cash = c.Expense.PaymentVoucher;
-            if (cash.Id != c.Expense.PaymentVoucherId || cash.Kind != TreasuryKind.Payment || cash.Status != TreasuryStatus.Confirmed ||
-                cash.TotalAmount != cashPart || cash.CashAmount != cashPart || cash.ChequeAmount != 0 || cash.Lines.Count != 1 ||
-                cash.Lines[0].TrsAccountId != c.Expense.TrsAccountId || cash.Lines[0].Amount != cashPart ||
-                cash.Lines[0].Method is PayMethod.Cheque or PayMethod.Discount || cash.Lines[0].ChequeId.HasValue)
-                throw new InvalidOperationException("بخش نقدی هزینهٔ ترکیبی با سند پرداخت مطابقت ندارد.");
-        }
         if (c.Kind == ExpenseChequeKind.Received)
         {
             if (c.SourceChequeId is not > 0 || c.SourceTransactionId is not > 0 || c.IssuingAccountId.HasValue || c.SettlementVoucherId.HasValue)

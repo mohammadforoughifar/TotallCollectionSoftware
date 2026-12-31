@@ -32,13 +32,6 @@ public class ExpenseChequeCreateCommand
     public DateTime DueDate { get; set; }
     public DateTime HandedAt { get; set; }
     public string Recipient { get; set; } = "";
-
-    /// <summary>بخش پرداخت‌شدهٔ آنی (نقد/کارت) در «ترکیبی (چک + نقد)»؛ صفر یعنی پرداخت کامل با چک.</summary>
-    public decimal CashAmount { get; set; }
-    /// <summary>روش بخش آنی پرداخت ترکیبی (نقد / کارت‌خوان / کارت به کارت).</summary>
-    public Inventory.Shared.CashType CashPayType { get; set; }
-    /// <summary>حساب صندوق/بانکی که بخش آنی از آن کسر می‌شود.</summary>
-    public int? CashTrsAccountId { get; set; }
 }
 
 public class ExpenseChequeStatusCommand

@@ -149,9 +149,7 @@ public class ExpenseService : IExpenseService
     {
         var ids = rows.Select(r => r.Id).ToList();
         if (ids.Count == 0) return;
-        // بخش نقدی هزینهٔ ترکیبی (چک+نقد) روی سند پرداخت Expense است؛ برای اعتبارسنجی
-        // یکپارچگی (چک + بخش نقدی = مبلغ کل) باید همراه چک‌ها بارگذاری شود.
-        var cheques = await _db.ShopExpenseCheques.AsNoTracking().Include(c => c.Expense).ThenInclude(e => e.PaymentVoucher).ThenInclude(v => v!.Lines)
+        var cheques = await _db.ShopExpenseCheques.AsNoTracking().Include(c => c.Expense)
             .Include(c => c.SettlementVoucher).ThenInclude(v => v!.Lines)
             .Where(c => ids.Contains(c.ExpenseId)).OrderBy(c => c.Id).ToListAsync();
         foreach (var cheque in cheques) ShopExpenseChequeIntegrity.Validate(cheque);
@@ -163,13 +161,6 @@ public class ExpenseService : IExpenseService
             BankName = c.BankName, Recipient = c.Recipient, Amount = c.Amount, DueDate = c.DueDate,
             HandedAt = c.HandedAt, SettledAt = c.SettledAt, Reason = c.Reason
         }).ToList();
-        // بخش آنی (نقد/کارت) هزینهٔ ترکیبی برای نمایش کنار نشان چک؛ پرداخت جایگزین خودش نشان جدا دارد.
-        foreach (var row in rows)
-        {
-            var last = byExpense[row.Id].LastOrDefault();
-            if (last is not null && last.Kind == ExpenseChequeKind.Issued && !row.ReplacementVoucherId.HasValue)
-                row.CashAmount = row.Amount - last.Amount;
-        }
     }
 
     public async Task<ExpenseReportDto> GetReportAsync(int? categoryId, DateTime? from, DateTime? to, string? payment = null)
