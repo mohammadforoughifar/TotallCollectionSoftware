@@ -89,6 +89,7 @@ public static class DbInitializer
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
+                    await ShopVisitorCommissionSchemaV1.EnsureAsync(db);
                     await SalesProformaSchemaV1.EnsureAsync(db);
                     await ShopQuantitySchemaV1.EnsureAsync(db);
                     // ستون شرکت اعلان‌ها: نمایش اعلان فقط در شرکت فعال انتخاب‌شده
@@ -194,6 +195,7 @@ public static class DbInitializer
                     await ShopPricingSchemaV1.EnsureAsync(db);
                     await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                     await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
+                    await ShopVisitorCommissionSchemaV1.EnsureAsync(db);
                     await SalesProformaSchemaV1.EnsureAsync(db);
                     await ShopQuantitySchemaV1.EnsureAsync(db);
                     // ستون شرکت اعلان‌ها: نمایش اعلان فقط در شرکت فعال انتخاب‌شده
@@ -437,6 +439,7 @@ public static class DbInitializer
                 await ShopPricingSchemaV1.EnsureAsync(db);
                 await ShopPrintSettingsSchemaV1.EnsureAsync(db);
                 await ShopVisitorDiscountSchemaV1.EnsureAsync(db);
+                await ShopVisitorCommissionSchemaV1.EnsureAsync(db);
                 await SalesProformaSchemaV1.EnsureAsync(db);
 
                 // Backfill existing operational history before requests can delete or unconfirm it.

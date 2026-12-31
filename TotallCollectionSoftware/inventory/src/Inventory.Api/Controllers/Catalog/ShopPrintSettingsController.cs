@@ -130,7 +130,9 @@ public class ShopPrintSettingsController : ControllerBase
         return Ok(users.Select(u => new ShopVisitorDiscountDto {
             CompanyId = companyId, UserId = u.Id,
             UserName = string.IsNullOrWhiteSpace($"{u.FirstName} {u.LastName}".Trim()) ? u.Username : $"{u.FirstName} {u.LastName}".Trim(),
-            MaxDiscountPercent = caps.FirstOrDefault(x => x.UserId == u.Id)?.MaxDiscountPercent ?? 0m
+            MaxDiscountPercent = caps.FirstOrDefault(x => x.UserId == u.Id)?.MaxDiscountPercent ?? 0m,
+            GoodsCommissionPercent = caps.FirstOrDefault(x => x.UserId == u.Id)?.GoodsCommissionPercent ?? 0m,
+            ServiceCommissionPercent = caps.FirstOrDefault(x => x.UserId == u.Id)?.ServiceCommissionPercent ?? 0m
         }).ToList());
     }
 
@@ -141,13 +143,21 @@ public class ShopPrintSettingsController : ControllerBase
         if (_db.ActiveCompanyId is not > 0) return BadRequest(new { message = "شرکت فعال انتخاب نشده است." });
         if (input is null || input.CompanyId != _db.ActiveCompanyId || input.UserId != userId || input.MaxDiscountPercent < 0 || input.MaxDiscountPercent > 100 || decimal.Round(input.MaxDiscountPercent, 2) != input.MaxDiscountPercent)
             return BadRequest(new { message = "سقف تخفیف باید بین صفر و صد و حداکثر با دو رقم اعشار باشد." });
+        // پورسانت ویزیتور جدا از معرف است؛ درصد کالا و خدمت هر دو بین صفر و صد با حداکثر دو رقم اعشار.
+        if (!IsValidCommissionPercent(input.GoodsCommissionPercent) || !IsValidCommissionPercent(input.ServiceCommissionPercent))
+            return BadRequest(new { message = "درصد پورسانت کالا و خدمت باید بین صفر و صد و حداکثر با دو رقم اعشار باشد." });
         var companyId = _db.ActiveCompanyId.Value;
         if (!await ActiveVisitors(companyId).AnyAsync(u => u.Id == userId)) return NotFound();
         var row = await _db.ShopVisitorDiscounts.FindAsync(companyId, userId);
         if (row is null) { row = new ShopVisitorDiscount { CompanyId = companyId, UserId = userId }; _db.ShopVisitorDiscounts.Add(row); }
         row.MaxDiscountPercent = input.MaxDiscountPercent;
+        row.GoodsCommissionPercent = input.GoodsCommissionPercent;
+        row.ServiceCommissionPercent = input.ServiceCommissionPercent;
         await _db.SaveChangesAsync();
         return Ok(input);
     }
+
+    private static bool IsValidCommissionPercent(decimal value) =>
+        value >= 0 && value <= 100 && decimal.Round(value, 2) == value;
 
 }

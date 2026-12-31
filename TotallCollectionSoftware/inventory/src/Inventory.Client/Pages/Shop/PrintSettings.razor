@@ -24,7 +24,7 @@ else
     <section class="card mb-3">
         <div class="card-header">تنظیمات فروش ویزیتوری</div>
         <div class="card-body">
-            <p class="text-muted">سقف تخفیف برای هر ویزیتور فعالِ شرکت انتخاب‌شده جداگانه تنظیم می‌شود. مقدار صفر یعنی تخفیف مجاز نیست.</p>
+            <p class="text-muted">سقف تخفیف و پورسانت کالا/خدمت برای هر ویزیتور فعالِ شرکت انتخاب‌شده جداگانه تنظیم می‌شود. مقدار صفر یعنی تخفیف یا پورسانت مجاز نیست. پورسانت ویزیتور جدا از معرف است و روی مبلغ بدون ارزش افزوده فاکتورهای قطعی‌شده محاسبه می‌شود.</p>
             @if (visitorError is not null) { <p class="text-danger" role="alert">@visitorError</p> }
             @if (visitors.Count == 0 && visitorError is null) { <p>ویزیتور فعالی با مجوز ثبت سفارش در این شرکت یافت نشد.</p> }
             @foreach (var visitor in visitors)
@@ -32,6 +32,12 @@ else
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2" @key="visitor.UserId">
                     <label for="@($"visitor-cap-{visitor.UserId}")">@visitor.UserName</label>
                     <input id="@($"visitor-cap-{visitor.UserId}")" class="form-control" style="width: 110px" type="number" min="0" max="100" step="0.01" @bind="visitor.MaxDiscountPercent" disabled="@(!CanManage || visitorBusy)" />
+                    <span>٪</span>
+                    <label for="@($"visitor-goods-{visitor.UserId}")">پورسانت کالا</label>
+                    <input id="@($"visitor-goods-{visitor.UserId}")" class="form-control" style="width: 110px" type="number" min="0" max="100" step="0.01" @bind="visitor.GoodsCommissionPercent" disabled="@(!CanManage || visitorBusy)" />
+                    <span>٪</span>
+                    <label for="@($"visitor-service-{visitor.UserId}")">پورسانت خدمت</label>
+                    <input id="@($"visitor-service-{visitor.UserId}")" class="form-control" style="width: 110px" type="number" min="0" max="100" step="0.01" @bind="visitor.ServiceCommissionPercent" disabled="@(!CanManage || visitorBusy)" />
                     <span>٪</span>
                     @if (CanManage) { <button type="button" class="btn btn-outline-primary btn-sm" disabled="@visitorBusy" @onclick="() => SaveVisitor(visitor)">ذخیره</button> }
                 </div>
@@ -130,11 +136,16 @@ else
         catch (Exception ex) { loadError = ex.Message; }
         finally { loading = false; }
     }
+    private static bool IsValidVisitorPercent(decimal value) =>
+        value >= 0 && value <= 100 && decimal.Round(value, 2) == value;
+
     private async Task SaveVisitor(ShopVisitorDiscountDto visitor)
     {
         if (!CanManage || visitorBusy) return;
         if (visitor.MaxDiscountPercent < 0 || visitor.MaxDiscountPercent > 100 || decimal.Round(visitor.MaxDiscountPercent, 2) != visitor.MaxDiscountPercent)
         { visitorError = "سقف تخفیف باید بین صفر و صد و حداکثر با دو رقم اعشار باشد."; return; }
+        if (!IsValidVisitorPercent(visitor.GoodsCommissionPercent) || !IsValidVisitorPercent(visitor.ServiceCommissionPercent))
+        { visitorError = "درصد پورسانت کالا و خدمت باید بین صفر و صد و حداکثر با دو رقم اعشار باشد."; return; }
         try
         {
             visitorBusy = true; visitorError = null;

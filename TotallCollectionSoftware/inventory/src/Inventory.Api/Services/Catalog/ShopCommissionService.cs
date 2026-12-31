@@ -72,6 +72,7 @@ public class ShopCommissionService
         if (overlap) throw new InvalidOperationException("این بازه (یا بخشی از آن) قبلاً بسته شده است.");
 
         var entries = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= from && e.Date <= EndOfDay(to))
             .Select(e => new { e.Kind, e.Amount, e.TransactionId, e.PaymentId }).ToListAsync();
 
@@ -153,6 +154,7 @@ public class ShopCommissionService
         var page = filter.Page is > 0 ? filter.Page : 1;
 
         var q = _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= from && e.Date <= EndOfDay(to));
         if (filter.ReferrerId is > 0) q = q.Where(e => e.ReferrerId == filter.ReferrerId);
         var status = (filter.Status ?? "all").Trim().ToLowerInvariant();
@@ -243,6 +245,7 @@ public class ShopCommissionService
     public async Task<CommissionOverviewDto> BuildOverviewAsync(DateTime from, DateTime to, int? referrerId = null)
     {
         var scoped = _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= from && e.Date <= EndOfDay(to));
         if (referrerId is > 0) scoped = scoped.Where(e => e.ReferrerId == referrerId);
 
@@ -259,7 +262,7 @@ public class ShopCommissionService
             .Sum(e => e.Amount);
         var balance = entries.Sum(e => e.Amount);
 
-        var lifetimeQuery = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.Date <= EndOfDay(to));
+        var lifetimeQuery = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.VisitorUserId == null).Where(e => e.Date <= EndOfDay(to));
         if (referrerId is > 0) lifetimeQuery = lifetimeQuery.Where(e => e.ReferrerId == referrerId);
         // SQLite روی decimal تابع Sum را پشتیبانی نمی‌کند؛ ستون منتقل و در حافظه جمع می‌شود.
         var lifetimeValues = await lifetimeQuery.Select(e => e.Amount).ToListAsync();
@@ -311,7 +314,7 @@ public class ShopCommissionService
     /// <summary>ردیف گزارش به تفکیک معرف.</summary>
     public async Task<List<CommissionSummaryRow>> GetSummaryRowsAsync(DateTime from, DateTime to, int? referrerId = null)
     {
-        var q = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.Date >= from && e.Date <= EndOfDay(to));
+        var q = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.VisitorUserId == null).Where(e => e.Date >= from && e.Date <= EndOfDay(to));
         if (referrerId is > 0) q = q.Where(e => e.ReferrerId == referrerId);
         var entries = await q.Select(e => new
         {
@@ -399,6 +402,7 @@ public class ShopCommissionService
             }).ToListAsync();
 
         var balanceRows = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Select(e => new { e.ReferrerId, e.Amount }).ToListAsync();
         var balances = balanceRows.GroupBy(x => x.ReferrerId)
             .ToDictionary(g => g.Key, g => new { Balance = g.Sum(x => x.Amount), Count = g.Count() });
@@ -1159,11 +1163,13 @@ public class ShopCommissionService
         var (ey, em, _) = PersianDate.FromGregorian(end);
 
         var slice = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= start && e.Date <= EndOfDay(end))
             .Select(e => new { e.ReferrerId, e.Kind, e.Amount, e.Date, e.TransactionId, e.PaymentId })
             .ToListAsync();
 
         var lifetimeRows = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date <= EndOfDay(end))
             .Select(e => new { e.ReferrerId, e.Kind, e.Amount, e.Date, e.TransactionId, e.PaymentId })
             .ToListAsync();
@@ -1264,6 +1270,7 @@ public class ShopCommissionService
             .Where(p => p.IsClosed && p.ReopenedAt == null)
             .OrderByDescending(p => p.ToDate).Select(p => (DateTime?)p.ToDate).FirstOrDefaultAsync();
         var earliest = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .OrderBy(e => e.Date).Select(e => (DateTime?)e.Date).FirstOrDefaultAsync();
         dto.OldestOpenPeriodFrom = lastClosed.HasValue ? lastClosed.Value.AddDays(1) : earliest;
         if (earliest.HasValue)
