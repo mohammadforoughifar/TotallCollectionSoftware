@@ -20,12 +20,21 @@ public static class ShopChequeTransitions
         ChequeStatus.Bounced => new[] { ChequeStatus.InCollection, ChequeStatus.Cleared, ChequeStatus.Refunded },
         // عودت شده: ارائه مجدد به بانک، استرداد
         ChequeStatus.Returned => new[] { ChequeStatus.InCollection, ChequeStatus.Refunded },
-        // وضعیت‌های نهایی
+        // واگذار شده (خرج‌شده) نهایی است؛ تنها خروجی آن «عودت» است و فقط از مسیر
+        // برگشت خرج (ShopExpenseChequeService) ثبت می‌شود، نه از تغییر وضعیت عمومی.
+        // سایر وضعیت‌های نهایی بدون خروجی‌اند.
         _ => Array.Empty<ChequeStatus>()
     };
 
     /// <summary>آیا تغییر وضعیت از مبدأ به مقصد مجاز است؟</summary>
     public static bool CanMove(ChequeStatus from, ChequeStatus to) => Array.IndexOf(AllowedFrom(from), to) >= 0;
+
+    /// <summary>
+    /// انتقال خاص: چک خرج‌شده‌ای که طرف مقابل آن را عودت می‌دهد (Endorsed → Returned).
+    /// فقط مسیر برگشت خرج باید از این استفاده کند.
+    /// </summary>
+    public static bool IsEndorsementReturn(ChequeStatus from, ChequeStatus to) =>
+        from == ChequeStatus.Endorsed && to == ChequeStatus.Returned;
 
     /// <summary>وضعیت‌های قابل تغییر از طریق API عمومی تغییر وضعیت (بدون وصول، خرج و ابطال).</summary>
     public static bool IsGenericTarget(ChequeStatus to) =>

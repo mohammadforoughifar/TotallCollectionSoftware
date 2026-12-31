@@ -258,10 +258,14 @@ public class ShopExpenseChequeService
             }
             else
             {
+                if (!ShopChequeTransitions.IsEndorsementReturn(cheque.Status, ChequeStatus.Returned))
+                    throw new InvalidOperationException("انتقال وضعیت چک خرج‌شده مجاز نیست.");
+                // برگشت چک خرج‌شده توسط شخص دریافت‌کننده = عودت (نه برگشت بانکی).
+                // چک دوباره نزد فروشگاه است و می‌تواند ارائه مجدد به بانک یا مسترد شود.
                 _db.SaleChequeStatusEvents.Add(new SaleChequeStatusEvent { CompanyId = cheque.CompanyId, OperationId = cmd.OperationId,
-                    ChequeId = cheque.Id, PreviousStatus = ChequeStatus.Endorsed, NewStatus = ChequeStatus.Bounced,
-                    Reason = Optional(cmd.Reason) ?? "چک خرج‌شده به فروشگاه برگشت", CreatedBy = user });
-                cheque.Status = ChequeStatus.Bounced; cheque.BouncedAt = date; cheque.BounceReason = Optional(cmd.Reason) ?? "چک خرج‌شده به فروشگاه برگشت";
+                    ChequeId = cheque.Id, PreviousStatus = ChequeStatus.Endorsed, NewStatus = ChequeStatus.Returned,
+                    Reason = Optional(cmd.Reason) ?? "چک خرج‌شده توسط طرف مقابل عودت شد", CreatedBy = user });
+                cheque.Status = ChequeStatus.Returned;
             }
         }
         link.State = cmd.State; link.StatusOperationId = cmd.OperationId; link.SettledAt = date; link.Reason = Optional(cmd.Reason);
