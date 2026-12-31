@@ -43,7 +43,7 @@ public static class SaleChequeReceiptPosting
         }
         var cheque = await db.Cheques.FirstOrDefaultAsync(x => x.Id == chequeId)
             ?? throw new InvalidOperationException("چک یافت نشد.");
-        if (cheque.IsCleared || cheque.Status is not (ChequeStatus.InHand or ChequeStatus.Bounced) ||
+        if (cheque.IsCleared || cheque.Status is not (ChequeStatus.InHand or ChequeStatus.InCollection or ChequeStatus.Bounced) ||
             await db.SaleChequeReceipts.AnyAsync(x => x.ChequeId == chequeId && x.ReversalDate == null))
             throw new InvalidOperationException("چک در وضعیت قابل وصول نیست یا قبلاً وصول شده است.");
         if (cheque.BouncedAt.HasValue && date < cheque.BouncedAt.Value.Date)

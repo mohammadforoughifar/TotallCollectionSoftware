@@ -404,6 +404,9 @@ public class SaleChequeReceiptReversalCommand
 public class SaleChequeStatusCommand
 {
     public Guid OperationId { get; set; }
+    /// <summary>وضعیت مقصد (InCollection / Bounced / Returned / Refunded). اولویت دارد.</summary>
+    public ChequeStatus? Target { get; set; }
+    /// <summary>سازگاری با نسخه قبلی: true یعنی برگشت (Bounced).</summary>
     public bool Bounced { get; set; }
     public string? Reason { get; set; }
 }

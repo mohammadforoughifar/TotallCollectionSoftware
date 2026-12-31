@@ -52,7 +52,7 @@ public static class SaleChequeReceiptReversal
             throw new InvalidOperationException("حساب قبلی چک یافت نشد؛ بازگردانی خودکار ممکن نیست.");
         var originalStatus = await db.SaleChequeStatusEvents.AsNoTracking().FirstOrDefaultAsync(e => e.OperationId == receipt.OperationId &&
             e.ChequeId == chequeId && e.NewStatus == ChequeStatus.Cleared);
-        if (originalStatus is null || originalStatus.PreviousStatus is not (ChequeStatus.InHand or ChequeStatus.Bounced))
+        if (originalStatus is null || originalStatus.PreviousStatus is not (ChequeStatus.InHand or ChequeStatus.InCollection or ChequeStatus.Bounced))
             throw new InvalidOperationException("وضعیت پیش از وصول ثبت نشده است؛ لغو خودکار ممکن نیست.");
         if (await db.SaleChequeStatusEvents.AnyAsync(e => e.OperationId == operationId))
             throw new InvalidOperationException("شناسه عملیات قبلاً استفاده شده است.");

@@ -153,8 +153,9 @@ public static class ShopSaleInvoicePrint
     }
     private static string Status(ChequeDto cheque, bool purchase) => cheque.Status switch
     {
-        ChequeStatus.Cleared => purchase ? "پرداخت‌شده" : "وصول‌شده", ChequeStatus.Bounced => "برگشت‌خورده", ChequeStatus.Cancelled => "ابطال‌شده",
-        ChequeStatus.Endorsed => "واگذارشده", ChequeStatus.InCollection => purchase ? "در جریان پرداخت" : "در جریان وصول",
+        ChequeStatus.Cleared => purchase ? "پرداخت‌شده" : "وصول‌شده", ChequeStatus.Bounced => "برگشت‌خورده", ChequeStatus.Cancelled => "باطل‌شده",
+        ChequeStatus.Returned => "عودت‌شده", ChequeStatus.Refunded => "مستردشده",
+        ChequeStatus.Endorsed => "واگذارشده", ChequeStatus.InCollection => purchase ? "در جریان پرداخت" : "ارائه‌شده به بانک",
         _ => cheque.IsCleared ? (purchase ? "پرداخت‌شده" : "وصول‌شده") : (purchase ? "در انتظار پرداخت" : "در انتظار وصول")
     };
     private static string Schedule(Order order, bool purchase)

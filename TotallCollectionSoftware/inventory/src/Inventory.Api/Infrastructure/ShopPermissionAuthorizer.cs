@@ -97,7 +97,7 @@ public static class ShopPermissionAuthorizer
         if (context.ActionDescriptor is not ControllerActionDescriptor descriptor) return false;
         var write = !ShopSections.IsViewLike(action);
         var name = descriptor.ActionName;
-        if (descriptor.ControllerName == "Dashboard" && (name is "ClearCheque" or "BounceCheque" or "ResetCheque" or
+        if (descriptor.ControllerName == "Dashboard" && (name is "ClearCheque" or "BounceCheque" or "ResetCheque" or "PresentCheque" or "ReturnCheque" or "RefundCheque" or
             "PayInstallment" or "UnpayInstallment" or "GetShopCreditSummary" or "GetShopCheques" or "GetShopInstallments"))
             return Section(permissions, "Installments", write);
         if (descriptor.ControllerName == "Expenses" && name == "AvailableReceivedCheques")

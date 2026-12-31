@@ -70,6 +70,33 @@ public class DashboardController : ControllerBase
         return Ok(new { ok = true });
     }
 
+    /// <summary>ارائه چک دریافتی به بانک (در جریان وصول).</summary>
+    [HttpPost("cheques/{chequeId:int}/present")]
+    [RequirePermission("Orders", "Update")]
+    public async Task<IActionResult> PresentCheque(int chequeId)
+    {
+        await _inventory.PresentChequeToBankAsync(chequeId, (User.Identity?.Name ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
+        return Ok(new { ok = true });
+    }
+
+    /// <summary>عودت چک توسط بانک (بدون گواهی عدم پرداخت).</summary>
+    [HttpPost("cheques/{chequeId:int}/return")]
+    [RequirePermission("Orders", "Update")]
+    public async Task<IActionResult> ReturnCheque(int chequeId, [FromQuery] string? reason)
+    {
+        await _inventory.MarkChequeReturnedAsync(chequeId, reason, (User.Identity?.Name ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
+        return Ok(new { ok = true });
+    }
+
+    /// <summary>استرداد لاشه چک به صادرکننده بنا به توافق (وضعیت نهایی).</summary>
+    [HttpPost("cheques/{chequeId:int}/refund")]
+    [RequirePermission("Orders", "Update")]
+    public async Task<IActionResult> RefundCheque(int chequeId, [FromQuery] string? reason)
+    {
+        await _inventory.RefundChequeAsync(chequeId, reason, (User.Identity?.Name ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value));
+        return Ok(new { ok = true });
+    }
+
     /// <summary>برگرداندن وضعیت چک به در جریان وصول.</summary>
     [HttpPost("cheques/{chequeId:int}/reset")]
     [RequirePermission("Orders", "Update")]

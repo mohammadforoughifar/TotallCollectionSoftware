@@ -269,7 +269,9 @@ public static class SaleInvoicePrint
                 ChequeStatus.Bounced => "برگشت‌خورده",
                 ChequeStatus.InCollection => "در جریان وصول",
                 ChequeStatus.Endorsed => "واگذارشده",
-                ChequeStatus.Cancelled => "ابطال‌شده",
+                ChequeStatus.Cancelled => "باطل‌شده",
+                ChequeStatus.Returned => "عودت‌شده",
+                ChequeStatus.Refunded => "مستردشده",
                 _ => cheque.IsCleared ? (order.IsSale ? "وصول‌شده" : "پرداخت‌شده") : "در انتظار"
             };
             sb.Append("<tr><td>چک ").Append(Esc(cheque.Number));

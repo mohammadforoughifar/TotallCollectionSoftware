@@ -489,26 +489,35 @@ public enum ChequeSource
     Invoice = 1
 }
 
-/// <summary>وضعیت (چرخه عمر) چک</summary>
+/// <summary>
+/// وضعیت (چرخه عمر) چک. مقادیر عددی قدیمی حفظ شده‌اند (ستون ذخیره‌شده در دیتابیس)؛
+/// Returned و Refunded وضعیت‌های جدید فروشگاه هستند.
+/// </summary>
 public enum ChequeStatus
 {
     /// <summary>نزد ما — چک دریافتی در صندوق / چک صادره تحویل طرف حساب شده</summary>
     InHand = 0,
 
-    /// <summary>واگذار شده به بانک — در جریان وصول</summary>
+    /// <summary>ارائه‌شده به بانک — در جریان وصول</summary>
     InCollection = 1,
 
     /// <summary>وصول شده / پاس شده</summary>
     Cleared = 2,
 
-    /// <summary>برگشت خورده</summary>
+    /// <summary>برگشت خورده (بانک پرداخت نکرد)</summary>
     Bounced = 3,
 
-    /// <summary>خرج شده — به شخص دیگری واگذار شده است</summary>
+    /// <summary>واگذار شده به شخص دیگر (خرج شده)</summary>
     Endorsed = 4,
 
-    /// <summary>ابطال شده</summary>
-    Cancelled = 5
+    /// <summary>باطل شده</summary>
+    Cancelled = 5,
+
+    /// <summary>عودت شده — بانک چک را بدون گواهی عدم پرداخت به دارنده برگردانده است</summary>
+    Returned = 6,
+
+    /// <summary>مسترد شده — لاشه چک بنا به توافق به صادرکننده برگردانده شده است</summary>
+    Refunded = 7
 }
 
 // =====================================================================

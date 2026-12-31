@@ -557,6 +557,23 @@ public class DashboardService : IDashboardService
         return _api.PostAsync<object>(url);
     }
 
+    public Task PresentChequeAsync(int chequeId)
+        => _api.PostAsync<object>($"api/dashboard/cheques/{chequeId}/present");
+
+    public Task ReturnChequeAsync(int chequeId, string? reason = null)
+    {
+        var url = $"api/dashboard/cheques/{chequeId}/return";
+        if (!string.IsNullOrWhiteSpace(reason)) url += $"?reason={Uri.EscapeDataString(reason)}";
+        return _api.PostAsync<object>(url);
+    }
+
+    public Task RefundChequeAsync(int chequeId, string? reason = null)
+    {
+        var url = $"api/dashboard/cheques/{chequeId}/refund";
+        if (!string.IsNullOrWhiteSpace(reason)) url += $"?reason={Uri.EscapeDataString(reason)}";
+        return _api.PostAsync<object>(url);
+    }
+
     public Task ResetChequeAsync(int chequeId)
         => _api.PostAsync<object>($"api/dashboard/cheques/{chequeId}/reset");
 

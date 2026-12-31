@@ -360,7 +360,7 @@
                                         else
                                         {
                                             <span class="badge bg-secondary-subtle text-secondary rounded-pill px-2.5">
-                                                <i class="bi bi-clock me-1"></i> در جریان وصول
+                                                <i class="bi bi-clock me-1"></i> @ShopChequeTransitions.Label(c.Status)
                                             </span>
                                         }
                                     </td>
@@ -386,16 +386,34 @@
                                                     <button class="btn btn-sm btn-outline-primary fin-btn-pill fs-9 py-1 px-2" title="تغییر سررسید و محاسبه تعدیل" @onclick="() => OpenReschedule(c)">سررسید</button>
                                                     <button class="btn btn-sm btn-outline-warning fin-btn-pill fs-9 py-1 px-2" title="تعویض چک وصول‌نشده" @onclick="() => OpenReplaceCheque(c)">تعویض</button>
                                                 }
-                                                @if (c.Status != ChequeStatus.Cancelled && c.Status != ChequeStatus.Endorsed && !c.IsCleared && c.Status != ChequeStatus.Cleared && c.Status != ChequeStatus.Bounced)
+                                                @if (!c.IsCleared && (c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection))
                                                 {
                                                     <button class="btn btn-sm btn-outline-success fin-btn-pill fs-9 py-1 px-2.5" title="وصول / پاس شدن چک" @onclick="() => ConfirmClearCheque(c)">
                                                         <i class="bi bi-check-lg me-1"></i> وصول
                                                     </button>
-                                                    <button class="btn btn-sm btn-outline-danger fin-btn-pill fs-9 py-1 px-2" title="ثبت برگشت چک" @onclick="() => PromptBounce(c)">
-                                                        <i class="bi bi-x-octagon"></i> برگشت
+                                                }
+                                                @if (c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.Bounced || c.Status == ChequeStatus.Returned)
+                                                {
+                                                    <button class="btn btn-sm btn-outline-primary fin-btn-pill fs-9 py-1 px-2" title="ارائه چک به بانک (در جریان وصول)" @onclick="() => PromptChequeState(c, ChequeStatus.InCollection)">
+                                                        <i class="bi bi-bank me-1"></i> ارائه به بانک
                                                     </button>
                                                 }
-                                                else if (c.Status == ChequeStatus.Bounced)
+                                                @if (c.Status == ChequeStatus.InCollection)
+                                                {
+                                                    <button class="btn btn-sm btn-outline-danger fin-btn-pill fs-9 py-1 px-2" title="ثبت برگشت چک (فقط چک ارائه‌شده به بانک)" @onclick="() => PromptBounce(c)">
+                                                        <i class="bi bi-x-octagon"></i> برگشت
+                                                    </button>
+                                                    <button class="btn btn-sm btn-outline-warning fin-btn-pill fs-9 py-1 px-2" title="عودت چک توسط بانک (بدون گواهی عدم پرداخت)" @onclick="() => PromptChequeState(c, ChequeStatus.Returned)">
+                                                        <i class="bi bi-arrow-return-left me-1"></i> عودت
+                                                    </button>
+                                                }
+                                                @if (c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.Bounced || c.Status == ChequeStatus.Returned)
+                                                {
+                                                    <button class="btn btn-sm btn-outline-secondary fin-btn-pill fs-9 py-1 px-2" title="استرداد لاشه چک به صادرکننده (وضعیت نهایی)" @onclick="() => PromptChequeState(c, ChequeStatus.Refunded)">
+                                                        <i class="bi bi-arrow-counterclockwise me-1"></i> استرداد
+                                                    </button>
+                                                }
+                                                @if (c.Status == ChequeStatus.Bounced)
                                                 {
                                                     <button class="btn btn-sm btn-success fin-btn-pill fs-9 py-1 px-2.5" title="وصول چک" @onclick="() => ConfirmClearCheque(c)">
                                                         <i class="bi bi-check-lg me-1"></i> وصول شد
@@ -404,7 +422,7 @@
                                                         <i class="bi bi-arrow-counterclockwise"></i>
                                                     </button>
                                                 }
-                                                else if (c.IsCleared)
+                                                @if (c.IsCleared)
                                                 {
                                                     <button class="btn btn-sm btn-light fin-btn-pill fs-9 py-1 px-2" title="لغو وضعیت وصولی" @onclick="() => RequestReceiptReversal(c)">
                                                         <i class="bi bi-arrow-counterclockwise me-1"></i> لغو وصول
@@ -745,6 +763,46 @@
             <button type="button" class="btn btn-danger" disabled="@(instReversalBusy || !instReversalDate.HasValue)" data-hotkey="f1" @onclick="ConfirmInstallmentReversal">@(instReversalTarget.TransactionType == TransactionType.Purchase ? "ثبت لغو پرداخت" : "ثبت لغو دریافت")</button>
         </Footer>
     </Modal>
+}
+
+<!-- ================== مدال ارائه / عودت / استرداد چک ================== -->
+@if (showStateModal && stateTarget != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0 rounded-4 overflow-hidden">
+                <div class="modal-header bg-primary text-white px-4 py-3">
+                    <h5 class="modal-title fs-6 fw-800">@StateTitle</h5>
+                    <button type="button" class="btn-close btn-close-white" data-hotkey="esc" @onclick="() => showStateModal = false" disabled="@stateBusy"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="fs-8 text-dark mb-3">
+                        چک شماره <strong class="num">@stateTarget.Number</strong> به مبلغ <strong class="num">@stateTarget.Amount.MoneyExact() ریال</strong>
+                        به وضعیت «<strong>@ShopChequeTransitions.Label(stateNext)</strong>» می‌رود.
+                    </p>
+                    @if (stateNext == ChequeStatus.Returned)
+                    {
+                        <div class="alert alert-warning fs-8 rounded-3 mb-3">عودت با ابطال فرق دارد: چک به دارنده برگردانده می‌شود و می‌تواند دوباره ارائه شود.</div>
+                    }
+                    @if (stateNext == ChequeStatus.Refunded)
+                    {
+                        <div class="alert alert-warning fs-8 rounded-3 mb-3">استرداد وضعیت نهایی است و چک دیگر قابل ارائه نیست.</div>
+                    }
+                    @if (stateNext != ChequeStatus.InCollection)
+                    {
+                        <div class="mb-2">
+                            <label class="fin-label">علت / توضیح:</label>
+                            <input type="text" class="form-control form-control-sm fin-input" @bind="stateReason" />
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer bg-light px-4 py-2.5">
+                    <button type="button" class="btn btn-light fin-btn-pill px-3" @onclick="() => showStateModal = false" disabled="@stateBusy">انصراف</button>
+                    <button type="button" class="btn btn-primary fin-btn-pill px-3" @onclick="ConfirmChequeState" disabled="@stateBusy">ثبت</button>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 <!-- ================== مدال شیک ثبت برگشت چک ================== -->
@@ -1226,6 +1284,11 @@
     private bool showBounceModal, bounceBusy;
     private ShopChequeItem? bounceTarget;
     private string bounceReason = "";
+    private ShopChequeItem? stateTarget;
+    private ChequeStatus stateNext = ChequeStatus.InCollection;
+    private string stateReason = "";
+    private bool showStateModal;
+    private bool stateBusy;
     private Guid bounceOperationId;
     private ShopChequeItem? rescheduleTarget;
     private DateTime? rescheduleDueDate, rescheduleOperationDate;
@@ -1559,6 +1622,53 @@
             Toast.Error(ex.Message);
         }
         finally { bounceBusy = false; }
+    }
+
+    private void PromptChequeState(ShopChequeItem c, ChequeStatus next)
+    {
+        stateTarget = c;
+        stateNext = next;
+        stateReason = next switch
+        {
+            ChequeStatus.Returned => "عودت توسط بانک",
+            ChequeStatus.Refunded => "استرداد لاشه چک به صادرکننده",
+            _ => ""
+        };
+        showStateModal = true;
+    }
+
+    private string StateTitle => stateNext switch
+    {
+        ChequeStatus.InCollection => "ارائه چک به بانک",
+        ChequeStatus.Returned => "ثبت عودت چک",
+        ChequeStatus.Refunded => "ثبت استرداد چک",
+        _ => "تغییر وضعیت چک"
+    };
+
+    private async Task ConfirmChequeState()
+    {
+        if (stateBusy || stateTarget == null) return;
+        stateBusy = true;
+        try
+        {
+            var reason = string.IsNullOrWhiteSpace(stateReason) ? null : stateReason.Trim();
+            if (stateTarget.HasChequeCharge)
+                await OrderSvc.ChangeChequeStatusAsync(stateTarget.Id, new SaleChequeStatusCommand { OperationId = Guid.NewGuid(), Target = stateNext, Reason = reason });
+            else if (stateNext == ChequeStatus.InCollection)
+                await DashboardSvc.PresentChequeAsync(stateTarget.Id);
+            else if (stateNext == ChequeStatus.Returned)
+                await DashboardSvc.ReturnChequeAsync(stateTarget.Id, reason);
+            else
+                await DashboardSvc.RefundChequeAsync(stateTarget.Id, reason);
+            Toast.Success($"وضعیت چک {stateTarget.Number} به «{ShopChequeTransitions.Label(stateNext)}» تغییر کرد.");
+            showStateModal = false;
+            await LoadDataAsync();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(ex.Message);
+        }
+        finally { stateBusy = false; }
     }
 
     private async Task ResetCheque(ShopChequeItem c)

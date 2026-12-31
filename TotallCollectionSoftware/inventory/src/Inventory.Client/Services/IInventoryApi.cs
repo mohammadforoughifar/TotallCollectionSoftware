@@ -211,6 +211,9 @@ public interface IDashboardService
     Task<AdminDashboard> GetAdminDashboardAsync();
     Task ClearChequeAsync(int chequeId);
     Task BounceChequeAsync(int chequeId, string? reason = null);
+    Task PresentChequeAsync(int chequeId);
+    Task ReturnChequeAsync(int chequeId, string? reason = null);
+    Task RefundChequeAsync(int chequeId, string? reason = null);
     Task ResetChequeAsync(int chequeId);
     Task PayInstallmentAsync(int installmentId);
     Task UnpayInstallmentAsync(int installmentId);

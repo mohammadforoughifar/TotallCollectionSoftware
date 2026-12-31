@@ -151,6 +151,9 @@ public interface IInventoryService
 
     Task ClearChequeAsync(int chequeId);
     Task BounceChequeAsync(int chequeId, string? reason);
+    Task PresentChequeToBankAsync(int chequeId, string? user);
+    Task MarkChequeReturnedAsync(int chequeId, string? reason, string? user);
+    Task RefundChequeAsync(int chequeId, string? reason, string? user);
     Task ResetChequeAsync(int chequeId);
     Task PayInstallmentAsync(int installmentId);
     Task UnpayInstallmentAsync(int installmentId);
