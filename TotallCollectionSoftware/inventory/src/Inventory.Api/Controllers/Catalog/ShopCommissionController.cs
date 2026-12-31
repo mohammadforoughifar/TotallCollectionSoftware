@@ -190,6 +190,24 @@ public class ShopCommissionController : ApiControllerBase
         }
     }
 
+    [HttpPost("visitor-payments")]
+    public async Task<ActionResult<CommissionPaymentResultDto>> AddVisitorPayment([FromBody] VisitorPaymentCommand cmd)
+    {
+        if (!await AllowedAsync(true)) return Deny(true);
+        try
+        {
+            return Ok(await _service.AddVisitorPaymentAsync(cmd, CurrentActor));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateException)
+        {
+            return Conflict(new { message = "این پرداخت هم‌زمان ثبت شده است؛ فهرست را دوباره بارگذاری کنید." });
+        }
+    }
+
     [HttpPost("payments/{id:int}/reverse")]
     public async Task<ActionResult<CommissionPaymentDto>> ReversePayment(int id, [FromBody] CommissionReverseCommand cmd)
     {

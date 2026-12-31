@@ -224,6 +224,18 @@ public class CommissionPaymentCommand
     public Guid? OperationId { get; set; }
 }
 
+/// <summary>پرداخت پورسانت یک ویزیتور از صندوق/بانک فروشگاه (بدون سند حسابداری ERP).</summary>
+public class VisitorPaymentCommand
+{
+    public int UserId { get; set; }
+    public decimal Amount { get; set; }
+    public DateTime Date { get; set; }
+    public int TrsAccountId { get; set; }
+    public string? TrackingNumber { get; set; }
+    public string? Description { get; set; }
+    public Guid? OperationId { get; set; }
+}
+
 /// <summary>درخواست ابطال پرداخت.</summary>
 public class CommissionReverseCommand
 {

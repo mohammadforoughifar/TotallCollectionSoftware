@@ -28,6 +28,11 @@ BEGIN
         ALTER TABLE [dbo].[ShopCommissionEntries] ADD [VisitorUserId] int NULL;
     IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE [object_id]=OBJECT_ID(N'dbo.ShopCommissionEntries') AND [name]=N'IX_ShopCommissionEntries_VisitorUserId')
         CREATE INDEX [IX_ShopCommissionEntries_VisitorUserId] ON [dbo].[ShopCommissionEntries] ([VisitorUserId]);
+END;
+IF OBJECT_ID(N'dbo.ReferrerPayments', N'U') IS NOT NULL
+BEGIN
+    IF COL_LENGTH(N'dbo.ReferrerPayments', N'VisitorUserId') IS NULL
+        ALTER TABLE [dbo].[ReferrerPayments] ADD [VisitorUserId] int NULL;
 END;";
 
     public static async Task EnsureAsync(AppDbContext db)
@@ -53,6 +58,10 @@ END;";
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE ShopCommissionEntries ADD COLUMN VisitorUserId INTEGER NULL;");
             await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_ShopCommissionEntries_VisitorUserId ON ShopCommissionEntries (VisitorUserId);");
         }
+
+        if (await SqliteTableExistsAsync(db, "ReferrerPayments")
+            && !await SqliteColumnExistsAsync(db, "ReferrerPayments", "VisitorUserId"))
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE ReferrerPayments ADD COLUMN VisitorUserId INTEGER NULL;");
     }
 
     private static async Task<bool> SqliteTableExistsAsync(AppDbContext db, string table)

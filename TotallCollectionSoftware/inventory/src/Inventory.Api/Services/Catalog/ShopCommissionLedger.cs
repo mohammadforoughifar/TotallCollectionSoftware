@@ -166,6 +166,15 @@ public static class ShopCommissionLedger
         return true;
     }
 
+    /// <summary>ماندهٔ تجمعی (از ابتدا) یک ویزیتور از دفتر پورسانت.</summary>
+    public static async Task<decimal> VisitorBalanceAsync(AppDbContext db, int visitorUserId)
+    {
+        var amounts = await db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == visitorUserId)
+            .Select(e => e.Amount).ToListAsync();
+        return decimal.Round(amounts.Sum(), 2);
+    }
+
     /// <summary>ماندهٔ تجمعی (از ابتدا) یک معرف از دفتر پورسانت.</summary>
     public static async Task<decimal> BalanceAsync(AppDbContext db, int referrerId)
     {

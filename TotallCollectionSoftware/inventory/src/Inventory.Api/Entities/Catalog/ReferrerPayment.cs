@@ -18,6 +18,9 @@ public class ReferrerPayment : ICompanyOwned
     public int? CompanyId { get; set; }
     public int ReferrerId { get; set; }
 
+    /// <summary>کاربر ویزیتور طرف این پرداخت (پرداخت پورسانت ویزیتور). null = پرداخت معرف.</summary>
+    public int? VisitorUserId { get; set; }
+
     [MaxLength(30)]
     public string Number { get; set; } = "";
 
