@@ -318,6 +318,12 @@ public interface IShopCommissionClient
     Task<CommissionBankFilePreview> PreviewBankFileAsync(CommissionBankFileCommand command);
     Task<CommissionNotifyBatchResult> NotifyBatchAsync(List<int> paymentIds);
     Task<List<CommissionNotifyLogDto>> GetNotifyLogsAsync(DateTime? from, DateTime? to, int take = 50);
+
+    // پورسانت ویزیتور — مستقل از معرف و بدون سند ERP
+    Task<List<VisitorCommissionRow>> GetVisitorBalancesAsync();
+    Task<CommissionPaymentResultDto> AddVisitorPaymentAsync(VisitorPaymentCommand command);
+    Task<List<CommissionPaymentDto>> GetVisitorPaymentsAsync(int userId);
+    Task<VisitorStatementDto> GetVisitorStatementAsync(int userId, DateTime? from, DateTime? to);
 }
 
 /// <summary>Shop-scoped policy, dated batch preview and audit history.</summary>

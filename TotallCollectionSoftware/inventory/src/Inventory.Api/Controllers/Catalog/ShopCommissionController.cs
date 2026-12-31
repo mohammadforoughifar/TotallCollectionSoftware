@@ -190,6 +190,28 @@ public class ShopCommissionController : ApiControllerBase
         }
     }
 
+    [HttpGet("visitors/balances")]
+    public async Task<ActionResult<List<VisitorCommissionRow>>> VisitorBalances()
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        try { return Ok(await _service.GetVisitorBalancesAsync()); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpGet("visitors/{userId:int}/payments")]
+    public async Task<ActionResult<List<CommissionPaymentDto>>> VisitorPayments(int userId)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        return Ok(await _service.GetVisitorPaymentsAsync(userId));
+    }
+
+    [HttpGet("visitors/{userId:int}/statement")]
+    public async Task<ActionResult<VisitorStatementDto>> VisitorStatement(int userId, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        return Ok(await _service.GetVisitorStatementAsync(userId, from, to));
+    }
+
     [HttpPost("visitor-payments")]
     public async Task<ActionResult<CommissionPaymentResultDto>> AddVisitorPayment([FromBody] VisitorPaymentCommand cmd)
     {

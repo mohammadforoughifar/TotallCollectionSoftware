@@ -878,6 +878,112 @@ public class ShopCommissionService
         }
     }
 
+    // ==========================================================
+    //  پورسانت ویزیتور: فهرست، سوابق پرداخت و کارت حساب
+    // ==========================================================
+
+    private async Task<string> VisitorDisplayNameAsync(int userId)
+    {
+        var u = await _db.Users.AsNoTracking().Where(x => x.Id == userId)
+            .Select(x => new { x.Username, x.FirstName, x.LastName }).FirstOrDefaultAsync();
+        if (u is null) return $"#{userId}";
+        var full = $"{u.FirstName} {u.LastName}".Trim();
+        return string.IsNullOrWhiteSpace(full) ? u.Username : full;
+    }
+
+    /// <summary>فهرست ویزیتورهای تعریف‌شدهٔ شرکت فعال با نرخ‌ها و مانده پورسانت.</summary>
+    public async Task<List<VisitorCommissionRow>> GetVisitorBalancesAsync()
+    {
+        if (_db.ActiveCompanyId is not > 0) throw new InvalidOperationException("شرکت فعال انتخاب نشده است.");
+        var companyId = _db.ActiveCompanyId.Value;
+        var rates = await _db.ShopVisitorDiscounts.AsNoTracking()
+            .Where(x => x.CompanyId == companyId).ToListAsync();
+        if (rates.Count == 0) return new();
+
+        var ids = rates.Select(x => x.UserId).ToList();
+        var users = await _db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.Username, u.FirstName, u.LastName }).ToListAsync();
+        var balances = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId != null && ids.Contains(e.VisitorUserId.Value))
+            .Select(e => new { Visitor = e.VisitorUserId!.Value, e.Amount }).ToListAsync();
+        var balanceMap = balances.GroupBy(x => x.Visitor)
+            .ToDictionary(g => g.Key, g => decimal.Round(g.Sum(x => x.Amount), 2));
+
+        var result = new List<VisitorCommissionRow>();
+        foreach (var r in rates)
+        {
+            var u = users.FirstOrDefault(x => x.Id == r.UserId);
+            var full = u is null ? "" : $"{u.FirstName} {u.LastName}".Trim();
+            result.Add(new VisitorCommissionRow
+            {
+                UserId = r.UserId,
+                UserName = u is null ? $"#{r.UserId}" : (string.IsNullOrWhiteSpace(full) ? u.Username : full),
+                GoodsPercent = r.GoodsCommissionPercent,
+                ServicePercent = r.ServiceCommissionPercent,
+                Balance = balanceMap.TryGetValue(r.UserId, out var b) ? b : 0m
+            });
+        }
+        return result.OrderBy(x => x.UserName).ToList();
+    }
+
+    /// <summary>سوابق پرداخت پورسانت یک ویزیتور (جدیدترین اول).</summary>
+    public async Task<List<CommissionPaymentDto>> GetVisitorPaymentsAsync(int userId)
+    {
+        var list = await _db.ReferrerPayments.AsNoTracking()
+            .Where(p => p.VisitorUserId == userId)
+            .OrderByDescending(p => p.Date).ThenByDescending(p => p.Id)
+            .Take(200).ToListAsync();
+        var accountIds = list.Where(p => p.TrsAccountId is > 0).Select(p => p.TrsAccountId!.Value).Distinct().ToList();
+        var accounts = accountIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.TrsAccounts.AsNoTracking().Where(a => accountIds.Contains(a.Id))
+                .ToDictionaryAsync(a => a.Id, a => a.Name);
+        return list.Select(p => ToPaymentDto(p, new(), accounts, new())).ToList();
+    }
+
+    /// <summary>کارت حساب پورسانت یک ویزیتور: ماندهٔ ابتدای بازه، ریز سطرها و ماندهٔ پایان.</summary>
+    public async Task<VisitorStatementDto> GetVisitorStatementAsync(int userId, DateTime? from, DateTime? to)
+    {
+        var (f, t) = Normalize(from, to);
+        var entries = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == userId && e.Date <= EndOfDay(t))
+            .OrderBy(e => e.Date).ThenBy(e => e.Id).ToListAsync();
+
+        var opening = decimal.Round(entries.Where(e => e.Date < f).Sum(e => e.Amount), 2);
+        var running = opening;
+        var rows = new List<VisitorStatementRow>();
+        foreach (var e in entries.Where(e => e.Date >= f))
+        {
+            running = decimal.Round(running + e.Amount, 2);
+            rows.Add(new VisitorStatementRow
+            {
+                Date = e.Date,
+                Kind = e.Kind switch
+                {
+                    CommissionEntryKind.Accrual => "پورسانت",
+                    CommissionEntryKind.Payment => "پرداخت",
+                    CommissionEntryKind.Reversal => "معکوس",
+                    _ => "تعدیل"
+                },
+                Description = e.Description ?? "",
+                Number = e.TransactionNumber ?? e.PaymentNumber,
+                Amount = e.Amount,
+                Balance = running
+            });
+        }
+
+        return new VisitorStatementDto
+        {
+            UserId = userId,
+            UserName = await VisitorDisplayNameAsync(userId),
+            From = f,
+            To = t,
+            Opening = opening,
+            Closing = running,
+            Rows = rows
+        };
+    }
+
     /// <summary>
     /// پرداخت گروهی: چند معرف در یک مرحله از یک صندوق/بانک.
     /// اتمی است — اگر یکی رد شود (مثلاً ماندهٔ صندوق کافی نباشد) هیچ سندی ثبت نمی‌شود.

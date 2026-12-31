@@ -236,6 +236,39 @@ public class VisitorPaymentCommand
     public Guid? OperationId { get; set; }
 }
 
+/// <summary>ردیف فهرست ویزیتورها: نرخ‌ها و مانده پورسانت.</summary>
+public class VisitorCommissionRow
+{
+    public int UserId { get; set; }
+    public string UserName { get; set; } = "";
+    public decimal GoodsPercent { get; set; }
+    public decimal ServicePercent { get; set; }
+    public decimal Balance { get; set; }
+}
+
+/// <summary>ردیف کارت حساب ویزیتور.</summary>
+public class VisitorStatementRow
+{
+    public DateTime Date { get; set; }
+    public string Kind { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string? Number { get; set; }
+    public decimal Amount { get; set; }
+    public decimal Balance { get; set; }
+}
+
+/// <summary>کارت حساب پورسانت یک ویزیتور در بازه.</summary>
+public class VisitorStatementDto
+{
+    public int UserId { get; set; }
+    public string UserName { get; set; } = "";
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public decimal Opening { get; set; }
+    public decimal Closing { get; set; }
+    public List<VisitorStatementRow> Rows { get; set; } = new();
+}
+
 /// <summary>درخواست ابطال پرداخت.</summary>
 public class CommissionReverseCommand
 {
