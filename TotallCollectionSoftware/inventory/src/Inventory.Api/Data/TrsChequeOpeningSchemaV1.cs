@@ -19,11 +19,18 @@ public static class TrsChequeOpeningSchemaV1
 {
     private const string BackfillPredicate = "[Description] LIKE N'%اول دوره%' OR [Description] LIKE N'%افتتاح%'";
 
+    /// <summary>
+    /// ⚠️ پرکردن ستون جدید باید داخل <c>EXEC(N'…')</c> باشد: SQL Server کل batch را پیش از اجرا
+    /// کامپایل می‌کند و در زمان کامپایل ستون تازه‌افزوده‌شده هنوز وجود ندارد، پس استناد به
+    /// <c>[IsOpening]</c> در همان batch با خطای «Invalid column name» روبه‌رو می‌شود. چون این کلاس
+    /// خطا را فقط لاگ می‌کند، آن خطا بی‌صدا می‌ماند و ستون هرگز ساخته نمی‌شود؛ نتیجه اینکه
+    /// راه‌اندازی بعداً با همان خطا در اولین کوئری EF روی TrsCheques متوقف می‌شود.
+    /// </summary>
     public const string SqlServer = @"
 IF OBJECT_ID(N'dbo.TrsCheques', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.TrsCheques', N'IsOpening') IS NULL
 BEGIN
     ALTER TABLE [dbo].[TrsCheques] ADD [IsOpening] bit NOT NULL CONSTRAINT [DF_TrsCheques_IsOpening] DEFAULT(0);
-    UPDATE [dbo].[TrsCheques] SET [IsOpening] = 1 WHERE [Description] LIKE N'%اول دوره%' OR [Description] LIKE N'%افتتاح%';
+    EXEC(N'UPDATE [dbo].[TrsCheques] SET [IsOpening] = 1 WHERE [Description] LIKE N''%اول دوره%'' OR [Description] LIKE N''%افتتاح%'';');
 END;";
 
     public static async Task EnsureAsync(AppDbContext db)
