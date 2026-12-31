@@ -364,7 +364,9 @@ class SearchContract(unittest.TestCase):
 
     def test_cheque_history_is_not_truncated_behind_the_search(self):
         self.assertNotIn('FilteredCheques.Take(10)', PAGE)
-        self.assertIn('ChequeSvc.GetAllAsync(pageSize: 200)', PAGE)
+        # تا ۲۰۰ ردیف بارگذاری می‌شود تا جست‌وجو سابقهٔ چک را نبرد؛ منبع فقط دفتر چک خزانه است،
+        # چون ویرایش/حذف این فهرست روی شناسهٔ چک خزانه تعریف شده است.
+        self.assertIn('ChequeSvc.GetAllAsync(pageSize: 200, source: ChequeSource.Treasury)', PAGE)
 
 
 class DeleteContract(unittest.TestCase):

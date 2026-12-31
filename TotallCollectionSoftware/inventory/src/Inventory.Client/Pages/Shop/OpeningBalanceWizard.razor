@@ -550,6 +550,15 @@
                                                     <span class="badge @(ch.Kind == ChequeKind.Received ? "bg-primary-subtle text-primary border border-primary-subtle" : "bg-danger-subtle text-danger border border-danger-subtle") rounded-pill px-2.5">
                                                         @(ch.Kind == ChequeKind.Received ? "دریافتی" : "پرداختی")
                                                     </span>
+                                                    @if (ch.IsOpening)
+                                                    {
+                                                        <div class="mt-1">
+                                                            <span class="badge bg-purple-subtle text-purple border border-purple-subtle rounded-pill px-2 fs-9"
+                                                                  title="چک اول دوره — در مدیریت اقساط و خزانه‌داری با همین نشان دیده می‌شود">
+                                                                <i class="bi bi-box-arrow-in-right me-1"></i>اول دوره
+                                                            </span>
+                                                        </div>
+                                                    }
                                                 </td>
                                                 <td class="fw-bold text-dark">@ch.PartyName</td>
                                                 <td>
@@ -2221,7 +2230,8 @@ select.op-input,
             Id = ch.Id, Kind = ch.Kind, Number = ch.Number, SayadId = ch.SayadId, Amount = ch.Amount,
             IssueDate = ch.IssueDate, DueDate = ch.DueDate, BankName = ch.BankName, BranchName = ch.BranchName,
             AccountNumber = ch.AccountNumber, OwnerName = ch.OwnerName, PartyId = ch.PartyId,
-            TrsAccountId = ch.TrsAccountId, Status = ch.Status, Description = ch.Description
+            TrsAccountId = ch.TrsAccountId, Status = ch.Status, Description = ch.Description,
+            IsOpening = ch.IsOpening
         };
         editChequeDueDate = ch.DueDate;
         OpenEditModal("cheques", ch.Id);
@@ -2412,7 +2422,7 @@ select.op-input,
         {
             await ChequeSvc.DeleteAsync(ch.Id);
             Toast.Success($"چک شمارهٔ {ch.Number} حذف شد.");
-            var chqRes = await ChequeSvc.GetAllAsync(pageSize: 200);
+            var chqRes = await ChequeSvc.GetAllAsync(pageSize: 200, source: ChequeSource.Treasury);
             chequesList = chqRes.Items;
         }
         catch (Exception ex)
@@ -2440,7 +2450,7 @@ select.op-input,
         Toast.Success($"چک شماره {editCheque.Number} ویرایش شد.");
         showEditModal = false;
         editState = null;
-        var chqRes = await ChequeSvc.GetAllAsync(pageSize: 200);
+        var chqRes = await ChequeSvc.GetAllAsync(pageSize: 200, source: ChequeSource.Treasury);
         chequesList = chqRes.Items;
     }
 
@@ -2470,7 +2480,7 @@ select.op-input,
             var suppliersTask = PartySvc.GetLookupsAsync(PartyType.Supplier, activeOnly: true);
             var warehousesTask = WarehouseSvc.GetLookupsAsync(activeOnly: true);
             var accountsTask = LoadBankAccountsAsync();
-            var chequesTask = ChequeSvc.GetAllAsync(pageSize: 200);
+            var chequesTask = ChequeSvc.GetAllAsync(pageSize: 200, source: ChequeSource.Treasury);
             await Task.WhenAll(customersTask, suppliersTask, warehousesTask, accountsTask, chequesTask);
 
             var custs = await customersTask;
@@ -2803,6 +2813,9 @@ select.op-input,
             newCheque.DueDate = chequeDueDate ?? DateTime.Today.AddMonths(1);
             newCheque.IssueDate = DateTime.Today;
             newCheque.Status = ChequeStatus.InHand;
+            // چک اول دوره: در دفتر چک خزانه ثبت می‌شود و در مدیریت اقساط و خزانه‌داری با
+            // نشان «چک اول دوره» و قابلیت فیلتر نمایش داده می‌شود.
+            newCheque.IsOpening = true;
 
             var saved = await ChequeSvc.SaveShopAsync(newCheque);
             Toast.Success($"چک شماره {saved.Number} به مبلغ {saved.Amount:N0} ریال با موفقیت در دفتر چک ثبت شد.");
@@ -2814,10 +2827,10 @@ select.op-input,
             }
             catch { myBankAccounts = new(); }
 
-            var chqRes = await ChequeSvc.GetAllAsync(pageSize: 200);
+            var chqRes = await ChequeSvc.GetAllAsync(pageSize: 200, source: ChequeSource.Treasury);
             chequesList = chqRes.Items;
 
-            newCheque = new TrsCheque { Kind = newCheque.Kind, DueDate = DateTime.Today.AddMonths(1) };
+            newCheque = new TrsCheque { Kind = newCheque.Kind, DueDate = DateTime.Today.AddMonths(1), IsOpening = true };
         }
         catch (Exception ex)
         {

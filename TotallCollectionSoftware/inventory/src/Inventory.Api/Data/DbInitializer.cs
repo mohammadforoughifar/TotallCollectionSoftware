@@ -47,6 +47,8 @@ public static class DbInitializer
                 {
                     await OrderVatSchemaV1.EnsureAsync(db);
                     await OrderTrackingSchemaV1.EnsureAsync(db);
+                    // شمارهٔ سند یکتا: اصلاح تکراری‌های قدیمی و ایندکس یکتا
+                    await DocumentNumberSchemaV1.EnsureAsync(db);
                     await SaleChequeChargeSchemaV1.EnsureAsync(db);
                     await SaleChequeCalculatorSchemaV1.EnsureAsync(db);
                     await SaleChequeAccountsSnapshotSchemaV1.EnsureAsync(db);
@@ -74,6 +76,8 @@ public static class DbInitializer
                     await SalesCompanySchemaV1.EnsureAsync(db);
                     await SaleChequeCompanyOwnershipSchemaV1.EnsureAsync(db);
                     await ShopOrderCashSchemaV1.EnsureAsync(db);
+                    await TrsChequeOpeningSchemaV1.EnsureAsync(db);
+                    await OrderDeliverySchemaV1.EnsureAsync(db);
                     await ShopOrderCreditSchemaV1.EnsureAsync(db);
                     await ShopTradeInSchemaV1.EnsureAsync(db);
                     await ShopWarrantySchemaV1.EnsureAsync(db);
@@ -153,6 +157,8 @@ public static class DbInitializer
                 {
                     await OrderVatSchemaV1.EnsureAsync(db);
                     await OrderTrackingSchemaV1.EnsureAsync(db);
+                    // شمارهٔ سند یکتا: اصلاح تکراری‌های قدیمی و ایندکس یکتا
+                    await DocumentNumberSchemaV1.EnsureAsync(db);
                     await SaleChequeChargeSchemaV1.EnsureAsync(db);
                     await SaleChequeCalculatorSchemaV1.EnsureAsync(db);
                     await SaleChequeAccountsSnapshotSchemaV1.EnsureAsync(db);
@@ -179,6 +185,8 @@ public static class DbInitializer
                     await SalesCompanySchemaV1.EnsureAsync(db);
                     await SaleChequeCompanyOwnershipSchemaV1.EnsureAsync(db);
                     await ShopOrderCashSchemaV1.EnsureAsync(db);
+                    await TrsChequeOpeningSchemaV1.EnsureAsync(db);
+                    await OrderDeliverySchemaV1.EnsureAsync(db);
                     await ShopOrderCreditSchemaV1.EnsureAsync(db);
                     await ShopTradeInSchemaV1.EnsureAsync(db);
                     await ShopWarrantySchemaV1.EnsureAsync(db);

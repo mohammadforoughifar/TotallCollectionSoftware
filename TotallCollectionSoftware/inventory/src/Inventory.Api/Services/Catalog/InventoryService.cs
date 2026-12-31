@@ -258,7 +258,7 @@ public partial class InventoryService : IInventoryService
         decimal total = 0;
         foreach (var t in txns)
         {
-            var order = await ToOrderDtoAsync(t, charges.GetValueOrDefault(t.Id)); // شامل محاسبه سود و پورسانت
+            var order = await ToOrderDtoAsync(t, charges.GetValueOrDefault(t.Id), includeDeliverySignature: false); // شامل محاسبه سود و پورسانت
             // Never turn unknown rates into zero or treat a newly recorded sale's
             // estimated goods cost as a definite, payable wallet liability. Old
             // documents retain their prior estimated wallet behavior.
@@ -2775,6 +2775,8 @@ public partial class InventoryService : IInventoryService
 
         var date = cmd.Date == default ? DateTime.Now : cmd.Date;
 
+        // شمارهٔ سند داخل همان تراکنش سریال‌پذیر گرفته می‌شود تا دو اصلاح هم‌زمان شمارهٔ یکسان نگیرند.
+        await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var txn = new Db.Transaction
         {
             Number = await GenerateNumberAsync(TransactionType.Adjustment),
@@ -2786,7 +2788,6 @@ public partial class InventoryService : IInventoryService
         };
         txn.Lines.Add(new Db.TransactionLine { ProductId = cmd.ProductId, Quantity = cmd.Quantity, Price = p.PurchasePrice, Description = "اصلاح موجودی" });
 
-        await using var trx = await _db.Database.BeginTransactionAsync();
         _db.Transactions.Add(txn);
         await _db.SaveChangesAsync();  // ابتدا سند ذخیره می‌شود تا در بازمحاسبه دیده شود
         await RecalcStockAsync(cmd.WarehouseId, cmd.ProductId);
@@ -3049,7 +3050,68 @@ public partial class InventoryService : IInventoryService
             .Include(x => x.Cheques).Include(x => x.Installments)
             .FirstOrDefaultAsync(x => x.Id == id);
         if (t is null) return null;
-        return await ToOrderDtoAsync(t);
+        // جزئیات سند: تصویر امضای تحویل (برای نمایش و چاپ فیش تحویل) لازم است.
+        return await ToOrderDtoAsync(t, includeDeliverySignature: true);
+    }
+
+    // ============ تحویل فاکتور به مشتری ============
+
+    /// <summary>
+    /// ثبت تحویل فاکتور فروش به مشتری همراه امضای الکترونیکی. سند باید فروش باشد،
+    /// ابطال‌نشده باشد و قبلاً تحویل داده نشده باشد؛ امضا الزامی است و تصویرش
+    /// (PNG/JPEG data-url) اعتبارسنجی می‌شود.
+    /// </summary>
+    public async Task<Order> DeliverOrderAsync(int id, OrderDeliveryCommand cmd, string? user = null)
+    {
+        ArgumentNullException.ThrowIfNull(cmd);
+        if (cmd.Signature is null || string.IsNullOrWhiteSpace(cmd.Signature.DataUrl))
+            throw new InvalidOperationException("برای تحویل فاکتور، امضای الکترونیکی مشتری الزامی است.");
+        ValidateDeliverySignatureDataUrl(cmd.Signature.DataUrl);
+
+        await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var t = await _db.Transactions.Include(x => x.Lines).Include(x => x.Cheques).Include(x => x.Installments)
+            .FirstOrDefaultAsync(x => x.Id == id)
+            ?? throw new InvalidOperationException("سند یافت نشد.");
+        if (t.Type != TransactionType.Sale)
+            throw new InvalidOperationException("تحویل فقط برای فاکتور فروش ثبت می‌شود؛ سند خرید و برگشت خارج از این قابلیت هستند.");
+        var isCancelled = await _db.SaleChequeCancellations.IgnoreQueryFilters().AnyAsync(c => c.SaleTransactionId == t.Id);
+        if (isCancelled)
+            throw new InvalidOperationException("فاکتور ابطال‌شده تحویل داده نمی‌شود.");
+        if (t.Delivered)
+            throw new InvalidOperationException("این فاکتور قبلاً تحویل داده شده است.");
+
+        var partyName = t.PartyId.HasValue
+            ? await _db.Parties.AsNoTracking().Where(p => p.Id == t.PartyId && p.CompanyId == t.CompanyId)
+                .Select(p => p.Name).FirstOrDefaultAsync()
+            : null;
+        var signerName = string.IsNullOrWhiteSpace(cmd.Signature.SignerName) ? partyName : cmd.Signature.SignerName.Trim();
+
+        t.Delivered = true;
+        t.DeliveredAt = DateTime.Now;
+        t.DeliveryReceiverName = string.IsNullOrWhiteSpace(cmd.ReceiverName) ? signerName : cmd.ReceiverName.Trim();
+        t.DeliveryNote = string.IsNullOrWhiteSpace(cmd.Note) ? null : cmd.Note.Trim();
+        t.DeliverySignatureDataUrl = cmd.Signature.DataUrl;
+        t.DeliverySignatureSignerName = signerName ?? "مشتری";
+        t.DeliverySignatureDeviceSummary = BuildDeliverySignatureSummary(t, partyName);
+        t.DeliverySignatureSignedAt = DateTime.Now;
+        await _db.SaveChangesAsync();
+        await trx.CommitAsync();
+
+        return await GetOrderAsync(t.Id) ?? throw new InvalidOperationException("سند تحویل‌شده یافت نشد.");
+    }
+
+    /// <summary>snapshot اطلاعات تحویل در لحظهٔ امضا؛ برای اثبات و بدون وابستگی به تغییرات بعدی.</summary>
+    private static string BuildDeliverySignatureSummary(Db.Transaction t, string? partyName) =>
+        $"فاکتور {t.Number} — مبلغ {t.Amount:0} ریال — طرف حساب: {partyName ?? "—"}";
+
+    private static void ValidateDeliverySignatureDataUrl(string dataUrl)
+    {
+        var isPng = dataUrl.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase);
+        var isJpeg = dataUrl.StartsWith("data:image/jpeg;base64,", StringComparison.OrdinalIgnoreCase);
+        if (!isPng && !isJpeg)
+            throw new InvalidOperationException("فرمت امضا نامعتبر است؛ تصویر PNG یا JPEG لازم است.");
+        if (dataUrl.Length > 2_000_000)
+            throw new InvalidOperationException("حجم تصویر امضا بیش از حد مجاز است.");
     }
 
     // ============ ویرایش مانده‌های اول دوره (ماژول افتتاح حساب) ============
@@ -3477,7 +3539,8 @@ public partial class InventoryService : IInventoryService
         var chargeBySale = await _db.SaleChequeCharges.AsNoTracking().Where(c => saleIds.Contains(c.TransactionId))
             .ToDictionaryAsync(c => c.TransactionId, c => c.Amount);
         var items = new List<Order>();
-        foreach (var t in pageItems) items.Add(await ToOrderDtoAsync(t, chargeBySale.GetValueOrDefault(t.Id)));
+        // فهرست اسناد به تصویر امضا نیاز ندارد؛ فقط پرچم تحویل و زمانش را نشان می‌دهد.
+        foreach (var t in pageItems) items.Add(await ToOrderDtoAsync(t, chargeBySale.GetValueOrDefault(t.Id), includeDeliverySignature: false));
 
         return new PagedResult<Order> { Items = items, TotalCount = total };
     }
@@ -3499,7 +3562,13 @@ public partial class InventoryService : IInventoryService
                 PaymentMethod = t.PaymentMethod, DueDate = t.DueDate,
                 CashAmount = t.CashAmount, SettledAmount = t.SettledAmount,
                 ShopCashLedgerEnabled = t.ShopCashLedgerEnabled,
-                IsCancelled = _db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id)
+                IsCancelled = _db.SaleChequeCancellations.Any(c => c.SaleTransactionId == t.Id),
+                // رکورد افتتاحیه خارج از چرخهٔ تحویل است؛ ستون تحویل را از دیتابیس می‌خوانیم
+                // تا مقادیر پیش‌فرض DTO (که برای اسناد عادی «تحویل‌شده» است) روی آن نیفتد.
+                Delivered = t.Delivered,
+                DeliveredAt = t.DeliveredAt,
+                DeliveryReceiverName = t.DeliveryReceiverName,
+                DeliveryNote = t.DeliveryNote
             }).ToListAsync();
         if (orders.Count == 0) return new PagedResult<Order> { Items = orders, TotalCount = total };
 
@@ -3535,7 +3604,7 @@ public partial class InventoryService : IInventoryService
         return new PagedResult<Order> { Items = orders, TotalCount = total };
     }
 
-    private async Task<Order> ToOrderDtoAsync(Db.Transaction t, decimal? knownChequeIncome = null)
+    private async Task<Order> ToOrderDtoAsync(Db.Transaction t, decimal? knownChequeIncome = null, bool includeDeliverySignature = true)
     {
         var chargeRow = t.Type == TransactionType.Sale
             ? await _db.SaleChequeCharges.AsNoTracking().FirstOrDefaultAsync(c => c.TransactionId == t.Id)
@@ -3595,6 +3664,24 @@ public partial class InventoryService : IInventoryService
         var order = new Order
         {
             Id = t.Id,
+            // تحویل فاکتور: سند ابطال‌شده هرگز «تحویل‌شده» نمایش داده نمی‌شود، حتی اگر
+            // ستون دیتابیس در رکورد قدیمی مقدار دیگری داشته باشد.
+            Delivered = t.Delivered && cancelRecord is null,
+            DeliveredAt = cancelRecord is null ? t.DeliveredAt : null,
+            DeliveryReceiverName = cancelRecord is null ? t.DeliveryReceiverName : null,
+            DeliveryNote = cancelRecord is null ? t.DeliveryNote : null,
+            // تصویر امضا فقط در جزئیات سند بارگذاری می‌شود؛ در فهرست (و گزارش‌ها) نه،
+            // چون data-url تصویر سنگین است و فهرست بدون آن ساخته می‌شود.
+            DeliverySignature = includeDeliverySignature
+                ? new OrderDeliverySignatureDto
+                {
+                    DataUrl = t.DeliverySignatureDataUrl,
+                    SignerName = t.DeliverySignatureSignerName,
+                    DeviceSummary = t.DeliverySignatureDeviceSummary,
+                    SignedAt = t.DeliverySignatureSignedAt
+                }
+                : null,
+            HasDeliverySignature = cancelRecord is null && !string.IsNullOrWhiteSpace(t.DeliverySignatureDataUrl),
             IssuedChequeIncomeAmount = chargeRow?.InitialAmount ?? 0m,
             ChequeIncomeAmount = chequeIncome,
             HasChequeCharge = chargeRow is not null,
@@ -4259,7 +4346,8 @@ public partial class InventoryService : IInventoryService
             .OrderByDescending(x => x.Date).ThenByDescending(x => x.Id)
             .FirstOrDefaultAsync();
         if (t is null) return null;
-        return await ToOrderDtoAsync(t);
+        // سند خرید خارج از چرخهٔ تحویل است؛ تصویر امضای تحویل اینجا لازم نیست.
+        return await ToOrderDtoAsync(t, includeDeliverySignature: false);
     }
 
     /// <summary>
@@ -5757,19 +5845,7 @@ public partial class InventoryService : IInventoryService
         throw new InvalidOperationException("تسویه نسیه از مسیر قدیمی حساب و تاریخ گردش ندارد؛ از گزینه نسیه و سوابق در فهرست فاکتورها استفاده کنید.");
     }
 
-    private async Task<string> GenerateNumberAsync(TransactionType type)
-    {
-        var prefix = type switch
-        {
-            TransactionType.Purchase => "PR",
-            TransactionType.Sale => "SL",
-            TransactionType.SaleReturn => "SR",
-            TransactionType.Initial => "INIT",
-            _ => "ADJ"
-        };
-        var count = await _db.Transactions.CountAsync(t => t.Type == type);
-        return $"{prefix}-{count + 1:0000}";
-    }
+    private Task<string> GenerateNumberAsync(TransactionType type) => DocumentNumbers.NextAsync(_db, type);
 
     /// <summary>بازسازی موجودی و قیمت میانگین یک کالا در یک انبار بر اساس کل اسناد (فقط در حافظه؛ ذخیره توسط فراخواننده).</summary>
     private async Task RecalcStockAsync(int warehouseId, int productId)
@@ -5851,6 +5927,9 @@ public partial class InventoryService : IInventoryService
     {
         var today = DateTime.Today;
         var cheques = await _db.Cheques.AsNoTracking().ToListAsync();
+        // چک‌های اول دوره در دفتر چک خزانه ثبت شده‌اند؛ در همین داشبورد هم شمرده می‌شوند
+        // تا شاخص‌ها با فهرست چک‌ها (که این دسته را هم نشان می‌دهد) هم‌خوان بمانند.
+        var openingCheques = await _db.TrsCheques.AsNoTracking().Where(c => c.IsOpening).ToListAsync();
         var installments = await _db.Installments.AsNoTracking().ToListAsync();
 
         var cancelledIds = (await _db.SaleChequeCancellations.AsNoTracking()
@@ -5860,18 +5939,22 @@ public partial class InventoryService : IInventoryService
         var cleared = cheques.Where(c => c.IsCleared || c.Status == ChequeStatus.Cleared).ToList();
         var bounced = cheques.Where(c => c.Status == ChequeStatus.Bounced && !cancelledIds.Contains(c.TransactionId)).ToList();
 
+        var inHandOpening = openingCheques.Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection).ToList();
+        var clearedOpening = openingCheques.Where(c => c.Status == ChequeStatus.Cleared).ToList();
+        var bouncedOpening = openingCheques.Where(c => c.Status == ChequeStatus.Bounced).ToList();
+
         var pendingInst = installments.Where(i => !i.IsPaid && !cancelledIds.Contains(i.TransactionId)).ToList();
         var paidInst = installments.Where(i => i.IsPaid).ToList();
         var overdueInst = installments.Where(i => !i.IsPaid && i.DueDate.Date < today && !cancelledIds.Contains(i.TransactionId)).ToList();
 
         return new ShopCreditSummary
         {
-            InHandChequesCount = inHand.Count,
-            InHandChequesTotal = inHand.Sum(x => x.Amount),
-            ClearedChequesCount = cleared.Count,
-            ClearedChequesTotal = cleared.Sum(x => x.Amount),
-            BouncedChequesCount = bounced.Count,
-            BouncedChequesTotal = bounced.Sum(x => x.Amount),
+            InHandChequesCount = inHand.Count + inHandOpening.Count,
+            InHandChequesTotal = inHand.Sum(x => x.Amount) + inHandOpening.Sum(x => x.Amount),
+            ClearedChequesCount = cleared.Count + clearedOpening.Count,
+            ClearedChequesTotal = cleared.Sum(x => x.Amount) + clearedOpening.Sum(x => x.Amount),
+            BouncedChequesCount = bounced.Count + bouncedOpening.Count,
+            BouncedChequesTotal = bounced.Sum(x => x.Amount) + bouncedOpening.Sum(x => x.Amount),
 
             PendingInstallmentsCount = pendingInst.Count,
             PendingInstallmentsTotal = pendingInst.Sum(x => x.Amount),
@@ -5969,7 +6052,80 @@ public partial class InventoryService : IInventoryService
             result.Add(item);
         }
 
-        return result;
+        // چک‌های اول دوره در دفتر چک خزانه ثبت می‌شوند، نه در جدول چک فاکتور؛ بدون این بخش
+        // در مدیریت اقساط و خزانه‌داری پنهان می‌مانند. با نشان «چک اول دوره» برگردانده می‌شوند.
+        {
+            var opening = await _db.TrsCheques.AsNoTracking()
+                .Where(c => c.IsOpening)
+                .OrderBy(c => c.DueDate)
+                .ToListAsync();
+
+            var openingPartyIds = opening.Select(c => c.PartyId).Where(id => id is > 0).Select(id => id!.Value).Distinct().ToList();
+            var openingParties = openingPartyIds.Count == 0
+                ? new Dictionary<int, Db.Party>()
+                : await _db.Parties.AsNoTracking().Where(p => openingPartyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+
+            foreach (var c in opening)
+            {
+                // نوع چک اول دوره از خود چک به دست می‌آید؛ فیلتر نوع سند همین‌جا اعمال می‌شود.
+                var openingTxnType = c.Kind == ChequeKind.Issued ? TransactionType.Purchase : TransactionType.Sale;
+                if (txnType.HasValue && txnType.Value != openingTxnType) continue;
+
+                if (status.HasValue)
+                {
+                    var matches = status.Value switch
+                    {
+                        ChequeStatus.Cleared => c.Status == ChequeStatus.Cleared,
+                        ChequeStatus.Bounced => c.Status == ChequeStatus.Bounced,
+                        ChequeStatus.Cancelled => c.Status == ChequeStatus.Cancelled,
+                        _ => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection
+                    };
+                    if (!matches) continue;
+                }
+
+                Db.Party? openingParty = null;
+                if (c.PartyId is > 0) openingParties.TryGetValue(c.PartyId.Value, out openingParty);
+                var openingItem = new ShopChequeItem
+                {
+                    Id = c.Id,
+                    TransactionId = 0,
+                    HasChequeCharge = false,
+                    OrderNumber = "مانده اول دوره",
+                    TransactionType = openingTxnType,
+                    PartyId = c.PartyId ?? 0,
+                    PartyName = openingParty?.Name ?? (c.OwnerName ?? "—"),
+                    PartyMobile = openingParty?.Mobile,
+                    PartyPhone = openingParty?.Phone,
+                    Number = c.Number,
+                    TrsAccountId = c.TrsAccountId,
+                    BankName = c.BankName,
+                    AccountInfo = c.BranchName,
+                    OwnerName = c.OwnerName,
+                    Amount = c.Amount,
+                    DueDate = c.DueDate,
+                    IsCleared = c.Status == ChequeStatus.Cleared,
+                    ClearedAt = c.StatusDate,
+                    Status = c.Status,
+                    Note = c.Description,
+                    DaysOverdue = c.DueDate.Date < today ? (int)(today - c.DueDate.Date).TotalDays : 0,
+                    IsOpening = true
+                };
+
+                if (!string.IsNullOrWhiteSpace(search))
+                {
+                    var s = search.Trim().ToLower();
+                    bool match = openingItem.Number.ToLower().Contains(s) ||
+                                 openingItem.PartyName.ToLower().Contains(s) ||
+                                 (openingItem.BankName != null && openingItem.BankName.ToLower().Contains(s)) ||
+                                 PhoneSearch.Matches(s, openingItem.PartyMobile, openingItem.PartyPhone);
+                    if (!match) continue;
+                }
+
+                result.Add(openingItem);
+            }
+        }
+
+        return result.OrderBy(c => c.DueDate).ToList();
     }
 
     public async Task<List<ShopInstallmentItem>> GetShopInstallmentsAsync(bool? isPaid, string? search)

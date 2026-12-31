@@ -208,7 +208,16 @@
                     </select>
                 </div>
 
-                <div class="col-12 col-md-1 col-xl-2 text-md-end pb-1">
+                <div class="col-6 col-md-3 col-xl-3">
+                    <label class="fin-label">منبع چک</label>
+                    <select class="form-select form-select-sm fin-input" @bind="chequeSourceFilter" @bind:after="ApplyChequeFilter">
+                        <option value="">همه چک‌ها</option>
+                        <option value="invoice">چک‌های فاکتور خرید و فروش</option>
+                        <option value="opening">چک‌های اول دوره</option>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-1 col-xl-1 text-md-end pb-1">
                     <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3 num fs-8">
                         @filteredCheques.Count.Num() چک
                     </span>
@@ -265,6 +274,15 @@
                                             <span class="badge bg-amber-subtle text-amber border border-amber-subtle rounded-pill px-2.5">
                                                 <i class="bi bi-arrow-up-right me-1"></i> پرداختی
                                             </span>
+                                        }
+                                        @if (c.IsOpening)
+                                        {
+                                            <div class="mt-1">
+                                                <span class="badge bg-purple-subtle text-purple border border-purple-subtle rounded-pill px-2 fs-9"
+                                                      title="این چک در بخش افتتاح حساب و مانده‌های اولیه ثبت شده است">
+                                                    <i class="bi bi-box-arrow-in-right me-1"></i>چک اول دوره
+                                                </span>
+                                            </div>
                                         }
                                     </td>
                                     <td>
@@ -348,38 +366,50 @@
                                     </td>
                                     <td class="text-center">
                                         <div class="d-flex justify-content-center gap-1 flex-wrap">
-                                            @if (c.HasChequeCharge && Auth.Has("Orders.Read"))
+                                            @if (c.IsOpening)
                                             {
-                                                <button class="btn btn-sm btn-outline-secondary fin-btn-pill fs-9 py-1 px-2" title="تاریخچه وضعیت چک" @onclick="() => OpenChequeHistory(c)">تاریخچه</button>
+                                                @* چک اول دوره در دفتر چک خزانه ثبت شده است؛ عملیات وصول/برگشت آن
+                                                   همان‌جا انجام می‌شود و اینجا فقط برای نمایش و فیلتر آمده است. *@
+                                                <a class="btn btn-sm btn-outline-secondary fin-btn-pill fs-9 py-1 px-2"
+                                                   href="/trs/cheques" title="عملیات این چک در دفتر جامع اسناد دریافتی و پرداختی انجام می‌شود">
+                                                    <i class="bi bi-box-arrow-up-right me-1"></i>دفتر چک
+                                                </a>
                                             }
-                                            @if (c.HasChequeCharge && !c.IsCleared && c.Status != ChequeStatus.Cancelled && c.Status != ChequeStatus.Endorsed && Auth.Has("Orders.Update"))
+                                            else
                                             {
-                                                <button class="btn btn-sm btn-outline-primary fin-btn-pill fs-9 py-1 px-2" title="تغییر سررسید و محاسبه تعدیل" @onclick="() => OpenReschedule(c)">سررسید</button>
-                                                <button class="btn btn-sm btn-outline-warning fin-btn-pill fs-9 py-1 px-2" title="تعویض چک وصول‌نشده" @onclick="() => OpenReplaceCheque(c)">تعویض</button>
-                                            }
-                                            @if (c.Status != ChequeStatus.Cancelled && c.Status != ChequeStatus.Endorsed && !c.IsCleared && c.Status != ChequeStatus.Cleared && c.Status != ChequeStatus.Bounced)
-                                            {
-                                                <button class="btn btn-sm btn-outline-success fin-btn-pill fs-9 py-1 px-2.5" title="وصول / پاس شدن چک" @onclick="() => ConfirmClearCheque(c)">
-                                                    <i class="bi bi-check-lg me-1"></i> وصول
-                                                </button>
-                                                <button class="btn btn-sm btn-outline-danger fin-btn-pill fs-9 py-1 px-2" title="ثبت برگشت چک" @onclick="() => PromptBounce(c)">
-                                                    <i class="bi bi-x-octagon"></i> برگشت
-                                                </button>
-                                            }
-                                            else if (c.Status == ChequeStatus.Bounced)
-                                            {
-                                                <button class="btn btn-sm btn-success fin-btn-pill fs-9 py-1 px-2.5" title="وصول چک" @onclick="() => ConfirmClearCheque(c)">
-                                                    <i class="bi bi-check-lg me-1"></i> وصول شد
-                                                </button>
-                                                <button class="btn btn-sm btn-light fin-btn-pill fs-9 py-1 px-2" title="بازگردانی" @onclick="() => ResetCheque(c)">
-                                                    <i class="bi bi-arrow-counterclockwise"></i>
-                                                </button>
-                                            }
-                                            else if (c.IsCleared)
-                                            {
-                                                <button class="btn btn-sm btn-light fin-btn-pill fs-9 py-1 px-2" title="لغو وضعیت وصولی" @onclick="() => RequestReceiptReversal(c)">
-                                                    <i class="bi bi-arrow-counterclockwise me-1"></i> لغو وصول
-                                                </button>
+                                                @if (c.HasChequeCharge && Auth.Has("Orders.Read"))
+                                                {
+                                                    <button class="btn btn-sm btn-outline-secondary fin-btn-pill fs-9 py-1 px-2" title="تاریخچه وضعیت چک" @onclick="() => OpenChequeHistory(c)">تاریخچه</button>
+                                                }
+                                                @if (c.HasChequeCharge && !c.IsCleared && c.Status != ChequeStatus.Cancelled && c.Status != ChequeStatus.Endorsed && Auth.Has("Orders.Update"))
+                                                {
+                                                    <button class="btn btn-sm btn-outline-primary fin-btn-pill fs-9 py-1 px-2" title="تغییر سررسید و محاسبه تعدیل" @onclick="() => OpenReschedule(c)">سررسید</button>
+                                                    <button class="btn btn-sm btn-outline-warning fin-btn-pill fs-9 py-1 px-2" title="تعویض چک وصول‌نشده" @onclick="() => OpenReplaceCheque(c)">تعویض</button>
+                                                }
+                                                @if (c.Status != ChequeStatus.Cancelled && c.Status != ChequeStatus.Endorsed && !c.IsCleared && c.Status != ChequeStatus.Cleared && c.Status != ChequeStatus.Bounced)
+                                                {
+                                                    <button class="btn btn-sm btn-outline-success fin-btn-pill fs-9 py-1 px-2.5" title="وصول / پاس شدن چک" @onclick="() => ConfirmClearCheque(c)">
+                                                        <i class="bi bi-check-lg me-1"></i> وصول
+                                                    </button>
+                                                    <button class="btn btn-sm btn-outline-danger fin-btn-pill fs-9 py-1 px-2" title="ثبت برگشت چک" @onclick="() => PromptBounce(c)">
+                                                        <i class="bi bi-x-octagon"></i> برگشت
+                                                    </button>
+                                                }
+                                                else if (c.Status == ChequeStatus.Bounced)
+                                                {
+                                                    <button class="btn btn-sm btn-success fin-btn-pill fs-9 py-1 px-2.5" title="وصول چک" @onclick="() => ConfirmClearCheque(c)">
+                                                        <i class="bi bi-check-lg me-1"></i> وصول شد
+                                                    </button>
+                                                    <button class="btn btn-sm btn-light fin-btn-pill fs-9 py-1 px-2" title="بازگردانی" @onclick="() => ResetCheque(c)">
+                                                        <i class="bi bi-arrow-counterclockwise"></i>
+                                                    </button>
+                                                }
+                                                else if (c.IsCleared)
+                                                {
+                                                    <button class="btn btn-sm btn-light fin-btn-pill fs-9 py-1 px-2" title="لغو وضعیت وصولی" @onclick="() => RequestReceiptReversal(c)">
+                                                        <i class="bi bi-arrow-counterclockwise me-1"></i> لغو وصول
+                                                    </button>
+                                                }
                                             }
                                         </div>
                                     </td>
@@ -1185,6 +1215,8 @@
     private string chequeSearch = "";
     private string chequeStatusFilter = "";
     private string chequeTxnTypeFilter = "";
+    // منبع چک: خالی = همه، invoice = چک‌های وابسته به فاکتور خرید/فروش، opening = چک اول دوره
+    private string chequeSourceFilter = "";
 
     private List<ShopInstallmentItem> installments = new();
     private List<ShopInstallmentItem> filteredInstallments = new();
@@ -1408,7 +1440,7 @@
     }
     private void ResetQuickFilters()
     {
-        chequeSearch = installmentSearch = chequeTxnTypeFilter = chequeStatusFilter = installmentPaidFilter = "";
+        chequeSearch = installmentSearch = chequeTxnTypeFilter = chequeStatusFilter = chequeSourceFilter = installmentPaidFilter = "";
         ApplyChequeFilter(); ApplyInstallmentFilter();
     }
 
@@ -1455,6 +1487,9 @@
             else
                 q = q.Where(c => !c.IsCleared && c.Status != ChequeStatus.Cleared && c.Status != ChequeStatus.Bounced && c.Status != ChequeStatus.Cancelled && c.Status != ChequeStatus.Endorsed);
         }
+
+        if (chequeSourceFilter == "opening") q = q.Where(c => c.IsOpening);
+        else if (chequeSourceFilter == "invoice") q = q.Where(c => !c.IsOpening);
 
         if (int.TryParse(chequeTxnTypeFilter, out var tt))
         {

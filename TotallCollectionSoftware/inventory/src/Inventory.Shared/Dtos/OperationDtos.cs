@@ -76,6 +76,20 @@ public class Order
     public decimal AvailableCustomerCredit { get; set; }
     /// <summary>آیا فاکتور با سند معکوس ابطال شده است؟</summary>
     public bool IsCancelled { get; set; }
+
+    // ---------- تحویل فاکتور به مشتری ----------
+    /// <summary>آیا کالای این فاکتور به مشتری تحویل داده شده است؟ (فاکتورهای قدیمی تحویل‌شده‌اند.)</summary>
+    public bool Delivered { get; set; } = true;
+    /// <summary>تاریخ و ساعت تحویل؛ برای اسناد قدیمی و فاکتورهای تحویل‌نشده خالی است.</summary>
+    public DateTime? DeliveredAt { get; set; }
+    /// <summary>نام تحویل‌گیرندهٔ ثبت‌شده هنگام تحویل.</summary>
+    public string? DeliveryReceiverName { get; set; }
+    /// <summary>توضیح تحویل؛ مثلاً «تحویل در محل کارگاه».</summary>
+    public string? DeliveryNote { get; set; }
+    /// <summary>امضای الکترونیکی مشتری هنگام تحویل؛ فقط در جزئیات سند بارگذاری می‌شود.</summary>
+    public OrderDeliverySignatureDto? DeliverySignature { get; set; }
+    /// <summary>آیا برای این سند امضای تحویل ثبت شده است؟ (سبک؛ در فهرست هم پر می‌شود.)</summary>
+    public bool HasDeliverySignature { get; set; }
     /// <summary>
     /// سود (هزینهٔ مالی) چک‌های پرداختی این فاکتور خرید. مبلغ فاکتور را بالا نمی‌برد؛
     /// برای گزارش «چقدر بابت سود چک پرداخت شد» و بارگذاری دوباره در فرم ویرایش است.
@@ -248,6 +262,31 @@ public class ShopOrderCreditBatchItem
 }
 
 /// <summary>درخواست ثبت/ویرایش سند</summary>
+/// <summary>امضای الکترونیکی مشتری هنگام تحویل فاکتور (بوم امضای تبلت/دسکتاپ).</summary>
+public class OrderDeliverySignatureDto
+{
+    public string? SignerName { get; set; }
+    /// <summary>snapshot اطلاعات تحویل در لحظهٔ امضا؛ سرور آن را بازنویسی می‌کند.</summary>
+    public string? DeviceSummary { get; set; }
+    /// <summary>PNG/JPEG data-url حاصل از بوم امضا.</summary>
+    public string? DataUrl { get; set; }
+    public DateTime? SignedAt { get; set; }
+}
+
+/// <summary>
+/// درخواست تحویل فاکتور به مشتری. امضای مشتری الزامی است؛ تحویل فقط برای سند فروش
+/// (نه فاکتور خرید و نه برگشت) و فقط برای سندی که قبلاً تحویل نشده است انجام می‌شود.
+/// </summary>
+public class OrderDeliveryCommand
+{
+    /// <summary>امضای الکترونیکی مشتری؛ خالی بودن آن خطا می‌دهد.</summary>
+    public OrderDeliverySignatureDto? Signature { get; set; }
+    /// <summary>نام تحویل‌گیرنده؛ خالی یعنی نام مشتری سند.</summary>
+    public string? ReceiverName { get; set; }
+    /// <summary>توضیح اختیاری تحویل؛ مثلاً «تحویل در محل کارگاه».</summary>
+    public string? Note { get; set; }
+}
+
 public class OrderCommand
 {
     public int Id { get; set; }
@@ -841,6 +880,13 @@ public class ShopChequeItem
     public string? BounceReason { get; set; }
     public string? Note { get; set; }
     public int DaysOverdue { get; set; }
+
+    /// <summary>
+    /// چک اول دوره: چکی که در ویزارد افتتاح حساب و مانده‌های اولیه ثبت شده و در دفتر چک خزانه
+    /// می‌نشیند. در مدیریت اقساط و خزانه‌داری با نشان «چک اول دوره» نمایش داده می‌شود؛
+    /// عملیات وصول/برگشت روی آن در همین صفحه انجام نمی‌شود (در دفتر چک خزانه انجام می‌شود).
+    /// </summary>
+    public bool IsOpening { get; set; }
 }
 
 /// <summary>مدل مدیریت اقساط در سامانه فروشگاهی</summary>

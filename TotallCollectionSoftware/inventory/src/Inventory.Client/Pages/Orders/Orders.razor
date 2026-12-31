@@ -139,6 +139,21 @@
                                     {
                                         <span class="badge badge-soft-muted fs-8 me-1">ابطال‌شده</span>
                                     }
+                                    @if (!isPurchase)
+                                    {
+                                        @if (o.Delivered)
+                                        {
+                                            <span class="badge badge-soft-success fs-8 me-1" title="@(o.DeliveredAt is { } at ? $"تحویل‌شده در {at.ToFaDateTime()}" : "تحویل‌شده (سند قدیمی؛ زمان تحویل ثبت نشده)")">
+                                                <i class="bi bi-box-seam me-1"></i>تحویل شده
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-soft-warning fs-8 me-1" title="کالای این فاکتور هنوز تحویل داده نشده است">
+                                                <i class="bi bi-truck me-1"></i>تحویل نشده
+                                            </span>
+                                        }
+                                    }
                                     @if (o.AvailableCustomerCredit > 0)
                                     {
                                         <span class="badge badge-soft-success fs-8 me-1">بستانکاری: @o.AvailableCustomerCredit.Money()</span>
@@ -183,6 +198,23 @@
                                             }
                                             <span class="d-none d-xxl-inline ms-1">چاپ فاکتور فروش</span>
                                         </button>
+                                        @if (!o.IsCancelled && !o.IsOpeningDocument)
+                                        {
+                                            @if (!o.Delivered)
+                                            {
+                                                <button class="btn btn-sm btn-light text-success" title="ثبت تحویل فاکتور به مشتری" aria-label="ثبت تحویل فاکتور"
+                                                        @onclick="() => OpenDeliver(o)">
+                                                    <i class="bi bi-box-seam"></i>
+                                                </button>
+                                            }
+                                            else if (o.HasDeliverySignature)
+                                            {
+                                                <button class="btn btn-sm btn-light" title="چاپ فیش تحویل" aria-label="چاپ فیش تحویل"
+                                                        @onclick="() => PrintDeliveryReceipt(o)">
+                                                    <i class="bi bi-receipt text-primary"></i>
+                                                </button>
+                                            }
+                                        }
                                     }
                                     else
                                     {
@@ -635,6 +667,60 @@ else
                     </div>
                 }
             </div>
+
+            @if (!isPurchase && !viewing.IsCancelled)
+            {
+                <div class="alert @(viewing.Delivered ? "alert-success" : "alert-warning") d-flex flex-wrap gap-4 align-items-center py-2 px-3 mt-2 mb-0">
+                    <div>
+                        @if (viewing.Delivered)
+                        {
+                            <span class="fw-700"><i class="bi bi-check-circle ms-1"></i>تحویل شده</span>
+                            @if (viewing.DeliveredAt is { } deliveredAt)
+                            {
+                                <span class="fs-8 text-muted ms-2">@deliveredAt.ToFaDateTime()</span>
+                            }
+                            else
+                            {
+                                <span class="fs-8 text-muted ms-2">(سند قدیمی؛ زمان تحویل ثبت نشده است)</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(viewing.DeliveryReceiverName))
+                            {
+                                <span class="fs-8 text-muted ms-2">تحویل‌گیرنده: @viewing.DeliveryReceiverName</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(viewing.DeliveryNote))
+                            {
+                                <span class="fs-8 text-muted ms-2">توضیح: @viewing.DeliveryNote</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="fw-700"><i class="bi bi-truck ms-1"></i>تحویل داده نشده</span>
+                            <span class="fs-8 text-muted ms-2">کالای این فاکتور هنوز به مشتری تحویل نشده است.</span>
+                        }
+                    </div>
+                    @if (!viewing.IsOpeningDocument)
+                    {
+                        <div class="d-flex gap-2">
+                            @if (!viewing.Delivered)
+                            {
+                                <button class="btn btn-sm btn-success" @onclick="() => OpenDeliver(viewing)"><i class="bi bi-box-seam ms-1"></i>ثبت تحویل</button>
+                            }
+                            else if (viewing.HasDeliverySignature)
+                            {
+                                <button class="btn btn-sm btn-outline-primary" @onclick="() => PrintDeliveryReceipt(viewing)"><i class="bi bi-receipt ms-1"></i>چاپ فیش تحویل</button>
+                            }
+                        </div>
+                    }
+                </div>
+                @if (viewing.DeliverySignature?.DataUrl is { Length: > 0 } signatureDataUrl)
+                {
+                    <div class="border rounded p-2 mt-2 bg-white text-center">
+                        <div class="fs-8 text-muted mb-1">امضای الکترونیکی مشتری</div>
+                        <img src="@signatureDataUrl" alt="امضای مشتری" style="display:block;max-width:100%;max-height:90px;object-fit:contain;margin:0 auto;" />
+                        <div class="fs-8 text-muted mt-1">@viewing.DeliverySignature.SignerName</div>
+                    </div>
+                }
+            }
         }
     </ChildContent>
     <Footer>
@@ -863,6 +949,49 @@ else
             <i class="bi bi-x-octagon"></i> تأیید ابطال فاکتور
         </button>
         <button class="btn btn-light" @onclick="CloseCancelModal" disabled="@cancelSaving">انصراف</button>
+    </Footer>
+</Modal>
+
+<Modal Visible="delivering is not null" Title="تحویل فاکتور به مشتری" Size="modal-lg" OnClose="CloseDeliverModal">
+    <ChildContent>
+        @if (delivering is not null)
+        {
+            <div class="alert alert-light border py-2 px-3 fs-8 d-flex flex-wrap gap-4 align-items-center">
+                <div><span class="text-muted ms-1">فاکتور:</span> <b class="text-primary">@delivering.Number</b></div>
+                <div><span class="text-muted ms-1">طرف حساب:</span> <b>@(delivering.PartyName ?? "—")</b></div>
+                <div><span class="text-muted ms-1">مبلغ کل:</span> <b class="num">@delivering.TotalAmount.Money()</b> ریال</div>
+                <div><span class="text-muted ms-1">اقلام:</span> <b>@delivering.Lines.Count.Num() قلم</b></div>
+            </div>
+
+            <div class="row g-2 mt-1">
+                <div class="col-12 col-md-6">
+                    <label class="form-label fs-8">نام تحویل‌گیرنده</label>
+                    <input class="form-control form-control-sm" @bind="deliverReceiverName" maxlength="200"
+                           placeholder="@(delivering.PartyName ?? "نام تحویل‌گیرنده")" />
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label fs-8">توضیح تحویل (اختیاری)</label>
+                    <input class="form-control form-control-sm" @bind="deliverNote" maxlength="500"
+                           placeholder="مثلاً تحویل در محل کارگاه" />
+                </div>
+            </div>
+
+            <RepairSignaturePad @key="SignaturePadKey(delivering)" @ref="deliverySignaturePad"
+                                Title="امضای تحویل فاکتور به مشتری"
+                                Declaration="@DeliveryDeclaration(delivering)"
+                                SignerName="@(!string.IsNullOrWhiteSpace(deliverReceiverName) ? deliverReceiverName : delivering.PartyName ?? "مشتری")" />
+
+            <div class="alert alert-info py-2 px-3 fs-8 mb-0">
+                با ثبت تحویل، وضعیت این فاکتور «تحویل‌شده» می‌شود و امضای مشتری روی فیش تحویل چاپ خواهد شد.
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-light" @onclick="CloseDeliverModal" disabled="@deliverSaving">انصراف</button>
+        <button class="btn btn-success" data-hotkey="f1" @onclick="SubmitDeliveryAsync" disabled="@deliverSaving">
+            @if (deliverSaving) { <span class="spinner-border spinner-border-sm ms-1"></span> }
+            <i class="bi bi-box-seam ms-1"></i> ثبت تحویل و امضا
+        </button>
     </Footer>
 </Modal>
 
@@ -1464,6 +1593,18 @@ else
     {
         openingStockLineSearch = "";
         viewing = o;
+        // فهرست تصویر امضا را نمی‌آورد؛ برای نمایش امضای تحویل در جزئیات، سند کامل خوانده می‌شود.
+        _ = LoadViewingDetailsAsync(o.Id);
+    }
+
+    private async Task LoadViewingDetailsAsync(int id)
+    {
+        try
+        {
+            var full = await OrderSvc.GetAsync(id);
+            if (full is not null && viewing is { } current && current.Id == id) viewing = full;
+        }
+        catch { /* جزئیات بدون تصویر امضا هم قابل نمایش است. */ }
     }
 
     private PurchaseReturnFinder? purchaseReturnFinder;
@@ -1743,6 +1884,89 @@ else
     private static string EditTitle(Order o) => o.ChequeReturns.Count > 0 ? HistoryLockText : o.IsOpeningDocument
         ? "این ردیف از افتتاح حساب آمده است؛ ویرایش و حذفش در «افتتاح حساب و مانده‌های اولیه» انجام می‌شود."
         : "ویرایش";
+
+    // ---------------- تحویل فاکتور به مشتری ----------------
+
+    private Order? delivering;
+    private bool deliverSaving;
+    private string? deliverReceiverName;
+    private string? deliverNote;
+    private RepairSignaturePad? deliverySignaturePad;
+
+    private static string SignaturePadKey(Order o) => $"deliver-{o.Id}";
+
+    private static string DeliveryDeclaration(Order o)
+        => $"کالاهای فاکتور {o.Number} به مبلغ {o.TotalAmount.Money()} ریال تحویل گرفته شد.";
+
+    private void OpenDeliver(Order o)
+    {
+        if (o.Delivered || o.IsCancelled) return;
+        delivering = o;
+        deliverReceiverName = o.PartyName;
+        deliverNote = null;
+    }
+
+    private void CloseDeliverModal()
+    {
+        delivering = null;
+        deliverySignaturePad = null;
+    }
+
+    private async Task SubmitDeliveryAsync()
+    {
+        if (delivering is not { } order || deliverSaving) return;
+        var signatureData = deliverySignaturePad is null ? null : await deliverySignaturePad.GetDataUrlAsync();
+        if (string.IsNullOrWhiteSpace(signatureData))
+        {
+            Toast.Error("برای ثبت تحویل، امضای الکترونیکی مشتری را روی بوم وارد کنید.");
+            return;
+        }
+
+        var version = routeVersion;
+        deliverSaving = true;
+        try
+        {
+            var saved = await OrderSvc.DeliverAsync(order.Id, new OrderDeliveryCommand
+            {
+                ReceiverName = deliverReceiverName,
+                Note = deliverNote,
+                Signature = new OrderDeliverySignatureDto
+                {
+                    DataUrl = signatureData,
+                    SignerName = string.IsNullOrWhiteSpace(deliverReceiverName) ? order.PartyName : deliverReceiverName.Trim()
+                }
+            });
+            if (version != routeVersion) return;
+            delivering = null;
+            deliverySignaturePad = null;
+            Toast.Success($"تحویل فاکتور «{saved.Number}» با امضای مشتری ثبت شد.");
+            await Load();
+        }
+        catch (Exception ex) { if (version == routeVersion) Toast.Error(ex.Message); }
+        finally { deliverSaving = false; }
+    }
+
+    /// <summary>چاپ فیش تحویل فاکتور (همراه امضای الکترونیکی مشتری) با رول حرارتی.</summary>
+    private async Task PrintDeliveryReceipt(Order order)
+    {
+        try
+        {
+            var full = await OrderSvc.GetAsync(order.Id);
+            if (full is null) { Toast.Error("فاکتور برای چاپ فیش تحویل یافت نشد."); return; }
+            if (!full.Delivered) { Toast.Error("این فاکتور هنوز تحویل داده نشده است."); return; }
+            if (full.DeliverySignature is null || string.IsNullOrWhiteSpace(full.DeliverySignature.DataUrl))
+            { Toast.Error("برای این فاکتور امضای تحویل ثبت نشده است؛ ابتدا تحویل با امضای مشتری را ثبت کنید."); return; }
+
+            var selectedPaper = await JS.InvokeAsync<string?>("shopPrintPreview.choosePaper",
+                new object[] { new[] { "58mm", "80mm" } });
+            if (selectedPaper is null) return;
+            var profile = await ProfileSvc.GetAsync();
+            var html = OrderDeliveryReceiptPrint.Build(full, profile, selectedPaper);
+            var opened = await JS.InvokeAsync<bool>("shopPrintPreview.openHtml", html);
+            if (!opened) Toast.Error("پیش‌نمایش چاپ باز نشد.");
+        }
+        catch (Exception ex) { Toast.Error(ex.Message); }
+    }
 
     private void OpenCancel(Order o)
     {

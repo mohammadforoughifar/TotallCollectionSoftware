@@ -132,6 +132,9 @@ public interface IInventoryService
     Task<Order> UpdateOrderAsync(int id, OrderCommand cmd, string? user = null, bool allowCashHistoryOverride = false);
     Task<Order?> GetOrderAsync(int id);
 
+    /// <summary>ثبت تحویل فاکتور فروش به مشتری همراه امضای الکترونیکی (الزامی).</summary>
+    Task<Order> DeliverOrderAsync(int id, OrderDeliveryCommand cmd, string? user = null);
+
     /// <summary>وضعیت ویرایش‌پذیری یک سند افتتاحیه (چهار بخش ماژول مانده‌های اول دوره).</summary>
     Task<OpeningBalanceEditState> GetOpeningBalanceEditStateAsync(int id);
 

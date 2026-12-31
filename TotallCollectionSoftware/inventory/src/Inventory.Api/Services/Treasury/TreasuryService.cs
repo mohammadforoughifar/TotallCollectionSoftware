@@ -1617,67 +1617,168 @@ public class TreasuryService : ITreasuryService
     // ۶) چک
     // =====================================================================
 
+    /// <summary>
+    /// دفتر چک، دو منبع را کنار هم نشان می‌دهد: چک‌های ثبت‌شده در خود دفتر خزانه و چک‌های
+    /// وابسته به فاکتور خرید/فروش (<see cref="Db.Cheque"/>). فیلترها روی هر دو منبع اعمال
+    /// می‌شوند و صفحه‌بندی روی فهرست ادغام‌شده انجام می‌گیرد.
+    /// </summary>
     public async Task<PagedResult<TrsCheque>> GetChequesAsync(ChequeKind? kind, ChequeStatus? status,
         int? partyId, int? trsAccountId, string? search, DateTime? from, DateTime? to, bool onlyOpen,
-        int page, int pageSize)
+        int page, int pageSize, ChequeSource? source = null, bool? isOpening = null)
     {
         DateRangeFilter.EnsureValid(from, to);
-        var q = _db.TrsCheques.AsNoTracking().AsQueryable();
+        page = Math.Max(1, page);
+        pageSize = Math.Max(1, pageSize);
+        var includeTreasury = source is null or ChequeSource.Treasury;
+        var includeInvoice = source is null or ChequeSource.Invoice;
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
 
-        if (kind is not null) q = q.Where(c => c.Kind == kind);
-        if (status is not null) q = q.Where(c => c.Status == status);
-        if (partyId is > 0) q = q.Where(c => c.PartyId == partyId);
-        if (trsAccountId is > 0) q = q.Where(c => c.TrsAccountId == trsAccountId);
-        if (from is not null) q = q.Where(c => c.DueDate >= from.Value.Date);
-        if (to is not null) q = q.Where(c => c.DueDate <= to.Value.Date.AddDays(1).AddTicks(-1));
-
-        if (onlyOpen)
-            q = q.Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection);
-
-        if (!string.IsNullOrWhiteSpace(search))
+        var treasuryQ = includeTreasury ? _db.TrsCheques.AsNoTracking().AsQueryable() : null;
+        if (treasuryQ is not null)
         {
-            var s = search.Trim();
-            q = q.Where(c => c.Number.Contains(s)
-                             || (c.SayadId ?? "").Contains(s)
-                             || (c.BankName ?? "").Contains(s)
-                             || (c.OwnerName ?? "").Contains(s)
-                             || (c.Party != null && c.Party.Name.Contains(s)));
+            if (kind is not null) treasuryQ = treasuryQ.Where(c => c.Kind == kind);
+            if (status is not null) treasuryQ = treasuryQ.Where(c => c.Status == status);
+            if (partyId is > 0) treasuryQ = treasuryQ.Where(c => c.PartyId == partyId);
+            if (trsAccountId is > 0) treasuryQ = treasuryQ.Where(c => c.TrsAccountId == trsAccountId);
+            if (from is not null) treasuryQ = treasuryQ.Where(c => c.DueDate >= from.Value.Date);
+            if (to is not null) treasuryQ = treasuryQ.Where(c => c.DueDate <= to.Value.Date.AddDays(1).AddTicks(-1));
+            if (onlyOpen)
+                treasuryQ = treasuryQ.Where(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection);
+            // چک اول دوره فقط در دفتر خزانه معنا دارد؛ فیلتر «فقط اول دوره» چک‌های فاکتور را حذف می‌کند.
+            if (isOpening is not null) treasuryQ = treasuryQ.Where(c => c.IsOpening == isOpening.Value);
+            if (term is not null)
+                treasuryQ = treasuryQ.Where(c => c.Number.Contains(term)
+                                                 || (c.SayadId ?? "").Contains(term)
+                                                 || (c.BankName ?? "").Contains(term)
+                                                 || (c.OwnerName ?? "").Contains(term)
+                                                 || (c.Party != null && c.Party.Name.Contains(term)));
         }
 
-        var total = await q.CountAsync();
+        // چک‌های وابسته به فاکتور: نوع چک از نوع سند فروش/خرید به دست می‌آید.
+        var invoiceQ = includeInvoice && isOpening != true
+            ? _db.Cheques.AsNoTracking()
+                .Join(_db.Transactions, c => c.TransactionId, t => t.Id, (c, t) => new { c, t })
+                .AsQueryable()
+            : null;
+        if (invoiceQ is not null)
+        {
+            if (kind is not null)
+            {
+                // نوع چک فاکتور از نوع سند به دست می‌آید: خرید = چک پرداختی، بقیه = چک دریافتی.
+                var wanted = kind.Value;
+                invoiceQ = invoiceQ.Where(x => (x.t.Type == TransactionType.Purchase ? ChequeKind.Issued : ChequeKind.Received) == wanted);
+            }
+            if (status is not null) invoiceQ = invoiceQ.Where(x => (x.c.IsCleared ? ChequeStatus.Cleared : x.c.Status) == status);
+            if (partyId is > 0) invoiceQ = invoiceQ.Where(x => x.t.PartyId == partyId);
+            if (trsAccountId is > 0) invoiceQ = invoiceQ.Where(x => x.c.TrsAccountId == trsAccountId);
+            if (from is not null) invoiceQ = invoiceQ.Where(x => x.c.DueDate >= from.Value.Date);
+            if (to is not null) invoiceQ = invoiceQ.Where(x => x.c.DueDate <= to.Value.Date.AddDays(1).AddTicks(-1));
+            if (onlyOpen)
+                invoiceQ = invoiceQ.Where(x => !x.c.IsCleared
+                                               && (x.c.Status == ChequeStatus.InHand || x.c.Status == ChequeStatus.InCollection));
+            if (term is not null)
+                invoiceQ = invoiceQ.Where(x => x.c.Number.Contains(term)
+                                               || (x.c.BankName ?? "").Contains(term)
+                                               || (x.c.OwnerName ?? "").Contains(term)
+                                               || x.t.Number.Contains(term)
+                                               || x.c.Note.Contains(term));
+        }
 
-        var rows = await q
-            .OrderBy(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection ? 0 : 1)
+        var treasuryTotal = treasuryQ is null ? 0 : await treasuryQ.CountAsync();
+        var invoiceTotal = invoiceQ is null ? 0 : await invoiceQ.CountAsync();
+
+        // برای صفحهٔ جاری فقط تا انتهای همان صفحه از هر منبع لازم است.
+        var limit = page * pageSize;
+
+        var rows = new List<TrsCheque>();
+        if (treasuryQ is not null)
+        {
+            rows.AddRange(await treasuryQ
+                .OrderBy(c => c.Status == ChequeStatus.InHand || c.Status == ChequeStatus.InCollection ? 0 : 1)
+                .ThenBy(c => c.DueDate)
+                .Take(limit)
+                .Select(c => new TrsCheque
+                {
+                    Id = c.Id,
+                    Kind = c.Kind,
+                    Number = c.Number,
+                    SayadId = c.SayadId,
+                    Amount = c.Amount,
+                    IssueDate = c.IssueDate,
+                    DueDate = c.DueDate,
+                    BankName = c.BankName,
+                    BranchName = c.BranchName,
+                    AccountNumber = c.AccountNumber,
+                    OwnerName = c.OwnerName,
+                    PartyId = c.PartyId,
+                    PartyName = c.Party != null ? c.Party.Name : null,
+                    TrsAccountId = c.TrsAccountId,
+                    TrsAccountName = c.TrsAccount != null ? c.TrsAccount.Name : null,
+                    Status = c.Status,
+                    StatusDate = c.StatusDate,
+                    Description = c.Description,
+                    TrsVoucherId = c.TrsVoucherId,
+                    CreatedBy = c.CreatedBy,
+                    CreatedAt = c.CreatedAt,
+                    Source = ChequeSource.Treasury,
+                    IsOpening = c.IsOpening
+                })
+                .ToListAsync());
+        }
+
+        if (invoiceQ is not null)
+        {
+            var invoiceRows = await invoiceQ
+                .OrderBy(x => x.c.IsCleared || x.c.Status == ChequeStatus.Cleared || x.c.Status == ChequeStatus.Bounced
+                              || x.c.Status == ChequeStatus.Cancelled || x.c.Status == ChequeStatus.Endorsed ? 1 : 0)
+                .ThenBy(x => x.c.DueDate)
+                .Take(limit)
+                .Select(x => new { Cheque = x.c, Txn = x.t })
+                .ToListAsync();
+
+            var partyIds = invoiceRows.Select(r => r.Txn.PartyId).Where(id => id is > 0).Select(id => id!.Value).Distinct().ToList();
+            var partyNames = partyIds.Count == 0
+                ? new Dictionary<int, string>()
+                : await _db.Parties.AsNoTracking().Where(p => partyIds.Contains(p.Id))
+                    .ToDictionaryAsync(p => p.Id, p => p.Name);
+
+            foreach (var r in invoiceRows)
+            {
+                rows.Add(new TrsCheque
+                {
+                    Id = r.Cheque.Id,
+                    Kind = r.Txn.Type == TransactionType.Purchase ? ChequeKind.Issued : ChequeKind.Received,
+                    Number = r.Cheque.Number,
+                    Amount = r.Cheque.Amount,
+                    IssueDate = r.Cheque.CreatedAt,
+                    DueDate = r.Cheque.DueDate,
+                    BankName = r.Cheque.BankName,
+                    AccountNumber = r.Cheque.AccountInfo,
+                    OwnerName = r.Cheque.OwnerName,
+                    PartyId = r.Txn.PartyId,
+                    PartyName = r.Txn.PartyId is > 0 && partyNames.TryGetValue(r.Txn.PartyId.Value, out var partyName)
+                        ? partyName : r.Cheque.OwnerName,
+                    TrsAccountId = r.Cheque.TrsAccountId,
+                    Status = r.Cheque.IsCleared ? ChequeStatus.Cleared : r.Cheque.Status,
+                    StatusDate = r.Cheque.ClearedAt,
+                    Description = r.Cheque.Note,
+                    CreatedAt = r.Cheque.CreatedAt,
+                    Source = ChequeSource.Invoice,
+                    IsOpening = false,
+                    OrderNumber = r.Txn.Number,
+                    OrderTransactionId = r.Txn.Id
+                });
+            }
+        }
+
+        var paged = rows
+            .OrderBy(c => c.IsOpen ? 0 : 1)
             .ThenBy(c => c.DueDate)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(c => new TrsCheque
-            {
-                Id = c.Id,
-                Kind = c.Kind,
-                Number = c.Number,
-                SayadId = c.SayadId,
-                Amount = c.Amount,
-                IssueDate = c.IssueDate,
-                DueDate = c.DueDate,
-                BankName = c.BankName,
-                BranchName = c.BranchName,
-                AccountNumber = c.AccountNumber,
-                OwnerName = c.OwnerName,
-                PartyId = c.PartyId,
-                PartyName = c.Party != null ? c.Party.Name : null,
-                TrsAccountId = c.TrsAccountId,
-                TrsAccountName = c.TrsAccount != null ? c.TrsAccount.Name : null,
-                Status = c.Status,
-                StatusDate = c.StatusDate,
-                Description = c.Description,
-                TrsVoucherId = c.TrsVoucherId,
-                CreatedBy = c.CreatedBy,
-                CreatedAt = c.CreatedAt
-            })
-            .ToListAsync();
+            .ToList();
 
-        await FillChequeVoucherNumbersAsync(rows);
-        return new PagedResult<TrsCheque> { Items = rows, TotalCount = total };
+        await FillChequeVoucherNumbersAsync(paged);
+        return new PagedResult<TrsCheque> { Items = paged, TotalCount = treasuryTotal + invoiceTotal };
     }
 
     private async Task FillChequeVoucherNumbersAsync(List<TrsCheque> rows)
@@ -1788,6 +1889,8 @@ public class TreasuryService : ITreasuryService
         e.PartyId = dto.PartyId is > 0 ? dto.PartyId : null;
         e.TrsAccountId = dto.TrsAccountId is > 0 ? dto.TrsAccountId : null;
         e.Description = Trim(dto.Description);
+        // چک اول دوره فقط نشانگر نمایش/فیلتر است؛ مقدارش از همان فرمی که چک را ساخته می‌آید.
+        e.IsOpening = dto.IsOpening;
 
         if (dto.Id == 0)
         {

@@ -81,6 +81,34 @@ public class Transaction : ICompanyOwned
     /// <summary>شناسهٔ صورتحساب مؤدیان که از این سند ساخته شد.</summary>
     public int? MoadianInvoiceId { get; set; }
 
+    // ---------- تحویل فاکتور به مشتری ----------
+    // فاکتورهای قدیمی (قبل از این قابلیت) تحویل‌شده محسوب می‌شوند، چون در عمل تحویل
+    // داده شده‌اند؛ تنها اسنادی که بعداً تحویل گرفته شوند زمان و امضای تحویل دارند.
+
+    /// <summary>آیا کالای این فاکتور به مشتری تحویل داده شده است؟</summary>
+    public bool Delivered { get; set; } = true;
+
+    /// <summary>تاریخ و ساعت تحویل (تنها برای اسنادی که بعد از این قابلیت تحویل گرفته‌اند).</summary>
+    public DateTime? DeliveredAt { get; set; }
+
+    /// <summary>نام تحویل‌گیرنده (در صورت ثبت دستی).</summary>
+    [MaxLength(200)] public string? DeliveryReceiverName { get; set; }
+
+    /// <summary>توضیح تحویل؛ مثلاً «تحویل در محل کارگاه».</summary>
+    [MaxLength(500)] public string? DeliveryNote { get; set; }
+
+    /// <summary>امضای الکترونیکی مشتری هنگام تحویل (data-url تصویر PNG/JPEG).</summary>
+    public string? DeliverySignatureDataUrl { get; set; }
+
+    /// <summary>نام صاحب امضای تحویل.</summary>
+    [MaxLength(200)] public string? DeliverySignatureSignerName { get; set; }
+
+    /// <summary>snapshot اطلاعات تحویل در لحظهٔ امضا (برای اثبات، بدون وابستگی به تغییرات بعدی).</summary>
+    public string? DeliverySignatureDeviceSummary { get; set; }
+
+    /// <summary>زمان ثبت امضای تحویل.</summary>
+    public DateTime? DeliverySignatureSignedAt { get; set; }
+
     public List<TransactionLine> Lines { get; set; } = new();
     public List<Cheque> Cheques { get; set; } = new();
     public List<InstallmentLine> Installments { get; set; } = new();

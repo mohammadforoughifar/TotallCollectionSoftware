@@ -208,6 +208,31 @@ class CostingMathTests(unittest.TestCase):
         self.assertEqual(unit, Decimal(100))
         self.assertFalse(estimated)
 
+    def test_new_invoice_lines_consume_in_creation_order(self):
+        # دو سطر تازهٔ یک فاکتور با همان شناسهٔ موقت منفی فرم: سطر نخست باید نخست
+        # از لایهٔ ارزان‌تر مصرف کند (همان ترتیبی که سرور با شناسهٔ سطر رعایت می‌کند).
+        moves = [
+            (1, "Purchase", Decimal(10), Decimal(100), None, False),
+            (2, "Purchase", Decimal(10), Decimal(200), None, False),
+            (-1_000_001, "Sale", Decimal(8), Decimal(0), None, False),
+            (-1_000_002, "Sale", Decimal(8), Decimal(0), None, False),
+        ]
+        result = layers_compute(moves, {-1_000_001, -1_000_002}, "FIFO", Decimal(0))
+        self.assertEqual(result[-1_000_001][0], Decimal(100))
+        self.assertEqual(result[-1_000_002][0], Decimal(175))
+
+    def test_reversed_new_line_order_would_swap_the_line_profits(self):
+        # همان دو سطر اگر برعکس مصرف شوند، سود هر سطر جابه‌جا می‌شود (جمع سند ثابت می‌ماند).
+        moves = [
+            (1, "Purchase", Decimal(10), Decimal(100), None, False),
+            (2, "Purchase", Decimal(10), Decimal(200), None, False),
+            (-1_000_002, "Sale", Decimal(8), Decimal(0), None, False),
+            (-1_000_001, "Sale", Decimal(8), Decimal(0), None, False),
+        ]
+        result = layers_compute(moves, {-1_000_001, -1_000_002}, "FIFO", Decimal(0))
+        self.assertEqual(result[-1_000_001][0], Decimal(175))
+        self.assertEqual(result[-1_000_002][0], Decimal(100))
+
     def test_opening_balance_resets_basis(self):
         moves = [
             (1, "Purchase", Decimal(10), Decimal(100), None, False),

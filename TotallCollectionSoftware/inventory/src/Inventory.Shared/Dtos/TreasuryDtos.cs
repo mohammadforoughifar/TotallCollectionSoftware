@@ -337,6 +337,21 @@ public class TrsCheque
     public string? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
 
+    /// <summary>
+    /// منبع ثبت چک: خود دفتر چک خزانه، یا چک وابسته به فاکتور خرید/فروش.
+    /// دفتر جامع اسناد هر دو منبع را نشان می‌دهد و عملیات چک فقط روی چک‌های خزانه مجاز است.
+    /// </summary>
+    public ChequeSource Source { get; set; } = ChequeSource.Treasury;
+
+    /// <summary>چک اول دوره (ماندهٔ افتتاحیه) — در دفترها با نشان جداگانه نمایش داده می‌شود.</summary>
+    public bool IsOpening { get; set; }
+
+    /// <summary>شماره فاکتوری که این چک بابت آن ثبت شده است (فقط برای چک‌های فاکتور).</summary>
+    public string? OrderNumber { get; set; }
+
+    /// <summary>شناسهٔ سند فاکتور (فقط برای چک‌های فاکتور).</summary>
+    public int? OrderTransactionId { get; set; }
+
     /// <summary>تاریخچه عملیات انجام‌شده روی چک</summary>
     public List<TrsChequeAction> Actions { get; set; } = new();
 

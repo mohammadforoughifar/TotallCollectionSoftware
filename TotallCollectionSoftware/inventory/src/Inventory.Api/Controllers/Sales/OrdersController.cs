@@ -522,6 +522,15 @@ public class OrdersController : ApiControllerBase
         return Ok(revealProfit ? saved : RemoveSaleProfit(saved));
     }
 
+    /// <summary>ثبت تحویل فاکتور فروش به مشتری همراه امضای الکترونیکی (الزامی).</summary>
+    [HttpPost("{id:int}/deliver")]
+    public async Task<ActionResult<Order>> Deliver(int id, [FromBody] OrderDeliveryCommand cmd)
+    {
+        if (cmd is null) return BadRequest(new { message = "اطلاعات تحویل ارسال نشده است." });
+        var order = await _service.DeliverOrderAsync(id, cmd, CurrentActor);
+        return Ok(await ProtectSaleProfitAsync(order));
+    }
+
     /// <summary>تطبیق صریح گردش نقدی یک فاکتور قدیمی با سند دستی یا تأیید نبود آن.</summary>
     [HttpPost("{id:int}/cash-reconciliation")]
     public async Task<IActionResult> ReconcileCash(int id, [FromBody] ShopCashReconciliationCommand cmd)

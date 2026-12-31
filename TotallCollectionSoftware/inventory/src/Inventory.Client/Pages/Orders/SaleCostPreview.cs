@@ -151,7 +151,10 @@ public sealed class SaleCostPreview
             .Append(new UnsavedLine(lineId, productId, quantity))
             .GroupBy(x => x.LineId)
             .Select(g => g.Last())
-            .OrderBy(x => x.LineId)
+            // شناسهٔ موقت سطرهای فرم نزولی است (هر سطر تازه یک عدد کمتر می‌گیرد)، پس ترتیب
+            // نزولی همان ترتیب ساخت سطرهاست — همان ترتیبی که سرور با شناسهٔ سطر رعایت می‌کند.
+            // سطر جاری هم در همین ترتیب می‌نشیند، نه به‌انتهای صف؛ وگرنه سطرهای میانی جابه‌جا می‌شوند.
+            .OrderByDescending(x => x.LineId)
             .Take(MaxUnsavedMoves + 1)
             .ToList();
         var signature = string.Join('|', rows.Select(x => $"{x.LineId}:{x.Quantity}"));
