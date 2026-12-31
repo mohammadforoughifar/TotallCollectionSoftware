@@ -45,7 +45,7 @@ public class ShopExpenseChequeService
             throw new InvalidOperationException("روش، حساب یا تاریخ پرداخت معتبر نیست.");
 
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-        var prior = await _db.Expenses.IgnoreQueryFilters().Include(e => e.ReplacementVoucher)
+        var prior = await _db.Expenses.IgnoreQueryFilters().Include(e => e.ReplacementVoucher).Include(e => e.PaymentVoucher)
             .FirstOrDefaultAsync(e => e.ReplacementOperationId == cmd.OperationId);
         if (prior is not null)
         {
@@ -56,9 +56,9 @@ public class ShopExpenseChequeService
             return;
         }
 
-        var expense = await _db.Expenses.FirstOrDefaultAsync(e => e.Id == expenseId)
+        var expense = await _db.Expenses.Include(e => e.PaymentVoucher).FirstOrDefaultAsync(e => e.Id == expenseId)
             ?? throw new InvalidOperationException("سند هزینه یافت نشد.");
-        var cheques = await _db.ShopExpenseCheques.AsNoTracking().Include(c => c.Expense)
+        var cheques = await _db.ShopExpenseCheques.AsNoTracking().Include(c => c.Expense).ThenInclude(e => e.PaymentVoucher).ThenInclude(v => v!.Lines)
             .Include(c => c.SettlementVoucher).ThenInclude(v => v!.Lines)
             .Where(c => c.ExpenseId == expense.Id).ToListAsync();
         foreach (var cheque in cheques) ShopExpenseChequeIntegrity.Validate(cheque);
@@ -73,14 +73,19 @@ public class ShopExpenseChequeService
             : account.Kind is TreasuryAccountKind.Bank or TreasuryAccountKind.Pos;
         if (!validKind) throw new InvalidOperationException("نوع حساب با روش پرداخت مطابقت ندارد.");
         await SaleChequeTreasuryGuard.VerifyCompanyOwnershipAsync(_db, account, expense.CompanyId);
-        await TreasuryBalanceCalculator.EnsureAvailableOnAndAfterAsync(_db, account.Id, cmd.Date.Date, expense.Amount);
+        // پرداخت جایگزین فقط بخش چکِ برگشتی را جبران می‌کند؛ بخش نقدی/کارتِ هزینهٔ ترکیبی
+        // قبلاً از حساب کسر شده و نباید دوباره پرداخت شود (هزینهٔ چکی قدیمی: کل مبلغ).
+        var unpaid = expense.Amount - (expense.PaymentVoucher?.TotalAmount ?? 0m);
+        if (unpaid <= 0m)
+            throw new InvalidOperationException("بخش پرداخت‌نشده‌ای برای پرداخت جایگزین وجود ندارد.");
+        await TreasuryBalanceCalculator.EnsureAvailableOnAndAfterAsync(_db, account.Id, cmd.Date.Date, unpaid);
         var no = (await _db.TrsVouchers.IgnoreQueryFilters().Where(v => v.Kind == TreasuryKind.Payment).Select(v => (int?)v.Number).MaxAsync() ?? 0) + 1;
         var title = $"پرداخت جایگزین هزینه {expense.Number} پس از برگشت چک";
         var method = cmd.PayType == CashType.Cash ? PayMethod.Cash : PayMethod.Card;
         var voucher = new TrsVoucher { CompanyId = expense.CompanyId, Number = no, Kind = TreasuryKind.Payment,
-            Date = cmd.Date.Date, Description = title, Status = TreasuryStatus.Confirmed, TotalAmount = expense.Amount,
-            CashAmount = expense.Amount, CreatedBy = user, ConfirmedBy = user, CreatedAt = DateTime.Now, ConfirmedAt = DateTime.Now,
-            Lines = new() { new TrsVoucherLine { RowNo = 1, TrsAccountId = account.Id, Amount = expense.Amount, Method = method, Description = title } } };
+            Date = cmd.Date.Date, Description = title, Status = TreasuryStatus.Confirmed, TotalAmount = unpaid,
+            CashAmount = unpaid, CreatedBy = user, ConfirmedBy = user, CreatedAt = DateTime.Now, ConfirmedAt = DateTime.Now,
+            Lines = new() { new TrsVoucherLine { RowNo = 1, TrsAccountId = account.Id, Amount = unpaid, Method = method, Description = title } } };
         expense.PayType = cmd.PayType;
         expense.TrsAccountId = account.Id;
         expense.TrsAccountName = account.Name;
@@ -123,15 +128,29 @@ public class ShopExpenseChequeService
             throw new InvalidOperationException(ExpenseChequeDates.DueBeforeHandoverMessage);
         if (routeKind == ExpenseChequeKind.Received && (cmd.SourceChequeId is not > 0 || cmd.IssuingAccountId.HasValue))
             throw new InvalidOperationException("چک دریافتی موجود را انتخاب کنید.");
+        // ---- پرداخت ترکیبی (چک صادره + بخش آنی نقد/کارت) ----
+        // قواعد مبلغ با Inventory.Shared.ExpenseMixedPayment مشترک است؛ مبلغ چک = مبلغ هزینه − بخش آنی.
+        if (cmd.CashAmount < 0 || decimal.Round(cmd.CashAmount, 2) != cmd.CashAmount)
+            throw new InvalidOperationException(ExpenseMixedPayment.CashPartInvalidMessage);
+        if (routeKind == ExpenseChequeKind.Received && cmd.CashAmount != 0m)
+            throw new InvalidOperationException(ExpenseMixedPayment.MixedReceivedMessage);
+        // هزینهٔ تازهٔ ترکیبی: بخش آنی باید بیشتر از صفر و کمتر از مبلغ هزینه باشد.
+        // (صفر = همان پرداخت کامل با چک؛ مسیر قدیمی بدون تغییر.)
+        if (dto.Id == 0 && cmd.CashAmount > 0m)
+        {
+            var mixedError = ExpenseMixedPayment.ValidateAmounts(dto.Amount, cmd.CashAmount);
+            if (mixedError is not null) throw new InvalidOperationException(mixedError);
+        }
 
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var prior = await _db.ShopExpenseCheques.IgnoreQueryFilters().Include(c => c.Expense).FirstOrDefaultAsync(c => c.OperationId == cmd.OperationId);
         if (prior is not null)
         {
             if (prior.CompanyId != _db.ActiveCompanyId || prior.Kind != routeKind || (dto.Id > 0 && prior.ExpenseId != dto.Id) ||
-                prior.Expense.CategoryId != dto.CategoryId || prior.Amount != dto.Amount || prior.Expense.Date.Date != dto.Date.Date ||
+                prior.Expense.CategoryId != dto.CategoryId || prior.Amount != dto.Amount - cmd.CashAmount || prior.Expense.Date.Date != dto.Date.Date ||
                 prior.HandedAt.Date != cmd.HandedAt.Date || prior.Recipient != recipient || prior.Expense.Description != Optional(dto.Description) ||
                 prior.SourceChequeId != cmd.SourceChequeId || prior.IssuingAccountId != cmd.IssuingAccountId ||
+                (cmd.CashAmount > 0m && (prior.Expense.PayType != cmd.CashPayType || prior.Expense.TrsAccountId != cmd.CashTrsAccountId)) ||
                 (routeKind == ExpenseChequeKind.Issued && (prior.Number != cmd.Number.Trim() || prior.DueDate.Date != cmd.DueDate.Date)))
                 throw new InvalidOperationException("شناسه عملیات قبلاً با اطلاعات دیگری استفاده شده است.");
             await transaction.CommitAsync(); return prior.ExpenseId;
@@ -150,17 +169,22 @@ public class ShopExpenseChequeService
         }
         else
         {
-            expense = await _db.Expenses.FirstOrDefaultAsync(e => e.Id == dto.Id)
+            expense = await _db.Expenses.Include(e => e.PaymentVoucher).FirstOrDefaultAsync(e => e.Id == dto.Id)
                 ?? throw new InvalidOperationException("سند هزینه یافت نشد.");
             if (expense.ReplacementVoucherId.HasValue || expense.CompanyId != category.CompanyId || expense.CategoryId != dto.CategoryId || expense.Amount != dto.Amount ||
                 expense.Date.Date != dto.Date.Date || expense.Description != Optional(dto.Description) ||
                 !await _db.ShopExpenseCheques.AnyAsync(c => c.ExpenseId == expense.Id && c.State == ExpenseChequeState.Returned) ||
                 await _db.ShopExpenseCheques.AnyAsync(c => c.ExpenseId == expense.Id && c.State != ExpenseChequeState.Returned))
                 throw new InvalidOperationException("فقط برای هزینه دارای چک برگشتی و بدون چک فعال می‌توان چک جایگزین ثبت کرد.");
+            // چک جایگزین فقط بخش چک را جبران می‌کند؛ بخش نقدی/کارت قبلاً از حساب کسر شده است
+            // (برای هزینهٔ چکی قدیمیِ بدون بخش نقدی، این مقدار صفر و چک جایگزین کل مبلغ است).
+            if (cmd.CashAmount != (expense.PaymentVoucher?.TotalAmount ?? 0m))
+                throw new InvalidOperationException("مبلغ بخش نقدی با سند هزینه هم‌خوانی ندارد.");
         }
+        var cashAmount = cmd.CashAmount;
         var link = new ShopExpenseCheque { CompanyId = expense.CompanyId, OperationId = cmd.OperationId, ExpenseId = expense.Id,
             Expense = expense, Kind = routeKind, State = ExpenseChequeState.Outstanding, Recipient = recipient,
-            Amount = expense.Amount, HandedAt = cmd.HandedAt.Date, CreatedBy = user };
+            Amount = expense.Amount - cashAmount, HandedAt = cmd.HandedAt.Date, CreatedBy = user };
         if (routeKind == ExpenseChequeKind.Issued)
         {
             var bank = await _db.TrsAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == cmd.IssuingAccountId && a.IsActive && a.Kind == TreasuryAccountKind.Bank)
@@ -198,8 +222,41 @@ public class ShopExpenseChequeService
                 Reason = $"خرج بابت هزینه {expense.Number}" });
             cheque.Status = ChequeStatus.Endorsed;
         }
+        // ---- بخش آنی پرداخت ترکیبی: سند پرداخت قطعی هم‌زمان با ثبت هزینه (مثل هزینهٔ عادی) ----
+        Inventory.Api.Data.TrsAccount? cashAccount = null;
+        if (cashAmount > 0m)
+        {
+            if (cmd.CashPayType is not (CashType.Cash or CashType.CardReader or CashType.CardTransfer) || cmd.CashTrsAccountId is not > 0)
+                throw new InvalidOperationException("روش و حساب بخش نقدی/کارت را انتخاب کنید.");
+            cashAccount = await _db.TrsAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == cmd.CashTrsAccountId!.Value && a.IsActive)
+                ?? throw new InvalidOperationException("حساب بخش نقدی/کارت فعال نیست یا یافت نشد.");
+            var validCashKind = cmd.CashPayType == CashType.Cash
+                ? cashAccount.Kind is TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash
+                : cashAccount.Kind is TreasuryAccountKind.Bank or TreasuryAccountKind.Pos;
+            if (!validCashKind) throw new InvalidOperationException("نوع حساب با روش بخش نقدی/کارت مطابقت ندارد.");
+            await SaleChequeTreasuryGuard.VerifyCompanyOwnershipAsync(_db, cashAccount, expense.CompanyId);
+            // کنترل موجودی تاریخ‌دار پیش از درج بدهی تازه (همان قاعدهٔ هزینهٔ عادی/پرداخت جایگزین).
+            await TreasuryBalanceCalculator.EnsureAvailableOnAndAfterAsync(_db, cashAccount.Id, expense.Date.Date, cashAmount);
+        }
+
         _db.ShopExpenseCheques.Add(link);
+        if (cashAccount is not null)
+        {
+            var no = (await _db.TrsVouchers.IgnoreQueryFilters().Where(v => v.Kind == TreasuryKind.Payment).Select(v => (int?)v.Number).MaxAsync() ?? 0) + 1;
+            var cashTitle = $"بخش نقدی هزینه {expense.Number}";
+            var cashMethod = cmd.CashPayType == CashType.Cash ? PayMethod.Cash : PayMethod.Card;
+            expense.PaymentVoucher = new TrsVoucher { CompanyId = expense.CompanyId, Number = no, Kind = TreasuryKind.Payment,
+                Date = expense.Date.Date, Description = cashTitle, Status = TreasuryStatus.Confirmed, TotalAmount = cashAmount,
+                CashAmount = cashAmount, CreatedBy = user, ConfirmedBy = user, CreatedAt = DateTime.Now, ConfirmedAt = DateTime.Now,
+                Lines = new() { new TrsVoucherLine { RowNo = 1, TrsAccountId = cashAccount.Id, Amount = cashAmount, Method = cashMethod, Description = cashTitle } } };
+            expense.PayType = cmd.CashPayType;
+            expense.TrsAccountId = cashAccount.Id;
+            expense.TrsAccountName = cashAccount.Name;
+        }
         await _db.SaveChangesAsync();
+        // بدهی تازهٔ بخش نقدی همین حالا در تراکنش است؛ ماندهٔ روزهای بعدی با مبلغ صفر سنجیده می‌شود.
+        if (cashAccount is not null)
+            await TreasuryBalanceCalculator.EnsureAvailableOnAndAfterAsync(_db, cashAccount.Id, expense.Date.Date, 0m);
         await transaction.CommitAsync();
         return expense.Id;
     }

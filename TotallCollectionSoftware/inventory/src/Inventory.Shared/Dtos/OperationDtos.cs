@@ -793,6 +793,10 @@ public class ExpenseDto
 
     public string? Description { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>بخش پرداخت‌شدهٔ آنی (نقد/کارت) در هزینهٔ ترکیبی چک+نقد؛ صفر برای پرداخت کامل با چک.</summary>
+    public decimal CashAmount { get; set; }
+
     /// <summary>سوابق چک پرداخت هزینه؛ خالی برای پرداخت‌های غیرچکی و اسناد قدیمی.</summary>
     public List<ExpenseChequeDto> Cheques { get; set; } = new();
 }

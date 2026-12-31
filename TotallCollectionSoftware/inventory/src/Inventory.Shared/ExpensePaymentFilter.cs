@@ -12,6 +12,8 @@ public static class ExpensePaymentFilter
     public static string Name(ExpenseDto row) => Key(row) switch
     {
         "cash" => "وجه نقد", "pos" => "کارت‌خوان", "transfer" => "کارت به کارت",
-        "issued" => "چک صادره", "received" => "خرج چک دریافتی", _ => "—"
+        // هزینهٔ ترکیبی: بخش چک + بخش نقدی — فیلترها زیر همان «چک صادره» می‌مانند.
+        "issued" => row.CashAmount > 0 ? "ترکیبی (چک + نقد)" : "چک صادره",
+        "received" => "خرج چک دریافتی", _ => "—"
     };
 }

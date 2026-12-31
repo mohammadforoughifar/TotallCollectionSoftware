@@ -137,7 +137,11 @@
                                 <td><span class="badge badge-soft-warning">@e.CategoryName</span></td>
                                 <td>@(e.Payee ?? "—")</td>
                                 <td>
-                                    @if (e.Cheques.Count > 0) { <span class="badge badge-pay-cheque fs-8">@ChequeSummary(e)</span> }
+                                    @if (e.Cheques.Count > 0)
+                                    {
+                                        <span class="badge badge-pay-cheque fs-8">@ChequeSummary(e)</span>
+                                        @if (e.CashAmount > 0) { <span class="badge badge-pay-cash fs-8">@PayTypeName(e.PayType) @e.CashAmount.Money() ریال</span> }
+                                    }
                                     else { @PayTypeBadge(e.PayType)@(string.IsNullOrWhiteSpace(e.TrsAccountName) ? "" : $" ({e.TrsAccountName})") }
                                 </td>
                                 <td class="text-start num fw-700 text-danger">@e.Amount.Money()</td>
@@ -179,7 +183,11 @@
                                 <div class="fs-8 text-muted">مبلغ</div>
                                 <div class="num fw-800 text-danger">@e.Amount.Money()</div>
                                 <div class="mt-1">
-                                    @if (e.Cheques.Count > 0) { <span class="badge badge-pay-cheque fs-8">@ChequeSummary(e)</span> }
+                                    @if (e.Cheques.Count > 0)
+                                    {
+                                        <span class="badge badge-pay-cheque fs-8">@ChequeSummary(e)</span>
+                                        @if (e.CashAmount > 0) { <span class="badge badge-pay-cash fs-8">@PayTypeName(e.PayType) @e.CashAmount.Money() ریال</span> }
+                                    }
                                     else { @PayTypeBadge(e.PayType)@(string.IsNullOrWhiteSpace(e.TrsAccountName) ? "" : $" — {e.TrsAccountName}") }
                                 </div>
                             </div>
@@ -259,6 +267,10 @@
                     {
                         <div class="form-check"><input class="form-check-input" type="radio" name="expPay" id="epIssued" checked="@(paymentMode == "issued")" @onchange='() => PrepareMode("issued")' /><label class="form-check-label" for="epIssued">چک صادره</label></div>
                         <div class="form-check"><input class="form-check-input" type="radio" name="expPay" id="epReceived" checked="@(paymentMode == "received")" @onchange='() => PrepareMode("received")' /><label class="form-check-label" for="epReceived">خرج چک دریافتی</label></div>
+                        @if (form.Id == 0)
+                        {
+                            <div class="form-check"><input class="form-check-input" type="radio" name="expPay" id="epMixed" checked="@(paymentMode == "mixed")" @onchange='() => PrepareMode("mixed")' /><label class="form-check-label" for="epMixed">ترکیبی (چک + نقد)</label></div>
+                        }
                     }
                 </div>
             </div>
@@ -285,7 +297,9 @@
             @if (replacement && paymentMode == "ordinary")
             {
                 <div class="col-md-6"><label class="form-label">تاریخ پرداخت جایگزین *</label><DatePicker @bind-Value="replacementDate" /></div>
-                <div class="col-12"><div class="alert alert-light border mb-0 py-2 fs-8">پرداخت کامل از حساب انتخاب‌شده ثبت می‌شود؛ سابقه چک‌های برگشتی حفظ خواهد شد.</div></div>
+                <div class="col-12"><div class="alert alert-light border mb-0 py-2 fs-8">@(form.CashAmount > 0
+                    ? $"پرداخت جایگزین فقط بخش چک برگشتی است: {(form.Amount - form.CashAmount).Money()} ریال از حساب انتخاب‌شده کسر می‌شود؛ بخش نقدی پرداخت‌شده دست‌نخورده می‌ماند."
+                    : "پرداخت کامل از حساب انتخاب‌شده ثبت می‌شود؛ سابقه چک‌های برگشتی حفظ خواهد شد.")</div></div>
             }
             @if (paymentMode == "issued")
             {
@@ -307,6 +321,66 @@
             {
                 <div class="col-12"><label class="form-label">چک دریافتی در دست فروشگاه *</label><select class="form-select" @bind="sourceChequeId"><option value="0">— انتخاب چک —</option>@foreach (var c in receivedCheques) { <option value="@c.Id">@c.Number — @c.PartyName — @c.Amount.MoneyExact() ریال — @c.DueDate.ToFa()</option> }</select><small class="text-muted">مبلغ چک باید دقیقاً برابر مبلغ هزینه باشد و تا تعیین وضعیت دوباره قابل خرج یا وصول نیست.</small></div>
             }
+            @if (paymentMode == "mixed")
+            {
+                <div class="col-12"><div class="alert alert-light border py-2 fs-8 mb-0">مبلغ هزینه بین دو بخش تقسیم می‌شود: بخش نقدی/کارت هم‌اکنون از حساب انتخابی کسر می‌شود و بخش چک با ثبت پاس‌شدن از بانک صادرکننده کسر خواهد شد.</div></div>
+                <div class="col-md-6">
+                    <label class="form-label">مبلغ بخش نقدی/کارت (ریال) <span class="text-danger">*</span></label>
+                    <input class="form-control num" value="@mixedCashText"
+                           @oninput="@(e => mixedCashText = Fa.FormatTyping(e.Value?.ToString()))" inputmode="numeric" dir="ltr" />
+                    <div class="form-text">@(MixedTotal > 0
+                        ? $"مبلغ چک: {MixedCheque.Money()} ریال از {MixedTotal.Money()} ریال مبلغ هزینه."
+                        : "ابتدا مبلغ هزینه را وارد کنید.")</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label d-block">روش بخش نقدی/کارت</label>
+                    <div class="d-flex flex-wrap gap-3 pt-1">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="expMixPay" id="epMixCash"
+                                   checked="@(mixedCashPayType == CashType.Cash)" @onchange="@(() => SelectMixedCashType(CashType.Cash))" />
+                            <label class="form-check-label" for="epMixCash">وجه نقد</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="expMixPay" id="epMixPos"
+                                   checked="@(mixedCashPayType == CashType.CardReader)" @onchange="@(() => SelectMixedCashType(CashType.CardReader))" />
+                            <label class="form-check-label" for="epMixPos">کارت‌خوان</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="expMixPay" id="epMixC2C"
+                                   checked="@(mixedCashPayType == CashType.CardTransfer)" @onchange="@(() => SelectMixedCashType(CashType.CardTransfer))" />
+                            <label class="form-check-label" for="epMixC2C">کارت به کارت</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">حساب بخش نقدی/کارت <span class="text-danger">*</span></label>
+                    <div class="input-group">
+                        <select class="form-select" value="@mixedCashAccountId" @onchange="OnMixedCashAccount">
+                            <option value="0">— انتخاب حساب —</option>
+                            @foreach (var a in MixedAccounts)
+                            {
+                                <option value="@a.Id">@a.DisplayName</option>
+                            }
+                        </select>
+                        <button type="button" class="btn btn-outline-primary" title="تعریف حساب جدید"
+                                @onclick="OpenQuickBankMixedCash">
+                            <i class="bi bi-plus-lg ms-1"></i> تعریف حساب
+                        </button>
+                    </div>
+                    <div class="form-text">مبلغ بخش نقدی/کارت از موجودی همین حساب کسر می‌شود.</div>
+                </div>
+                <div class="col-md-6"><label class="form-label">بانک چک صادره <span class="text-danger">*</span></label><div class="input-group"><select class="form-select" @bind="issuedBankId"><option value="0">— انتخاب بانک —</option>@foreach (var a in chequeBanks) { <option value="@a.Id">@a.DisplayName</option> }</select><button type="button" class="btn btn-outline-primary" title="افزودن بانک" @onclick="() => OpenQuickBank(TreasuryAccountKind.Bank)"><i class="bi bi-plus-lg"></i></button></div></div>
+                <div class="col-md-6"><label class="form-label">شماره چک <span class="text-danger">*</span></label><input class="form-control" maxlength="50" @bind="chequeNumber" /></div>
+                <div class="col-md-6">
+                    <label class="form-label">سررسید چک <span class="text-danger">*</span></label>
+                    @* همان قاعدهٔ چک صادره: سررسید کوتاه‌ترین مهلت پرداخت است و پیش از تحویل معنا ندارد. *@
+                    <DatePicker @bind-Value="chequeDue" MinDate="@HandedAtDate" BlockedTitle="@BlockedDueTitle" CssClass="@MixedDueCss" />
+                    @if (MixedDueBeforeHandover)
+                    {
+                        <div class="invalid-feedback d-block" data-expense-mixed-due-warning>@ExpenseChequeDates.DueBeforeHandoverMessage</div>
+                    }
+                </div>
+            }
             @if (paymentMode != "ordinary")
             {
                 <div class="col-md-6">
@@ -324,7 +398,11 @@
                         </div>
                     }
                 </div>
-                <div class="col-12"><div class="alert alert-light border mb-0 py-2 fs-8">@(paymentMode == "issued" ? "بانک فقط هنگام ثبت پاس‌شدن کسر می‌شود." : "پاس چک نزد گیرنده، بدون ثبت ورود وجه به بانک فروشگاه، تسویه فاکتور مبدأ را ثبت می‌کند.")</div></div>
+                <div class="col-12"><div class="alert alert-light border mb-0 py-2 fs-8">@(paymentMode == "mixed"
+                    ? "بخش نقدی/کارت هم‌اکنون از حساب کسر می‌شود؛ بخش چک هنگام ثبت پاس‌شدن از بانک صادرکننده کسر می‌شود."
+                    : paymentMode == "issued"
+                    ? "بانک فقط هنگام ثبت پاس‌شدن کسر می‌شود."
+                    : "پاس چک نزد گیرنده، بدون ثبت ورود وجه به بانک فروشگاه، تسویه فاکتور مبدأ را ثبت می‌کند.")</div></div>
             }
             <div class="col-md-6">
                 <label class="form-label">دریافت‌کننده / طرف هزینه @(paymentMode != "ordinary" ? "*" : "")</label>
@@ -386,6 +464,10 @@
                 <div class="col-6 col-md-3">نوع هزینه: <b>@chequeDetail.CategoryName</b></div>
                 <div class="col-6 col-md-3">مبلغ: <b class="num">@chequeDetail.Amount.MoneyExact()</b> ریال</div>
                 <div class="col-12">دریافت‌کننده: @(chequeDetail.Payee ?? "—") | توضیحات: @(chequeDetail.Description ?? "—")</div>
+                @if (chequeDetail.CashAmount > 0)
+                {
+                    <div class="col-12 fs-8">بخش نقدی/کارت: <b class="num">@chequeDetail.CashAmount.Money() ریال</b> — @PayTypeName(chequeDetail.PayType) از @(chequeDetail.TrsAccountName ?? "—")</div>
+                }
             </div>
             <div class="mb-3">
                 <label class="form-label">رسید هزینه (اختیاری)</label>
@@ -523,6 +605,45 @@
     private int issuedBankId, sourceChequeId;
     private DateTime? chequeDue, handedAt, statusDate, replacementDate;
 
+    // ---------- پرداخت ترکیبی (چک صادره + بخش آنی نقد/کارت) ----------
+    private string mixedCashText = "";
+    private CashType mixedCashPayType = CashType.Cash;
+    private int mixedCashAccountId;
+    private bool quickBankForMixedCash;
+
+    /// <summary>مبلغ بخش آنی (نقد/کارت) پرداخت ترکیبی؛ تجزیه با Fa.ParseDecimal ارقام فارسی را هم می‌پذیرد.</summary>
+    private decimal MixedCash => Fa.ParseDecimal(mixedCashText);
+
+    /// <summary>مبلغ کل هزینه از فیلد زندهٔ مبلغ (form.Amount تا لحظهٔ ذخیره به‌روز نمی‌شود).</summary>
+    private decimal MixedTotal => Fa.ParseDecimal(fAmount);
+
+    /// <summary>مبلغ چک ترکیبی = مبلغ هزینه − بخش آنی (قاعدهٔ مشترک Inventory.Shared.ExpenseMixedPayment).</summary>
+    private decimal MixedCheque => Math.Max(0m, MixedTotal - MixedCash);
+
+    private List<TrsAccount> MixedAccounts => AccountsForPayType(mixedCashPayType);
+
+    /// <summary>سررسید چک ترکیبی پیش از تحویل است؟ (معادل قاعدهٔ چک صادره، برای حالت ترکیبی)</summary>
+    private bool MixedDueBeforeHandover => paymentMode == "mixed" && ExpenseChequeDates.DueIsBeforeHandover(chequeDue, handedAt);
+
+    /// <summary>قاب قرمز فیلد سررسید ترکیبی وقتی نامعتبر است.</summary>
+    private string MixedDueCss => MixedDueBeforeHandover ? "is-invalid" : "";
+
+    private void SelectMixedCashType(CashType payType)
+    {
+        mixedCashPayType = payType;
+        mixedCashAccountId = 0;
+    }
+
+    private void OnMixedCashAccount(ChangeEventArgs e)
+        => mixedCashAccountId = int.TryParse(e.Value?.ToString(), out var v) && v > 0 ? v : 0;
+
+    private void OpenQuickBankMixedCash()
+    {
+        quickBankForMixedCash = true;
+        quickBankKind = mixedCashPayType == CashType.Cash ? TreasuryAccountKind.Cash : TreasuryAccountKind.Bank;
+        showQuickBank = true;
+    }
+
     /// <summary>تاریخ تحویل به‌صورت تاریخِ خالص — کمینهٔ مجاز سررسید همین است.</summary>
     private DateTime? HandedAtDate => handedAt?.Date;
 
@@ -587,12 +708,13 @@
         paymentMode = mode;
         // اگر کاربر قبلاً سررسید را عقب‌تر از تحویل گذاشته بود، با ورود به حالت چک صادره
         // سررسید به تحویل کشیده می‌شود تا فرم از اول با تاریخ نامعتبر شروع نشود.
-        if (mode == "issued" && chequeDue.HasValue && handedAt.HasValue && chequeDue.Value.Date < handedAt.Value.Date)
+        if ((mode == "issued" || mode == "mixed") && chequeDue.HasValue && handedAt.HasValue && chequeDue.Value.Date < handedAt.Value.Date)
             chequeDue = handedAt;
         try
         {
-            if (mode == "issued") chequeBanks = await ExpenseSvc.GetChequeBanksAsync();
+            if (mode == "issued" || mode == "mixed") chequeBanks = await ExpenseSvc.GetChequeBanksAsync();
             if (mode == "received") receivedCheques = await ExpenseSvc.GetAvailableReceivedChequesAsync();
+            if (mode == "mixed") { mixedCashText = ""; mixedCashPayType = CashType.Cash; mixedCashAccountId = 0; }
         }
         catch (Exception ex) { Toast.Error(ex.Message); }
     }
@@ -600,7 +722,8 @@
     {
         payeeSuggestions.Clear(); payeeSearchVersion++; payeeSelectedIndex = -1;
         form = new ExpenseDto { Id = expense.Id, Number = expense.Number, CategoryId = expense.CategoryId,
-            Amount = expense.Amount, Date = expense.Date, Payee = expense.Payee, Description = expense.Description };
+            Amount = expense.Amount, Date = expense.Date, Payee = expense.Payee, Description = expense.Description,
+            CashAmount = expense.CashAmount };
         catIdStr = expense.CategoryId.ToString(); fAmount = Fa.FormatTyping(expense.Amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
         expDate = expense.Date; ResetChequeDates(); replacementDate = DateTime.Today;
         chequeOperation = Guid.NewGuid(); replacement = true; chequeDetail = null; showForm = true;
@@ -657,7 +780,9 @@
         else if (NewExpense) OpenNew();
     }
 
-    private List<TrsAccount> AccountsForPayType() => form.PayType switch
+    private List<TrsAccount> AccountsForPayType() => AccountsForPayType(form.PayType);
+
+    private List<TrsAccount> AccountsForPayType(CashType payType) => payType switch
     {
         CashType.Cash => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Cash or TreasuryAccountKind.PettyCash).ToList(),
         CashType.CardReader => bankAccounts.Where(a => a.Kind is TreasuryAccountKind.Pos or TreasuryAccountKind.Bank).ToList(),
@@ -673,6 +798,7 @@
 
     private void OpenQuickBank(TreasuryAccountKind kind)
     {
+        quickBankForMixedCash = false;
         quickBankKind = kind;
         showQuickBank = true;
     }
@@ -680,6 +806,17 @@
     private async Task OnQuickBankCreated(TrsAccount acc)
     {
         try { bankAccounts = await AccountSvc.GetAllAsync(true); } catch { }
+        if (quickBankForMixedCash)
+        {
+            mixedCashAccountId = acc.Id;
+            return;
+        }
+        if (paymentMode == "mixed" && quickBankKind == TreasuryAccountKind.Bank)
+        {
+            // بانک تازه از بخش چکِ حالت ترکیبی ساخته شده است.
+            try { chequeBanks = await ExpenseSvc.GetChequeBanksAsync(); issuedBankId = acc.Id; } catch (Exception ex) { Toast.Error(ex.Message); }
+            return;
+        }
         form.TrsAccountId = acc.Id;
         form.TrsAccountName = acc.DisplayName;
         if (paymentMode == "issued")
@@ -786,6 +923,14 @@
 
     private Task ClearFilterCategory() => OnCatFilter(new ChangeEventArgs { Value = "0" });
     private async Task GoToPage(int p) { page = p; await Load(); }
+
+    /// <summary>نام فارسی روش پرداخت آنی — برای نشان بخش نقدی/کارت هزینهٔ ترکیبی.</summary>
+    private static string PayTypeName(CashType t) => t switch
+    {
+        CashType.CardReader => "کارت‌خوان",
+        CashType.CardTransfer => "کارت به کارت",
+        _ => "وجه نقد"
+    };
 
     private RenderFragment PayTypeBadge(CashType t) => t switch
     {
@@ -974,6 +1119,31 @@
                 if (form.TrsAccountId is not > 0)
                     throw new InvalidOperationException("صندوق/بانک پرداخت را انتخاب کنید؛ مبلغ هزینه از موجودی همان حساب کسر می‌شود.");
                 form = await ExpenseSvc.SaveExpenseAsync(form);
+            }
+            else if (paymentMode == "mixed")
+            {
+                // پرداخت ترکیبی: بخش نقدی/کارت هم‌اکنون از حساب کسر می‌شود و باقی با چک صادره.
+                // قواعد مبلغ با سرور مشترک است (Inventory.Shared.ExpenseMixedPayment).
+                var mixedError = ExpenseMixedPayment.ValidateAmounts(form.Amount, MixedCash);
+                if (mixedError is not null) throw new InvalidOperationException(mixedError);
+                if (mixedCashAccountId <= 0)
+                    throw new InvalidOperationException("حساب بخش نقدی/کارت را انتخاب کنید؛ این بخش هم‌اکنون از حساب کسر می‌شود.");
+                if (string.IsNullOrWhiteSpace(form.Payee) || !handedAt.HasValue)
+                    throw new InvalidOperationException("دریافت‌کننده و تاریخ تحویل چک را وارد کنید.");
+                if (issuedBankId <= 0 || string.IsNullOrWhiteSpace(chequeNumber) || !chequeDue.HasValue)
+                    throw new InvalidOperationException("بانک، شماره و سررسید چک صادره را وارد کنید.");
+                if (ExpenseChequeDates.DueIsBeforeHandover(chequeDue, handedAt))
+                    throw new InvalidOperationException(ExpenseChequeDates.DueBeforeHandoverMessage);
+                if (ExpenseChequeDates.HandoverIsBeforeExpense(handedAt, form.Date))
+                    throw new InvalidOperationException(ExpenseChequeDates.HandoverBeforeExpenseMessage);
+                var created = await ExpenseSvc.CreateChequeExpenseAsync(new ExpenseChequeCreateCommand
+                {
+                    OperationId = chequeOperation, Kind = ExpenseChequeKind.Issued,
+                    Expense = form, Recipient = form.Payee, HandedAt = handedAt.Value,
+                    IssuingAccountId = issuedBankId, Number = chequeNumber, DueDate = chequeDue ?? default,
+                    CashAmount = MixedCash, CashPayType = mixedCashPayType, CashTrsAccountId = mixedCashAccountId
+                });
+                form.Id = created.Id;
             }
             else
             {

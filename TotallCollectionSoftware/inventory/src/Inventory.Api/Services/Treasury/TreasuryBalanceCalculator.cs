@@ -45,7 +45,7 @@ public static class TreasuryBalanceCalculator
         var cheques = await db.TrsCheques.IgnoreQueryFilters().AsNoTracking()
             .Where(c => c.Status == ChequeStatus.Cleared && c.TrsAccountId != null && ids.Contains(c.TrsAccountId.Value))
             .Select(c => new { AccountId = c.TrsAccountId!.Value, c.Kind, c.CompanyId, c.Amount }).ToListAsync();
-        var expenseCheques = await db.ShopExpenseCheques.IgnoreQueryFilters().AsNoTracking().Include(c => c.Expense)
+        var expenseCheques = await db.ShopExpenseCheques.IgnoreQueryFilters().AsNoTracking().Include(c => c.Expense).ThenInclude(e => e.PaymentVoucher).ThenInclude(v => v!.Lines)
             .Include(c => c.SettlementVoucher).ThenInclude(v => v!.Lines)
             .Where(c => c.IssuingAccountId.HasValue && ids.Contains(c.IssuingAccountId.Value)).ToListAsync();
         foreach (var cheque in expenseCheques) ShopExpenseChequeIntegrity.Validate(cheque);
