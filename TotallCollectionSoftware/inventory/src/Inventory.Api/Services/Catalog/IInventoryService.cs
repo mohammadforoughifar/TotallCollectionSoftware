@@ -1,5 +1,6 @@
 using Inventory.Shared;
 using Inventory.Shared.Dtos;
+using Inventory.Shared.Dtos.Moadian;
 
 namespace Inventory.Api.Services;
 
@@ -52,6 +53,9 @@ public interface IInventoryService
     /// <summary>فهرست کالاها با فیلتر گروه (همراه زیرگروه‌ها)، جستجو، انبار و نقطه سفارش.</summary>
     Task<PagedResult<Product>> GetProductsAsync(string? search, bool belowReorderOnly, int page, int pageSize, int? warehouseId = null, int? categoryId = null);
     Task<List<LookupItem>> GetProductLookupsAsync(Paging.Request? pagination = null);
+
+    /// <summary>جست‌وجوی سریع کدهای مؤدیان (واحد سنجش یا کالا/خدمت) برای فرم کالا.</summary>
+    Task<List<MoadianCodeLookupItem>> SearchMoadianCodesAsync(string kind, string? query, int take = 40);
     Task<Product?> GetProductAsync(int id);
     Task<Product> SaveProductAsync(Product dto);
     Task DeleteProductAsync(int id);

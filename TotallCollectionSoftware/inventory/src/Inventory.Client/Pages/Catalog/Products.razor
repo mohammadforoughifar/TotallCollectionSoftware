@@ -422,15 +422,23 @@
             <div class="pf-sec"><span>سایر</span></div>
             <div class="pf-row">
                 <div class="pf-field">
-                    <label class="form-label">شناسهٔ کالا/خدمت مؤدیان (IRC)</label>
+                    <label class="form-label">
+                        شناسهٔ کالا/خدمت مؤدیان (IRC)
+                        <a href="javascript:void(0)" class="ms-1 fs-8" @onclick="OpenGoodsCodePicker"><i class="bi bi-search"></i> جست‌وجوی کد مؤدیان</a>
+                    </label>
                     <input class="form-control font-monospace" @bind="form.TaxCode" dir="ltr" maxlength="20" placeholder="۱۳ رقمی" />
                     <div class="fs-8 text-muted mt-1">اگر شرکت به سامانهٔ مؤدیان وصل است، این فیلد برای هر کالا الزامی است.</div>
                 </div>
                 <div class="pf-field">
-                    <label class="form-label">کد واحد سنجش مؤدیان (mu)</label>
+                    <label class="form-label">
+                        کد واحد سنجش مؤدیان (mu)
+                        <a href="javascript:void(0)" class="ms-1 fs-8" @onclick="OpenUnitCodePicker"><i class="bi bi-search"></i> جست‌وجوی کد واحد</a>
+                    </label>
                     <input class="form-control font-monospace" @bind="form.TaxUnitCode" dir="ltr" maxlength="20" placeholder="مثلاً 1627" />
                     <div class="fs-8 text-muted mt-1">اگر خالی باشد، از نام واحد کالا در «واحدهای مؤدیان» جست‌وجو می‌شود.</div>
                 </div>
+
+                <MoadianCodePicker Kind="@codePickerKind" @bind-Visible="codePickerOpen" OnPicked="ApplyPickedCode" />
                 @if (!form.IsService)
                 {
                     <div class="pf-field">
@@ -1356,5 +1364,22 @@
     {
         page = p;
         await Load();
+    }
+
+    // ---------- انتخاب سریع کد مؤدیان (واحد سنجش / شناسهٔ کالا-خدمت) ----------
+    private bool codePickerOpen;
+    private string codePickerKind = "goods";
+    private string codePickerField = "irc";   // irc | mu
+
+    private void OpenGoodsCodePicker() { codePickerKind = "goods"; codePickerField = "irc"; codePickerOpen = true; }
+    private void OpenUnitCodePicker() { codePickerKind = "units"; codePickerField = "mu"; codePickerOpen = true; }
+
+    /// <summary>کد انتخاب‌شده از پنجرهٔ جست‌وجو در فیلد مربوطه می‌نشیند.</summary>
+    private void ApplyPickedCode(string code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return;
+        if (codePickerField == "mu") form.TaxUnitCode = code.Trim();
+        else form.TaxCode = code.Trim();
+        StateHasChanged();
     }
 }

@@ -803,6 +803,23 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         }));
     }
 
+    /// <summary>
+    /// هم‌گام‌سازی فهرست کالا/خدمت و واحد سنجش از سامانهٔ مؤدیان (سرویس GET_SERVICE_STUFF_LIST).
+    /// پس از اجرا، فرم کالا کدها را از همین اطلاعات پایه جست‌وجو می‌کند.
+    /// </summary>
+    [HttpPost("codes/sync")]
+    public async Task<ActionResult<MoadianShopResult<MoadianShopStuffSync.SyncResult>>> SyncCodes(
+        [FromQuery] int pages = 3, [FromQuery] int size = 100)
+    {
+        var cpInfo = await CurrentCpInfoAsync();
+        if (cpInfo is null) return NotFound(MoadianShopResult<MoadianShopStuffSync.SyncResult>.Fail("خدمات‌دهندهٔ مؤدیان برای شرکت فعال تعریف نشده است."));
+
+        var result = await MoadianShopStuffSync.SyncAsync(db, cpInfo.Id, pages, size);
+        return Ok(result.Success
+            ? MoadianShopResult<MoadianShopStuffSync.SyncResult>.Ok(result, result.Message)
+            : MoadianShopResult<MoadianShopStuffSync.SyncResult>.Fail(result.Message));
+    }
+
     /// <summary>فهرست کالاها با وضعیت نگاشت.</summary>
     [HttpGet("maps/goods")]
     public async Task<ActionResult<MoadianShopResult<List<MoadianGoodsMapRowDto>>>> GetGoodsMaps(

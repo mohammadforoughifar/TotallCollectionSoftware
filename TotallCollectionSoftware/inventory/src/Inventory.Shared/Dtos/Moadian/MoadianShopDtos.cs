@@ -434,3 +434,16 @@ public class MoadianShopHealthDto
     public int OpenBatches { get; set; }
     public DateTime? OldestOpenBatchDate { get; set; }
 }
+
+/// <summary>
+/// یک «کد مؤدیان» برای انتخاب سریع در فرم کالا: کد واحد سنجش (mu) یا شناسهٔ کالا/خدمت (IRC).
+/// </summary>
+public class MoadianCodeLookupItem
+{
+    public int Id { get; set; }
+    /// <summary>کد مؤدیان: برای واحد سنجش مثلاً 1627، برای کالا/خدمت شناسهٔ ۱۳ رقمی.</summary>
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>اطلاعات کمکی (مثلاً واحد سنجش قلم کالا).</summary>
+    public string? Extra { get; set; }
+}

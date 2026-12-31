@@ -2,6 +2,7 @@ using Inventory.Api.Services;
 using Inventory.Api.Services.Core;
 using Inventory.Api.Services.Warehousing;
 using Inventory.Shared.Dtos;
+using Inventory.Shared.Dtos.Moadian;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,15 @@ public class ProductsController : ApiControllerBase
     {
         return Ok(await Paging.ResultAsync(pagination => _service.GetProductLookupsAsync(pagination), skip, take));
     }
+
+    /// <summary>
+    /// جست‌وجوی سریع کدهای مؤدیان برای فرم کالا (اتصال زندهٔ فرم به اطلاعات پایهٔ مؤدیان):
+    /// <c>kind=units</c> کد واحد سنجش (mu) و <c>kind=goods</c> شناسهٔ کالا/خدمت (IRC).
+    /// </summary>
+    [HttpGet("moadian-codes")]
+    public async Task<ActionResult<List<MoadianCodeLookupItem>>> SearchMoadianCodes(
+        [FromQuery] string kind = "goods", [FromQuery] string? q = null, [FromQuery] int take = 40)
+        => Ok(await _service.SearchMoadianCodesAsync(kind, q, take));
 
     /// <summary>دریافت یک کالا.</summary>
     [HttpGet("{id:int}")]

@@ -1,0 +1,176 @@
+@using Inventory.Shared.Dtos.Moadian
+@inject IApiClient Api
+@inject IToastService Toast
+
+@*
+    انتخاب سریع «کد مؤدیان» برای فرم کالا:
+      kind="units" → کد واحد سنجش (mu)
+      kind="goods" → شناسهٔ کالا/خدمت (IRC)
+    منبع: اطلاعات پایهٔ ماژول مؤدیان (همان چیزی که به سامانه ارسال می‌شود).
+    کاربر با تایپ نام یا کد، فهرست کوتاه‌شده و مرتب‌شده می‌بیند و با یک کلیک انتخاب می‌کند.
+*@
+
+@if (Visible)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background:rgba(0,0,0,.45); z-index:1300;">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title mb-0">
+                        <i class="bi bi-upc-scan me-1"></i>
+                        @(Kind == "units" ? "انتخاب کد واحد سنجش (mu)" : "انتخاب شناسهٔ کالا/خدمت (IRC)")
+                    </h6>
+                    <button type="button" class="btn-close" @onclick="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="input-group mb-2">
+                        <span class="input-group-text"><i class="bi bi-search"></i></span>
+                        <input class="form-control" placeholder="@(Kind == "units" ? "نام یا کد واحد (مثلاً عدد یا 1627)" : "نام کالا یا شناسهٔ ۱۳ رقمی")"
+                               @bind="query" @bind:event="oninput" @bind:after="SearchAsync" autofocus />
+                        @if (loading)
+                        {
+                            <span class="input-group-text"><span class="spinner-border spinner-border-sm"></span></span>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(loadError))
+                    {
+                        <div class="alert alert-warning py-2 fs-8 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>@loadError</div>
+                    }
+
+                    @if (items.Count == 0 && !loading)
+                    {
+                        <div class="text-muted small py-3 text-center">
+                            موردی پیدا نشد.
+                            @if (Kind == "goods")
+                            {
+                                <span>اگر کالاها/خدمات شما در «اطلاعات پایهٔ مؤدیان» وارد نشده‌اند، ابتدا از صفحهٔ مؤدیان آن‌ها را ثبت یا از اکسل وارد کنید.</span>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <table class="table table-sm table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th style="width:150px">کد</th>
+                                    <th>عنوان</th>
+                                    @if (Kind == "goods")
+                                    {
+                                        <th style="width:130px">واحد</th>
+                                    }
+                                    <th style="width:70px"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in items)
+                                {
+                                    <tr style="cursor:pointer" @onclick="() => Pick(item)">
+                                        <td class="font-monospace" dir="ltr">@item.Code</td>
+                                        <td>@item.Name</td>
+                                        @if (Kind == "goods")
+                                        {
+                                            <td class="text-muted fs-8">@item.Extra</td>
+                                        }
+                                        <td class="text-end">
+                                            <button type="button" class="btn btn-sm btn-outline-success" @onclick:stopPropagation="true" @onclick="() => Pick(item)">
+                                                انتخاب
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+                <div class="modal-footer py-2">
+                    @if (canSync)
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm me-auto" disabled="@syncing" @onclick="SyncAsync">
+                            @if (syncing) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-cloud-arrow-down me-1"></i> به‌روزرسانی از مؤدیان
+                        </button>
+                    }
+                    <span class="fs-8 text-muted @(canSync ? "" : "me-auto")">
+                        @items.Count مورد — منبع: اطلاعات پایهٔ مؤدیان (@(Kind == "units" ? "واحدهای سنجش" : "کالا/خدمات"))
+                    </span>
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="Close">بستن</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>goods | units</summary>
+    [Parameter] public string Kind { get; set; } = "goods";
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    /// <summary>کد انتخاب‌شده به فرم والد برمی‌گردد.</summary>
+    [Parameter] public EventCallback<string> OnPicked { get; set; }
+
+    [Inject] private IAuthState Auth { get; set; } = default!;
+    private bool syncing;
+    /// <summary>دکمهٔ هم‌گام‌سازی فقط برای دارندگان تنظیمات پل مؤدیان نمایش داده می‌شود.</summary>
+    private bool canSync => Auth.IsAdmin || Auth.Has("MoadianShop.Settings");
+
+    private string query = "";
+    private List<MoadianCodeLookupItem> items = new();
+    private bool loading;
+    private string? loadError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Visible) return;
+        if (items.Count > 0) return;
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        loading = true;
+        loadError = null;
+        try
+        {
+            var url = $"api/products/moadian-codes?kind={(Kind == "units" ? "units" : "goods")}&take=60";
+            if (!string.IsNullOrWhiteSpace(query)) url += $"&q={Uri.EscapeDataString(query.Trim())}";
+            items = await Api.GetAsync<List<MoadianCodeLookupItem>>(url) ?? new();
+        }
+        catch (Exception ex)
+        {
+            items = new();
+            loadError = $"دریافت کدها انجام نشد: {ex.Message}";
+        }
+        finally { loading = false; }
+    }
+
+    /// <summary>دریافت فهرست کالا/خدمت و واحدها از خودِ سامانهٔ مؤدیان و ذخیره در اطلاعات پایه.</summary>
+    private async Task SyncAsync()
+    {
+        if (syncing) return;
+        syncing = true;
+        try
+        {
+            var res = await Api.PostAsync<MoadianShopResult<object>>("api/moadian/shop/codes/sync");
+            if (res is not null && res.Success) Toast.Success(res.Message ?? "هم‌گام‌سازی انجام شد.");
+            else Toast.Error(res?.Message ?? "هم‌گام‌سازی انجام نشد.");
+            await SearchAsync();
+        }
+        catch (Exception ex) { Toast.Error($"هم‌گام‌سازی ناموفق بود: {ex.Message}"); }
+        finally { syncing = false; }
+    }
+
+    private async Task Pick(MoadianCodeLookupItem item)
+    {
+        await OnPicked.InvokeAsync(item.Code);
+        await Close();
+    }
+
+    private async Task Close()
+    {
+        query = "";
+        items = new();
+        loadError = null;
+        await VisibleChanged.InvokeAsync(false);
+    }
+}

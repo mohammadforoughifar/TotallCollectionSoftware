@@ -7,6 +7,7 @@ using Db = Inventory.Api.Data;
 using Quantities = System.Collections.Generic.Dictionary<(int WarehouseId, int ProductId), decimal>;
 using Inventory.Shared;
 using Inventory.Shared.Dtos;
+using Inventory.Shared.Dtos.Moadian;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
@@ -1727,6 +1728,70 @@ public partial class InventoryService : IInventoryService
             Items = mapped,
             TotalCount = total, Page = page, PageSize = pageSize
         };
+    }
+
+    /// <summary>
+    /// جست‌وجوی سریع «کدهای مؤدیان» برای فرم کالا: کد واحد سنجش (mu) یا شناسهٔ کالا/خدمت (IRC).
+    /// <para>
+    /// منبع، اطلاعات پایهٔ خودِ ماژول مؤدیان است (همان چیزی که به سامانه ارسال می‌شود)؛
+    /// نتیجه بر اساس «تطابق دقیق کد ← شروع کد ← نام» مرتب می‌شود تا کاربر با کمترین تایپ به کد برسد.
+    /// </para>
+    /// </summary>
+    public async Task<List<MoadianCodeLookupItem>> SearchMoadianCodesAsync(string kind, string? query, int take = 40)
+    {
+        take = Math.Clamp(take, 1, 200);
+        var q = (query ?? string.Empty).Trim();
+        var companyId = _db.ActiveCompanyId;
+
+        var cpInfoId = await _db.CPInfos.AsNoTracking()
+            .Where(c => !c.IsDelete && (companyId == null || c.CompanyId == companyId))
+            .OrderBy(c => c.Id).Select(c => (int?)c.Id).FirstOrDefaultAsync();
+        if (cpInfoId is null) return new List<MoadianCodeLookupItem>();
+        var cp = cpInfoId.Value;
+
+        if (string.Equals(kind, "units", StringComparison.OrdinalIgnoreCase))
+        {
+            var rows = await _db.UnitOfMeasurements.AsNoTracking()
+                .Where(u => !u.IsDelete && (u.CpInfo == cp || u.CpInfo == null))
+                .Select(u => new { u.Id, u.Code, u.Name }).ToListAsync();
+
+            var filtered = q.Length == 0
+                ? rows
+                : rows.Where(u => (u.Code ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
+                                  || (u.Name ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            return filtered
+                .OrderByDescending(u => string.Equals((u.Code ?? "").Trim(), q, StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(u => (u.Code ?? "").Trim().StartsWith(q, StringComparison.OrdinalIgnoreCase))
+                .ThenBy(u => u.Name)
+                .Take(take)
+                .Select(u => new MoadianCodeLookupItem { Id = u.Id, Code = (u.Code ?? "").Trim(), Name = u.Name ?? "" })
+                .ToList();
+        }
+
+        // کالا/خدمت: شناسهٔ ۱۳ رقمی + نام + واحد سنجش قلم
+        var goods = await _db.GoodsOrServices.AsNoTracking()
+            .Where(g => !g.IsDelete && g.CpInfo == cp)
+            .Select(g => new { g.Id, g.UniqueIdentifier, g.Name, g.UnitOfMeasurement }).ToListAsync();
+
+        var goodsFiltered = q.Length == 0
+            ? goods
+            : goods.Where(g => (g.UniqueIdentifier ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
+                               || (g.Name ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        return goodsFiltered
+            .OrderByDescending(g => string.Equals((g.UniqueIdentifier ?? "").Trim(), q, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(g => (g.UniqueIdentifier ?? "").Trim().StartsWith(q, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(g => g.Name)
+            .Take(take)
+            .Select(g => new MoadianCodeLookupItem
+            {
+                Id = g.Id,
+                Code = (g.UniqueIdentifier ?? "").Trim(),
+                Name = g.Name ?? "",
+                Extra = g.UnitOfMeasurement
+            })
+            .ToList();
     }
 
     public Task<List<LookupItem>> GetProductLookupsAsync(Paging.Request? pagination = null)

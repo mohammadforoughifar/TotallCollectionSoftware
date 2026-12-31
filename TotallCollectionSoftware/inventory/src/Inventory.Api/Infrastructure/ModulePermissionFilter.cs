@@ -75,6 +75,8 @@ public sealed class ModulePermissionFilter : IAsyncActionFilter
             // ================== پل فروشگاهی ← مؤدیان (ماژول MoadianShop) ==================
             // خواندنِ صف/پیش‌نمایش/فهرست‌ها = View (قاعدهٔ GET). این‌ها سطح دقیق‌تری دارند:
             ["MoadianShop.SaveSettings"] = new("MoadianShop", "Settings"),
+            // هم‌گام‌سازی اطلاعات پایهٔ کالا/واحد از سامانهٔ مؤدیان (تماس با سامانه)
+            ["MoadianShop.SyncCodes"] = new("MoadianShop", "Settings"),
 
             // اعتبارسنجی و انتخاب حالت، بخشی از آماده‌سازی ارسال است
             ["MoadianShop.Validate"] = new("MoadianShop", "Send"),
