@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Inventory.Client.Extensions;
+using Inventory.Shared;
 using Inventory.Shared.Dtos;
 
 namespace Inventory.Client.Pages;
@@ -173,12 +174,15 @@ public static class OrderDeliveryReceiptPrint
     private static string Esc(string? value)
         => string.IsNullOrWhiteSpace(value) ? "" : WebUtility.HtmlEncode(value);
 
-    /// <summary>لوگوی شرکت؛ در نبود تصویر، نام شرکت در کادر برند نمایش داده می‌شود.</summary>
+    /// <summary>لوگوی شرکت؛ در نبود تصویر، حرف اول نام شرکت در کادر برند نمایش داده می‌شود.</summary>
     private static string CompanyMark(CompanyProfileDto? profile)
     {
-        if (!string.IsNullOrWhiteSpace(profile?.LogoBase64))
-            return $"<div class=\"brand-logo\"><img src=\"{Esc(profile.LogoBase64)}\" alt=\"{Esc(profile?.Name)}\"></div>";
-        return "";
+        var logo = profile?.LogoDataUrl;
+        var isPng = logo?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true;
+        var isJpeg = logo?.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal) == true;
+        return isPng || isJpeg
+            ? "<img class=\"mark company-logo\" src=\"" + Esc(logo) + "\" alt=\"لوگوی شرکت\">"
+            : "<div class=\"mark\">ف</div>";
     }
 
     private const string Css = """

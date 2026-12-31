@@ -85,6 +85,14 @@ class EntityAndSchemaTests(unittest.TestCase):
         initializer = read(INITIALIZER)
         self.assertEqual(initializer.count("OrderDeliverySchemaV1.EnsureAsync(db)"), 2,
                          "both the SQLite and SQL Server startup paths must repair the columns")
+        # each startup path must call it exactly once, right after the cheque-opening repair
+        lines = [line.strip() for line in initializer.splitlines()]
+        sites = [index for index, line in enumerate(lines)
+                 if line == "await TrsChequeOpeningSchemaV1.EnsureAsync(db);"]
+        self.assertEqual(len(sites), 2)
+        for site in sites:
+            self.assertEqual(lines[site + 1], "await OrderDeliverySchemaV1.EnsureAsync(db);",
+                             "the delivery columns must be repaired in every startup path")
 
 
 class DtoTests(unittest.TestCase):
@@ -181,6 +189,14 @@ class ClientContractTests(unittest.TestCase):
         source = read(ORDERS_PAGE)
         self.assertIn("برای ثبت تحویل، امضای الکترونیکی مشتری را روی بوم وارد کنید.", source)
         self.assertIn("deliverySignaturePad", source)
+
+    def test_receipt_builder_references_only_existing_members(self):
+        # regression: the builder once used `PaymentMethod` without the enum's namespace
+        # and `CompanyProfileDto.LogoBase64` instead of `LogoDataUrl`
+        source = read(RECEIPT_PRINT)
+        self.assertIn("using Inventory.Shared;", source, "PaymentMethod lives in Inventory.Shared")
+        self.assertIn("profile?.LogoDataUrl", source)
+        self.assertNotIn("LogoBase64", source)
 
     def test_receipt_prints_a_signature_line_for_the_customer(self):
         source = read(RECEIPT_PRINT)
