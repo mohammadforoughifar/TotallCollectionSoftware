@@ -195,6 +195,7 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         var modeChanged = row.SendMode != sendMode;
         row.SendMode = sendMode;
         row.EnforceProductMoadianFields = dto.EnforceProductMoadianFields;
+        row.EnforcePartyMoadianFields = dto.EnforcePartyMoadianFields;
         row.UpdatedAt = DateTime.Now;
 
         // تغییر حالت ارسال، اسناد در انتظار را هم هم‌گام می‌کند:
@@ -1184,6 +1185,7 @@ public class MoadianShopController(AppDbContext db) : ControllerBase
         InquiryIntervalMinutes = s.InquiryIntervalMinutes,
         SendMode = s.SendMode,
         RetailInvoicePattern = s.RetailInvoicePattern,
-        EnforceProductMoadianFields = s.EnforceProductMoadianFields
+        EnforceProductMoadianFields = s.EnforceProductMoadianFields,
+        EnforcePartyMoadianFields = s.EnforcePartyMoadianFields
     };
 }

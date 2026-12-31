@@ -141,6 +141,8 @@ public static class MoadianMappingResolver
             customer = await db.Customers.FirstOrDefaultAsync(c =>
                 !c.IsDelete && c.CpInfoId == cpInfoId && c.NationalID == party.TaxId!.Trim());
 
+        // فاز ۸: خودِ رکورد طرف حساب هم می‌تواند منبعِ مشخصات مؤدیانی باشد
+        // (نوع شخص و شمارهٔ اقتصادی در فرم مشتری ثبت می‌شوند؛ شناسهٔ ملی همان ستون TaxId است).
         var nationalId = FirstNonNull(map?.NationalId, customer?.NationalID, party.TaxId);
         var source = !string.IsNullOrWhiteSpace(map?.NationalId) ? "map"
             : !string.IsNullOrWhiteSpace(customer?.NationalID) ? "customer"
@@ -152,8 +154,8 @@ public static class MoadianMappingResolver
             CustomerId = customer?.Id,
             Name = FirstNonNull(customer?.Name, party.Name),
             NationalId = nationalId,
-            EconomicCode = FirstNonNull(map?.EconomicCode, customer?.EconomicNumber),
-            PersonType = FirstNonNull(map?.PersonType, customer?.Type),
+            EconomicCode = FirstNonNull(map?.EconomicCode, customer?.EconomicNumber, party.EconomicCode),
+            PersonType = FirstNonNull(map?.PersonType, customer?.Type, party.PersonType),
             PostalCode = FirstNonNull(map?.PostalCode, customer?.PostalCode, party.PostalCode),
             IdentitySource = source
         };

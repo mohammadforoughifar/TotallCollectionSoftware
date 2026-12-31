@@ -38,6 +38,8 @@ public static class DbInitializer
                 // On legacy databases a stamped migration may not have added every Party column.
                 // Repair before any startup backfill/seed can read a full Party entity.
                 await PartyRegistrationSchemaV1.EnsureAsync(db);
+                // فاز ۸: مشخصات مؤدیانی خودِ طرف حساب (نوع شخص + شمارهٔ اقتصادی).
+                await PartyMoadianSchemaV1.EnsureAsync(db);
 
                 // Startup materializes InnerLetter rows while rebuilding the display numbers.
                 // Repair the mapped timestamps first, including when migration history was stamped.

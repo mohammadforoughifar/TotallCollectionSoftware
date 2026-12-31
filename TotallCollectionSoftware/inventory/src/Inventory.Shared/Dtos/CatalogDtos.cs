@@ -388,7 +388,15 @@ public class Party
     public string? Phone { get; set; }
     public string? Mobile { get; set; }
     public string? Address { get; set; }
+    /// <summary>کد ملی/شناسهٔ ملی خریدار (۱۰ یا ۱۱ رقمی بر اساس نوع شخص).</summary>
     public string? TaxId { get; set; }
+
+    /// <summary>نوع شخص مؤدیان: حقیقی | حقوقی | مشارکت مدنی | اتباع غیرایرانی</summary>
+    public string? PersonType { get; set; }
+
+    /// <summary>شمارهٔ اقتصادی خریدار (tinb) — برای حقوقی و مشارکت مدنی الزامی است.</summary>
+    public string? EconomicCode { get; set; }
+
     public string? PostalCode { get; set; }
     public string? Note { get; set; }
     public bool IsActive { get; set; } = true;

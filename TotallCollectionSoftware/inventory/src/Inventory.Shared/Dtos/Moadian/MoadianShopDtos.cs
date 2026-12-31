@@ -60,6 +60,9 @@ public class MoadianShopSettingsDto
 
     /// <summary>ثبت کالا بدون شناسهٔ کالا/خدمت و کد واحد سنجش مؤدیان ممنوع باشد.</summary>
     public bool EnforceProductMoadianFields { get; set; } = true;
+
+    /// <summary>الزام مشخصات مؤدیانی طرف حساب (نوع شخص، شناسهٔ ملی، شمارهٔ اقتصادی) هنگام ثبت مشتری.</summary>
+    public bool EnforcePartyMoadianFields { get; set; } = true;
 }
 
 /// <summary>شمارش صف به تفکیک وضعیت — برای کارت خلاصهٔ صفحهٔ اتصال.</summary>

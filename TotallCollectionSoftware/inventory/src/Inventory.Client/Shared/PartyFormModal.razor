@@ -68,7 +68,23 @@
                 <input class="form-control" @bind="party.Address" />
             </div>
                 <div class="col-md-6">
-                    <label class="form-label">@(Type == PartyType.Customer ? "شناسه ملی خریدار" : "شناسه ملی/اقتصادی تأمینکننده")</label>
+                    <label class="form-label">نوع شخص <span class="text-muted fs-8">(برای مؤدیان)</span></label>
+                    <select class="form-select" @bind="party.PersonType">
+                        <option value="">— انتخاب نشده —</option>
+                        <option value="حقیقی">حقیقی</option>
+                        <option value="حقوقی">حقوقی</option>
+                        <option value="مشارکت مدنی">مشارکت مدنی</option>
+                        <option value="اتباع غیرایرانی">اتباع غیرایرانی</option>
+                    </select>
+                    <div class="fs-8 text-muted mt-1">در صورتحساب مؤدیان، نوع شخص (tob) و طول شناسه از همین مقدار تعیین می‌شود.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">شمارهٔ اقتصادی <span class="text-muted fs-8">(حقوقی / مشارکت مدنی)</span></label>
+                    <ShopDigitsInput @bind-Value="party.EconomicCode" MaxDigits="14" ErrorMessage="شمارهٔ اقتصادی باید فقط رقم باشد." />
+                    <div class="fs-8 text-muted mt-1">برای خریدار حقوقی و مشارکت مدنی، سامانهٔ مؤدیان این عدد را الزامی می‌داند.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">@NationalIdLabel</label>
                     <ShopDigitsInput @bind-Value="party.TaxId" MaxDigits="14" ValidLengths="@(new[] { 10, 11, 12, 14 })" ErrorMessage="شناسه ملی/مالیاتی باید ۱۰، ۱۱، ۱۲ یا ۱۴ رقم باشد." />
                     @FieldError("taxId")
                 </div>
@@ -224,6 +240,23 @@
         return true;
     }
 
+    /// <summary>برچسب شناسه بر اساس نوع شخص — کد ملی برای حقیقی، شناسهٔ ملی برای حقوقی.</summary>
+    private string NationalIdLabel
+    {
+        get
+        {
+            if (Type != PartyType.Customer) return "شناسه ملی/اقتصادی تأمین‌کننده";
+            return (party?.PersonType ?? "").Trim() switch
+            {
+                "حقیقی" => "کد ملی خریدار (۱۰ رقم)",
+                "حقوقی" => "شناسهٔ ملی خریدار (۱۱ رقم)",
+                "مشارکت مدنی" => "شناسهٔ مشارکت مدنی (۱۱ رقم)",
+                "اتباع غیرایرانی" => "کد فراگیر اتباع غیرایرانی",
+                _ => "شناسه ملی خریدار"
+            };
+        }
+    }
+
     private bool Fail(string message, string field)
     {
         formError = message;
@@ -250,6 +283,8 @@
             Phone = src?.Phone,
             Address = src?.Address,
             TaxId = src?.TaxId,
+            PersonType = src?.PersonType,
+            EconomicCode = src?.EconomicCode,
             PostalCode = src?.PostalCode,
             Note = src?.Note,
             IsActive = src?.IsActive ?? true,

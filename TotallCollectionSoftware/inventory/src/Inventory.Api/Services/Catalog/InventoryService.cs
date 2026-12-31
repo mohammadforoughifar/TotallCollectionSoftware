@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Data;
 using Inventory.Api.Services.Invoicing;
+using Inventory.Api.Services.Moadian;
 using Inventory.Api.Services.Treasury;
 using Db = Inventory.Api.Data;
 using Quantities = System.Collections.Generic.Dictionary<(int WarehouseId, int ProductId), decimal>;
@@ -2308,6 +2309,8 @@ public partial class InventoryService : IInventoryService
                 Mobile = p.Mobile,
                 Address = p.Address,
                 TaxId = p.TaxId,
+                PersonType = p.PersonType,
+                EconomicCode = p.EconomicCode,
                 PostalCode = p.PostalCode,
                 Note = p.Note,
                 IsActive = p.IsActive,
@@ -2351,6 +2354,11 @@ public partial class InventoryService : IInventoryService
         // قواعد مشترک مشتری و تأمینکننده: کد پستی ۱۰ رقم، تلفن/موبایل ۱۱ رقم، شناسهٔ ملی معتبر.
         var identifierError = ShopIdentifierRules.ValidateParty(dto);
         if (identifierError is not null) throw new InvalidOperationException(identifierError);
+
+        // فاز ۸: اگر شرکت به مؤدیان وصل است، مشتری باید مشخصات مؤدیانی کامل داشته باشد
+        // (نوع شخص، شناسهٔ ملی به طول درست، شمارهٔ اقتصادی برای حقوقی/مشارکت مدنی).
+        var moadianPartyError = await MoadianPartyRules.ValidateAsync(_db, dto);
+        if (moadianPartyError is not null) throw new InvalidOperationException(moadianPartyError);
         await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
@@ -2368,6 +2376,8 @@ public partial class InventoryService : IInventoryService
             entity.Mobile = NullIfEmpty(dto.Mobile);
             entity.Address = NullIfEmpty(dto.Address);
             entity.TaxId = NullIfEmpty(dto.TaxId)?.Trim();
+            entity.PersonType = NullIfEmpty(dto.PersonType)?.Trim();
+            entity.EconomicCode = NullIfEmpty(dto.EconomicCode)?.Trim();
             entity.PostalCode = NullIfEmpty(dto.PostalCode)?.Trim();
             if (entity.TaxId is not null && (entity.TaxId.Length is not (10 or 11 or 12 or 14) || entity.TaxId.Any(c => !char.IsAsciiDigit(c))))
                 throw new InvalidOperationException("شناسه مالیاتی خریدار باید ۱۰، ۱۱، ۱۲ یا ۱۴ رقم لاتین باشد.");

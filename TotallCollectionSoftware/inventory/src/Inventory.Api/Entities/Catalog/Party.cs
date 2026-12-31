@@ -25,6 +25,17 @@ public class Party : ICompanyOwned
     [MaxLength(20)]
     public string? TaxId { get; set; }
 
+    /// <summary>
+    /// نوع شخص برای مؤدیان: «حقیقی»، «حقوقی»، «مشارکت مدنی»، «اتباع غیرایرانی»
+    /// (همان مقادیر <c>MoadianPersonType</c>). خالی = حقیقی در ارسال در نظر گرفته می‌شود.
+    /// </summary>
+    [MaxLength(20)]
+    public string? PersonType { get; set; }
+
+    /// <summary>شمارهٔ اقتصادی خریدار (برای حقوقی و مشارکت مدنی الزامی است) — فیلد tinb مؤدیان.</summary>
+    [MaxLength(20)]
+    public string? EconomicCode { get; set; }
+
     /// <summary>کد پستی خریدار (۱۰ رقم)</summary>
     [MaxLength(20)]
     public string? PostalCode { get; set; }

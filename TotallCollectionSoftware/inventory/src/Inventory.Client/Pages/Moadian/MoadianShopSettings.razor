@@ -291,6 +291,18 @@ else if (_model is not null)
                         </label>
                     </div>
 
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="mds-enforce-party" @bind="_model.EnforcePartyMoadianFields">
+                        <label class="form-check-label" for="mds-enforce-party">
+                            الزام مشخصات مؤدیانی طرف حساب (مشتری)
+                            <div class="small text-muted">
+                                اگر شرکت به مؤدیان وصل است، ثبت/ویرایش مشتری بدون «نوع شخص» و «کد ملی/شناسهٔ ملی» با طول درست
+                                (و «شمارهٔ اقتصادی» برای حقوقی و مشارکت مدنی) ممکن نباشد. اطلاعات خریدار از خودِ فروشگاهی خوانده می‌شود،
+                                پس این فیلدها باید همین‌جا کامل باشند.
+                            </div>
+                        </label>
+                    </div>
+
                     <div class="row g-3">
                         <div class="col-md-6">
                             <div class="form-check form-switch">
