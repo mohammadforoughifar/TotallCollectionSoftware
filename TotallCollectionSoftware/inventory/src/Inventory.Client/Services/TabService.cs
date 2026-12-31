@@ -213,6 +213,7 @@ public sealed class TabService
         ("orders/sale",                 "فروش",                 "bi-cart3"),
         ("referrer-wallets",            "کیف پول معرف‌ها",      "bi-wallet2"),
         ("shop/commissions",            "مدیریت پورسانت",        "bi-cash-coin"),
+        ("shop/visitor-commissions",    "پورسانت ویزیتورها",     "bi-person-badge"),
         ("system-department",           "واحدها",               "bi-diagram-3"),
         ("system-company",              "کمپانی‌ها",            "bi-building"),
         ("system-users",                "کاربران سیستم",        "bi-people-fill"),

@@ -72,6 +72,7 @@ public class ShopCommissionService
         if (overlap) throw new InvalidOperationException("این بازه (یا بخشی از آن) قبلاً بسته شده است.");
 
         var entries = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= from && e.Date <= EndOfDay(to))
             .Select(e => new { e.Kind, e.Amount, e.TransactionId, e.PaymentId }).ToListAsync();
 
@@ -153,6 +154,7 @@ public class ShopCommissionService
         var page = filter.Page is > 0 ? filter.Page : 1;
 
         var q = _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= from && e.Date <= EndOfDay(to));
         if (filter.ReferrerId is > 0) q = q.Where(e => e.ReferrerId == filter.ReferrerId);
         var status = (filter.Status ?? "all").Trim().ToLowerInvariant();
@@ -243,6 +245,7 @@ public class ShopCommissionService
     public async Task<CommissionOverviewDto> BuildOverviewAsync(DateTime from, DateTime to, int? referrerId = null)
     {
         var scoped = _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= from && e.Date <= EndOfDay(to));
         if (referrerId is > 0) scoped = scoped.Where(e => e.ReferrerId == referrerId);
 
@@ -259,7 +262,7 @@ public class ShopCommissionService
             .Sum(e => e.Amount);
         var balance = entries.Sum(e => e.Amount);
 
-        var lifetimeQuery = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.Date <= EndOfDay(to));
+        var lifetimeQuery = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.VisitorUserId == null).Where(e => e.Date <= EndOfDay(to));
         if (referrerId is > 0) lifetimeQuery = lifetimeQuery.Where(e => e.ReferrerId == referrerId);
         // SQLite روی decimal تابع Sum را پشتیبانی نمی‌کند؛ ستون منتقل و در حافظه جمع می‌شود.
         var lifetimeValues = await lifetimeQuery.Select(e => e.Amount).ToListAsync();
@@ -284,6 +287,7 @@ public class ShopCommissionService
             .CountAsync();
 
         var paymentDocs = await _db.ReferrerPayments.AsNoTracking()
+            .Where(p => p.VisitorUserId == null)
             .Where(p => p.Date >= from && p.Date <= EndOfDay(to))
             .Select(p => new { p.Id, p.Status }).ToListAsync();
 
@@ -311,7 +315,7 @@ public class ShopCommissionService
     /// <summary>ردیف گزارش به تفکیک معرف.</summary>
     public async Task<List<CommissionSummaryRow>> GetSummaryRowsAsync(DateTime from, DateTime to, int? referrerId = null)
     {
-        var q = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.Date >= from && e.Date <= EndOfDay(to));
+        var q = _db.ShopCommissionEntries.AsNoTracking().Where(e => e.VisitorUserId == null).Where(e => e.Date >= from && e.Date <= EndOfDay(to));
         if (referrerId is > 0) q = q.Where(e => e.ReferrerId == referrerId);
         var entries = await q.Select(e => new
         {
@@ -399,6 +403,7 @@ public class ShopCommissionService
             }).ToListAsync();
 
         var balanceRows = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Select(e => new { e.ReferrerId, e.Amount }).ToListAsync();
         var balances = balanceRows.GroupBy(x => x.ReferrerId)
             .ToDictionary(g => g.Key, g => new { Balance = g.Sum(x => x.Amount), Count = g.Count() });
@@ -424,7 +429,8 @@ public class ShopCommissionService
         var pageSize = filter.PageSize is > 0 and <= 500 ? filter.PageSize : 50;
         var page = filter.Page is > 0 ? filter.Page : 1;
 
-        var q = _db.ReferrerPayments.AsNoTracking().Where(p => p.Date >= from && p.Date <= EndOfDay(to));
+        var q = _db.ReferrerPayments.AsNoTracking().Where(p => p.VisitorUserId == null)
+            .Where(p => p.Date >= from && p.Date <= EndOfDay(to));
         if (filter.ReferrerId is > 0) q = q.Where(p => p.ReferrerId == filter.ReferrerId);
         var status = (filter.Status ?? "all").Trim().ToLowerInvariant();
         if (status == "posted") q = q.Where(p => p.Status == CommissionDocStatus.Posted);
@@ -704,6 +710,277 @@ public class ShopCommissionService
             Balance = decimal.Round(balance - amount, 2),
             VoucherSkipped = accVoucherId is null,
             VoucherNote = voucherNote
+        };
+    }
+
+    /// <summary>
+    /// پرداخت پورسانت یک ویزیتور از صندوق/بانک فروشگاه. همان مسیر پرداخت معرف است (سند خزانه، سند پرداخت PY-،
+    /// سطر منفی دفتر) با یک تفاوت: هیچ سند حسابداری ERP ساخته یا خوانده نمی‌شود.
+    /// </summary>
+    public async Task<CommissionPaymentResultDto> AddVisitorPaymentAsync(VisitorPaymentCommand cmd, string? actor)
+    {
+        if (cmd is null) throw new InvalidOperationException("اطلاعات پرداخت ارسال نشده است.");
+        if (cmd.UserId <= 0) throw new InvalidOperationException("ویزیتور را انتخاب کنید.");
+        if (cmd.Amount <= 0) throw new InvalidOperationException("مبلغ پرداخت باید بزرگ‌تر از صفر باشد.");
+        if (decimal.Round(cmd.Amount, 2) != cmd.Amount)
+            throw new InvalidOperationException("مبلغ پرداخت حداکثر دو رقم اعشار دارد.");
+        if (cmd.TrsAccountId <= 0) throw new InvalidOperationException("صندوق یا بانک پرداخت‌کننده را انتخاب کنید.");
+        if (_db.ActiveCompanyId is not > 0) throw new InvalidOperationException("شرکت فعال انتخاب نشده است.");
+        var companyId = _db.ActiveCompanyId.Value;
+
+        var date = cmd.Date == default ? DateTime.Today : cmd.Date.Date;
+        var visitor = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == cmd.UserId)
+            ?? throw new InvalidOperationException("ویزیتور یافت نشد.");
+        var hasRates = await _db.ShopVisitorDiscounts.AsNoTracking()
+            .AnyAsync(x => x.CompanyId == companyId && x.UserId == cmd.UserId);
+        if (!hasRates)
+            throw new InvalidOperationException("این کاربر در تنظیمات ویزیتورهای شرکت تعریف نشده است.");
+        var visitorName = string.IsNullOrWhiteSpace($"{visitor.FirstName} {visitor.LastName}".Trim())
+            ? visitor.Username : $"{visitor.FirstName} {visitor.LastName}".Trim();
+
+        // ضد ثبت تکراری (دوبار کلیک یا ارسال مجدد)
+        if (cmd.OperationId is Guid operationId && operationId != Guid.Empty)
+        {
+            var existing = await _db.ReferrerPayments.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.OperationId == operationId);
+            if (existing is not null)
+                return new CommissionPaymentResultDto
+                {
+                    Payment = ToPaymentDto(existing, new(), new(), new()),
+                    Balance = await ShopCommissionLedger.VisitorBalanceAsync(_db, cmd.UserId),
+                    VoucherSkipped = true
+                };
+        }
+
+        await EnsurePeriodOpenAsync(date);
+
+        await using var trx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            var account = await _db.TrsAccounts.FirstOrDefaultAsync(a => a.Id == cmd.TrsAccountId)
+                ?? throw new InvalidOperationException("صندوق/بانک پرداخت‌کننده یافت نشد.");
+            await SaleChequeTreasuryGuard.VerifyCompanyOwnershipAsync(_db, account, companyId);
+            if (!account.IsActive)
+                throw new InvalidOperationException("صندوق/بانک انتخاب‌شده غیرفعال است.");
+
+            var balance = await ShopCommissionLedger.VisitorBalanceAsync(_db, cmd.UserId);
+            if (cmd.Amount > balance)
+                throw new InvalidOperationException(
+                    $"مبلغ پرداخت ({cmd.Amount:N0} ریال) از ماندهٔ پورسانت «{visitorName}» ({balance:N0} ریال) بیشتر است.");
+
+            var accountBalance = await TreasuryBalanceCalculator.GetAmountAsync(_db, account.Id);
+            if (accountBalance.HasValue && accountBalance.Value < cmd.Amount)
+                throw new InvalidOperationException(
+                    $"ماندهٔ «{account.Name}» ({accountBalance.Value:N0} ریال) برای این پرداخت کافی نیست.");
+
+            var amount = cmd.Amount;
+            var now = DateTime.Now;
+
+            // ---------- ۱) سند پرداخت خزانه فروشگاه ----------
+            var lastNumber = await _db.TrsVouchers.Where(v => v.Kind == TreasuryKind.Payment)
+                .Select(v => (int?)v.Number).MaxAsync() ?? 0;
+            var method = account.Kind switch
+            {
+                TreasuryAccountKind.Cash => PayMethod.Cash,
+                TreasuryAccountKind.Pos => PayMethod.Card,
+                _ => PayMethod.Transfer
+            };
+            var voucher = new TrsVoucher
+            {
+                CompanyId = account.CompanyId ?? companyId,
+                Number = lastNumber + 1,
+                Kind = TreasuryKind.Payment,
+                Date = date,
+                Description = ShopCommissionLedger.Truncate($"پرداخت پورسانت ویزیتور — {visitorName}", 600),
+                RefNumber = ShopCommissionLedger.Truncate(cmd.TrackingNumber, 60),
+                Status = TreasuryStatus.Confirmed,
+                TotalAmount = amount,
+                CashAmount = amount,
+                CreatedBy = actor,
+                CreatedAt = now,
+                ConfirmedBy = actor,
+                ConfirmedAt = now,
+                Lines =
+                {
+                    new TrsVoucherLine
+                    {
+                        RowNo = 1,
+                        Method = method,
+                        TrsAccountId = account.Id,
+                        Amount = amount,
+                        RefNumber = ShopCommissionLedger.Truncate(cmd.TrackingNumber, 60),
+                        Description = ShopCommissionLedger.Truncate($"پورسانت ویزیتور {visitorName}", 500)
+                    }
+                }
+            };
+            _db.TrsVouchers.Add(voucher);
+            await _db.SaveChangesAsync();
+
+            // ---------- ۲) سند پرداخت پورسانت (شمارهٔ مشترک PY-) ----------
+            var count = await _db.ReferrerPayments.CountAsync();
+            string number;
+            do { number = $"PY-{++count:0000}"; }
+            while (await _db.ReferrerPayments.AnyAsync(p => p.Number == number));
+
+            var payment = new Db.ReferrerPayment
+            {
+                CompanyId = companyId,
+                ReferrerId = 0,
+                VisitorUserId = cmd.UserId,
+                Number = number,
+                Amount = amount,
+                Date = date,
+                Description = ShopCommissionLedger.Truncate(cmd.Description, 300),
+                TrsAccountId = account.Id,
+                TrsVoucherId = voucher.Id,
+                TrackingNumber = ShopCommissionLedger.Truncate(cmd.TrackingNumber, 60),
+                Status = CommissionDocStatus.Posted,
+                OperationId = cmd.OperationId is Guid op && op != Guid.Empty ? op : Guid.NewGuid(),
+                CreatedBy = actor,
+                CreatedAt = now
+            };
+            _db.ReferrerPayments.Add(payment);
+            await _db.SaveChangesAsync();
+
+            // ---------- ۳) سطر دفتر پورسانت (منفی = کاهش مانده ویزیتور). هیچ سند ERP ساخته نمی‌شود. ----------
+            _db.ShopCommissionEntries.Add(new ShopCommissionEntry
+            {
+                CompanyId = companyId,
+                ReferrerId = 0,
+                VisitorUserId = cmd.UserId,
+                Kind = CommissionEntryKind.Payment,
+                Amount = -amount,
+                Date = date,
+                PaymentId = payment.Id,
+                PaymentNumber = payment.Number,
+                Description = ShopCommissionLedger.Truncate(
+                    string.IsNullOrWhiteSpace(cmd.Description) ? $"پرداخت پورسانت ویزیتور — {account.Name}" : cmd.Description, 400),
+                OperationId = Guid.NewGuid(),
+                CreatedAt = now,
+                CreatedBy = actor
+            });
+            await _db.SaveChangesAsync();
+            await trx.CommitAsync();
+
+            return new CommissionPaymentResultDto
+            {
+                Payment = ToPaymentDto(payment, new(), new() { [account.Id] = account.Name }, new()),
+                Balance = decimal.Round(balance - amount, 2),
+                VoucherSkipped = true,
+                VoucherNote = "پرداخت ویزیتور بدون سند حسابداری ERP ثبت شد."
+            };
+        }
+        catch
+        {
+            try { if (_db.Database.CurrentTransaction is not null) await trx.RollbackAsync(); } catch { }
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    // ==========================================================
+    //  پورسانت ویزیتور: فهرست، سوابق پرداخت و کارت حساب
+    // ==========================================================
+
+    private async Task<string> VisitorDisplayNameAsync(int userId)
+    {
+        var u = await _db.Users.AsNoTracking().Where(x => x.Id == userId)
+            .Select(x => new { x.Username, x.FirstName, x.LastName }).FirstOrDefaultAsync();
+        if (u is null) return $"#{userId}";
+        var full = $"{u.FirstName} {u.LastName}".Trim();
+        return string.IsNullOrWhiteSpace(full) ? u.Username : full;
+    }
+
+    /// <summary>فهرست ویزیتورهای تعریف‌شدهٔ شرکت فعال با نرخ‌ها و مانده پورسانت.</summary>
+    public async Task<List<VisitorCommissionRow>> GetVisitorBalancesAsync()
+    {
+        if (_db.ActiveCompanyId is not > 0) throw new InvalidOperationException("شرکت فعال انتخاب نشده است.");
+        var companyId = _db.ActiveCompanyId.Value;
+        var rates = await _db.ShopVisitorDiscounts.AsNoTracking()
+            .Where(x => x.CompanyId == companyId).ToListAsync();
+        if (rates.Count == 0) return new();
+
+        var ids = rates.Select(x => x.UserId).ToList();
+        var users = await _db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.Username, u.FirstName, u.LastName }).ToListAsync();
+        var balances = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId != null && ids.Contains(e.VisitorUserId.Value))
+            .Select(e => new { Visitor = e.VisitorUserId!.Value, e.Amount }).ToListAsync();
+        var balanceMap = balances.GroupBy(x => x.Visitor)
+            .ToDictionary(g => g.Key, g => decimal.Round(g.Sum(x => x.Amount), 2));
+
+        var result = new List<VisitorCommissionRow>();
+        foreach (var r in rates)
+        {
+            var u = users.FirstOrDefault(x => x.Id == r.UserId);
+            var full = u is null ? "" : $"{u.FirstName} {u.LastName}".Trim();
+            result.Add(new VisitorCommissionRow
+            {
+                UserId = r.UserId,
+                UserName = u is null ? $"#{r.UserId}" : (string.IsNullOrWhiteSpace(full) ? u.Username : full),
+                GoodsPercent = r.GoodsCommissionPercent,
+                ServicePercent = r.ServiceCommissionPercent,
+                Balance = balanceMap.TryGetValue(r.UserId, out var b) ? b : 0m
+            });
+        }
+        return result.OrderBy(x => x.UserName).ToList();
+    }
+
+    /// <summary>سوابق پرداخت پورسانت یک ویزیتور (جدیدترین اول).</summary>
+    public async Task<List<CommissionPaymentDto>> GetVisitorPaymentsAsync(int userId)
+    {
+        var list = await _db.ReferrerPayments.AsNoTracking()
+            .Where(p => p.VisitorUserId == userId)
+            .OrderByDescending(p => p.Date).ThenByDescending(p => p.Id)
+            .Take(200).ToListAsync();
+        var accountIds = list.Where(p => p.TrsAccountId is > 0).Select(p => p.TrsAccountId!.Value).Distinct().ToList();
+        var accounts = accountIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _db.TrsAccounts.AsNoTracking().Where(a => accountIds.Contains(a.Id))
+                .ToDictionaryAsync(a => a.Id, a => a.Name);
+        return list.Select(p => ToPaymentDto(p, new(), accounts, new())).ToList();
+    }
+
+    /// <summary>کارت حساب پورسانت یک ویزیتور: ماندهٔ ابتدای بازه، ریز سطرها و ماندهٔ پایان.</summary>
+    public async Task<VisitorStatementDto> GetVisitorStatementAsync(int userId, DateTime? from, DateTime? to)
+    {
+        var (f, t) = Normalize(from, to);
+        var entries = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == userId && e.Date <= EndOfDay(t))
+            .OrderBy(e => e.Date).ThenBy(e => e.Id).ToListAsync();
+
+        var opening = decimal.Round(entries.Where(e => e.Date < f).Sum(e => e.Amount), 2);
+        var running = opening;
+        var rows = new List<VisitorStatementRow>();
+        foreach (var e in entries.Where(e => e.Date >= f))
+        {
+            running = decimal.Round(running + e.Amount, 2);
+            rows.Add(new VisitorStatementRow
+            {
+                Date = e.Date,
+                Kind = e.Kind switch
+                {
+                    CommissionEntryKind.Accrual => "پورسانت",
+                    CommissionEntryKind.Payment => "پرداخت",
+                    CommissionEntryKind.Reversal => "معکوس",
+                    _ => "تعدیل"
+                },
+                Description = e.Description ?? "",
+                Number = e.TransactionNumber ?? e.PaymentNumber,
+                Amount = e.Amount,
+                Balance = running
+            });
+        }
+
+        return new VisitorStatementDto
+        {
+            UserId = userId,
+            UserName = await VisitorDisplayNameAsync(userId),
+            From = f,
+            To = t,
+            Opening = opening,
+            Closing = running,
+            Rows = rows
         };
     }
 
@@ -1159,11 +1436,13 @@ public class ShopCommissionService
         var (ey, em, _) = PersianDate.FromGregorian(end);
 
         var slice = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date >= start && e.Date <= EndOfDay(end))
             .Select(e => new { e.ReferrerId, e.Kind, e.Amount, e.Date, e.TransactionId, e.PaymentId })
             .ToListAsync();
 
         var lifetimeRows = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .Where(e => e.Date <= EndOfDay(end))
             .Select(e => new { e.ReferrerId, e.Kind, e.Amount, e.Date, e.TransactionId, e.PaymentId })
             .ToListAsync();
@@ -1264,6 +1543,7 @@ public class ShopCommissionService
             .Where(p => p.IsClosed && p.ReopenedAt == null)
             .OrderByDescending(p => p.ToDate).Select(p => (DateTime?)p.ToDate).FirstOrDefaultAsync();
         var earliest = await _db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == null)
             .OrderBy(e => e.Date).Select(e => (DateTime?)e.Date).FirstOrDefaultAsync();
         dto.OldestOpenPeriodFrom = lastClosed.HasValue ? lastClosed.Value.AddDays(1) : earliest;
         if (earliest.HasValue)

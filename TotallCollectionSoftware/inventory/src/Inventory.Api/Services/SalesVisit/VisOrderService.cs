@@ -980,7 +980,8 @@ public class VisOrderService : IVisOrderService
             Date = order.Date,
             WarehouseId = order.WarehouseId,
             PartyId = order.PartyId,
-            ReferrerId = order.ReferrerId > 0 ? order.ReferrerId : null,
+            // ویزیتور جدا از معرف است: فروش ویزیتور پورسانت معرف نمی‌سازد؛ پورسانت ویزیتور جداگانه ثبت می‌شود.
+            ReferrerId = null,
             Description = $"سفارش ویزیتور {order.Number}" +
                           (string.IsNullOrWhiteSpace(cmd.Comment) ? "" : $" — {cmd.Comment!.Trim()}"),
             PaymentMethod = cmd.PaymentMethod,
@@ -998,6 +999,19 @@ public class VisOrderService : IVisOrderService
             throw new InvalidOperationException("ثبت فروش تاریخ‌گذشته به مجوز مدیریت قیمت‌گذاری نیاز دارد.");
         // ---------- ۱) سند فروش فروشگاه (موجودی، چک‌ها، اقساط) ----------
         var sale = await _inventory.CreateOrderAsync(saleCmd, actor.UserName, trackShopCash: false);
+
+        // ---------- ۱-ب) پورسانت ویزیتور (دفتر پورسانت فروشگاه؛ هیچ سند یا حساب ERP ساخته نمی‌شود) ----------
+        try
+        {
+            await AccrueVisitorCommissionAsync(order, sale.Id, actor.UserName);
+        }
+        catch (Exception ex)
+        {
+            // سند فروش تازه برمی‌گردد (ریز پورسانت هم با همان سند معکوس می‌شود) و خطا برای مالی نمایش داده می‌شود
+            try { await _inventory.DeleteOrderAsync(sale.Id, allowUntrackedRollback: true); } catch { /* ignore */ }
+            _log.LogError(ex, "ثبت پورسانت ویزیتور سفارش {Number} ناموفق بود", order.Number);
+            throw new InvalidOperationException($"ثبت فروش انجام نشد؛ پورسانت ویزیتور ثبت نشد: {ex.Message}");
+        }
 
         // ---------- ۲) سند حسابداری خودکار ----------
         int? voucherId = null;
@@ -1038,6 +1052,36 @@ public class VisOrderService : IVisOrderService
         await NotifyOrderEventAsync(order, VisOrderEvent.Sold, actor, $"فروش {sale.Number}");
 
         return await OperationResultAsync(actor, id);
+    }
+
+    /// <summary>
+    /// پورسانت ویزیتور یک سفارش قطعی‌شده: نرخ کالا/خدمت همان ویزیتور ثبت‌کننده (مدیر فروش در تعریف ویزیتور)،
+    /// مبنا مبلغ سطرها بدون ارزش افزوده. کاملاً مستقل از معرف و ERP.
+    /// </summary>
+    private async Task AccrueVisitorCommissionAsync(VisOrder order, int saleId, string user)
+    {
+        if (order.CreatedByUserId <= 0 || _db.ActiveCompanyId is not > 0) return;
+        var companyId = _db.ActiveCompanyId.Value;
+        var rates = await _db.ShopVisitorDiscounts.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.CompanyId == companyId && x.UserId == order.CreatedByUserId);
+        if (rates is null) return;
+
+        var productIds = order.Lines.Select(l => l.ProductId).Distinct().ToList();
+        var serviceIds = (await _db.Products.AsNoTracking()
+            .Where(p => productIds.Contains(p.Id) && p.IsService)
+            .Select(p => p.Id).ToListAsync()).ToHashSet();
+
+        decimal goodsBase = 0m, serviceBase = 0m;
+        foreach (var l in order.Lines)
+        {
+            // مبلغ سطر پس از تخفیف و بدون ارزش افزوده (سفارش ویزیتور ارزش افزوده ندارد)
+            var net = Math.Max(0m, l.Quantity * l.UnitPrice - l.DiscountAmount);
+            if (serviceIds.Contains(l.ProductId)) serviceBase += net;
+            else goodsBase += net;
+        }
+
+        await ShopCommissionLedger.AccrueVisitorAsync(_db, saleId, order.Number, order.Date, order.CreatedByUserId,
+            goodsBase, serviceBase, rates.GoodsCommissionPercent, rates.ServiceCommissionPercent, user);
     }
 
     /// <summary>

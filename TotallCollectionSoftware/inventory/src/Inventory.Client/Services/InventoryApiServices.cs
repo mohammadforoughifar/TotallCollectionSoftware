@@ -765,6 +765,24 @@ public class ShopCommissionClient : IShopCommissionClient
     public Task<CommissionPaymentResultDto> AddPaymentAsync(CommissionPaymentCommand command)
         => _api.PostAsync<CommissionPaymentResultDto>("api/shop-commissions/payments", command);
 
+    public Task<List<VisitorCommissionRow>> GetVisitorBalancesAsync()
+        => _api.GetAsync<List<VisitorCommissionRow>>("api/shop-commissions/visitors/balances");
+
+    public Task<CommissionPaymentResultDto> AddVisitorPaymentAsync(VisitorPaymentCommand command)
+        => _api.PostAsync<CommissionPaymentResultDto>("api/shop-commissions/visitor-payments", command);
+
+    public Task<List<CommissionPaymentDto>> GetVisitorPaymentsAsync(int userId)
+        => _api.GetAsync<List<CommissionPaymentDto>>($"api/shop-commissions/visitors/{userId}/payments");
+
+    public Task<VisitorStatementDto> GetVisitorStatementAsync(int userId, DateTime? from, DateTime? to)
+    {
+        var q = new List<string>();
+        if (from.HasValue) q.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) q.Add($"to={to.Value:yyyy-MM-dd}");
+        var qs = q.Count == 0 ? "" : "?" + string.Join("&", q);
+        return _api.GetAsync<VisitorStatementDto>($"api/shop-commissions/visitors/{userId}/statement{qs}");
+    }
+
     public Task<CommissionPaymentDto> ReversePaymentAsync(int id, string reason)
         => _api.PostAsync<CommissionPaymentDto>($"api/shop-commissions/payments/{id}/reverse",
             new CommissionReverseCommand { Reason = reason });

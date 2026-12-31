@@ -190,6 +190,46 @@ public class ShopCommissionController : ApiControllerBase
         }
     }
 
+    [HttpGet("visitors/balances")]
+    public async Task<ActionResult<List<VisitorCommissionRow>>> VisitorBalances()
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        try { return Ok(await _service.GetVisitorBalancesAsync()); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpGet("visitors/{userId:int}/payments")]
+    public async Task<ActionResult<List<CommissionPaymentDto>>> VisitorPayments(int userId)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        return Ok(await _service.GetVisitorPaymentsAsync(userId));
+    }
+
+    [HttpGet("visitors/{userId:int}/statement")]
+    public async Task<ActionResult<VisitorStatementDto>> VisitorStatement(int userId, [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+    {
+        if (!await AllowedAsync(false)) return Deny(false);
+        return Ok(await _service.GetVisitorStatementAsync(userId, from, to));
+    }
+
+    [HttpPost("visitor-payments")]
+    public async Task<ActionResult<CommissionPaymentResultDto>> AddVisitorPayment([FromBody] VisitorPaymentCommand cmd)
+    {
+        if (!await AllowedAsync(true)) return Deny(true);
+        try
+        {
+            return Ok(await _service.AddVisitorPaymentAsync(cmd, CurrentActor));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (DbUpdateException)
+        {
+            return Conflict(new { message = "این پرداخت هم‌زمان ثبت شده است؛ فهرست را دوباره بارگذاری کنید." });
+        }
+    }
+
     [HttpPost("payments/{id:int}/reverse")]
     public async Task<ActionResult<CommissionPaymentDto>> ReversePayment(int id, [FromBody] CommissionReverseCommand cmd)
     {

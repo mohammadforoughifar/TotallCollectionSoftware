@@ -27,6 +27,12 @@ public class ShopCommissionEntry : ICompanyOwned
 
     public int ReferrerId { get; set; }
 
+    /// <summary>
+    /// کاربر ویزیتور طرف حساب این سطر. مقدار دار = پورسانت ویزیتور (ReferrerId صفر است).
+    /// null = پورسانت معرف. ویزیتور و معرف در یک دفتر ثبت می‌شوند ولی گزارش‌های معرف فقط سطرهای null را می‌خوانند.
+    /// </summary>
+    public int? VisitorUserId { get; set; }
+
     public CommissionEntryKind Kind { get; set; } = CommissionEntryKind.Accrual;
 
     /// <summary>مبلغ علامت‌دار سطر (مثبت = افزایش مانده، منفی = کاهش مانده).</summary>

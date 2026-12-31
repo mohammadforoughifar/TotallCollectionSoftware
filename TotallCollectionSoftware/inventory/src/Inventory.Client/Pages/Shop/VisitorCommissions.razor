@@ -1,0 +1,262 @@
+@page "/shop/visitor-commissions"
+@using Inventory.Shared
+@using Inventory.Shared.Dtos
+@inject IShopCommissionClient CommissionSvc
+@inject IAuthState Auth
+@inject IToastService Toast
+
+<PageTitle>پورسانت ویزیتورها</PageTitle>
+
+<div class="container-fluid py-3">
+    <h4 class="mb-1"><i class="bi bi-person-badge"></i> پورسانت ویزیتورها</h4>
+    <p class="text-muted mb-3">
+        پورسانت ویزیتور جدا از پورسانت معرف است. پرداخت فقط از خزانهٔ فروشگاه انجام می‌شود و هیچ سند حسابداری ERP ساخته نمی‌شود.
+    </p>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    @if (!CanView)
+    {
+        <div class="alert alert-warning">دسترسی مشاهدهٔ پورسانت ویزیتورها را ندارید.</div>
+    }
+    else if (loading)
+    {
+        <p>در حال بارگذاری…</p>
+    }
+    else if (visitors.Count == 0)
+    {
+        <p>ویزیتوری با تنظیم پورسانت در این شرکت یافت نشد. از «سقف تخفیف ویزیتور» در تنظیمات فروشگاه، نرخ پورسانت را تعیین کنید.</p>
+    }
+    else
+    {
+        <div class="table-responsive mb-4">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th>ویزیتور</th>
+                        <th class="text-center">پورسانت کالا</th>
+                        <th class="text-center">پورسانت خدمت</th>
+                        <th class="text-end">مانده (ریال)</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var v in visitors)
+                    {
+                        <tr class="@(selected?.UserId == v.UserId ? "table-active" : "")">
+                            <td>@v.UserName</td>
+                            <td class="text-center">@v.GoodsPercent.ToString("0.##")٪</td>
+                            <td class="text-center">@v.ServicePercent.ToString("0.##")٪</td>
+                            <td class="text-end">@v.Balance.ToString("N0")</td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => SelectVisitor(v)">جزئیات</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (selected is not null)
+    {
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>@selected.UserName</strong>
+                <span class="ms-2 text-muted">مانده: @selected.Balance.ToString("N0") ریال</span>
+            </div>
+            <div class="card-body">
+                @if (CanManage)
+                {
+                    <h6>ثبت پرداخت</h6>
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-2">
+                            <label class="form-label" for="vc-amount">مبلغ (ریال)</label>
+                            <input id="vc-amount" class="form-control" type="number" min="1" step="1" @bind="payAmount" disabled="@busy" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="vc-date">تاریخ</label>
+                            <input id="vc-date" class="form-control" type="date" @bind="payDate" disabled="@busy" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="vc-account">صندوق / بانک</label>
+                            <select id="vc-account" class="form-select" @bind="payAccountId" disabled="@busy">
+                                <option value="0">انتخاب کنید…</option>
+                                @foreach (var a in accounts)
+                                {
+                                    <option value="@a.Id">@a.Name (@a.KindTitle)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="vc-tracking">شماره پیگیری</label>
+                            <input id="vc-tracking" class="form-control" @bind="payTracking" disabled="@busy" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="vc-desc">شرح</label>
+                            <input id="vc-desc" class="form-control" @bind="payDescription" disabled="@busy" />
+                        </div>
+                        <div class="col-md-12">
+                            <button type="button" class="btn btn-primary" disabled="@busy" @onclick="SubmitPayment">ثبت پرداخت</button>
+                        </div>
+                    </div>
+                }
+
+                <h6>کارت حساب</h6>
+                @if (statement is null)
+                {
+                    <p>در حال بارگذاری…</p>
+                }
+                else
+                {
+                    <p class="text-muted mb-2">ماندهٔ ابتدا: @statement.Opening.ToString("N0") — ماندهٔ پایان: @statement.Closing.ToString("N0")</p>
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>تاریخ</th>
+                                    <th>نوع</th>
+                                    <th>شماره</th>
+                                    <th>شرح</th>
+                                    <th class="text-end">مبلغ</th>
+                                    <th class="text-end">مانده</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in statement.Rows)
+                                {
+                                    <tr>
+                                        <td>@r.Date.ToString("yyyy-MM-dd")</td>
+                                        <td>@r.Kind</td>
+                                        <td>@r.Number</td>
+                                        <td>@r.Description</td>
+                                        <td class="text-end">@r.Amount.ToString("N0")</td>
+                                        <td class="text-end">@r.Balance.ToString("N0")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                <h6>پرداخت‌های انجام‌شده</h6>
+                @if (payments.Count == 0)
+                {
+                    <p class="text-muted">هنوز پرداختی ثبت نشده است.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>شماره</th>
+                                    <th>تاریخ</th>
+                                    <th>صندوق / بانک</th>
+                                    <th class="text-end">مبلغ</th>
+                                    <th>وضعیت</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var p in payments)
+                                {
+                                    <tr>
+                                        <td>@p.Number</td>
+                                        <td>@p.Date.ToString("yyyy-MM-dd")</td>
+                                        <td>@p.TrsAccountName</td>
+                                        <td class="text-end">@p.Amount.ToString("N0")</td>
+                                        <td>@p.StatusTitle</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<VisitorCommissionRow> visitors = new();
+    private List<CommissionAccountOption> accounts = new();
+    private List<CommissionPaymentDto> payments = new();
+    private VisitorStatementDto? statement;
+    private VisitorCommissionRow? selected;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+
+    private decimal payAmount;
+    private DateTime payDate = DateTime.Today;
+    private int payAccountId;
+    private string? payTracking;
+    private string? payDescription;
+
+    private bool CanView => Auth.Has("Shop.Commission.View");
+    private bool CanManage => Auth.Has("Shop.Commission.Manage");
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!CanView) { loading = false; return; }
+        try
+        {
+            visitors = await CommissionSvc.GetVisitorBalancesAsync();
+            if (CanManage) accounts = await CommissionSvc.GetAccountsAsync();
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task SelectVisitor(VisitorCommissionRow visitor)
+    {
+        selected = visitor;
+        statement = null;
+        payments = new();
+        error = null;
+        try
+        {
+            var st = CommissionSvc.GetVisitorStatementAsync(visitor.UserId, null, null);
+            var pays = CommissionSvc.GetVisitorPaymentsAsync(visitor.UserId);
+            statement = await st;
+            payments = await pays;
+            payAmount = visitor.Balance;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task SubmitPayment()
+    {
+        if (selected is null || busy) return;
+        error = null;
+        if (payAmount <= 0) { error = "مبلغ پرداخت باید بزرگ‌تر از صفر باشد."; return; }
+        if (decimal.Round(payAmount, 2) != payAmount) { error = "مبلغ پرداخت حداکثر دو رقم اعشار دارد."; return; }
+        if (payAccountId <= 0) { error = "صندوق یا بانک پرداخت‌کننده را انتخاب کنید."; return; }
+        try
+        {
+            busy = true;
+            await CommissionSvc.AddVisitorPaymentAsync(new VisitorPaymentCommand
+            {
+                UserId = selected.UserId,
+                Amount = payAmount,
+                Date = payDate,
+                TrsAccountId = payAccountId,
+                TrackingNumber = string.IsNullOrWhiteSpace(payTracking) ? null : payTracking.Trim(),
+                Description = string.IsNullOrWhiteSpace(payDescription) ? null : payDescription.Trim(),
+                OperationId = Guid.NewGuid()
+            });
+            Toast.Success("پرداخت پورسانت ویزیتور ثبت شد.");
+            payTracking = null;
+            payDescription = null;
+            visitors = await CommissionSvc.GetVisitorBalancesAsync();
+            selected = visitors.FirstOrDefault(v => v.UserId == selected.UserId);
+            accounts = await CommissionSvc.GetAccountsAsync();
+            if (selected is not null) await SelectVisitor(selected);
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

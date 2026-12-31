@@ -1795,6 +1795,7 @@ public partial class AppDbContext : DbContext
         mb.Entity<ShopCommissionEntry>().HasIndex(x => new { x.CompanyId, x.ReferrerId, x.Date });
         mb.Entity<ShopCommissionEntry>().HasIndex(x => x.TransactionId);
         mb.Entity<ShopCommissionEntry>().HasIndex(x => x.PaymentId);
+        mb.Entity<ShopCommissionEntry>().HasIndex(x => x.VisitorUserId);
         mb.Entity<ShopCommissionEntry>().HasIndex(x => x.OperationId).IsUnique();
         mb.Entity<ReferrerPayment>().Property(x => x.Amount).HasPrecision(18, 2);
         mb.Entity<ReferrerPayment>().HasIndex(x => x.OperationId).IsUnique().HasFilter("[OperationId] IS NOT NULL");
@@ -2074,6 +2075,8 @@ public partial class AppDbContext : DbContext
         mb.Entity<Product>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopVisitorDiscount>().HasKey(x => new { x.CompanyId, x.UserId });
         mb.Entity<ShopVisitorDiscount>().Property(x => x.MaxDiscountPercent).HasPrecision(18, 2);
+        mb.Entity<ShopVisitorDiscount>().Property(x => x.GoodsCommissionPercent).HasPrecision(5, 2);
+        mb.Entity<ShopVisitorDiscount>().Property(x => x.ServiceCommissionPercent).HasPrecision(5, 2);
         mb.Entity<ShopPrintSetting>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopPricingPolicy>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);
         mb.Entity<ShopSalePrice>().HasQueryFilter(x => ActiveCompanyId == null || x.CompanyId == ActiveCompanyId);

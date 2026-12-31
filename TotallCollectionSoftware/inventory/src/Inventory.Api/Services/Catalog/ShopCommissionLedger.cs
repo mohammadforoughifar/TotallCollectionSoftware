@@ -33,7 +33,8 @@ public static class ShopCommissionLedger
         if (order.Type != TransactionType.Sale) return false;
 
         var active = await db.ShopCommissionEntries
-            .Where(e => e.TransactionId == order.Id && e.ReversalDate == null && e.Kind == CommissionEntryKind.Accrual)
+            .Where(e => e.TransactionId == order.Id && e.ReversalDate == null && e.Kind == CommissionEntryKind.Accrual
+                        && e.VisitorUserId == null)
             .ToListAsync();
 
         var referrerId = order.ReferrerId is > 0 ? order.ReferrerId!.Value : 0;
@@ -123,6 +124,57 @@ public static class ShopCommissionLedger
         return true;
     }
 
+    /// <summary>
+    /// پورسانت ویزیتور یک فاکتور فروش؛ فقط یک سطر در دفتر پورسانت فروشگاه (بدون سند یا حساب ERP).
+    /// مبنا مبلغ کالا و خدمت بدون ارزش افزوده است و هر کدام با نرخ خودش به ریال صحیح گرد می‌شود.
+    /// </summary>
+    /// <returns>true اگر سطری نوشته شد (مبلغ صفر سطری نمی‌سازد).</returns>
+    public static async Task<bool> AccrueVisitorAsync(AppDbContext db, int transactionId, string number, DateTime date,
+        int visitorUserId, decimal goodsBase, decimal serviceBase, decimal goodsPercent, decimal servicePercent,
+        string? user)
+    {
+        if (visitorUserId <= 0) return false;
+        goodsBase = Math.Max(0m, goodsBase);
+        serviceBase = Math.Max(0m, serviceBase);
+        var goods = SaleReferrerCommission.Round(goodsBase * Math.Max(0m, goodsPercent) / 100m);
+        var service = SaleReferrerCommission.Round(serviceBase * Math.Max(0m, servicePercent) / 100m);
+        var amount = goods + service;
+        if (amount <= 0m) return false;
+
+        db.ShopCommissionEntries.Add(new ShopCommissionEntry
+        {
+            CompanyId = db.ActiveCompanyId,
+            ReferrerId = 0,
+            VisitorUserId = visitorUserId,
+            Kind = CommissionEntryKind.Accrual,
+            Amount = amount,
+            Date = date.Date,
+            TransactionId = transactionId,
+            TransactionNumber = number,
+            BaseAmount = decimal.Round(goodsBase + serviceBase, 2),
+            GoodsPercent = goodsPercent,
+            ServicePercent = servicePercent,
+            GoodsCommission = goods,
+            ServiceCommission = service,
+            IsService = goodsBase <= 0m && serviceBase > 0m,
+            Description = Truncate($"پورسانت ویزیتور فاکتور {number}", 400),
+            OperationId = Guid.NewGuid(),
+            CreatedAt = DateTime.Now,
+            CreatedBy = user
+        });
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    /// <summary>ماندهٔ تجمعی (از ابتدا) یک ویزیتور از دفتر پورسانت.</summary>
+    public static async Task<decimal> VisitorBalanceAsync(AppDbContext db, int visitorUserId)
+    {
+        var amounts = await db.ShopCommissionEntries.AsNoTracking()
+            .Where(e => e.VisitorUserId == visitorUserId)
+            .Select(e => e.Amount).ToListAsync();
+        return decimal.Round(amounts.Sum(), 2);
+    }
+
     /// <summary>ماندهٔ تجمعی (از ابتدا) یک معرف از دفتر پورسانت.</summary>
     public static async Task<decimal> BalanceAsync(AppDbContext db, int referrerId)
     {
@@ -150,6 +202,7 @@ public static class ShopCommissionLedger
         {
             CompanyId = entry.CompanyId,
             ReferrerId = entry.ReferrerId,
+            VisitorUserId = entry.VisitorUserId,
             Kind = CommissionEntryKind.Reversal,
             Amount = reversalAmount,
             Date = date.Date,
